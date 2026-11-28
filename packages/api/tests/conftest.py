@@ -191,8 +191,10 @@ def _reset_table_stream_scheduler_singletons(
 ):
     """Reset each process table-stream scheduler the test instantiated.
 
-    A reset shuts the scheduler's off-lock runner down once its queued stream
-    ends have run, so no runner thread or posted end outlives the test. Every
+    A reset's scheduler shutdown first drains the bound orchestrator's
+    background lane, then shuts the scheduler's off-lock runner down once its
+    queued stream ends have run, so no runner thread or posted end outlives
+    the test. Every
     other fixture that may still post tears down first: test-module and
     requested fixtures are set up after this one, and the orchestrator and
     fleet isolation fixtures are requested here so they tear down after it.

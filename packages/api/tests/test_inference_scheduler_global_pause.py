@@ -202,6 +202,9 @@ def test_pause_counts_gated_orchestrator_continuation(
         def dispatch_ready_work(self) -> None:
             self.dispatch_passes += 1
 
+        def drain_background_lane(self, timeout: float) -> bool:
+            return True
+
     fake_orchestrator = FakeOrchestrator()
     scheduler.pause_globally(scope)
     # Held counts read the orchestrator the pause gate is registered on.

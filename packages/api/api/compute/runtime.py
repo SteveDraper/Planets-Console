@@ -12,6 +12,7 @@ from api.compute.turn_cache import clear_process_turn_info_cache
 
 _orchestrator_lock = threading.Lock()
 _process_orchestrator: ComputeOrchestrator | None = None
+_BACKGROUND_LANE_CLOSE_SECONDS = 5.0
 
 
 def peek_compute_orchestrator() -> ComputeOrchestrator | None:
@@ -46,11 +47,21 @@ def get_compute_orchestrator(
 
 
 def shutdown_compute_orchestrator_for_tests() -> None:
-    """Unregister the singleton from the pool and clear process state (tests only)."""
+    """Close the singleton's lane, then unregister it and clear process state (tests only).
+
+    The lane closes first, outside ``_orchestrator_lock``, while the singleton is
+    still installed: its backlog runs against live process state, and a lane
+    item that resolves the process orchestrator finds this one rather than
+    creating another. Later posts are refused, so no lane work outlives it.
+    """
     global _process_orchestrator
     with _orchestrator_lock:
         orchestrator = _process_orchestrator
-        _process_orchestrator = None
+    if orchestrator is not None:
+        orchestrator.close_background_lane(timeout=_BACKGROUND_LANE_CLOSE_SECONDS)
+    with _orchestrator_lock:
+        if _process_orchestrator is orchestrator:
+            _process_orchestrator = None
     clear_process_turn_info_cache()
     if orchestrator is None:
         return

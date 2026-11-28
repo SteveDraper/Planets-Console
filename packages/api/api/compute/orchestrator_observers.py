@@ -165,7 +165,8 @@ def _call_each_contained[*Args](
 class _DrainState(threading.local):
     """What this thread is doing for one orchestrator.
 
-    Draining its queue, running a step, or planning inside root-plan blocks.
+    Draining its queue, running a step, running a background lane item, or
+    planning inside root-plan blocks.
     ``root_plan_blocks`` counts open blocks, not plans (one block may hold
     several root plans open); ``held_after_root_plans`` is the work held
     until the outermost of them exits.
@@ -174,6 +175,7 @@ class _DrainState(threading.local):
     def __init__(self) -> None:
         self.is_draining = False
         self.steps_running = 0
+        self.is_running_background_lane_item = False
         self.root_plan_blocks = 0
         self.held_after_root_plans: list[AfterRootPlansCallback] = []
 
@@ -200,14 +202,14 @@ class OrchestratorObservers:
         return self._condition
 
     def reject_blocking_wait(self, operation: str) -> None:
-        """Raise when this thread is inside a drain or a step of this orchestrator.
+        """Raise when this thread is in a drain, a step or a lane item of this orchestrator.
 
         Called at the entry of every blocking wait (``ensure_scopes``,
         ``run_until_idle``, ``ComputeHandle.wait``), before it plans or waits,
         whatever the state of the work it would wait on.
         """
         state = self._drain_state
-        if state.is_draining or state.steps_running:
+        if state.is_draining or state.steps_running or state.is_running_background_lane_item:
             raise NestedBlockingWaitError(operation)
 
     @contextmanager
@@ -219,6 +221,16 @@ class OrchestratorObservers:
             yield
         finally:
             state.steps_running -= 1
+
+    @contextmanager
+    def running_background_lane_item(self) -> Iterator[None]:
+        """Mark this thread as running one item of this orchestrator's serial background lane."""
+        state = self._drain_state
+        state.is_running_background_lane_item = True
+        try:
+            yield
+        finally:
+            state.is_running_background_lane_item = False
 
     @contextmanager
     def root_plan_block(self) -> Iterator[None]:

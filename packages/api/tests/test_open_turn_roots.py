@@ -309,6 +309,7 @@ def test_absent_process_orchestrator_matches_the_real_orchestrator_signatures():
         "settle_in_flight_work",
         "drain_post_lock_callbacks",
         "run_after_root_plans",
+        "run_in_background_lane",
     }
     for name in members:
         stand_in = inspect.signature(getattr(absent, name))

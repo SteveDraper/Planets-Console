@@ -575,13 +575,16 @@ class InferenceRowScheduler(
     def shutdown(self) -> None:
         """Reset adapter state; safe for test teardown after dropping a service stack.
 
-        Closes the off-lock runner before unregistering the orchestrator
-        callbacks: the queued stream ends, and any work they post, run against
-        the callbacks, and every later post is refused. A runner that outlives
+        Drains the bound orchestrator's background lane first, so lane work
+        already posted runs against the live callbacks. Then closes the
+        off-lock runner before unregistering the orchestrator callbacks: the
+        queued stream ends, and any work they post, run against the
+        callbacks, and every later post is refused. A runner that outlives
         its close wait is logged, and its remaining ends run after the
         callbacks are gone. Safe to call more than once; streams cannot end on
         the scheduler afterwards.
         """
+        self._orchestrator_attachment.drain_background_lane()
         self.off_lock_runner.close()
         self._orchestrator_attachment.shutdown()
         with self._lock:
