@@ -336,8 +336,12 @@ class ShellLadder:
 
 
 @pytest.fixture
-def ladder(sample_turn, persistence, make_inference_scheduler) -> ShellLadder:
-    return ShellLadder(sample_turn, persistence, make_inference_scheduler)
+def ladder(
+    sample_turn, persistence, make_inference_scheduler, close_background_lane_at_teardown
+) -> ShellLadder:
+    ladder = ShellLadder(sample_turn, persistence, make_inference_scheduler)
+    close_background_lane_at_teardown(ladder.orchestrator)
+    return ladder
 
 
 @pytest.fixture

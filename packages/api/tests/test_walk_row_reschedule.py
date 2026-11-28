@@ -1,4 +1,8 @@
-"""A live walk row's own scope, and rescheduling the rows whose own scope a settle stopped."""
+"""A live walk row's own scope, and rescheduling the rows whose own scope a settle stopped.
+
+A row is rescheduled only while its stream is still live when the reschedule
+runs, which may be well after the scan that found it.
+"""
 
 from __future__ import annotations
 
@@ -6,7 +10,10 @@ from collections.abc import Iterator
 
 import pytest
 from api.analytics.fleet.constants import ANALYTIC_ID as FLEET_ANALYTIC_ID
-from api.analytics.fleet.fleet_table_stream_registry import get_fleet_table_stream_registry
+from api.analytics.fleet.fleet_table_stream_registry import (
+    detach_fleet_table_stream,
+    get_fleet_table_stream_registry,
+)
 from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
 from api.analytics.military_score_inference.inference_stream_scope import InferenceStreamScope
 from api.analytics.military_score_inference.inference_table_stream_registry import (
@@ -98,6 +105,17 @@ def test_each_selected_row_is_rescheduled_through_its_own_stream():
     reschedule_walk_rows(rows_with_stopped_scope(stopped, live_walk_shells()))
 
     assert fleet.rescheduled_player_ids == [2]
+    assert scoreboard.rescheduled_player_ids == [1]
+
+
+def test_a_row_whose_stream_ended_after_the_scan_is_not_rescheduled():
+    fleet, scoreboard = _open_fleet_and_scoreboard_streams([1])
+    rows = live_walk_shells()
+    detach_fleet_table_stream(fleet.stream_token)
+
+    reschedule_walk_rows(rows)
+
+    assert fleet.rescheduled_player_ids == []
     assert scoreboard.rescheduled_player_ids == [1]
 
 

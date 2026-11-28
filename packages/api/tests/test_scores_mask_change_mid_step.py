@@ -41,6 +41,7 @@ from api.services.turn_analytic_service import TurnAnalyticService
 from api.storage.memory_asset import MemoryAssetBackend
 
 from tests.accelerated_segment_helpers import accelerated_split_orchestration
+from tests.compute_orchestrator_fixtures import BACKGROUND_LANE_WAIT_SECONDS
 from tests.on_walk_helpers import fleet_persistence
 from tests.on_walk_live_helpers import attach_stream
 from tests.scores_exports_helpers import GAME_ID
@@ -70,7 +71,10 @@ class _TurnsAt:
 
 
 def _save_mask_through_core(ladder: ShellLadder, *, perspective: int) -> None:
-    """Save ``ladder.changed_override`` as the Core hull-catalog PUT route does."""
+    """Save ``ladder.changed_override`` as the Core hull-catalog PUT route does.
+
+    Then wait for the bump's wake on the ladder orchestrator's background lane.
+    """
     turns = _TurnsAt(ladder.sample_turn)
     fleet = fleet_persistence(ladder.ctx)
     analytics = TurnAnalyticService(
@@ -88,6 +92,7 @@ def _save_mask_through_core(ladder: ShellLadder, *, perspective: int) -> None:
     analytics.put_inference_hull_catalog_mask(
         GAME_ID, perspective, ladder.scope.turn, ladder.player_id, sorted(ladder.changed_override)
     )
+    assert ladder.orchestrator.drain_background_lane(timeout=BACKGROUND_LANE_WAIT_SECONDS)
 
 
 @dataclass(frozen=True)
