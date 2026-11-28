@@ -41,8 +41,9 @@ class PendingStep:
     registration: AnalyticComputeRegistration
     step: ComputeStepSpec
     job_wire_kwargs: BuildStepJobWireKwargs
-    # The node execution this attempt was dispatched for.
+    # The node execution this attempt was dispatched for, and its step index then.
     execution_generation: int
+    step_index: int
     is_handed_on: bool = False
 
 

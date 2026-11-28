@@ -37,6 +37,7 @@ from tests.fixtures.military_score_inference_prior_weights import (  # noqa: F40
 
 # A plugin is listed before any plugin that imports it, so pytest rewrites its asserts.
 pytest_plugins = [
+    "tests.compute_orchestrator_fixtures",
     "tests.table_stream_test_helpers",
     "tests.scores_exports_helpers",
     "tests.scores_ladder_helpers",
@@ -191,11 +192,11 @@ def _reset_table_stream_scheduler_singletons(
 ):
     """Reset each process table-stream scheduler the test instantiated.
 
-    A reset's scheduler shutdown first drains the bound orchestrator's
-    background lane, then shuts the scheduler's off-lock runner down once its
-    queued stream ends have run, so no runner thread or posted end outlives
-    the test. Every
-    other fixture that may still post tears down first: test-module and
+    A reset's scheduler shutdown first shuts the scheduler's off-lock runner
+    down once its queued stream ends have run, then drains the bound
+    orchestrator's background lane, so no runner thread, posted end or lane
+    work it handed off outlives the test. Every other fixture that may still
+    post tears down first: test-module and
     requested fixtures are set up after this one, and the orchestrator and
     fleet isolation fixtures are requested here so they tear down after it.
     The fleet scheduler goes first since its stream ends may reach scores.

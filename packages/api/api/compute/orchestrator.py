@@ -37,6 +37,7 @@ from api.compute.orchestrator_step_execution import OrchestratorStepExecutionMix
 from api.compute.orchestrator_submission import OrchestratorSubmissionMixin
 from api.compute.pools import ComputeWorkerPool, PoolSubmitter
 from api.compute.priority_band import ComputePriorityBand
+from api.compute.profile import StepSurface
 from api.compute.registry import AnalyticComputeRegistration
 from api.compute.running_step import StepExit
 from api.compute.scope import ComputeScope
@@ -204,8 +205,27 @@ class ComputeOrchestrator(
         (pool lock then diagnostics controller lock). Holding it across
         scores/fleet job-wire builders deadlocks with the inference scheduler
         (scheduler lock then orchestrator lock).
+
+        A gate release calls :meth:`release_ready_work` instead, so the inline
+        steps it lets through run on the background lane.
         """
-        self._run_dispatch_pass()
+        self._run_dispatch_pass(self._hand_off)
+
+    def release_ready_work(self) -> None:
+        """Dispatch what a gate release lets through, running its inline steps on the lane.
+
+        The gate-release form of the background-lane rule
+        (:meth:`run_in_background_lane`). The pass commits on this thread, as
+        :meth:`dispatch_ready_work`'s does, so gates, commit hooks (a
+        single-step slot) and the node states a caller reads right after
+        are settled when this returns. Pool records are submitted here too.
+        The committed inline records go to the lane as one item, posted after
+        the commit's post-lock callbacks have run; there they run in commit
+        order and then drain. So an inline step, and any Planets.nu fetch it
+        makes, never runs on the releasing thread, and this can return with
+        that step still ``running``.
+        """
+        self._run_dispatch_pass(self._hand_off_inline_to_background_lane)
 
     @property
     def worker_pool(self) -> ComputeWorkerPool | None:
@@ -320,14 +340,39 @@ class ComputeOrchestrator(
     ) -> bool:
         """Return whether a picked pool item may run its step.
 
-        A pool item is bound to the execution that dispatched it. When that
-        execution of ``scope`` is no longer running (aborted, or replaced by a
-        newer execution), or the start-or-requeue gate ends it here, the item
-        is dropped: this records ``pool_item_dropped``, whose reason tells the
-        two apart, and returns False. A worker asks at the pick and again
-        after building the wire, whatever the step's backend, since the
-        execution can end during the build. :meth:`complete_pool_step` checks the binding
-        once more, since the execution can end while the step runs.
+        A worker asks at the pick and again after building the wire, whatever
+        the step's backend, since the execution can end during the build. The
+        decision is :meth:`_begin_step`'s; a dropped item's callbacks are
+        drained here. :meth:`complete_pool_step` checks the binding once
+        more, since the execution can end while the step runs.
+        """
+        if self._begin_step(
+            "pool", scope, execution_generation, step_kind=step_kind, step_index=step_index
+        ):
+            return True
+        self._observers.drain_post_lock_callbacks()
+        return False
+
+    def _begin_step(
+        self,
+        surface: StepSurface,
+        scope: ComputeScope,
+        execution_generation: int,
+        *,
+        step_kind: str,
+        step_index: int,
+    ) -> bool:
+        """Return whether a committed step may start now: the one start decision.
+
+        Takes the orchestrator lock. A step is bound to the execution that
+        dispatched it. When that execution of ``scope`` is no longer running
+        (aborted, or replaced by a newer execution), or the start-or-requeue
+        gate ends it here, the step is dropped: this records
+        ``pool_item_dropped`` or ``inline_item_dropped`` for ``surface``, with a
+        reason that tells the two apart, and returns False. A pool item asks at
+        its pick and after its wire build (:meth:`begin_pool_step`); an inline
+        record asks before and after its wire build, so a record that waited
+        on the background lane while its execution ended never builds.
         """
         with self._condition:
             running = self._running_execution(scope, execution_generation)
@@ -340,7 +385,7 @@ class ComputeOrchestrator(
             else:
                 return True
             self._notify_step_item_ignored(
-                "pool_item_dropped",
+                _STEP_ITEM_DROPPED_KIND[surface],
                 scope,
                 node,
                 execution_generation,
@@ -349,7 +394,6 @@ class ComputeOrchestrator(
                 step_index=step_index,
                 had_error=False,
             )
-        self._observers.drain_post_lock_callbacks()
         return False
 
     def run_until_idle(self) -> None:
@@ -363,7 +407,7 @@ class ComputeOrchestrator(
             with self._condition:
                 if not self._has_pending_work():
                     break
-            if self._run_dispatch_pass(refresh_all=True):
+            if self._run_dispatch_pass(self._hand_off, refresh_all=True):
                 break
         self._observers.drain_post_lock_callbacks()
 
@@ -806,6 +850,12 @@ class ComputeOrchestrator(
         return any(
             node.state in {"waiting_deps", "ready", "running"} for node in self._nodes.values()
         )
+
+
+# What a dropped step records, by the surface it would have run on.
+_STEP_ITEM_DROPPED_KIND: Mapping[StepSurface, StepItemIgnoredKind] = MappingProxyType(
+    {"pool": "pool_item_dropped", "inline": "inline_item_dropped"}
+)
 
 
 def _unbound_step_item_reason(

@@ -320,9 +320,10 @@ class OrchestratorLifecycleMixin:
         disposition's answer depends on it. Caller holds the lock.
 
         Asked for ``START`` or ``REQUEUE``, this is the start-or-requeue gate:
-        at the pool pick and the post-build re-check (``begin_pool_step``), the
-        inline post-wire-build re-check, dispatch (``_dispatch``), and before
-        epoch retry, persist-deferred recovery and park.
+        through ``_begin_step`` (a pool item's pick and post-build re-check, an
+        inline record's pre- and post-build checks), at dispatch
+        (``_dispatch``), and before epoch retry, persist-deferred recovery and
+        park.
         """
         if node.running_step.permits(step_exit, is_needed=lambda: self._is_needed(node)):
             return False

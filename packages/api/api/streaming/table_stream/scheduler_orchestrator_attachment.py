@@ -99,8 +99,10 @@ class SchedulerOrchestratorAttachment:
     def drain_background_lane(self) -> None:
         """Wait for the registered orchestrator's background lane to go idle.
 
-        A scheduler's teardown calls this first, so lane work already posted
-        runs while the scheduler's callbacks are still registered. Does
+        A scheduler's teardown calls this after closing its own off-lock
+        runner and before ``shutdown``, so lane work posted until then,
+        including what the runner's last stream ends posted, runs while the
+        scheduler's callbacks are still registered. Does
         nothing when no orchestrator is registered, and never creates one. A
         lane that stays busy past the wait is logged, and teardown goes on.
         Call holding no lock lane work takes.

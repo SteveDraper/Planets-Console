@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import logging
 from collections import deque
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from functools import partial
 from types import MappingProxyType
 from typing import TYPE_CHECKING
@@ -49,35 +49,49 @@ class OrchestratorStepExecutionMixin:
     Expects the concrete orchestrator to provide ``_condition``, ``_nodes``,
     ``_published_executions``, ``_ready_queue``, ``_metrics``, ``_observers``,
     ``_compute_registry``, ``_pool_submitter``, ``_ctx_for_node``,
-    ``_complete_node``, ``_fail_node``, ``_refuse_step_exit``,
+    ``_complete_node``, ``_fail_node``, ``_refuse_step_exit``, ``_begin_step``,
     ``_finish_step``, ``_running_execution``, ``_running_execution_or_record_ignored``,
     ``_deps_complete``, ``_refresh_all_readiness``, ``_refresh_node_readiness``,
-    ``_ready_depth``, and ``_notify_ready_queue_changed``.
+    ``_ready_depth``, ``_notify_ready_queue_changed`` and ``run_in_background_lane``.
     """
 
-    def _run_dispatch_pass(self, *, refresh_all: bool = False) -> bool:
-        """Run one dispatch pass and hand off everything it committed.
+    def _run_dispatch_pass(
+        self,
+        hand_off: Callable[[DispatchedWork], None],
+        *,
+        refresh_all: bool = False,
+    ) -> bool:
+        """Commit one dispatch pass, then give everything it committed to ``hand_off``.
 
-        The pass runs under the orchestrator lock; the hand-off runs after the
-        lock is released, even when the pass raised partway, so every node the
-        pass marked ``running`` gets its inline run or pool item. With
-        ``refresh_all``, every node's readiness is refreshed first in the
+        The hand-off runs after the lock is released, even when the commit
+        raised partway, so every node the pass marked ``running`` gets its
+        inline run or pool item. ``hand_off`` is :meth:`_hand_off`, or
+        :meth:`_hand_off_inline_to_background_lane` for a gate release.
+        Returns :meth:`_commit_dispatch_pass`'s answer.
+        """
+        work = DispatchedWork()
+        try:
+            return self._commit_dispatch_pass(work, refresh_all=refresh_all)
+        finally:
+            hand_off(work)
+
+    def _commit_dispatch_pass(self, work: DispatchedWork, *, refresh_all: bool = False) -> bool:
+        """Select and commit one pass's work into ``work``, in one orchestrator-lock hold.
+
+        With ``refresh_all``, every node's readiness is refreshed first in the
         same hold, so the pass dispatches exactly what that refresh made
         ready. Returns whether any node is running when the pass ends, read
         in that hold. ``run_until_idle`` is the one caller that uses either: it
         checks for pending work in an earlier hold of its own, and anything
         that changes before the pass's hold is simply what the pass refreshes
-        and dispatches.
+        and dispatches. A raise leaves the records committed so far in
+        ``work`` (:meth:`_dispatch`).
         """
-        work = DispatchedWork()
-        try:
-            with self._condition:
-                if refresh_all:
-                    self._refresh_all_readiness()
-                self._dispatch(work)
-                return any(node.state == "running" for node in self._nodes.values())
-        finally:
-            self._hand_off(work)
+        with self._condition:
+            if refresh_all:
+                self._refresh_all_readiness()
+            self._dispatch(work)
+            return any(node.state == "running" for node in self._nodes.values())
 
     def _dispatch(self, work: DispatchedWork) -> None:
         """Select and commit every dispatchable ready node into ``work``, under the lock.
@@ -131,18 +145,18 @@ class OrchestratorStepExecutionMixin:
                     continue
                 node.state = "running"
                 node.generation_at_submit = generation_at_submit
+                record_fields = (
+                    node,
+                    registration,
+                    step,
+                    job_wire_kwargs,
+                    node.execution_generation,
+                    node.step_index,
+                )
                 if is_pool_step:
-                    work.pool.append(
-                        PendingPoolSubmission(
-                            node, registration, step, job_wire_kwargs, node.execution_generation
-                        )
-                    )
+                    work.pool.append(PendingPoolSubmission(*record_fields))
                 else:
-                    work.inline.append(
-                        PendingInlineExecution(
-                            node, registration, step, job_wire_kwargs, node.execution_generation
-                        )
-                    )
+                    work.inline.append(PendingInlineExecution(*record_fields))
         finally:
             # One rebuild instead of a removal per commit: every node the pass
             # committed, settled or refused is no longer ``ready``.
@@ -216,11 +230,15 @@ class OrchestratorStepExecutionMixin:
         )
 
     def _hand_off(self, work: DispatchedWork) -> None:
-        """Submit committed pool steps, run committed inline steps, then drain callbacks.
+        """Submit committed pool steps, then run committed inline steps and drain, on this thread.
 
-        When this thread is already draining, the drain returns at once and the
-        active drain runs the callbacks the inline steps queued, including the
-        next dispatch pass of an inline chain, so a chain never nests hand-offs.
+        The hand-off of ``dispatch_ready_work`` and ``run_until_idle``: the
+        inline steps run here, then the post-lock callbacks drain. When this
+        thread is already draining, the drain returns at once and the active
+        drain runs the callbacks the inline steps queued, including the next
+        dispatch pass of an inline chain, so a chain never nests hand-offs.
+        A gate release hands its inline steps to the background lane instead
+        (:meth:`_hand_off_inline_to_background_lane`).
 
         Runs after the orchestrator lock is released. Pool steps go first:
         submitting one only enqueues it, so pool workers start before an
@@ -235,10 +253,36 @@ class OrchestratorStepExecutionMixin:
         try:
             self._flush_pending_pool_submissions(work.pool)
         finally:
-            try:
-                self._run_inline_records(work.inline)
-            finally:
+            self._run_inline_records_and_drain(work.inline)
+
+    def _hand_off_inline_to_background_lane(self, work: DispatchedWork) -> None:
+        """Submit committed pool steps here, and post the inline steps to the lane as one item.
+
+        The hand-off of ``release_ready_work``. The lane item runs the inline
+        records in commit order and then drains, on the lane
+        (:meth:`_run_inline_records_and_drain`). It is posted through
+        ``run_in_background_lane``, which drains this thread's post-lock
+        callbacks before the post, so no inline step races the callbacks the
+        commit and the pool submissions queued. With no inline record, this
+        only drains. Pool steps go first, and a raise out of their stage still
+        posts the inline records, then propagates.
+        """
+        try:
+            self._flush_pending_pool_submissions(work.pool)
+        finally:
+            if work.inline:
+                self.run_in_background_lane(
+                    partial(self._run_inline_records_and_drain, work.inline)
+                )
+            else:
                 self._observers.drain_post_lock_callbacks()
+
+    def _run_inline_records_and_drain(self, records: list[PendingInlineExecution]) -> None:
+        """Run committed inline steps on this thread, then drain the post-lock callbacks."""
+        try:
+            self._run_inline_records(records)
+        finally:
+            self._observers.drain_post_lock_callbacks()
 
     def _run_inline_records(self, records: list[PendingInlineExecution]) -> None:
         """Run each committed inline step outside the lock, isolating each failure."""
@@ -358,12 +402,27 @@ class OrchestratorStepExecutionMixin:
     def _run_inline_outside_lock(self, pending: PendingInlineExecution) -> None:
         """Build the wire, then run an inline step without the orchestrator lock.
 
-        The execution can end while its wire builds or its step runs, for
-        example aborted by a settle. Each finish applies only while the
-        execution is still running; otherwise it is recorded as
-        ``inline_finish_ignored`` and the ended node is left as it is.
+        :meth:`_begin_step` is asked before the wire build and again after
+        it, so a record whose execution ended, or whose start the
+        start-or-requeue gate refuses, while it waited (on the background
+        lane, say) or while its wire built, is dropped as
+        ``inline_item_dropped`` and never builds or runs. The execution can
+        also end while its step runs, for example aborted by a settle. Each
+        finish applies only while the execution is still running; otherwise
+        it is recorded as ``inline_finish_ignored`` and the ended node is left
+        as it is.
         """
         node = pending.node
+        may_start = partial(
+            self._begin_step,
+            "inline",
+            node.scope,
+            pending.execution_generation,
+            step_kind=pending.step.step_kind,
+            step_index=pending.step_index,
+        )
+        if not may_start():
+            return
         try:
             builder = pending.registration.build_step_job_wire[pending.step.step_kind]
             with self._observers.running_step():
@@ -371,9 +430,8 @@ class OrchestratorStepExecutionMixin:
         except BaseException as exc:
             self._finish_inline_step(pending, failure=exc)
             return
-        with self._condition:
-            if node.state != "running" or self._refuse_step_exit(node, StepExit.START):
-                return
+        if not may_start():
+            return
         self._observers.notify_inline_start(node, pending.step.step_kind)
         try:
             with self._observers.running_step():

@@ -11,12 +11,15 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from collections.abc import Callable
+from dataclasses import replace
+from functools import partial
 
 import pytest
 from api.analytics.fleet.fleet_table_stream_scheduler import FleetTableStreamScheduler
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
-from api.compute import ComputeOrchestrator, ComputeRequest, build_compute_registry
+from api.compute import ComputeOrchestrator, ComputeRequest, build_compute_registry, runtime
 from api.compute.errors import NestedBlockingWaitError
 from api.compute.orchestrator_background_lane import BACKGROUND_LANE_THREAD_NAME
 from api.compute.runtime import (
@@ -28,6 +31,8 @@ from api.off_lock_runner import OffLockRunnerClosedError
 from api.services.in_flight_orchestrator import in_flight_orchestrator
 
 from tests.compute_orchestrator_fixtures import (
+    BACKGROUND_LANE_WAIT_SECONDS,
+    hold_background_lane,
     inline_compute_registration,
     make_compute_scope,
     make_export_scope,
@@ -38,8 +43,9 @@ from tests.fixtures.export_framework.harness import (
     DIAMOND_FIXTURE_EXPORT_REGISTRY,
     make_fixture_query_context,
 )
+from tests.scores_exports_helpers import stream_scope_for_turn
 
-WAIT_SECONDS = 2.0
+WAIT_SECONDS = BACKGROUND_LANE_WAIT_SECONDS
 LANE_LABEL = "Background lane work"
 
 
@@ -52,19 +58,12 @@ def _raise_lane_failure() -> None:
 
 
 @pytest.fixture
-def orchestrator():
-    orchestrator = ComputeOrchestrator(
-        compute_registry=build_compute_registry((inline_compute_registration(SHARED_ID),))
+def orchestrator(close_background_lane_at_teardown):
+    return close_background_lane_at_teardown(
+        ComputeOrchestrator(
+            compute_registry=build_compute_registry((inline_compute_registration(SHARED_ID),))
+        )
     )
-    yield orchestrator
-    orchestrator.close_background_lane(timeout=WAIT_SECONDS)
-
-
-def _held_lane(orchestrator: ComputeOrchestrator) -> threading.Event:
-    """Occupy the lane until the returned event is set (or the wait times out)."""
-    release = threading.Event()
-    orchestrator.run_in_background_lane(lambda: release.wait(WAIT_SECONDS))
-    return release
 
 
 def _release_after(release: threading.Event, seconds: float) -> threading.Timer:
@@ -113,7 +112,7 @@ def test_inside_a_drain_the_post_waits_for_callbacks_queued_before_it(orchestrat
 
 
 def test_posting_never_waits_on_a_busy_lane(orchestrator):
-    release = _held_lane(orchestrator)
+    release = hold_background_lane(orchestrator)
     ran: list[str] = []
 
     orchestrator.run_in_background_lane(lambda: ran.append("queued"))
@@ -193,7 +192,7 @@ def test_a_post_after_close_is_refused_under_the_lane_label(orchestrator, caplog
 
 def test_test_reset_closes_the_lane_before_it_drops_the_singleton():
     installed = get_compute_orchestrator()
-    release = _held_lane(installed)
+    release = hold_background_lane(installed)
     seen_by_lane: list[tuple[bool, bool]] = []
     installed.run_in_background_lane(
         lambda: seen_by_lane.append(
@@ -210,9 +209,10 @@ def test_test_reset_closes_the_lane_before_it_drops_the_singleton():
 
 
 def _drains_lane_before_unregistering(scheduler: InferenceRowScheduler | FleetTableStreamScheduler):
+    """Lane work already posted at shutdown runs while the scheduler's callbacks are registered."""
     attachment = scheduler._orchestrator_attachment
     bound = attachment.ensure_registered()
-    release = _held_lane(bound)
+    release = hold_background_lane(bound)
     still_registered: list[bool] = []
     bound.run_in_background_lane(
         lambda: still_registered.append(attachment.registered_orchestrator() is bound)
@@ -234,6 +234,44 @@ def test_fleet_scheduler_shutdown_drains_the_lane_before_unregistering(
     make_fleet_table_stream_scheduler,
 ):
     _drains_lane_before_unregistering(make_fleet_table_stream_scheduler())
+
+
+def test_a_stream_end_pending_at_scores_shutdown_runs_its_released_inline_step_while_registered(
+    make_inference_scheduler, sample_turn, monkeypatch
+):
+    """The runner closes first, so the end's pause release reaches the lane before the drain."""
+    registered_when_run: list[bool] = []
+    scheduler = make_inference_scheduler()
+    attachment = scheduler._orchestrator_attachment
+
+    def run_step(job: dict[str, str]) -> dict[str, str]:
+        # Long enough that a teardown which unregisters before draining the lane
+        # gets there first.
+        time.sleep(0.1)
+        registered_when_run.append(attachment.registered_orchestrator() is not None)
+        return {"result": job["scope"]}
+
+    registration = replace(
+        inline_compute_registration(SHARED_ID), run_steps=(("materialize", run_step),)
+    )
+    monkeypatch.setattr(runtime, "COMPUTE_REGISTRY", build_compute_registry((registration,)))
+    stream_scope = stream_scope_for_turn(sample_turn)
+    stream_token = scheduler.begin_scope(stream_scope)
+    scheduler.pause_globally(stream_scope)
+    bound = attachment.registered_orchestrator()
+    assert bound is not None
+    ctx = make_fixture_query_context(sample_turn, registry=DIAMOND_FIXTURE_EXPORT_REGISTRY)
+    scope = make_compute_scope(SHARED_ID, make_export_scope(sample_turn))
+    hold = bound.observers.register_dispatch_gate(lambda _node: False)
+    bound.submit(ComputeRequest(ctx=ctx, scope=scope))
+    hold()
+    # Posted, not run: the runner thread starts only when shutdown closes it.
+    scheduler.off_lock_runner.post(partial(scheduler.end_table_stream, stream_scope, stream_token))
+
+    scheduler.shutdown()
+
+    assert registered_when_run == [True]
+    assert bound.nodes[scope].state == "complete"
 
 
 @pytest.mark.allows_contained_callback_errors

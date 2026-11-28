@@ -328,17 +328,17 @@ class FleetTableStreamScheduler:
     def shutdown(self) -> None:
         """Drop all stream state and unregister the orchestrator and ledger listeners.
 
-        Drains the bound orchestrator's background lane first, so lane work
-        already posted runs against the live callbacks. Then closes the
-        off-lock runner: the queued stream ends, and any work they post, run,
-        and every later post is refused. A runner that outlives its close wait
-        is logged, and its remaining ends run after the stream state is
-        dropped. Safe to call more than once, and for test teardown after
-        dropping a service stack; streams cannot end on the scheduler
-        afterwards.
+        Closes the off-lock runner first: the queued stream ends, and any work
+        they post, run, and every later post is refused. Then drains the bound
+        orchestrator's background lane, so lane work posted until then runs
+        against the live callbacks. Only then is the stream state dropped and
+        the listeners unregistered. A runner or lane that outlives its wait is
+        logged, and its remaining work runs after the stream state is dropped.
+        Safe to call more than once, and for test teardown after dropping a
+        service stack; streams cannot end on the scheduler afterwards.
         """
-        self._orchestrator_attachment.drain_background_lane()
         self.off_lock_runner.close()
+        self._orchestrator_attachment.drain_background_lane()
         with self._lock:
             self._drop_active_stream_state_locked()
         self._orchestrator_attachment.shutdown()

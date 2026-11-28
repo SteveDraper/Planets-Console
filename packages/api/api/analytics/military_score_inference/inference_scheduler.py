@@ -407,17 +407,19 @@ class InferenceRowScheduler(
         return True
 
     def _dispatch_after_pause_cleared(self) -> None:
-        """Run one dispatch pass so the nodes the pause gate held dispatch.
+        """Release the nodes the pause gate held, in one dispatch pass.
 
         The single release path for every caller that cleared pause. It
-        dispatches on the orchestrator the gate is registered on and never
-        registers anything, so it does nothing once the attachment is shut down.
-        Caller must not hold ``self._lock``: the pass takes the orchestrator
-        condition.
+        releases on the orchestrator the gate is registered on and never
+        registers anything, so it does nothing once the attachment is shut
+        down. The pass commits, and submits pool steps, on this thread; any
+        inline step it releases runs on the orchestrator's background lane
+        (``release_ready_work``). Caller must not hold ``self._lock``: the pass
+        takes the orchestrator condition.
         """
         orchestrator = self._orchestrator_attachment.registered_orchestrator()
         if orchestrator is not None:
-            orchestrator.dispatch_ready_work()
+            orchestrator.release_ready_work()
 
     def unregister_session(self, run_id: str) -> None:
         with self._lock:
@@ -575,17 +577,18 @@ class InferenceRowScheduler(
     def shutdown(self) -> None:
         """Reset adapter state; safe for test teardown after dropping a service stack.
 
-        Drains the bound orchestrator's background lane first, so lane work
-        already posted runs against the live callbacks. Then closes the
-        off-lock runner before unregistering the orchestrator callbacks: the
-        queued stream ends, and any work they post, run against the
-        callbacks, and every later post is refused. A runner that outlives
-        its close wait is logged, and its remaining ends run after the
-        callbacks are gone. Safe to call more than once; streams cannot end on
-        the scheduler afterwards.
+        Closes the off-lock runner first: the queued stream ends, and any work
+        they post, run, and every later post is refused. Then drains the bound
+        orchestrator's background lane, so lane work posted until then,
+        including the inline steps a stream end's pause release handed there,
+        runs against the live callbacks. Only then are the orchestrator
+        callbacks unregistered. A runner or lane that outlives its wait is
+        logged, and its remaining work runs after the callbacks are gone.
+        Safe to call more than once; streams cannot end on the scheduler
+        afterwards.
         """
-        self._orchestrator_attachment.drain_background_lane()
         self.off_lock_runner.close()
+        self._orchestrator_attachment.drain_background_lane()
         self._orchestrator_attachment.shutdown()
         with self._lock:
             self._invalidate_retained_state_locked()

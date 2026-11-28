@@ -117,10 +117,11 @@ class InferenceStreamTeardownMixin:
         """End one table stream: detach its rows, then release any work pause held.
 
         A table stream's connect posts this to the scheduler's off-lock runner,
-        whose thread holds no lock, so the release pass runs inline. That pass
-        may run inline steps (including turn fetches) and delay later stream
-        ends on this scheduler; every end is token-guarded, so a late one is
-        safe.
+        whose thread holds no lock, so the release pass runs there. The pass
+        commits and submits pool steps on the runner thread; any inline step
+        it releases (which may fetch turns) runs on the orchestrator's
+        background lane, so it does not delay later stream ends on this
+        scheduler. Every end is token-guarded, so a late one is safe.
         """
         if self.detach_inference_stream(scope, stream_token=stream_token):
             self._dispatch_after_pause_cleared()
