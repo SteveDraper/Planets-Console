@@ -19,8 +19,7 @@ Extract a **thin shared framework** under `packages/api/api/streaming/table_stre
 | `controller_base.py` | Shared controller state (`pending_wire_events`, `wake_multiplex`, scheduled-row map); safe reschedule lock choreography (`reschedule_one` / `reschedule_all` / `install_admission_dispatch` -- never hold `stream_lock` across cancel, schedule, or orchestrator submit) |
 | `connect.py` | `TableStreamConnectPolicy` and `AdmissionDispatch` |
 | `scoped_connect.py` | `iter_table_stream_connect_with_scope`: catalogs the registries (`registry_bootstrap`) before attach, outside every lock, starts the scheduler's off-lock runner, claims the scope, runs admission and multiplex, and in its `finally` detaches the controller and posts the scheduler's `end_table_stream` to its off-lock runner |
-| `stream_scheduler.py` | `TableStreamScheduler`: `begin_scope`, `end_table_stream(scope, token, /)`, `off_lock_runner` |
-| `off_lock_runner.py` | `OffLockRunner`: one thread per scheduler that runs posted stream ends in post order |
+| `stream_scheduler.py` | `TableStreamScheduler`: `begin_scope`, `end_table_stream(scope, token, /)`, `off_lock_runner` (an `OffLockRunner` from `api/off_lock_runner.py`: one thread per scheduler that runs posted stream ends in post order, closed for good by the scheduler's shutdown) |
 | `row_stream_resolution.py` | Analytic-independent row terminal FSM (`OPEN` / `SOFT_PROVISIONAL` / `HARD_TERMINAL` / `CANCELED`) plus `multiplex_closed` drain bit |
 | `row_stream_resolution_registry.py` | Process-wide FIFO-bounded resolution table; stores delivery state + `multiplex_closed` (not a public drain write API) |
 | `row_run_admission.py` | Generic stream-row vocabulary: retained-shell phase (`RowRunPhase`), registry-internal persist admission (`PersistAdmission`), lifecycle ops (`RowLifecycleOp`); detach≠cancel for any table-stream analytic -- not scores-private; multi-step tier DAG stays in `compute/` |

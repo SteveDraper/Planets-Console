@@ -8,8 +8,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 
 import pytest
+from api.off_lock_runner import OffLockRunner
 from api.streaming.table_stream.connect import AdmissionDispatch
-from api.streaming.table_stream.off_lock_runner import OffLockRunner
 from api.streaming.table_stream.scoped_connect import iter_table_stream_connect_with_scope
 from api.streaming.table_stream.stream_scheduler import TableStreamScheduler
 
@@ -55,11 +55,13 @@ class RecordingTableStreamScheduler:
     """A ``TableStreamScheduler`` that hands out tokens and records each end.
 
     Ends run on its real off-lock runner, so a test drains the runner before it
-    reads ``ended``. Shut it down when the test ends.
+    reads ``ended``. Shut it down when the test ends; that closes its runner for good.
     """
 
     def __init__(self, token: str = "token") -> None:
-        self.off_lock_runner = OffLockRunner(thread_name="test-table-stream-off-lock")
+        self.off_lock_runner = OffLockRunner(
+            thread_name="test-table-stream-off-lock", label="Table stream end"
+        )
         self._token = token
         self.begun: list[object] = []
         self.ended: list[tuple[object, str]] = []
@@ -72,7 +74,7 @@ class RecordingTableStreamScheduler:
         self.ended.append((scope, stream_token))
 
     def shutdown(self) -> None:
-        self.off_lock_runner.shutdown()
+        self.off_lock_runner.close()
 
 
 @dataclass(frozen=True)

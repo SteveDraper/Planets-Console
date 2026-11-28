@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Protocol, TypeVar, runtime_checkable
 
-from api.streaming.table_stream.off_lock_runner import OffLockRunner
+from api.off_lock_runner import OffLockRunner
 
 ScopeT = TypeVar("ScopeT", contravariant=True)
 
