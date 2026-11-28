@@ -13,8 +13,8 @@ from api.compute.errors import ComputeScopeAbortedError
 from api.compute.in_flight_settle import InFlightWork, PlayerWork
 from api.compute.orchestration_bundle import OrchestrationBundle
 from api.compute.orchestrator_background_lane import (
-    BACKGROUND_LANE_THREAD_NAME,
     OrchestratorBackgroundLaneMixin,
+    new_background_lane,
 )
 from api.compute.orchestrator_ensure import OrchestratorEnsureMixin
 from api.compute.orchestrator_lifecycle import OrchestratorLifecycleMixin
@@ -44,7 +44,6 @@ from api.compute.scope import ComputeScope
 from api.compute.submission_open import SubmissionOpen
 from api.compute.turn_cache import TurnInfoCache, get_process_turn_info_cache
 from api.models.game import TurnInfo
-from api.off_lock_runner import OffLockRunner
 
 # Re-exports for external callers; in-package compute code imports state types
 # from ``orchestrator_state`` (the owning module).
@@ -188,10 +187,7 @@ class ComputeOrchestrator(
         self._lock = threading.Lock()
         self._condition = threading.Condition(self._lock)
         self._observers = OrchestratorObservers(self._condition)
-        # Its thread starts with the first post (``run_in_background_lane``).
-        self._background_lane = OffLockRunner(
-            thread_name=BACKGROUND_LANE_THREAD_NAME, label="Background lane work"
-        )
+        self._background_lane = new_background_lane()
 
     def dispatch_ready_work(self) -> None:
         """Dispatch every ready node the current gates allow, in one pass.

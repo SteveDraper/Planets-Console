@@ -16,14 +16,13 @@ import threading
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from api.compute.orchestrator_background_lane import BACKGROUND_LANE_TEARDOWN_WAIT_SECONDS
 from api.compute.orchestrator_observers import NodeDispatchGate, ScopeOutcomeListener
 
 if TYPE_CHECKING:
     from api.compute.orchestrator import ComputeOrchestrator
 
 logger = logging.getLogger(__name__)
-
-_BACKGROUND_LANE_DRAIN_SECONDS = 5.0
 
 
 class SchedulerOrchestratorAttachment:
@@ -110,11 +109,11 @@ class SchedulerOrchestratorAttachment:
         orchestrator = self.registered_orchestrator()
         if orchestrator is None:
             return
-        if not orchestrator.drain_background_lane(timeout=_BACKGROUND_LANE_DRAIN_SECONDS):
+        if not orchestrator.drain_background_lane(timeout=BACKGROUND_LANE_TEARDOWN_WAIT_SECONDS):
             logger.warning(
                 "compute background lane still busy %.1fs into a table-stream scheduler "
                 "teardown; teardown goes on",
-                _BACKGROUND_LANE_DRAIN_SECONDS,
+                BACKGROUND_LANE_TEARDOWN_WAIT_SECONDS,
             )
 
     def shutdown(self) -> None:

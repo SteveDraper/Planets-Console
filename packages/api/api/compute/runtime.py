@@ -6,13 +6,13 @@ import threading
 
 from api.compute.diagnostics import compute_diagnostics_enabled, get_compute_diagnostics_controller
 from api.compute.orchestrator import ComputeOrchestrator
+from api.compute.orchestrator_background_lane import BACKGROUND_LANE_TEARDOWN_WAIT_SECONDS
 from api.compute.pools import ComputeWorkerPool, get_compute_worker_pool
 from api.compute.registry import COMPUTE_REGISTRY
 from api.compute.turn_cache import clear_process_turn_info_cache
 
 _orchestrator_lock = threading.Lock()
 _process_orchestrator: ComputeOrchestrator | None = None
-_BACKGROUND_LANE_CLOSE_SECONDS = 5.0
 
 
 def peek_compute_orchestrator() -> ComputeOrchestrator | None:
@@ -58,7 +58,7 @@ def shutdown_compute_orchestrator_for_tests() -> None:
     with _orchestrator_lock:
         orchestrator = _process_orchestrator
     if orchestrator is not None:
-        orchestrator.close_background_lane(timeout=_BACKGROUND_LANE_CLOSE_SECONDS)
+        orchestrator.close_background_lane(timeout=BACKGROUND_LANE_TEARDOWN_WAIT_SECONDS)
     with _orchestrator_lock:
         if _process_orchestrator is orchestrator:
             _process_orchestrator = None

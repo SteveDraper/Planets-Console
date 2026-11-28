@@ -11,12 +11,21 @@ from collections.abc import Callable
 from functools import partial
 from typing import TYPE_CHECKING
 
-from api.callback_containment import run_contained
+from api.callback_containment import ContainmentLabel, run_contained
+from api.off_lock_runner import OffLockRunner
 
 if TYPE_CHECKING:
     from api.compute.orchestrator import ComputeOrchestrator
 
 BACKGROUND_LANE_THREAD_NAME = "compute-background-lane"
+BACKGROUND_LANE_LABEL: ContainmentLabel = "Background lane work"
+# How long a teardown waits for the lane's backlog before going on.
+BACKGROUND_LANE_TEARDOWN_WAIT_SECONDS = 5.0
+
+
+def new_background_lane() -> OffLockRunner:
+    """Build an orchestrator's lane runner; its thread starts with the first post."""
+    return OffLockRunner(thread_name=BACKGROUND_LANE_THREAD_NAME, label=BACKGROUND_LANE_LABEL)
 
 
 class OrchestratorBackgroundLaneMixin:
@@ -34,7 +43,7 @@ class OrchestratorBackgroundLaneMixin:
         leaves it to the drain already active on this thread. So ``work`` is
         posted only once every callback queued before it has run. The lane
         is serial: items run one at a time in post order, each through
-        ``run_contained`` under "Background lane work", so a failure is
+        ``run_contained`` under ``BACKGROUND_LANE_LABEL``, so a failure is
         logged and the next item runs. This never waits on the lane; outside
         a drain it may run the shared post-lock queue on the caller, as
         ``drain_post_lock_callbacks`` does.
@@ -73,4 +82,4 @@ class OrchestratorBackgroundLaneMixin:
 
     def _run_background_lane_item(self: ComputeOrchestrator, work: Callable[[], None]) -> None:
         with self._observers.running_background_lane_item():
-            run_contained(work, "Background lane work")
+            run_contained(work, BACKGROUND_LANE_LABEL)

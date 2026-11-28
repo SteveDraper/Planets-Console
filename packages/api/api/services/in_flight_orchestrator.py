@@ -18,6 +18,7 @@ from typing import Protocol, TypeAlias
 from api.callback_containment import run_contained
 from api.compute.in_flight_settle import InFlightSettlePolicy, InFlightWork
 from api.compute.orchestrator import ComputeOrchestrator, OpenTurnRoot
+from api.compute.orchestrator_background_lane import BACKGROUND_LANE_LABEL
 from api.compute.runtime import peek_compute_orchestrator
 from api.compute.scope import ComputeScope
 
@@ -95,7 +96,7 @@ class _AbsentProcessOrchestrator(InFlightOrchestrator):
         run_contained(callback, "After-root-plans callback")
 
     def run_in_background_lane(self, work: Callable[[], None]) -> None:
-        run_contained(work, "Background lane work")
+        run_contained(work, BACKGROUND_LANE_LABEL)
 
 
 _ABSENT_PROCESS_ORCHESTRATOR = _AbsentProcessOrchestrator()

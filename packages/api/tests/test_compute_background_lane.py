@@ -21,7 +21,10 @@ from api.analytics.fleet.fleet_table_stream_scheduler import FleetTableStreamSch
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 from api.compute import ComputeOrchestrator, ComputeRequest, build_compute_registry, runtime
 from api.compute.errors import NestedBlockingWaitError
-from api.compute.orchestrator_background_lane import BACKGROUND_LANE_THREAD_NAME
+from api.compute.orchestrator_background_lane import (
+    BACKGROUND_LANE_LABEL,
+    BACKGROUND_LANE_THREAD_NAME,
+)
 from api.compute.runtime import (
     get_compute_orchestrator,
     peek_compute_orchestrator,
@@ -46,7 +49,7 @@ from tests.fixtures.export_framework.harness import (
 from tests.scores_exports_helpers import stream_scope_for_turn
 
 WAIT_SECONDS = BACKGROUND_LANE_WAIT_SECONDS
-LANE_LABEL = "Background lane work"
+LANE_LABEL = BACKGROUND_LANE_LABEL
 
 
 class _LaneWorkFailed(RuntimeError):

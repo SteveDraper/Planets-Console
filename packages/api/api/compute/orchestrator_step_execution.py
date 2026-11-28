@@ -145,18 +145,24 @@ class OrchestratorStepExecutionMixin:
                     continue
                 node.state = "running"
                 node.generation_at_submit = generation_at_submit
-                record_fields = (
-                    node,
-                    registration,
-                    step,
-                    job_wire_kwargs,
-                    node.execution_generation,
-                    node.step_index,
-                )
                 if is_pool_step:
-                    work.pool.append(PendingPoolSubmission(*record_fields))
+                    work.pool.append(
+                        PendingPoolSubmission.committed_for(
+                            node,
+                            registration=registration,
+                            step=step,
+                            job_wire_kwargs=job_wire_kwargs,
+                        )
+                    )
                 else:
-                    work.inline.append(PendingInlineExecution(*record_fields))
+                    work.inline.append(
+                        PendingInlineExecution.committed_for(
+                            node,
+                            registration=registration,
+                            step=step,
+                            job_wire_kwargs=job_wire_kwargs,
+                        )
+                    )
         finally:
             # One rebuild instead of a removal per commit: every node the pass
             # committed, settled or refused is no longer ``ready``.
