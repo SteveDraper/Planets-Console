@@ -230,6 +230,7 @@ def test_a_fleet_prior_turn_bump_during_the_scores_write_waits_for_it(ladder):
         ladder.complete_tier(result_wire)
 
     node = ladder.orchestrator.nodes[ladder.scope]
+    assert len(seen_inside) == 1, "the scores row put was not reached exactly once"
     assert seen_inside == [(False, term_before)], "the fleet bump was not blocked by the write"
     assert ladder.persisted_summary() == "written while fleet bumps"
     assert [bumped.is_set() for _worker, bumped in bumps] == [True]
