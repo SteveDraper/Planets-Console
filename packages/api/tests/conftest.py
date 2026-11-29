@@ -1,23 +1,5 @@
 """Shared pytest fixtures for API package tests."""
 
-import os
-import sys
-from pathlib import Path
-
-# ``uv run pytest`` uses the console-script entry point, which breaks
-# InterpreterPoolExecutor shareability for module-level test helpers unless
-# PYTHONPATH is set before interpreter startup. Re-exec via ``python -m pytest``.
-if os.environ.get("_API_PYTEST_REEXEC") != "1":
-    argv0 = Path(sys.argv[0]).name
-    running_compute_pool_tests = any("test_compute_pools" in arg for arg in sys.argv[1:])
-    if argv0 in {"pytest", "py.test"} and running_compute_pool_tests:
-        api_root = str(Path(__file__).resolve().parent.parent)
-        pythonpath = os.environ.get("PYTHONPATH", "")
-        if api_root not in pythonpath.split(os.pathsep):
-            pythonpath = f"{api_root}{os.pathsep}{pythonpath}" if pythonpath else api_root
-        env = {**os.environ, "_API_PYTEST_REEXEC": "1", "PYTHONPATH": pythonpath}
-        os.execve(sys.executable, [sys.executable, "-m", "pytest", *sys.argv[1:]], env)
-
 import pytest
 
 from tests.contained_callback_guard import failing_on_contained_callback_errors
