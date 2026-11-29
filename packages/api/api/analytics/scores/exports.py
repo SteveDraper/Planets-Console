@@ -45,9 +45,7 @@ from api.analytics.scores.export_precedence import (
 from api.analytics.scores.export_schema import EXPORT_VALUE_SCHEMA
 from api.analytics.scores.export_services import ScoresExportContext, resolve_scores_services
 from api.analytics.scores.export_snapshot import (
-    CurrentLadder,
     ScoresInferenceSnapshot,
-    StaleLadder,
     gather_scores_ensure_probe_snapshot,
     gather_scores_inference_snapshot,
     gather_scores_materialization_probe_snapshot,
@@ -55,6 +53,7 @@ from api.analytics.scores.export_snapshot import (
 )
 from api.analytics.scores.export_wire import wire_complete_event_from_terminal_admission
 from api.analytics.scores.prior_fleet_resolution import resolve_prior_fleet_for_scores
+from api.analytics.scores.scheduler_ladder_view import CurrentLadder, StaleLadder
 from api.analytics.scores_assets import ANALYTIC_ID
 from api.errors import ConflictError, ValidationError
 from api.models.game import TurnInfo
@@ -120,24 +119,23 @@ def _scores_resolution_context(
     services: ScoresExportContext,
     scope: ExportScope,
     turn: TurnInfo,
+    player_id: int,
 ) -> ScoresExportResolutionContext:
-    assert scope.player_id is not None
-
-    def get_persisted_row(scoreboard_turn: int, player_id: int) -> PersistedInferenceRow | None:
+    def get_persisted_row(scoreboard_turn: int, row_player_id: int) -> PersistedInferenceRow | None:
         if services.persistence is None:
             return None
         return services.persistence.get_row(
             scope.game_id,
             scope.perspective,
             scoreboard_turn,
-            player_id,
+            row_player_id,
         )
 
-    score = next((row for row in turn.scores if row.ownerid == scope.player_id), None)
+    score = next((row for row in turn.scores if row.ownerid == player_id), None)
     return ScoresExportResolutionContext(
         scoreboard_turn=scope.turn,
         turn=turn,
-        player_id=scope.player_id,
+        player_id=player_id,
         load_scoreboard_turn=ctx.load_turn,
         get_persisted_row=get_persisted_row,
         player_score=score,
@@ -160,13 +158,21 @@ class RevisionUnsettled(Enum):
 _REVISION_RETRIES = 3
 
 
+def _scope_player_id(scope: ExportScope) -> int:
+    """The player a scores export resolution is for; a player-less scope is refused."""
+    if scope.player_id is None:
+        raise ValidationError("scores export resolution requires a player_id")
+    return scope.player_id
+
+
 def _scores_resolved(
     ctx: AnalyticQueryContext,
     scope: ExportScope,
     *,
+    player_id: int,
     over_cap: RevisionUnsettled,
     turn: TurnInfo | None = None,
-) -> tuple[ScoresExportContext, ScoresExportResolved]:
+) -> ScoresExportResolved:
     """Resolve the scope once its content and its mask snapshot share one mask revision.
 
     A resolution, memoised or freshly gathered, whose snapshot revision is no
@@ -178,13 +184,12 @@ def _scores_resolved(
     resolved_turn = turn if turn is not None else ctx.load_turn(scope.turn)
     if resolved_turn is None:
         raise ValidationError(f"Turn {scope.turn} is not stored")
-    if scope.player_id is None:
-        raise ValidationError("scores export resolution requires a player_id")
-    player_id = scope.player_id
 
     def gather() -> ScoresExportResolved:
         snapshot = gather_scores_inference_snapshot(ctx, services, scope, resolved_turn)
-        resolution_context = _scores_resolution_context(ctx, services, scope, resolved_turn)
+        resolution_context = _scores_resolution_context(
+            ctx, services, scope, resolved_turn, player_id
+        )
         return resolve_scores_export(
             snapshot,
             resolution_context=resolution_context,
@@ -194,14 +199,14 @@ def _scores_resolved(
         resolved = ctx.export_snapshot_for(ANALYTIC_ID, scope, gather)
         published = services.mask_overrides.revision(scope.game_id, player_id)
         if resolved.snapshot.mask_snapshot.revision == published:
-            return services, resolved
+            return resolved
         ctx.invalidate_export_scope_cache(ANALYTIC_ID, scope)
     if over_cap is RevisionUnsettled.RAISE:
         raise ConflictError(
             f"scores export for player {player_id} at turn {scope.turn}: the hull mask "
             "revision kept moving while the export was resolved; retry"
         )
-    return services, resolved
+    return resolved
 
 
 def held_scores_for_scope(
@@ -216,15 +221,21 @@ def held_scores_for_scope(
     every caller: fleet output carries no ``hullCatalogMask`` to mismatch, and
     the fleet worker callers rely on the epoch discard.
     """
-    _, resolved = _scores_resolved(ctx, scope, over_cap=RevisionUnsettled.RETURN_LAST, turn=turn)
-    return resolved
+    return _scores_resolved(
+        ctx,
+        scope,
+        player_id=_scope_player_id(scope),
+        over_cap=RevisionUnsettled.RETURN_LAST,
+        turn=turn,
+    )
 
 
 def _scores_ensure_probe_snapshot_for_scope(
     ctx: AnalyticQueryContext,
     scope: ExportScope,
 ) -> tuple[ScoresInferenceSnapshot, ScoresExportResolutionContext] | None:
-    if scope.player_id is None:
+    player_id = scope.player_id
+    if player_id is None:
         return None
     if scope.turn <= 1:
         # Game-start neutral priors; fleet@0 is not a valid ensure target.
@@ -236,7 +247,7 @@ def _scores_ensure_probe_snapshot_for_scope(
         return None
 
     snapshot = gather_scores_ensure_probe_snapshot(ctx, services, scope)
-    return snapshot, _scores_resolution_context(ctx, services, scope, turn)
+    return snapshot, _scores_resolution_context(ctx, services, scope, turn, player_id)
 
 
 def is_scores_export_ensure_satisfied(ctx: AnalyticQueryContext, scope: ExportScope) -> bool:
@@ -270,7 +281,8 @@ def is_scores_export_turn_evidence_closed(ctx: AnalyticQueryContext, scope: Expo
     cheap terminals must not mark scores ``is_satisfied`` / skip-complete -- that
     unlocked same-turn fleet while fleet still saw open evidence and no disk row.
     """
-    if scope.player_id is None:
+    player_id = scope.player_id
+    if player_id is None:
         return True
     if scope.turn <= 1:
         return True
@@ -283,7 +295,7 @@ def is_scores_export_turn_evidence_closed(ctx: AnalyticQueryContext, scope: Expo
         return True
 
     snapshot = gather_scores_materialization_probe_snapshot(services, scope)
-    resolution_context = _scores_resolution_context(ctx, services, scope, turn)
+    resolution_context = _scores_resolution_context(ctx, services, scope, turn, player_id)
     return is_scores_export_turn_evidence_closed_from_snapshot(
         snapshot,
         resolution_context=resolution_context,
@@ -308,7 +320,8 @@ def admit_scores_export_work(
     ``overlay_ensure`` may sync-ensure prior fleet only for non-DAG callers; DAG
     materialize/tier wires must pass ``False`` (fleet already on DependencyOutputs).
     """
-    if scope.player_id is None:
+    player_id = scope.player_id
+    if player_id is None:
         return True
     if scope.turn <= 1:
         # Game-start neutral priors; fleet@0 is not a valid ensure target.
@@ -324,7 +337,7 @@ def admit_scores_export_work(
         return True
 
     snapshot = gather_scores_ensure_probe_snapshot(ctx, services, scope)
-    resolution_context = _scores_resolution_context(ctx, services, scope, turn)
+    resolution_context = _scores_resolution_context(ctx, services, scope, turn, player_id)
     if is_scores_export_ensure_satisfied_from_snapshot(
         snapshot,
         resolution_context=resolution_context,
@@ -346,7 +359,13 @@ def admit_scores_export_work(
         )
 
     ctx.invalidate_export_scope_cache(ANALYTIC_ID, scope)
-    _, resolved = _scores_resolved(ctx, scope, over_cap=RevisionUnsettled.RETURN_LAST, turn=turn)
+    resolved = _scores_resolved(
+        ctx,
+        scope,
+        player_id=player_id,
+        over_cap=RevisionUnsettled.RETURN_LAST,
+        turn=turn,
+    )
     return resolved.decision.is_ensure_satisfied
 
 
@@ -657,14 +676,12 @@ def _materialize_scores_export_tree(
     *,
     over_cap: RevisionUnsettled,
 ) -> dict[str, Any]:
-    player_id = scope.player_id
-    if player_id is None:
-        raise ValidationError("scores export materialization requires a player_id")
+    player_id = _scope_player_id(scope)
     turn = ctx.load_turn(scope.turn)
     if turn is None:
         raise ValidationError(f"Turn {scope.turn} is not stored")
 
-    _, resolved = _scores_resolved(ctx, scope, over_cap=over_cap, turn=turn)
+    resolved = _scores_resolved(ctx, scope, player_id=player_id, over_cap=over_cap, turn=turn)
     return build_scores_export_materialized_tree(
         resolved,
         scope,

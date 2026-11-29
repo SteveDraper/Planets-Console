@@ -13,8 +13,6 @@ from api.analytics.military_score_inference.inference_stream_rows import (
     resolve_row_stream_admission,
 )
 from api.analytics.military_score_inference.inference_stream_scope import InferenceStreamScope
-from api.analytics.military_score_inference.row_run import RowRun
-from api.analytics.military_score_inference.tier_ladder import TierLadder
 from api.analytics.scores.epoch import (
     SCORES_SCOPE_KEY_SPEC,
     scores_epoch_from,
@@ -23,40 +21,11 @@ from api.analytics.scores.epoch import (
 from api.analytics.scores.export_services import ScoresExportContext
 from api.analytics.scores.export_wire import terminal_row_admission
 from api.analytics.scores.hull_mask_overrides import HullMaskSnapshot
+from api.analytics.scores.scheduler_ladder_view import SchedulerLadderView, scheduler_ladder_view
 from api.analytics.scores_assets import ANALYTIC_ID
 from api.compute.scope import normalize_export_scope_to_compute_scope
 from api.models.game import TurnInfo
 from api.serialization.inference_row_persistence import PersistedInferenceRow
-
-
-@dataclass(frozen=True, slots=True)
-class CurrentLadder:
-    """A scheduler run whose ladder, read once, was computed for the export's scores epoch."""
-
-    run: RowRun
-    ladder: TierLadder
-
-
-@dataclass(frozen=True, slots=True)
-class StaleLadder:
-    """A scheduler run whose ladder is from another scores epoch, or no claim rebuilt it.
-
-    Its content was computed under inputs the export no longer has (an older
-    hull mask or ``fleet@(N-1)``), so the export holds nothing from it.
-    """
-
-    run: RowRun
-
-
-type SchedulerLadderView = CurrentLadder | StaleLadder
-
-
-def scheduler_ladder_view(run: RowRun, export_epoch: int) -> SchedulerLadderView:
-    """How an export formed at ``export_epoch`` sees ``run``'s ladder (read once)."""
-    ladder = run.ladder
-    if ladder.serves_scores_epoch(export_epoch):
-        return CurrentLadder(run, ladder)
-    return StaleLadder(run)
 
 
 @dataclass(frozen=True)
@@ -133,32 +102,32 @@ def scores_inference_stream_scope(scope: ExportScope) -> InferenceStreamScope:
 
 def _load_persisted_row(
     services: ScoresExportContext,
-    scope: ExportScope,
-    player_id: int,
+    start: _GatherStart,
 ) -> PersistedInferenceRow | None:
     if services.persistence is None:
         return None
+    stream_scope = start.stream_scope
     return services.persistence.get_row(
-        scope.game_id,
-        scope.perspective,
-        scope.turn,
-        player_id,
+        stream_scope.game_id,
+        stream_scope.perspective,
+        stream_scope.turn_number,
+        start.player_id,
     )
 
 
 def _row_admission(
     ctx: AnalyticQueryContext,
     services: ScoresExportContext,
-    scope: ExportScope,
     turn: TurnInfo,
-    player_id: int,
+    start: _GatherStart,
 ) -> RowStreamAdmission | None:
+    stream_scope = start.stream_scope
     return resolve_row_stream_admission(
         turn,
-        player_id,
-        game_id=scope.game_id,
-        perspective=scope.perspective,
-        turn_number=scope.turn,
+        start.player_id,
+        game_id=stream_scope.game_id,
+        perspective=stream_scope.perspective,
+        turn_number=stream_scope.turn_number,
         load_scoreboard_turn=ctx.load_turn,
         persistence=services.persistence,
     )
@@ -176,17 +145,17 @@ def _scheduler_view(
 
 def _cached_stream_admission(
     services: ScoresExportContext,
-    scope: ExportScope,
-    player_id: int,
+    start: _GatherStart,
 ) -> CachedCompleteRowAdmission | None:
     """Return persisted wire-complete admission only; never run row inference."""
     if services.persistence is None:
         return None
+    stream_scope = start.stream_scope
     cached = services.persistence.wire_complete_for_row(
-        scope.game_id,
-        scope.perspective,
-        scope.turn,
-        player_id,
+        stream_scope.game_id,
+        stream_scope.perspective,
+        stream_scope.turn_number,
+        start.player_id,
     )
     if cached is None:
         return None
@@ -201,11 +170,11 @@ def _gather_scores_probe_snapshot(
 ) -> ScoresInferenceSnapshot:
     """Shared probe gather: cached stream admission only, no live inference."""
     start = _start_gather(services, scope)
-    persisted_row = _load_persisted_row(services, scope, start.player_id)
+    persisted_row = _load_persisted_row(services, start)
     pause_status = services.scheduler.global_pause_status(start.stream_scope)
     return ScoresInferenceSnapshot(
         persisted_row=persisted_row,
-        stream_admission=_cached_stream_admission(services, scope, start.player_id),
+        stream_admission=_cached_stream_admission(services, start),
         ensure_sync_admission=ensure_sync_admission,
         scheduler=_scheduler_view(services, start),
         globally_paused=bool(pause_status.get("paused")),
@@ -242,15 +211,13 @@ def gather_scores_inference_snapshot(
     turn: TurnInfo,
 ) -> ScoresInferenceSnapshot:
     start = _start_gather(services, scope)
-    persisted_row = _load_persisted_row(services, scope, start.player_id)
+    persisted_row = _load_persisted_row(services, start)
     pause_status = services.scheduler.global_pause_status(start.stream_scope)
     ensure_sync_admission = _ensure_sync_admission_from_context(ctx, scope)
     # Ensure-ephemeral terminals already own precedence; skip live stream admission
     # so cheap-path helpers (immediate_row_inference_events) are not re-run.
     stream_admission = (
-        None
-        if ensure_sync_admission is not None
-        else _row_admission(ctx, services, scope, turn, start.player_id)
+        None if ensure_sync_admission is not None else _row_admission(ctx, services, turn, start)
     )
     return ScoresInferenceSnapshot(
         persisted_row=persisted_row,

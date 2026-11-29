@@ -11,7 +11,7 @@ from api.analytics.military_score_inference.hull_catalog_mask import (
 )
 from api.analytics.scores.hull_mask_overrides import HullMaskOverrides
 from api.errors import ValidationError
-from api.services.inference_row_persistence_service import PlayerRowsDeleted
+from api.services.player_scores_row_sweep import PlayerRowsDeleted
 from api.services.turn_load_service import TurnLoadService
 
 

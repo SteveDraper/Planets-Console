@@ -29,10 +29,8 @@ from api.serialization.inference_row_persistence import (
     upgrade_persisted_inference_row,
 )
 from api.services.inference_invalidation_service import InferenceInvalidationService
-from api.services.inference_row_persistence_service import (
-    InferenceRowPersistenceService,
-    PlayerRowsDeleted,
-)
+from api.services.inference_row_persistence_service import InferenceRowPersistenceService
+from api.services.player_scores_row_sweep import PlayerRowsDeleted
 from api.services.stack import build_service_stack
 from api.storage.memory_asset import MemoryAssetBackend
 

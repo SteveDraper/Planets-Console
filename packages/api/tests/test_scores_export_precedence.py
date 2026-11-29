@@ -39,10 +39,8 @@ from api.analytics.military_score_inference.uncharacterized_roster import (
     STATUS_UNCHARACTERIZED_ROSTER,
 )
 from api.analytics.scores.export_precedence import resolve_scores_export
-from api.analytics.scores.export_snapshot import (
-    CurrentLadder,
-    ScoresInferenceSnapshot,
-)
+from api.analytics.scores.export_snapshot import ScoresInferenceSnapshot
+from api.analytics.scores.scheduler_ladder_view import CurrentLadder
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 
 from tests.scores_exports_helpers import (

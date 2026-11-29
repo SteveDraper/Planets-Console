@@ -46,10 +46,8 @@ from api.services.in_flight_orchestrator import (
     OrchestratorResolver,
     in_flight_orchestrator,
 )
-from api.services.inference_row_persistence_service import (
-    InferenceRowPersistenceService,
-    PlayerRowsDeleted,
-)
+from api.services.inference_row_persistence_service import InferenceRowPersistenceService
+from api.services.player_scores_row_sweep import PlayerRowsDeleted
 
 
 def mask_change_bumps(

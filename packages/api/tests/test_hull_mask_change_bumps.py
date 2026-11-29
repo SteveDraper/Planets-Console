@@ -16,10 +16,8 @@ from api.services.inference_invalidation_service import (
     InferenceInvalidationService,
     mask_change_bumps,
 )
-from api.services.inference_row_persistence_service import (
-    InferenceRowPersistenceService,
-    PlayerRowsDeleted,
-)
+from api.services.inference_row_persistence_service import InferenceRowPersistenceService
+from api.services.player_scores_row_sweep import PlayerRowsDeleted
 from api.storage.memory_asset import MemoryAssetBackend
 
 from tests.on_walk_live_helpers import attach_stream

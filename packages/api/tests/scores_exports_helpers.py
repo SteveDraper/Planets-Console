@@ -31,9 +31,10 @@ from api.analytics.military_score_inference.policy_ladder_state import PolicyLad
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.options import TurnAnalyticsOptions
 from api.analytics.scores.export_precedence import ScoresExportResolutionContext
-from api.analytics.scores.export_snapshot import SchedulerLadderView, ScoresInferenceSnapshot
+from api.analytics.scores.export_snapshot import ScoresInferenceSnapshot
 from api.analytics.scores.exports import EXPORT_CATALOG
 from api.analytics.scores.hull_mask_overrides import HullMaskSnapshot
+from api.analytics.scores.scheduler_ladder_view import SchedulerLadderView
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService

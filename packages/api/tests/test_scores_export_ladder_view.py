@@ -23,12 +23,12 @@ from api.analytics.scores.export_precedence import (
     resolve_scores_export,
 )
 from api.analytics.scores.export_services import resolve_scores_services
-from api.analytics.scores.export_snapshot import (
+from api.analytics.scores.exports import build_scores_export_materialized_tree
+from api.analytics.scores.scheduler_ladder_view import (
     CurrentLadder,
     StaleLadder,
     scheduler_ladder_view,
 )
-from api.analytics.scores.exports import build_scores_export_materialized_tree
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 
 from tests.scores_exports_helpers import (

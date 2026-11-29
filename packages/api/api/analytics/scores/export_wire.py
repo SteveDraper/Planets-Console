@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Literal
+from typing import Literal
 
 from api.analytics.military_score_inference.actions import ActionCatalog
 from api.analytics.military_score_inference.analytic import build_inference_solver_diagnostics
@@ -19,13 +19,11 @@ from api.analytics.military_score_inference.inference_stream_rows import (
 )
 from api.analytics.military_score_inference.models import InferenceObservation, InferenceSolution
 from api.analytics.military_score_inference.solver import STATUS_STOPPED
+from api.analytics.scores.scheduler_ladder_view import CurrentLadder
 from api.serialization.inference_row_persistence import (
     PersistedInferenceRow,
     wire_complete_from_persisted_row,
 )
-
-if TYPE_CHECKING:
-    from api.analytics.scores.export_snapshot import CurrentLadder
 
 TerminalWireSearchStatus = Literal["complete", "stopped"]
 

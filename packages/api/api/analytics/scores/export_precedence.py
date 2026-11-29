@@ -16,12 +16,7 @@ from api.analytics.military_score_inference.solver import (
     STATUS_STOPPED,
     STATUS_TIME_LIMITED,
 )
-from api.analytics.scores.export_snapshot import (
-    CurrentLadder,
-    SchedulerLadderView,
-    ScoresInferenceSnapshot,
-    StaleLadder,
-)
+from api.analytics.scores.export_snapshot import ScoresInferenceSnapshot
 from api.analytics.scores.export_wire import (
     product_fields_from_persisted_row,
     product_fields_from_wire_complete,
@@ -34,6 +29,11 @@ from api.analytics.scores.export_wire import (
 from api.analytics.scores.host_turn_export import (
     FunctionalHostTurnPayload,
     resolve_functional_host_turn_payload,
+)
+from api.analytics.scores.scheduler_ladder_view import (
+    CurrentLadder,
+    SchedulerLadderView,
+    StaleLadder,
 )
 from api.models.game import TurnInfo
 from api.models.player import Score

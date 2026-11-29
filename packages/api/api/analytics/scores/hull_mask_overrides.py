@@ -46,7 +46,6 @@ import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Protocol, runtime_checkable
 
 from api.analytics.military_score_inference.hull_catalog_mask import (
     ResolvedHullCatalogMask,
@@ -60,7 +59,7 @@ from api.serialization.inference_hull_catalog import (
     inference_hull_catalog_mask_override_from_json,
     inference_hull_catalog_mask_override_to_json,
 )
-from api.services.inference_row_persistence_service import PlayerRowsDeleted
+from api.services.player_scores_row_sweep import PlayerRowsDeleted, PlayerScoresRowSweep
 from api.storage.base import StorageBackend
 from api.storage.operations import delete_if_present
 
@@ -75,13 +74,6 @@ class HullMaskSnapshot:
 
     revision: int
     user_override: frozenset[int] | None
-
-
-@runtime_checkable
-class PlayerScoresRowSweep(Protocol):
-    """Deletes every stored scores row of one player in a game."""
-
-    def delete_player_rows(self, game_id: int, player_id: int) -> PlayerRowsDeleted: ...
 
 
 class HullMaskOverrides:

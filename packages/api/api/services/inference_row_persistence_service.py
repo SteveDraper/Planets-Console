@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
 from typing import Protocol
 
 from api.analytics.export_context import AnalyticQueryContext
@@ -24,6 +22,7 @@ from api.serialization.inference_row_persistence import (
     upgrade_persisted_inference_row,
     wire_complete_from_persisted_row,
 )
+from api.services.player_scores_row_sweep import PlayerRowsDeleted
 from api.storage.base import StorageBackend
 from api.storage.operations import delete_if_present, list_int_segments, list_segments
 from api.transport.inference_stream_wire import row_complete_to_complete_wire_event
@@ -54,17 +53,6 @@ class ScoresPersistGuard(Protocol):
     def admitted(self) -> AbstractContextManager[None]:
         """Hold for the whole write; raise ``DiscardedWorkRefused`` on entry when stale."""
         ...
-
-
-@dataclass(frozen=True, slots=True)
-class PlayerRowsDeleted:
-    """The host turns, per perspective, at which a sweep deleted one player's stored row.
-
-    Perspectives and each perspective's turns ascend; a perspective with no
-    deleted row is absent.
-    """
-
-    turns_by_perspective: Mapping[int, tuple[int, ...]]
 
 
 class InferenceRowPersistenceService:

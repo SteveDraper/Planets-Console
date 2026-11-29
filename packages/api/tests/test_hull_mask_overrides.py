@@ -8,13 +8,10 @@ import pytest
 from api.analytics.scores.hull_mask_overrides import (
     HullMaskOverrides,
     HullMaskSnapshot,
-    PlayerScoresRowSweep,
 )
 from api.errors import NotFoundError
-from api.services.inference_row_persistence_service import (
-    InferenceRowPersistenceService,
-    PlayerRowsDeleted,
-)
+from api.services.inference_row_persistence_service import InferenceRowPersistenceService
+from api.services.player_scores_row_sweep import PlayerRowsDeleted
 from api.storage.base import StorageBackend
 from api.storage.memory_asset import MemoryAssetBackend
 
@@ -323,9 +320,3 @@ def test_a_change_sweeps_the_players_rows_at_every_turn_and_perspective():
     assert rows.get_row(GAME_ID, 2, 5, PLAYER_ID) is None
     assert rows.get_row(GAME_ID, 1, 3, OTHER_PLAYER_ID) is not None
     assert store.snapshot(GAME_ID, PLAYER_ID).user_override == frozenset({1})
-
-
-def test_the_row_persistence_service_is_a_player_row_sweep():
-    assert isinstance(
-        InferenceRowPersistenceService(MemoryAssetBackend(initial={})), PlayerScoresRowSweep
-    )
