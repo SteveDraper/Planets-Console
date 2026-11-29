@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
 from functools import partial
 from typing import Any, assert_never
@@ -389,10 +389,10 @@ class ClaimEpochPersistGuard:
 
     The orchestrator checks the epoch under its own lock, then releases it
     before ``persist``. This guard checks again under the player's hull mask
-    key lock and holds that lock across the write, so a mask change lands
-    either before the check (and the write is refused) or after the write.
-    The fleet term is compared too, but fleet's generation lock is not held
-    across the write.
+    key lock and then fleet's generation lock for ``fleet@(N-1)``
+    (``_scores_epoch_held``), and holds both across the write, so a mask
+    change or a fleet@(N-1) bump lands either before the check (and the write
+    is refused) or after the write.
     """
 
     ctx: AnalyticQueryContext
@@ -402,8 +402,10 @@ class ClaimEpochPersistGuard:
     @contextmanager
     def admitted(self) -> Iterator[None]:
         mask_overrides = resolve_scores_services(self.ctx).mask_overrides
-        with mask_overrides.hold(self.scope.game_id, _scores_player_id(self.scope)):
-            current = current_scores_epoch(self.ctx, self.scope)
+        with (
+            mask_overrides.hold(self.scope.game_id, _scores_player_id(self.scope)),
+            _scores_epoch_held(self.ctx, self.scope) as current,
+        ):
             if current != self.claim_epoch:
                 raise DiscardedWorkRefused(
                     f"scores persist refused for {format_compute_scope_key(self.scope)}: "
@@ -524,14 +526,26 @@ class ScoresPersistencePolicy:
 def current_scores_epoch(ctx: AnalyticQueryContext, scope: ComputeScope) -> int:
     """The scope's scores epoch now: the fleet term plus the player's hull mask revision.
 
-    The orchestrator's epoch check and the persist guard both read it here, so
-    a persist refused by the guard is one the orchestrator also sees as stale.
-    The mask revision is read without a lock; the orchestrator reads under its
-    own lock and the guard reads under the player's mask key lock.
+    A read through ``_scores_epoch_held``, released on return. The persist
+    guard reads the same held epoch and keeps it, so a persist refused by the
+    guard is one the orchestrator also sees as stale.
+    """
+    with _scores_epoch_held(ctx, scope) as epoch:
+        return epoch
+
+
+@contextmanager
+def _scores_epoch_held(ctx: AnalyticQueryContext, scope: ComputeScope) -> Iterator[int]:
+    """Yield the scope's scores epoch, with its fleet term held current for the block.
+
+    The fleet term is read under ``_fleet_term_held``. The mask revision is
+    read without a lock; the orchestrator reads under its own lock and the
+    guard reads under the player's mask key lock, taken before this hold.
     """
     mask_overrides = resolve_scores_services(ctx).mask_overrides
-    mask_revision = mask_overrides.revision(scope.game_id, _scores_player_id(scope))
-    return scores_epoch(fleet_term(ctx, scope), mask_revision)
+    with _fleet_term_held(ctx, scope) as term:
+        mask_revision = mask_overrides.revision(scope.game_id, _scores_player_id(scope))
+        yield scores_epoch(term, mask_revision)
 
 
 def scores_epoch(fleet_term: int, mask_revision: int) -> int:
@@ -544,23 +558,33 @@ def scores_epoch(fleet_term: int, mask_revision: int) -> int:
 
 
 def fleet_term(ctx: AnalyticQueryContext, scope: ComputeScope) -> int:
-    """The scores epoch's fleet term: ``fleet@(N-1)``'s turn-scoped generation.
+    """The scores epoch's fleet term now: a read through ``_fleet_term_held``.
 
+    The hold is released on return.
+    """
+    with _fleet_term_held(ctx, scope) as term:
+        return term
+
+
+def _fleet_term_held(ctx: AnalyticQueryContext, scope: ComputeScope) -> AbstractContextManager[int]:
+    """Yield the scores epoch's fleet term, held current for the block.
+
+    The term is ``fleet@(N-1)``'s turn-scoped generation, held by fleet's
+    ``held_turn_generation`` (whose caller contract the block keeps).
     ``scores@N`` tracks that one prior turn, so same-player fleet activity on
-    other turns does not discard in-flight tier work. It is 0 for a scope with
-    no prior turn (turn 1 is an admission skip) or no fleet services.
+    other turns does not discard in-flight tier work. It is 0, with nothing
+    held, for a scope with no prior turn (turn 1 is an admission skip) or no
+    fleet services.
     """
     export_scope = _export_scope_for_compute(scope)
-    if export_scope is None or export_scope.player_id is None:
-        return 0
-    if export_scope.turn <= 1:
-        return 0
+    if export_scope is None or export_scope.player_id is None or export_scope.turn <= 1:
+        return nullcontext(0)
 
     fleet_services = lookup_fleet_compute_services(ctx)
     if fleet_services is None:
-        return 0
+        return nullcontext(0)
 
-    return fleet_services.persistence.turn_invalidation_generation(
+    return fleet_services.persistence.held_turn_generation(
         scope.game_id,
         scope.perspective,
         export_scope.player_id,

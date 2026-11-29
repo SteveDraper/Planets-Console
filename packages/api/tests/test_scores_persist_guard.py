@@ -2,8 +2,9 @@
 
 The orchestrator checks the epoch before it calls ``persist``, under its own
 lock, then releases that lock. The guard repeats the check under the
-player's hull mask key lock and holds it across the write, so a mask change
-cannot land between the check and the write.
+player's hull mask key lock and fleet's generation lock for fleet@(N-1), and
+holds both across the write, so neither a mask change nor a fleet@(N-1) bump
+can land between the check and the write.
 """
 
 from __future__ import annotations
@@ -159,6 +160,90 @@ def test_a_mask_change_after_the_orchestrators_check_refuses_the_write(ladder):
     assert ladder.persisted_summary() is None
     assert node.state != "failed", node.error
     assert node.state != "complete"
+
+
+def _fleet_term(ladder) -> int:
+    return compute_orchestration.fleet_term(ladder.ctx, ladder.scope)
+
+
+def test_a_fleet_prior_turn_bump_after_the_orchestrators_check_refuses_the_write(ladder):
+    ladder.submit()
+    result_wire = ladder.execute_tier(durable_row_complete("built from the old fleet term"))
+    term_before = _fleet_term(ladder)
+    decide = compute_orchestration.decide_scores_row_persist
+
+    def bump_then_decide(run_id: str):
+        ladder.bump_prior_fleet_turn()
+        return decide(run_id)
+
+    with patch.object(
+        compute_orchestration, "decide_scores_row_persist", side_effect=bump_then_decide
+    ):
+        ladder.complete_tier(result_wire)
+
+    node = ladder.orchestrator.nodes[ladder.scope]
+    assert _fleet_term(ladder) != term_before
+    assert ladder.persisted_summary() is None
+    assert node.state != "failed", node.error
+    assert node.state != "complete"
+
+
+def test_a_fleet_prior_turn_bump_waits_for_an_admitted_write(ladder):
+    epoch = SCORES_PERSISTENCE_POLICY.invalidation_generation(ladder.ctx, ladder.scope)
+    term_before = _fleet_term(ladder)
+    bumped = threading.Event()
+
+    def bump() -> None:
+        ladder.bump_prior_fleet_turn()
+        bumped.set()
+
+    with _claim_epoch_guard(ladder, epoch).admitted():
+        worker = threading.Thread(target=bump)
+        worker.start()
+        assert not bumped.wait(timeout=0.2)
+        assert _fleet_term(ladder) == term_before
+    worker.join(timeout=5)
+    assert bumped.is_set()
+    assert _fleet_term(ladder) != term_before
+
+
+def test_a_fleet_prior_turn_bump_during_the_scores_write_waits_for_it(ladder):
+    ladder.submit()
+    result_wire = ladder.execute_tier(durable_row_complete("written while fleet bumps"))
+    term_before = _fleet_term(ladder)
+    bumped = threading.Event()
+    workers: list[threading.Thread] = []
+    put_row = InferenceRowPersistenceService.put_row_without_notify
+    persist = type(SCORES_PERSISTENCE_POLICY).persist
+
+    def bump() -> None:
+        ladder.bump_prior_fleet_turn()
+        bumped.set()
+
+    def bump_during_put(self, *args, **kwargs) -> None:
+        worker = threading.Thread(target=bump)
+        workers.append(worker)
+        worker.start()
+        assert not bumped.wait(timeout=0.2)
+        assert _fleet_term(ladder) == term_before
+        put_row(self, *args, **kwargs)
+
+    def persist_then_join(self, *args, **kwargs) -> None:
+        persist(self, *args, **kwargs)
+        for worker in workers:
+            worker.join(timeout=5)
+
+    with (
+        patch.object(InferenceRowPersistenceService, "put_row_without_notify", bump_during_put),
+        patch.object(type(SCORES_PERSISTENCE_POLICY), "persist", persist_then_join),
+    ):
+        ladder.complete_tier(result_wire)
+
+    node = ladder.orchestrator.nodes[ladder.scope]
+    assert ladder.persisted_summary() == "written while fleet bumps"
+    assert bumped.is_set()
+    assert _fleet_term(ladder) != term_before
+    assert node.state != "failed", node.error
 
 
 def test_a_persist_wire_without_a_claim_epoch_is_rejected(ladder):

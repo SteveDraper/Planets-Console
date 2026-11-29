@@ -22,8 +22,10 @@ across the storage write and the increment, and by
 :meth:`HullMaskOverrides.hold` for callers that must not interleave with a
 change. :meth:`HullMaskOverrides.revision` takes no lock, so the
 orchestrator, which reads epochs under its own lock, never waits on a key
-lock. Under a key lock a caller may take fleet persistence's generation lock;
-nothing takes a key lock while holding the orchestrator's lock.
+lock. The scores persist guard (``ClaimEpochPersistGuard``) takes fleet
+persistence's generation lock under a key lock and holds both across a scores
+row write; nothing takes a key lock while holding the orchestrator's lock or
+fleet's generation lock.
 """
 
 from __future__ import annotations

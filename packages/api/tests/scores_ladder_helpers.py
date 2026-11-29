@@ -21,6 +21,7 @@ from unittest.mock import patch
 
 import pytest
 from api.analytics.fleet import REGISTRATION as FLEET_REGISTRATION
+from api.analytics.fleet.injected_services import resolve_fleet_services
 from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.analytics.military_score_inference.hull_catalog_mask import resolve_hull_catalog_mask
 from api.analytics.military_score_inference.inference_row_runner import (
@@ -326,6 +327,12 @@ class ShellLadder:
         """Save a hull mask override for the ladder's player, as the mask route does."""
         resolve_scores_services(self.ctx).mask_overrides.change(
             GAME_ID, self.player_id, self.changed_override
+        )
+
+    def bump_prior_fleet_turn(self) -> None:
+        """Bump the player's fleet@(N-1) turn generation, which moves the ladder's fleet term."""
+        resolve_fleet_services(self.ctx).persistence.bump_player_and_turn_invalidations(
+            GAME_ID, self.scope.perspective, self.player_id, (self.scope.turn - 1,)
         )
 
     def persisted_summary(self) -> str | None:

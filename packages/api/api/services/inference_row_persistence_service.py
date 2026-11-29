@@ -233,23 +233,24 @@ class InferenceRowPersistenceService:
 
         ``guard`` refuses a write whose producing work is no longer current
         (raising ``DiscardedWorkRefused``), and otherwise holds what keeps it
-        current until the row is written. ``on_row_persisted`` runs after the
-        hold, with the producing execution's walk membership ``on_walk``, so
-        fleet invalidation classifies stamp versus bump from it and clears
-        ledgers from this host turn on a bump. This is the only write that
+        current until the row is written. The row is built from the wire
+        before the hold, so only its scoreboard stamp and the storage write run
+        inside it. ``on_row_persisted`` runs after the hold, with the
+        producing execution's walk membership ``on_walk``, so fleet
+        invalidation classifies stamp versus bump from it and clears ledgers
+        from this host turn on a bump. This is the only write that
         notifies.
         """
         status = event.wire_payload.status
         if not is_durable_turn_evidence_row_status(status):
             return
-        wire_event = row_complete_to_complete_wire_event(event)
+        unstamped_row = persisted_inference_row_from_wire_complete(
+            row_complete_to_complete_wire_event(event),
+            fleet_torp_input_status=fleet_torp_input_status,  # type: ignore[arg-type]
+        )
         with guard.admitted():
-            row = persisted_inference_row_from_wire_complete(
-                wire_event,
-                fleet_torp_input_status=fleet_torp_input_status,  # type: ignore[arg-type]
-            )
             row = stamp_scoreboard_row_for_context(
-                row,
+                unstamped_row,
                 query_context,
                 game_id=game_id,
                 perspective=perspective,
