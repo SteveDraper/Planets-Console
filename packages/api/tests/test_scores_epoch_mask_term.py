@@ -34,7 +34,7 @@ TURNS = (1, 2, 7)
 
 
 def _scores_only_context(sample_turn):
-    services = scores_export_context()
+    services = scores_export_context(fleet_persistence=None)
     ctx = make_analytic_query_context(
         sample_turn,
         TurnAnalyticsOptions(),

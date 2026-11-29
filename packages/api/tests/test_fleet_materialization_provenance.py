@@ -78,7 +78,9 @@ def test_partial_scores_closure_persists_non_final_provenance(persistence, load_
     assert turn is not None
     player_id = turn.scores[0].ownerid
     inference_persistence = InferenceRowPersistenceService(persistence._storage)
-    scores_services = scores_export_context(persistence=inference_persistence)
+    scores_services = scores_export_context(
+        fleet_persistence=None, persistence=inference_persistence
+    )
     inference_materialization = FleetInferenceMaterialization(
         inference=FleetInferenceSupport(scores_services=scores_services),
         load_turn=load_turn,
@@ -131,7 +133,9 @@ def test_scheduler_row_run_persists_non_final_fleet_provenance(persistence, load
         merged_solutions=[inference_solution(objective_value=12)],
         game_id=628580,
     )
-    scores_services = scores_export_context(scheduler=scheduler, persistence=None)
+    scores_services = scores_export_context(
+        fleet_persistence=None, scheduler=scheduler, persistence=None
+    )
     inference_materialization = FleetInferenceMaterialization(
         inference=FleetInferenceSupport(scores_services=scores_services),
         load_turn=load_turn,
@@ -190,7 +194,9 @@ def test_complete_scores_closure_persists_final_provenance_when_prior_final(
 
     player_id = turn_one.scores[0].ownerid
     inference_persistence = InferenceRowPersistenceService(memory_backend)
-    scores_services = scores_export_context(persistence=inference_persistence)
+    scores_services = scores_export_context(
+        fleet_persistence=None, persistence=inference_persistence
+    )
     inference_materialization = FleetInferenceMaterialization(
         inference=FleetInferenceSupport(scores_services=scores_services),
         load_turn=load_turn,

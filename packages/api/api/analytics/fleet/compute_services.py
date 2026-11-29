@@ -12,7 +12,6 @@ from api.analytics.fleet.injected_services import (
 )
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.models.game import TurnInfo
-from api.storage.memory_asset import MemoryAssetBackend
 
 
 def turn_chain_through(turn: TurnInfo) -> dict[int, TurnInfo]:
@@ -30,12 +29,17 @@ def turn_chain_through(turn: TurnInfo) -> dict[int, TurnInfo]:
 def build_ephemeral_fleet_compute_services(
     turn: TurnInfo,
     *,
+    persistence: FleetSnapshotPersistenceService,
     game_id: int | None = None,
     perspective: int = 1,
     stored_turns: dict[int, TurnInfo] | None = None,
     inference: FleetInferenceSupport | None = None,
 ) -> FleetComputeServices:
-    """In-memory fleet services for tests and direct callers; snapshots are not durable."""
+    """Fleet services over ``persistence`` and a stored-turn chain held in memory.
+
+    The caller owns ``persistence``, so a scores bundle built beside these
+    services can read the same fleet ledger generations.
+    """
     resolved_turns = stored_turns if stored_turns is not None else turn_chain_through(turn)
 
     def load_turn(turn_number: int) -> TurnInfo | None:
@@ -48,7 +52,7 @@ def build_ephemeral_fleet_compute_services(
     )
 
     return FleetComputeServices(
-        persistence=FleetSnapshotPersistenceService(MemoryAssetBackend(initial={})),
+        persistence=persistence,
         game_id=game_id if game_id is not None else turn.game.id,
         perspective=perspective,
         load_turn=load_turn,

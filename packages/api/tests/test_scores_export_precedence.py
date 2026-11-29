@@ -539,7 +539,9 @@ def _held_scores_for_turn_two_from_turn_three_row(
         turn_two,
         TurnAnalyticsOptions(),
         load_turn=load_turn,
-        export_services={"scores": scores_export_context(persistence=persistence)},
+        export_services={
+            "scores": scores_export_context(fleet_persistence=None, persistence=persistence)
+        },
         game_id=turn_two.game.id,
         perspective=turn_two.player.id,
     )

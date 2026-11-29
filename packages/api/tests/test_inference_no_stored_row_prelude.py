@@ -174,7 +174,9 @@ def _context_with_marks(
                     sample_turn if turn_number == sample_turn.settings.turn else None
                 ),
             ),
-            "scores": scores_export_context(persistence=persistence),
+            "scores": scores_export_context(
+                fleet_persistence=fleet_persistence, persistence=persistence
+            ),
         },
     )
 

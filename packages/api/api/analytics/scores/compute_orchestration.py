@@ -11,7 +11,6 @@ from typing import Any, assert_never
 
 from api.analytics.export_context import AnalyticQueryContext
 from api.analytics.export_types import ExportScope
-from api.analytics.fleet.injected_services import lookup_fleet_compute_services
 from api.analytics.military_score_inference.durable_turn_evidence import (
     is_durable_turn_evidence_row_status,
 )
@@ -33,8 +32,9 @@ from api.analytics.off_mode_wire import (
     copy_submission_open_fields,
     parse_off_mode_wire,
 )
-from api.analytics.scores.export_services import resolve_scores_services
+from api.analytics.scores.export_services import ScoresExportContext, resolve_scores_services
 from api.analytics.scores.exports import stored_closed_horwasp_skip
+from api.analytics.scores.hull_mask_overrides import HullMaskSnapshot
 from api.analytics.scores.prior_fleet_resolution import resolve_prior_fleet_for_scores
 from api.analytics.scores.row_lifecycle import apply_scores_row_lifecycle
 from api.analytics.scores.tier_row_run_registry import (
@@ -181,13 +181,7 @@ def build_scores_tier_solve_job_wire(
         return horwasp_skip
 
     backfill_earlier_turns = submission_open.backfill_earlier_turns
-    # The snapshot comes first: the claim epoch is formed from its revision, so
-    # a mask change after it moves the epoch past the claim's and the step is
-    # discarded, never labelled current with the old mask.
-    mask_snapshot = resolve_scores_services(ctx).mask_overrides.snapshot(
-        scope.game_id, export_scope.player_id
-    )
-    claim_epoch = scores_epoch(fleet_term(ctx, scope), mask_snapshot.revision)
+    claim_epoch, mask_snapshot = scores_epoch_from(resolve_scores_services(ctx), scope)
     claim_ladder = partial(
         claim_tier_ladder,
         scope,
@@ -401,10 +395,10 @@ class ClaimEpochPersistGuard:
 
     @contextmanager
     def admitted(self) -> Iterator[None]:
-        mask_overrides = resolve_scores_services(self.ctx).mask_overrides
+        services = resolve_scores_services(self.ctx)
         with (
-            mask_overrides.hold(self.scope.game_id, _scores_player_id(self.scope)),
-            _scores_epoch_held(self.ctx, self.scope) as current,
+            services.mask_overrides.hold(self.scope.game_id, _scores_player_id(self.scope)),
+            _scores_epoch_held(services, self.scope) as current,
         ):
             if current != self.claim_epoch:
                 raise DiscardedWorkRefused(
@@ -530,21 +524,37 @@ def current_scores_epoch(ctx: AnalyticQueryContext, scope: ComputeScope) -> int:
     guard reads the same held epoch and keeps it, so a persist refused by the
     guard is one the orchestrator also sees as stale.
     """
-    with _scores_epoch_held(ctx, scope) as epoch:
+    with _scores_epoch_held(resolve_scores_services(ctx), scope) as epoch:
         return epoch
 
 
+def scores_epoch_from(
+    services: ScoresExportContext, scope: ComputeScope
+) -> tuple[int, HullMaskSnapshot]:
+    """The scope's scores epoch now, and the mask snapshot whose revision it carries.
+
+    The snapshot is read first and the fleet term after it, so a mask change
+    landing after the snapshot moves the epoch past the one returned: work
+    labelled with this epoch is discarded, never served as current with the
+    old mask. The fleet term's hold is released on return.
+    """
+    mask_snapshot = services.mask_overrides.snapshot(scope.game_id, _scores_player_id(scope))
+    with _fleet_term_held(services, scope) as term:
+        return scores_epoch(term, mask_snapshot.revision), mask_snapshot
+
+
 @contextmanager
-def _scores_epoch_held(ctx: AnalyticQueryContext, scope: ComputeScope) -> Iterator[int]:
+def _scores_epoch_held(services: ScoresExportContext, scope: ComputeScope) -> Iterator[int]:
     """Yield the scope's scores epoch, with its fleet term held current for the block.
 
     The fleet term is read under ``_fleet_term_held``. The mask revision is
-    read without a lock; the orchestrator reads under its own lock and the
-    guard reads under the player's mask key lock, taken before this hold.
+    read without a lock and without loading the override (the same revision
+    ``scores_epoch_from``'s snapshot carries); the orchestrator reads under its
+    own lock and the guard reads under the player's mask key lock, taken
+    before this hold.
     """
-    mask_overrides = resolve_scores_services(ctx).mask_overrides
-    with _fleet_term_held(ctx, scope) as term:
-        mask_revision = mask_overrides.revision(scope.game_id, _scores_player_id(scope))
+    with _fleet_term_held(services, scope) as term:
+        mask_revision = services.mask_overrides.revision(scope.game_id, _scores_player_id(scope))
         yield scores_epoch(term, mask_revision)
 
 
@@ -557,34 +567,23 @@ def scores_epoch(fleet_term: int, mask_revision: int) -> int:
     return fleet_term + mask_revision
 
 
-def fleet_term(ctx: AnalyticQueryContext, scope: ComputeScope) -> int:
-    """The scores epoch's fleet term now: a read through ``_fleet_term_held``.
-
-    The hold is released on return.
-    """
-    with _fleet_term_held(ctx, scope) as term:
-        return term
-
-
-def _fleet_term_held(ctx: AnalyticQueryContext, scope: ComputeScope) -> AbstractContextManager[int]:
+def _fleet_term_held(
+    services: ScoresExportContext, scope: ComputeScope
+) -> AbstractContextManager[int]:
     """Yield the scores epoch's fleet term, held current for the block.
 
-    The term is ``fleet@(N-1)``'s turn-scoped generation, held by fleet's
-    ``held_turn_generation`` (whose caller contract the block keeps).
-    ``scores@N`` tracks that one prior turn, so same-player fleet activity on
-    other turns does not discard in-flight tier work. It is 0, with nothing
-    held, for a scope with no prior turn (turn 1 is an admission skip) or no
-    fleet services.
+    The term is ``fleet@(N-1)``'s turn-scoped generation, read through the
+    bundle's ``fleet_term`` reader (fleet's ``held_turn_generation``, whose
+    caller contract the block keeps). ``scores@N`` tracks that one prior turn,
+    so same-player fleet activity on other turns does not discard in-flight
+    tier work. It is 0, with nothing held, for a scope with no prior turn
+    (turn 1 is an admission skip). This is the one home of that turn rule.
     """
     export_scope = _export_scope_for_compute(scope)
     if export_scope is None or export_scope.player_id is None or export_scope.turn <= 1:
         return nullcontext(0)
 
-    fleet_services = lookup_fleet_compute_services(ctx)
-    if fleet_services is None:
-        return nullcontext(0)
-
-    return fleet_services.persistence.held_turn_generation(
+    return services.fleet_term(
         scope.game_id,
         scope.perspective,
         export_scope.player_id,

@@ -43,15 +43,16 @@ from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute.scope import ComputeScope
 from api.compute.wire import DependencyOutputs
 from api.serialization.inference_row_persistence import PersistedInferenceRow
-from api.services.inference_row_persistence_service import InferenceRowPersistenceService
-from api.storage.memory_asset import MemoryAssetBackend
 
+from tests.export_chain_test_fixtures import (
+    memory_fleet_persistence,
+    scheduler_inference_support,
+)
 from tests.fleet_fixtures import ledger_for_player
 from tests.scores_exports_helpers import (
     inference_solution,
     perspective,
     schedule_row_with_ladder,
-    scores_export_context,
     ship_build_domain,
     ship_build_wire,
 )
@@ -88,15 +89,6 @@ def _turn_for_player(
             for score in sample_turn.scores
             if score.ownerid == player_id
         ],
-    )
-
-
-def _inference_support(scheduler: InferenceRowScheduler) -> FleetInferenceSupport:
-    return FleetInferenceSupport(
-        scores_services=scores_export_context(
-            persistence=InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
-            scheduler=scheduler,
-        ),
     )
 
 
@@ -236,7 +228,8 @@ def test_no_exact_scores_turn_preserves_prior_record_ids_and_option_sets(sample_
             ),
         ],
     )
-    inference = _inference_support(scheduler)
+    fleet_persistence = memory_fleet_persistence()
+    inference = scheduler_inference_support(scheduler, fleet_persistence)
     _close_scores(
         inference,
         turn_floor,
@@ -290,6 +283,7 @@ def test_no_exact_scores_turn_preserves_prior_record_ids_and_option_sets(sample_
 
     fleet_services = build_ephemeral_fleet_compute_services(
         turn_n1,
+        persistence=fleet_persistence,
         game_id=628580,
         perspective=game_perspective,
         stored_turns={3: turn_floor, 4: turn_n, 5: turn_n1},
@@ -351,7 +345,8 @@ def test_stale_dependency_prior_must_not_override_final_disk_ledger(sample_turn)
     turn_n = _turn_for_player(sample_turn, player_id=player_id, turn_number=4, shipchange=1)
     turn_n1 = _turn_for_player(sample_turn, player_id=player_id, turn_number=5, shipchange=1)
 
-    inference = _inference_support(scheduler)
+    fleet_persistence = memory_fleet_persistence()
+    inference = scheduler_inference_support(scheduler, fleet_persistence)
     schedule_row_with_ladder(
         scheduler,
         turn_floor,
@@ -441,6 +436,7 @@ def test_stale_dependency_prior_must_not_override_final_disk_ledger(sample_turn)
 
     fleet_services = build_ephemeral_fleet_compute_services(
         turn_n1,
+        persistence=fleet_persistence,
         game_id=628580,
         perspective=game_perspective,
         stored_turns={3: turn_floor, 4: turn_n, 5: turn_n1},

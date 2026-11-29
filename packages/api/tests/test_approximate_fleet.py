@@ -48,6 +48,7 @@ from api.compute.wire import DependencyOutputs
 from api.errors import FleetScoresEvidenceOpenError
 from api.models.enums import PlayerStatus
 
+from tests.export_chain_test_fixtures import memory_fleet_persistence
 from tests.fleet_fixtures import single_ship_turn
 from tests.submission_open_helpers import explicit_submission_open
 
@@ -155,6 +156,7 @@ def _bind(turn, *stored: object):
     turns = {item.settings.turn: item for item in (turn, *stored)}
     services = build_ephemeral_fleet_compute_services(
         turn,
+        persistence=memory_fleet_persistence(),
         game_id=turn.game.id,
         perspective=turn.player.id,
         stored_turns=turns,

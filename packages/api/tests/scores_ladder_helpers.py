@@ -47,7 +47,7 @@ from api.analytics.scores import REGISTRATION as SCORES_REGISTRATION
 from api.analytics.scores.compute_orchestration import (
     SCORES_TIER_SOLVE,
     build_scores_tier_solve_job_wire,
-    fleet_term,
+    scores_epoch_from,
 )
 from api.analytics.scores.export_services import resolve_scores_services
 from api.analytics.scores.tier_row_run_registry import (
@@ -353,8 +353,9 @@ class ShellLadder:
         return worker, bumped
 
     def fleet_term(self) -> int:
-        """The fleet@(N-1) term of the ladder's scores epoch."""
-        return fleet_term(self.ctx, self.scope)
+        """The fleet@(N-1) term of the ladder's scores epoch: the epoch less its mask revision."""
+        epoch, mask_snapshot = scores_epoch_from(resolve_scores_services(self.ctx), self.scope)
+        return epoch - mask_snapshot.revision
 
     def persisted_summary(self) -> str | None:
         row = self.persistence.get_row(

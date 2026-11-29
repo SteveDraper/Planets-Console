@@ -643,7 +643,9 @@ def test_legacy_v1_upgrade_enables_functional_backfill_without_diagnostics():
         turn_two,
         TurnAnalyticsOptions(),
         load_turn=load_turn,
-        export_services={"scores": scores_export_context(persistence=persistence)},
+        export_services={
+            "scores": scores_export_context(fleet_persistence=None, persistence=persistence)
+        },
         game_id=turn_two.game.id,
         perspective=turn_two.player.id,
     )
@@ -693,7 +695,9 @@ def test_scores_persistence_policy_persists_exact_terminal_row(sample_turn, memo
     ctx = make_analytic_query_context(
         sample_turn,
         TurnAnalyticsOptions(),
-        export_services={"scores": scores_export_context(persistence=persistence)},
+        export_services={
+            "scores": scores_export_context(fleet_persistence=None, persistence=persistence)
+        },
         game_id=sample_turn.game.id,
         perspective=sample_turn.player.id,
     )
@@ -777,7 +781,9 @@ def test_scores_persistence_policy_persists_stopped_terminal_row(
     ctx = make_analytic_query_context(
         sample_turn,
         TurnAnalyticsOptions(),
-        export_services={"scores": scores_export_context(persistence=persistence)},
+        export_services={
+            "scores": scores_export_context(fleet_persistence=None, persistence=persistence)
+        },
         game_id=sample_turn.game.id,
         perspective=sample_turn.player.id,
     )
@@ -851,7 +857,9 @@ def test_scores_persistence_policy_persists_when_rowrun_detached(
     ctx = make_analytic_query_context(
         sample_turn,
         TurnAnalyticsOptions(),
-        export_services={"scores": scores_export_context(persistence=persistence)},
+        export_services={
+            "scores": scores_export_context(fleet_persistence=None, persistence=persistence)
+        },
         game_id=sample_turn.game.id,
         perspective=sample_turn.player.id,
     )

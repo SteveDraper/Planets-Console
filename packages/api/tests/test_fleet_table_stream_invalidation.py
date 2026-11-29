@@ -176,7 +176,10 @@ def test_all_cached_replay_keeps_stream_open_for_evidence_invalidation_integrati
     player_ids = tuple(row.ownerid for row in sample_turn.scores[:2])
     turn_number = sample_turn.settings.turn
     inference_persistence = InferenceRowPersistenceService(memory_backend)
-    scores_services = scores_export_context(persistence=inference_persistence)
+    fleet_persistence = FleetSnapshotPersistenceService(memory_backend)
+    scores_services = scores_export_context(
+        fleet_persistence=fleet_persistence, persistence=inference_persistence
+    )
     for player_id in player_ids:
         put_persisted_row(
             inference_persistence,
@@ -198,7 +201,7 @@ def test_all_cached_replay_keeps_stream_open_for_evidence_invalidation_integrati
         return stored_turns.get(turn)
 
     services = FleetComputeServices(
-        persistence=FleetSnapshotPersistenceService(memory_backend),
+        persistence=fleet_persistence,
         game_id=628580,
         perspective=1,
         load_turn=load_turn,
@@ -348,7 +351,10 @@ def test_evidence_invalidation_reschedules_player_on_open_stream_integration(
     player_ids = tuple(row.ownerid for row in sample_turn.scores[:2])
     turn_number = sample_turn.settings.turn
     inference_persistence = InferenceRowPersistenceService(memory_backend)
-    scores_services = scores_export_context(persistence=inference_persistence)
+    fleet_persistence = FleetSnapshotPersistenceService(memory_backend)
+    scores_services = scores_export_context(
+        fleet_persistence=fleet_persistence, persistence=inference_persistence
+    )
     for player_id in player_ids:
         put_persisted_row(
             inference_persistence,
@@ -370,7 +376,7 @@ def test_evidence_invalidation_reschedules_player_on_open_stream_integration(
         return stored_turns.get(turn)
 
     services = FleetComputeServices(
-        persistence=FleetSnapshotPersistenceService(memory_backend),
+        persistence=fleet_persistence,
         game_id=628580,
         perspective=1,
         load_turn=load_turn,
@@ -498,7 +504,10 @@ def test_scores_evidence_invalidation_rematerializes_orchestrator_completed_flee
     player_ids = (player_id,)
     turn_number = sample_turn.settings.turn
     inference_persistence = InferenceRowPersistenceService(memory_backend)
-    scores_services = scores_export_context(persistence=inference_persistence)
+    fleet_persistence = FleetSnapshotPersistenceService(memory_backend)
+    scores_services = scores_export_context(
+        fleet_persistence=fleet_persistence, persistence=inference_persistence
+    )
     put_persisted_row(
         inference_persistence,
         sample_turn,
@@ -532,7 +541,7 @@ def test_scores_evidence_invalidation_rematerializes_orchestrator_completed_flee
         return stored_turns.get(turn)
 
     services = FleetComputeServices(
-        persistence=FleetSnapshotPersistenceService(memory_backend),
+        persistence=fleet_persistence,
         game_id=628580,
         perspective=1,
         load_turn=load_turn,
@@ -654,7 +663,6 @@ def test_reschedule_player_does_not_deadlock_when_schedule_reenters_invalidation
     )
     from api.analytics.fleet.fleet_table_stream_controller import FleetTableStreamController
     from api.analytics.fleet.fleet_table_stream_rows import SchedulePlayerAdmission
-    from api.analytics.fleet.injected_services import FleetComputeServices
     from api.compute.pools import reset_compute_worker_pool_for_tests
     from api.compute.runtime import reset_orchestrators_for_tests
 
@@ -663,17 +671,11 @@ def test_reschedule_player_does_not_deadlock_when_schedule_reenters_invalidation
     reset_compute_worker_pool_for_tests(worker_count=0)
     scheduler = make_fleet_table_stream_scheduler()
     persistence = FleetSnapshotPersistenceService(memory_backend)
-    ephemeral = build_ephemeral_fleet_compute_services(
+    fleet_services = build_ephemeral_fleet_compute_services(
         sample_turn,
-        game_id=628580,
-        perspective=1,
-    )
-    fleet_services = FleetComputeServices(
         persistence=persistence,
         game_id=628580,
         perspective=1,
-        load_turn=ephemeral.load_turn,
-        inference_materialization=ephemeral.inference_materialization,
     )
     player_id = sample_turn.scores[0].ownerid
     scope = _stream_scope(sample_turn)
@@ -772,7 +774,6 @@ def test_enqueue_player_run_does_not_hold_scheduler_lock_across_get_ledger(
 
     from api.analytics.fleet.compute_services import build_ephemeral_fleet_compute_services
     from api.analytics.fleet.fleet_table_player_run import FleetPlayerStreamSession
-    from api.analytics.fleet.injected_services import FleetComputeServices
     from api.compute.orchestrator import ComputeOrchestrator
     from api.compute.pools import reset_compute_worker_pool_for_tests
     from api.compute.runtime import reset_orchestrators_for_tests
@@ -782,17 +783,11 @@ def test_enqueue_player_run_does_not_hold_scheduler_lock_across_get_ledger(
     reset_compute_worker_pool_for_tests(worker_count=0)
     scheduler = make_fleet_table_stream_scheduler()
     persistence = FleetSnapshotPersistenceService(memory_backend)
-    ephemeral = build_ephemeral_fleet_compute_services(
+    fleet_services = build_ephemeral_fleet_compute_services(
         sample_turn,
-        game_id=628580,
-        perspective=1,
-    )
-    fleet_services = FleetComputeServices(
         persistence=persistence,
         game_id=628580,
         perspective=1,
-        load_turn=ephemeral.load_turn,
-        inference_materialization=ephemeral.inference_materialization,
     )
     player_id = sample_turn.scores[0].ownerid
     scope = _stream_scope(sample_turn)

@@ -32,6 +32,7 @@ from api.analytics.fleet.types import (
     PersistedFleetLedger,
 )
 
+from tests.export_chain_test_fixtures import memory_fleet_persistence
 from tests.fleet_table_stream_test_helpers import query_context_for_fleet_services
 
 
@@ -42,6 +43,7 @@ def _living_ships(turn, player_id: int):
 def _services(turn):
     return build_ephemeral_fleet_compute_services(
         turn,
+        persistence=memory_fleet_persistence(),
         game_id=turn.game.id,
         perspective=turn.player.id,
     )

@@ -311,6 +311,7 @@ class TurnAnalyticService:
     def _scores_export_context(self) -> ScoresExportContext:
         return ScoresExportContext(
             mask_overrides=self._mask_overrides,
+            fleet_term=self._fleet_persistence.held_turn_generation,
             persistence=self._inference_persistence,
             scheduler=self._inference_scheduler,
         )

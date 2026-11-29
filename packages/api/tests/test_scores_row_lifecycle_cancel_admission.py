@@ -259,7 +259,9 @@ def test_cancel_after_detach_blocks_persist_via_cancel_deny(sample_turn):
             sample_turn,
             TurnAnalyticsOptions(),
             export_services={
-                SCORES_ANALYTIC_ID: scores_export_context(persistence=persistence),
+                SCORES_ANALYTIC_ID: scores_export_context(
+                    fleet_persistence=None, persistence=persistence
+                ),
             },
             game_id=sample_turn.game.id,
             perspective=sample_turn.player.id,
@@ -349,7 +351,9 @@ def test_cancel_deny_blocks_late_persist_under_churn(sample_turn):
             sample_turn,
             TurnAnalyticsOptions(),
             export_services={
-                SCORES_ANALYTIC_ID: scores_export_context(persistence=persistence),
+                SCORES_ANALYTIC_ID: scores_export_context(
+                    fleet_persistence=None, persistence=persistence
+                ),
             },
             game_id=sample_turn.game.id,
             perspective=sample_turn.player.id,

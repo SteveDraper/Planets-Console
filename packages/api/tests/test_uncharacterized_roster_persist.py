@@ -287,7 +287,7 @@ def test_uncharacterized_roster_persist_does_not_unique_fill_next_turn_sat_catal
         ),
     )
     inference = FleetInferenceSupport(
-        scores_services=scores_export_context(persistence=persistence),
+        scores_services=scores_export_context(fleet_persistence=None, persistence=persistence),
     )
     held = inference.held_inference_for_scoreboard_turn(
         game_id=GAME_ID,

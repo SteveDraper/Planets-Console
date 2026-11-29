@@ -75,8 +75,13 @@ def materialize_fleet(ctx: AnalyticComputeContext) -> dict:
 def get_fleet(turn: TurnInfo) -> dict:
     """Convenience entry for tests and direct callers without REST ensure."""
     from api.analytics.fleet.compute_services import build_ephemeral_fleet_compute_services
+    from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
+    from api.storage.memory_asset import MemoryAssetBackend
 
-    services = build_ephemeral_fleet_compute_services(turn)
+    services = build_ephemeral_fleet_compute_services(
+        turn,
+        persistence=FleetSnapshotPersistenceService(MemoryAssetBackend(initial={})),
+    )
     return invoke_analytic_compute(
         materialize_fleet,
         turn,

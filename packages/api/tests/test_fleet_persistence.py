@@ -707,6 +707,7 @@ def test_inference_row_persisted_invalidates_cached_fleet_for_refinement(
         return load_turn(turn_number)
 
     scores_services = scores_export_context(
+        fleet_persistence=fleet_persistence,
         persistence=inference_persistence,
         scheduler=scheduler,
     )
@@ -1162,14 +1163,16 @@ def _put_provenance_final_snapshot(
     return snapshot
 
 
-def _inference_materialization_for_fleet(memory_backend, load_turn):
+def _inference_materialization_for_fleet(memory_backend, load_turn, fleet_persistence):
     from api.analytics.fleet.held_solutions import (
         FleetInferenceMaterialization,
         FleetInferenceSupport,
     )
 
     inference_persistence = InferenceRowPersistenceService(memory_backend)
-    scores_services = scores_export_context(persistence=inference_persistence)
+    scores_services = scores_export_context(
+        fleet_persistence=fleet_persistence, persistence=inference_persistence
+    )
     return (
         inference_persistence,
         FleetInferenceMaterialization(
@@ -1264,6 +1267,7 @@ def test_chain_rewrites_generation_stale_anchor_through_later_turns(
     inference_persistence, inference_materialization = _inference_materialization_for_fleet(
         memory_backend,
         load_turn,
+        persistence,
     )
     _seed_scores_rows_for_all_players(inference_persistence, turn_111)
     _seed_scores_rows_for_all_players(inference_persistence, turn_112)

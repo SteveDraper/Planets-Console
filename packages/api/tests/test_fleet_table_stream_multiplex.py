@@ -25,6 +25,7 @@ from api.transport.fleet_table_stream import (
     fleet_ledger_updated_event,
 )
 
+from tests.export_chain_test_fixtures import memory_fleet_persistence
 from tests.fleet_table_stream_test_helpers import query_context_for_fleet_services
 from tests.table_stream_test_helpers import end_stream_inline
 
@@ -91,6 +92,7 @@ def test_fleet_connect_multiplexes_progress_across_players_before_complete(
     player_ids = (player_a, player_b)
     services = build_ephemeral_fleet_compute_services(
         sample_turn,
+        persistence=memory_fleet_persistence(),
         game_id=628580,
         perspective=1,
     )

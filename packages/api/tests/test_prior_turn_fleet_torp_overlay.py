@@ -27,7 +27,11 @@ from api.analytics.options import TurnAnalyticsOptions
 from api.analytics.scores.tier_row_run_registry import new_tier_row_run
 from api.compute.orchestrator_observers import OrchestratorObservers
 
-from tests.export_chain_test_fixtures import export_chain_query_context, seed_fleet_unwind_through
+from tests.export_chain_test_fixtures import (
+    export_chain_query_context,
+    memory_fleet_persistence,
+    seed_fleet_unwind_through,
+)
 from tests.fleet_chain_test_turns import HOST_TURN
 from tests.fleet_exports_helpers import host_turn_at
 from tests.submission_open_helpers import explicit_submission_open, live_execution
@@ -229,6 +233,7 @@ def test_resolve_prior_turn_overlay_uses_storage_viewpoint_not_rst_player(sample
     host_turn, stored_turns = host_turn_at(sample_turn, HOST_TURN)
     fleet_services = build_ephemeral_fleet_compute_services(
         host_turn,
+        persistence=memory_fleet_persistence(),
         stored_turns=stored_turns,
     )
     assert host_turn.player.id != fleet_services.perspective
@@ -418,6 +423,7 @@ def test_background_warm_skips_players_with_final_ledger(
     host_turn, stored_turns = host_turn_at(sample_turn, HOST_TURN)
     fleet_services = build_ephemeral_fleet_compute_services(
         host_turn,
+        persistence=memory_fleet_persistence(),
         stored_turns=stored_turns,
     )
     prior_turn = HOST_TURN - 1
@@ -471,6 +477,7 @@ def test_background_warm_submits_orchestrator_background_requests(
     host_turn, stored_turns = host_turn_at(sample_turn, HOST_TURN)
     fleet_services = build_ephemeral_fleet_compute_services(
         host_turn,
+        persistence=memory_fleet_persistence(),
         stored_turns=stored_turns,
     )
 

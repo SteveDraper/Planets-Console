@@ -138,9 +138,10 @@ def scores_query_context(
     def load_turn(turn_number: int):
         return turns.get(turn_number)
 
-    scores_services = scores_export_context(persistence=persistence)
+    scores_services = scores_export_context(fleet_persistence=None, persistence=persistence)
     if scheduler is not None:
         scores_services = scores_export_context(
+            fleet_persistence=None,
             persistence=persistence,
             scheduler=scheduler,
         )
@@ -174,7 +175,7 @@ def minimal_stream_query_context(
         TurnAnalyticsOptions(),
         game_id=game_id,
         perspective=perspective,
-        export_services={SCORES_ANALYTIC_ID: scores_export_context()},
+        export_services={SCORES_ANALYTIC_ID: scores_export_context(fleet_persistence=None)},
         read_backfill_earlier_turns=backfill_earlier_turns_disabled,
     )
 

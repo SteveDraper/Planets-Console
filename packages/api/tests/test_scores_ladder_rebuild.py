@@ -16,9 +16,8 @@ from api.analytics.military_score_inference.inference_row_runner import TierJobC
 from api.analytics.military_score_inference.tier_ladder import LadderRebuild
 from api.analytics.scores import tier_row_run_registry
 from api.analytics.scores.compute_orchestration import (
-    fleet_term,
     run_scores_tier_solve,
-    scores_epoch,
+    scores_epoch_from,
 )
 from api.analytics.scores.export_services import resolve_scores_services
 from api.analytics.scores.tier_row_run_registry import get_row_run, take_pending_rebuild
@@ -134,10 +133,7 @@ def test_a_stale_detached_run_is_replaced_by_an_admitted_run_with_a_rebuild(ladd
 def test_the_claim_epoch_comes_from_the_snapshot_read_before_it(ladder):
     ladder.submit()
     overrides = _mask_overrides(ladder)
-    epoch_at_snapshot = scores_epoch(
-        fleet_term(ladder.ctx, ladder.scope),
-        overrides.revision(ladder.ctx.game_id, ladder.player_id),
-    )
+    epoch_at_snapshot, _ = scores_epoch_from(resolve_scores_services(ladder.ctx), ladder.scope)
     snapshot = overrides.snapshot
 
     def snapshot_then_change(game_id, player_id):

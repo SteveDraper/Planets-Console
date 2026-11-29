@@ -41,6 +41,7 @@ from api.transport.fleet_table_stream import (
     stream_fleet_table_ndjson,
 )
 
+from tests.export_chain_test_fixtures import memory_fleet_persistence
 from tests.fleet_table_stream_test_helpers import query_context_for_fleet_services
 from tests.scores_exports_helpers import scores_export_context
 
@@ -95,6 +96,7 @@ def _events_for_players(
 ) -> list[dict[str, object]]:
     resolved_services = services or build_ephemeral_fleet_compute_services(
         sample_turn,
+        persistence=memory_fleet_persistence(),
         game_id=628580,
         perspective=1,
     )
@@ -132,6 +134,7 @@ def test_fleet_table_stream_early_close_releases_scope_for_reconnect(
     scheduler = make_fleet_table_stream_scheduler()
     services = build_ephemeral_fleet_compute_services(
         sample_turn,
+        persistence=memory_fleet_persistence(),
         game_id=628580,
         perspective=1,
     )
@@ -213,6 +216,7 @@ def test_fleet_table_stream_reconnect_preempt_releases_orchestrator_cache(
     scheduler = make_fleet_table_stream_scheduler()
     services = build_ephemeral_fleet_compute_services(
         sample_turn,
+        persistence=memory_fleet_persistence(),
         game_id=628580,
         perspective=1,
     )
@@ -272,6 +276,7 @@ def test_fleet_table_stream_reconnect_via_ndjson_transport(
     first_token = scheduler.begin_scope(scope)
     services = build_ephemeral_fleet_compute_services(
         sample_turn,
+        persistence=memory_fleet_persistence(),
         game_id=628580,
         perspective=1,
     )
@@ -320,6 +325,7 @@ def test_cached_final_ledger_replays_terminal_events_without_scheduling(
     scheduler = make_fleet_table_stream_scheduler()
     services = build_ephemeral_fleet_compute_services(
         sample_turn,
+        persistence=memory_fleet_persistence(),
         game_id=628580,
         perspective=1,
     )
@@ -427,6 +433,7 @@ def test_multi_player_stream_emits_tagged_terminal_events(
     scheduler = make_fleet_table_stream_scheduler()
     services = build_ephemeral_fleet_compute_services(
         sample_turn,
+        persistence=memory_fleet_persistence(),
         game_id=628580,
         perspective=1,
     )
@@ -466,6 +473,7 @@ def test_player_event_ordering_provenance_before_complete(
     scheduler = make_fleet_table_stream_scheduler()
     services = build_ephemeral_fleet_compute_services(
         sample_turn,
+        persistence=memory_fleet_persistence(),
         game_id=628580,
         perspective=1,
     )
@@ -507,6 +515,7 @@ def test_schedule_dedupes_in_flight_player_runs(sample_turn, make_fleet_table_st
     scheduler = make_fleet_table_stream_scheduler()
     services = build_ephemeral_fleet_compute_services(
         sample_turn,
+        persistence=memory_fleet_persistence(),
         game_id=628580,
         perspective=1,
     )
@@ -571,6 +580,7 @@ def test_cancel_before_accept_does_not_submit(
     scheduler = make_fleet_table_stream_scheduler()
     services = build_ephemeral_fleet_compute_services(
         sample_turn,
+        persistence=memory_fleet_persistence(),
         game_id=628580,
         perspective=1,
     )
@@ -631,6 +641,7 @@ def test_enqueue_player_run_requires_query_context_to_submit(
     scheduler = make_fleet_table_stream_scheduler()
     services = build_ephemeral_fleet_compute_services(
         sample_turn,
+        persistence=memory_fleet_persistence(),
         game_id=628580,
         perspective=1,
     )
@@ -977,7 +988,9 @@ def test_concurrent_multi_player_materialization_completes(
         )
 
     inference_persistence = InferenceRowPersistenceService(memory_backend)
-    scores_services = scores_export_context(persistence=inference_persistence)
+    scores_services = scores_export_context(
+        fleet_persistence=persistence, persistence=inference_persistence
+    )
     # Stream/orchestrator scopes use perspective 1; turn_111.player.id may differ.
     for player_id in player_ids:
         put_persisted_row(
