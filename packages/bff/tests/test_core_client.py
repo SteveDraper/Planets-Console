@@ -6,7 +6,7 @@ import pytest
 from api.errors import NotFoundError, ValidationError
 from api.models.game_info_operations import GameInfoUpdateOperation
 from api.services.game_service import GameService, clear_sector_title_cache
-from api.services.stack import clear_process_service_stack, get_process_service_stack
+from api.storage_factory import clear_backend_cache, get_process_service_stack
 from api.transport.concept_warp_well import CoordinateInWarpWellRequest, WarpWellTypeParam
 from api.transport.game_info_update import GameInfoUpdateRequest
 from api.transport.turn_ensure import TurnEnsureRequest
@@ -32,11 +32,11 @@ def _core_client(**overrides: object) -> CoreClient:
 def _clear_sector_cache():
     clear_sector_title_cache()
     clear_core_client_cache()
-    clear_process_service_stack()
+    clear_backend_cache()
     yield
     clear_sector_title_cache()
     clear_core_client_cache()
-    clear_process_service_stack()
+    clear_backend_cache()
 
 
 def test_get_core_client_returns_process_singleton():

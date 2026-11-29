@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from api.planets_nu import PlanetsNuClient
-from api.services.stack import get_process_service_stack
+from api.storage_factory import get_process_service_stack
 from mcp.server import MCPServer
 from starlette.applications import Starlette
 

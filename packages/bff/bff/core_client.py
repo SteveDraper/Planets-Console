@@ -22,12 +22,12 @@ from api.services.game_service import GameService
 from api.services.in_flight_orchestrator import process_in_flight_orchestrator
 from api.services.league_team_directory import LeagueTeamDirectoryService
 from api.services.load_all_turns import LoadAllTurnsService
-from api.services.stack import get_process_service_stack
 from api.services.territory_movie import TerritoryMovieService
 from api.services.turn_analytic_service import TurnAnalyticService
 from api.services.turn_concept_service import TurnConceptService
 from api.services.turn_load_service import TurnLoadService
 from api.services.viewpoint_eligibility import ViewpointEligibilityService
+from api.storage_factory import get_process_service_stack
 from api.transport.backfill_earlier_turns import BackfillEarlierTurnsBody
 from api.transport.concept_stellar_cartography import (
     StellarCartographySampleResponse,

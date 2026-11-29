@@ -1,4 +1,8 @@
-"""Construct the default Core service dependency graph for a storage backend."""
+"""Constructors for the Core service dependency graph over a storage backend.
+
+This module only builds graphs. The process stack every entry point shares is
+owned by ``api.storage_factory.get_process_service_stack``.
+"""
 
 from typing import NamedTuple
 
@@ -133,37 +137,6 @@ def build_service_stack(storage: StorageBackend) -> ServiceStack:
     )
 
 
-_process_stack: ServiceStack | None = None
-
-
-def build_default_service_stack() -> ServiceStack:
-    """Service graph for the active process storage backend (BFF in-process adapter, tests)."""
-    from api.storage_factory import get_storage
-
-    return build_service_stack(get_storage())
-
-
-def get_process_service_stack() -> ServiceStack:
-    """Process-singleton service graph for the active storage backend.
-
-    BFF and the MCP adapter share this so mutating shell tools (game-info refresh,
-    turn-ensure) fire the same invalidation hooks as the SPA path.
-    """
-    global _process_stack
-    if _process_stack is None:
-        _process_stack = build_default_service_stack()
-    return _process_stack
-
-
-def clear_process_service_stack() -> None:
-    """Drop the cached stack and shut down its background workers."""
-    global _process_stack
-    stack = _process_stack
-    _process_stack = None
-    if stack is not None:
-        stack.analytics.shutdown_background_workers()
-
-
 def build_game_credential_services(
     storage: StorageBackend,
 ) -> tuple[GameService, CredentialService]:
@@ -171,10 +144,3 @@ def build_game_credential_services(
     credentials = CredentialService(storage)
     games = GameService(storage, credentials)
     return games, credentials
-
-
-def build_default_game_credential_services() -> tuple[GameService, CredentialService]:
-    """CredentialService and GameService for the active process storage backend."""
-    from api.storage_factory import get_storage
-
-    return build_game_credential_services(get_storage())

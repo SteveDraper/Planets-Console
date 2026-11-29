@@ -30,8 +30,8 @@ from api.transport.sector_display import (
 
 _sector_title_by_stored_game_id: dict[str, str | None] = {}
 # Serializes the read and the write of a Backfill earlier turns choice, so
-# exactly one concurrent writer sees the off-to-on transition. Every service
-# instance shares it because the Core router builds a stack per request.
+# exactly one concurrent writer sees the off-to-on transition. It is module-level,
+# so every GameService instance over the same storage serializes on it.
 _backfill_earlier_turns_write_lock = threading.Lock()
 
 

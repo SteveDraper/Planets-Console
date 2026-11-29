@@ -1,11 +1,19 @@
-"""Process storage opener: production migrations and the configured backend.
+"""Process composition: production migrations, the configured backend and the process stack.
 
-This composition module sits above ``api.storage`` and ``api.analytics``. It
-binds analytic migration steps and instantiates the configured backend.
-``api.storage`` must not import this module.
+This composition module sits above ``api.storage``, ``api.analytics`` and
+``api.services``. It binds analytic migration steps, instantiates the
+configured backend and builds the one service stack every entry point (Core
+requests, the BFF, MCP and the orchestrator nodes they submit) shares.
+``api.storage`` and ``api.services.stack`` must not import this module.
+
+The backend and the stack share one lifetime, so ``_process_lock`` guards both.
+Accessors read lock-free and build under the lock; the stack build opens the
+backend in the same hold. The lock is a leaf: nothing calls these accessors
+while holding another lock.
 """
 
 import json
+import threading
 from dataclasses import replace
 from pathlib import Path
 
@@ -25,7 +33,7 @@ from api.analytics.military_score_inference.inference_table_stream_registry impo
 from api.analytics.scores.hull_mask_overrides import clear_hull_mask_overrides
 from api.analytics.scores.storage_migration import scores_inference_row_storage_migration
 from api.config import ApiConfig, get_config
-from api.services.stack import clear_process_service_stack
+from api.services.stack import ServiceStack, build_service_stack
 from api.storage.base import StorageBackend
 from api.storage.document_lru import DocumentCacheCaps
 from api.storage.file import FileStorageBackend
@@ -36,7 +44,9 @@ from api.storage.migrations import (
     StorageMigration,
 )
 
+_process_lock = threading.Lock()
 _backend_cache: StorageBackend | None = None
+_process_stack: ServiceStack | None = None
 
 
 def production_migrations() -> tuple[StorageMigration, ...]:
@@ -92,8 +102,11 @@ def open_file_storage(storage_root: Path, *, cache_caps: DocumentCacheCaps) -> S
     )
 
 
-def get_storage() -> StorageBackend:
-    """Return the configured storage backend (cached per process)."""
+def _backend_locked() -> StorageBackend:
+    """Return the process backend, opening the configured one when none is open.
+
+    The caller holds ``_process_lock``.
+    """
     global _backend_cache
     if _backend_cache is not None:
         return _backend_cache
@@ -114,15 +127,50 @@ def get_storage() -> StorageBackend:
     return _backend_cache
 
 
-def clear_backend_cache() -> None:
-    """Clear the cached backend, service stack, hull mask overrides, and analytic singletons.
+def get_storage() -> StorageBackend:
+    """Return the configured storage backend, opened once per process."""
+    backend = _backend_cache
+    if backend is not None:
+        return backend
+    with _process_lock:
+        return _backend_locked()
 
-    Tests call this after a config change. Stream and scheduler singletons are
-    process-wide, so this reset drops them with the backend.
+
+def get_process_service_stack() -> ServiceStack:
+    """Return the process service stack, built once over the process backend.
+
+    Core request dependencies, the BFF facade and the MCP mount all resolve
+    services here, so generations, caches and the scores scheduler held on the
+    stack are shared by every entry point and by the orchestrator nodes they
+    submit.
     """
-    global _backend_cache
-    _backend_cache = None
-    clear_process_service_stack()
+    global _process_stack
+    stack = _process_stack
+    if stack is not None:
+        return stack
+    with _process_lock:
+        if _process_stack is None:
+            _process_stack = build_service_stack(_backend_locked())
+        return _process_stack
+
+
+def clear_backend_cache() -> None:
+    """Drop the backend and the service stack together, then reset analytic singletons.
+
+    Tests call this after a config change, and separate processes call it
+    before opening their own data directory. Both references are swapped in
+    one lock hold, so a concurrent first use never binds a new stack to the
+    old backend. The old stack's background workers are shut down, and the
+    process-wide stream, scheduler and hull mask singletons are reset, with
+    the lock released.
+    """
+    global _backend_cache, _process_stack
+    with _process_lock:
+        stack = _process_stack
+        _backend_cache = None
+        _process_stack = None
+    if stack is not None:
+        stack.analytics.shutdown_background_workers()
     clear_hull_mask_overrides()
     reset_inference_row_scheduler_for_tests()
     reset_inference_table_stream_registry_for_tests()
