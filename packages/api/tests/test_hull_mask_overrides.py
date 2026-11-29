@@ -1,4 +1,4 @@
-"""Tests for the backend-bound hull catalog mask override store."""
+"""Tests for the hull catalog mask override store."""
 
 from __future__ import annotations
 
@@ -8,8 +8,6 @@ import pytest
 from api.analytics.scores.hull_mask_overrides import (
     HullMaskOverrides,
     HullMaskSnapshot,
-    clear_hull_mask_overrides,
-    hull_mask_overrides_for,
 )
 from api.errors import NotFoundError
 from api.storage.memory_asset import MemoryAssetBackend
@@ -141,26 +139,3 @@ def test_revision_reads_do_not_wait_on_a_change_in_progress():
     backend.release_put.set()
     worker.join(timeout=5)
     assert store.revision(GAME_ID, PLAYER_ID) == 1
-
-
-def test_hull_mask_overrides_for_is_one_instance_per_backend_until_cleared():
-    backend = MemoryAssetBackend(initial={})
-    other_backend = MemoryAssetBackend(initial={})
-
-    store = hull_mask_overrides_for(backend)
-
-    assert hull_mask_overrides_for(backend) is store
-    assert hull_mask_overrides_for(other_backend) is not store
-    clear_hull_mask_overrides()
-    assert hull_mask_overrides_for(backend) is not store
-
-
-def test_clear_backend_cache_drops_the_backend_bound_stores():
-    from api.storage_factory import clear_backend_cache
-
-    backend = MemoryAssetBackend(initial={})
-    store = hull_mask_overrides_for(backend)
-
-    clear_backend_cache()
-
-    assert hull_mask_overrides_for(backend) is not store

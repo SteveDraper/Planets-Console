@@ -9,12 +9,13 @@ Each key carries a **hull mask revision** that every save or reset increments.
 The scores epoch adds it, so a mask change moves the epoch of the player's
 scores scopes at every turn and perspective.
 
-Lifetime: one instance per storage backend (:func:`hull_mask_overrides_for`),
-not per service stack, because the Core REST API builds a stack per request
-while the orchestrator reads epochs for the life of the process. The instances
-are dropped with their backend and by :func:`clear_hull_mask_overrides`
-(called from ``clear_backend_cache``). Revisions are in memory only: they
-guard in-memory ladders, which a restart drops too.
+Lifetime: one instance per service stack, built by ``build_service_stack`` and
+handed to ``TurnAnalyticService``, which shares it between its hull catalog
+service and every scores export bundle it builds. Core requests, the BFF, MCP
+and the orchestrator all read the process stack, so they see one set of
+revisions. The instance is dropped with its stack by ``clear_backend_cache``.
+Revisions are in memory only: they guard in-memory ladders, which a restart
+drops too.
 
 Locks: each key has its own lock, held by :meth:`HullMaskOverrides.change`
 across the storage write and the increment, and by
@@ -28,7 +29,6 @@ nothing takes a key lock while holding the orchestrator's lock.
 from __future__ import annotations
 
 import threading
-import weakref
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -148,25 +148,3 @@ class HullMaskOverrides:
             raise ValidationError("stored hull catalog mask override must be a JSON object")
         override = inference_hull_catalog_mask_override_from_json(data)
         return frozenset(override.enabled_hull_ids)
-
-
-_instances_lock = threading.Lock()
-_instances: weakref.WeakKeyDictionary[StorageBackend, HullMaskOverrides] = (
-    weakref.WeakKeyDictionary()
-)
-
-
-def hull_mask_overrides_for(storage: StorageBackend) -> HullMaskOverrides:
-    """The one mask override store for ``storage``, created on first use."""
-    with _instances_lock:
-        store = _instances.get(storage)
-        if store is None:
-            store = HullMaskOverrides(storage)
-            _instances[storage] = store
-        return store
-
-
-def clear_hull_mask_overrides() -> None:
-    """Drop every backend's store and its revisions (backend reset and tests)."""
-    with _instances_lock:
-        _instances.clear()

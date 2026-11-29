@@ -13,6 +13,7 @@ from api.analytics.military_score_inference.inference_scheduler import (
     create_inference_row_scheduler,
 )
 from api.analytics.on_walk_live import submit_on_walks_for_live_streams
+from api.analytics.scores.hull_mask_overrides import HullMaskOverrides
 from api.compute.runtime import peek_compute_orchestrator
 from api.compute.turn_cache import get_process_turn_info_cache
 from api.concepts.homeworld_layout import homeworld_settings_fingerprint
@@ -120,6 +121,7 @@ def build_service_stack(storage: StorageBackend) -> ServiceStack:
     analytics = TurnAnalyticService(
         turns,
         storage=storage,
+        mask_overrides=HullMaskOverrides(storage),
         inference_persistence=inference_persistence,
         inference_invalidation=inference_invalidation,
         inference_scheduler=inference_scheduler,

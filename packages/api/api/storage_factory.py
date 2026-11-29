@@ -30,7 +30,6 @@ from api.analytics.military_score_inference.inference_scheduler import (
 from api.analytics.military_score_inference.inference_table_stream_registry import (
     reset_inference_table_stream_registry_for_tests,
 )
-from api.analytics.scores.hull_mask_overrides import clear_hull_mask_overrides
 from api.analytics.scores.storage_migration import scores_inference_row_storage_migration
 from api.config import ApiConfig, get_config
 from api.services.stack import ServiceStack, build_service_stack
@@ -161,8 +160,9 @@ def clear_backend_cache() -> None:
     before opening their own data directory. Both references are swapped in
     one lock hold, so a concurrent first use never binds a new stack to the
     old backend. The old stack's background workers are shut down, and the
-    process-wide stream, scheduler and hull mask singletons are reset, with
-    the lock released.
+    process-wide stream and scheduler singletons are reset, with the lock
+    released. State held on the stack, hull mask revisions included, goes with
+    the old stack.
     """
     global _backend_cache, _process_stack
     with _process_lock:
@@ -171,7 +171,6 @@ def clear_backend_cache() -> None:
         _process_stack = None
     if stack is not None:
         stack.analytics.shutdown_background_workers()
-    clear_hull_mask_overrides()
     reset_inference_row_scheduler_for_tests()
     reset_inference_table_stream_registry_for_tests()
     reset_fleet_table_stream_scheduler_for_tests()

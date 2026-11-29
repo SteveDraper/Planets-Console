@@ -71,6 +71,7 @@ from api.serialization.turn import turn_info_from_json
 from api.storage.memory_asset import MemoryAssetBackend
 
 from tests.file_storage_helpers import open_file_storage_backend
+from tests.turn_analytic_service_helpers import turn_analytic_service_over
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
 
@@ -520,7 +521,6 @@ def test_turn_analytic_service_wires_ensure_turn_when_username_set(
 ) -> None:
     """Turn-load username credential installs ensure_turn on the query context only."""
     from api.analytics.homeworld_locator.constants import ANALYTIC_ID
-    from api.services.turn_analytic_service import TurnAnalyticService
 
     late = replace(sample_turn, settings=replace(sample_turn.settings, turn=111))
     turn_one = replace(sample_turn, settings=replace(sample_turn.settings, turn=1))
@@ -544,9 +544,9 @@ def test_turn_analytic_service_wires_ensure_turn_when_username_set(
         def from_config():
             return object()
 
-    svc = TurnAnalyticService(
+    svc = turn_analytic_service_over(
         _Turns(),  # type: ignore[arg-type]
-        storage=persistence._storage,
+        persistence._storage,
         homeworld_persistence=persistence,
         planets_client_factory=_FakePlanets.from_config,
     )

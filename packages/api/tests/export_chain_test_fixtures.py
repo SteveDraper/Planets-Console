@@ -26,7 +26,7 @@ from api.analytics.military_score_inference.inference_scheduler import Inference
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.options import TurnAnalyticsOptions
 from api.analytics.scores.export_services import ScoresExportContext
-from api.analytics.scores.hull_mask_overrides import hull_mask_overrides_for
+from api.analytics.scores.hull_mask_overrides import HullMaskOverrides
 from api.analytics.turn_roster import iter_turn_players
 from api.concepts.accelerated_scoreboard import accelerated_ensure_floor
 from api.errors import NotFoundError
@@ -65,7 +65,7 @@ def scores_export_context(
     test shares mask revisions with another.
     """
     backend = storage if storage is not None else MemoryAssetBackend(initial={})
-    return ScoresExportContext(mask_overrides=hull_mask_overrides_for(backend), **fields)
+    return ScoresExportContext(mask_overrides=HullMaskOverrides(backend), **fields)
 
 
 def enable_backfill_earlier_turns(ctx) -> None:

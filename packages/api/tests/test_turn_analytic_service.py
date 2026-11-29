@@ -183,10 +183,10 @@ class TestTurnAnalytics:
             backfill_earlier_turns_document,
             backfill_earlier_turns_store_key,
         )
-        from api.services.turn_analytic_service import TurnAnalyticService
         from api.storage.memory_asset import MemoryAssetBackend
 
         from tests.fixtures.export_framework.harness import clone_turn_at
+        from tests.turn_analytic_service_helpers import turn_analytic_service_over
 
         turns = {
             1: clone_turn_at(sample_turn, 1),
@@ -219,9 +219,9 @@ class TestTurnAnalytics:
             def from_config():
                 return object()
 
-        svc = TurnAnalyticService(
+        svc = turn_analytic_service_over(
             _Turns(),  # type: ignore[arg-type]
-            storage=storage,
+            storage,
             planets_client_factory=_FakePlanets.from_config,
         )
         _turn, ctx = svc._build_analytic_query_context(628580, 1, 3, username="captain")

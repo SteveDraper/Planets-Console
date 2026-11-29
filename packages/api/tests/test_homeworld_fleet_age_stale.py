@@ -40,7 +40,6 @@ from api.analytics.homeworld_locator.types import (
 from api.analytics.turn_roster import iter_turn_players
 from api.errors import ValidationError
 from api.services.stack import build_service_stack
-from api.services.turn_analytic_service import TurnAnalyticService
 from api.storage.memory_asset import MemoryAssetBackend
 
 from tests.test_homeworld_evidence_refine import (
@@ -51,6 +50,7 @@ from tests.test_homeworld_evidence_refine import (
 )
 from tests.test_homeworld_fleet_age_input import _ledger, _turn_ladder
 from tests.test_homeworld_locator_core import _export_services, _services
+from tests.turn_analytic_service_helpers import turn_analytic_service_over
 
 
 def _stamped_aggregate(turn: int) -> HomeworldEvidenceAggregate:
@@ -184,16 +184,16 @@ def test_refetch_notice_survives_a_new_service_and_a_client_ahead() -> None:
         from_turn=1,
     )
 
-    polled = TurnAnalyticService(
+    polled = turn_analytic_service_over(
         object(),  # type: ignore[arg-type]
-        storage=storage,
+        storage,
         homeworld_persistence=second,
         planets_client_factory=lambda: None,
     )
     assert polled.fleet_age_refetch_notice(7, 1, after_epoch=1) == {"epoch": 2, "fromTurn": 6}
-    restarted = TurnAnalyticService(
+    restarted = turn_analytic_service_over(
         object(),  # type: ignore[arg-type]
-        storage=storage,
+        storage,
         planets_client_factory=lambda: None,
     )
     assert restarted.fleet_age_refetch_notice(7, 1, after_epoch=1) == {"epoch": 2, "fromTurn": 6}

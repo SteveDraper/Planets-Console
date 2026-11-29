@@ -11,6 +11,7 @@ from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.fleet.registration import REGISTRATION as FLEET_REGISTRATION
 from api.analytics.fleet.types import FleetAcquisitionLedger, PersistedFleetLedger
 from api.analytics.military_score_inference.inference_stream_scope import InferenceStreamScope
+from api.analytics.scores.export_services import resolve_scores_services
 from api.compute.scope import ComputeScope
 from api.config import ApiConfig, set_config
 from api.routers.games import get_planets_client
@@ -136,6 +137,35 @@ def test_core_global_pause_reads_the_process_stack_scheduler(client):
         assert status["paused"] is False
     finally:
         scheduler.end_table_stream(stream_scope, stream_token)
+
+
+def test_core_hull_mask_change_moves_the_revision_on_the_process_stack(client, sample_turn):
+    storage = get_storage()
+    with open(ASSETS_DIR / "game_info_sample.json") as handle:
+        storage.put(f"games/{GAME_ID}/info", json.load(handle))
+    TurnSource(sample_turn).store(storage, (ENSURED_TURN,))
+    player_id = sample_turn.scores[0].ownerid
+    mask_path = (
+        f"/v1/games/{GAME_ID}/{PERSPECTIVE}/turns/{ENSURED_TURN}"
+        f"/analytics/scores/inference/hull-catalog?playerId={player_id}"
+    )
+    analytics = get_process_service_stack().analytics
+    ctx = analytics.export_query_context(GAME_ID, PERSPECTIVE, ENSURED_TURN)
+    mask_overrides = resolve_scores_services(ctx).mask_overrides
+    assert analytics._hull_catalog_masks._mask_overrides is mask_overrides
+    initial = client.get(mask_path)
+    assert initial.status_code == 200, initial.text
+    subset = sorted(entry["hullId"] for entry in initial.json()["masterCatalog"])[:2]
+    revision_before = mask_overrides.revision(GAME_ID, player_id)
+
+    saved = client.put(mask_path, json={"enabledHullIds": subset})
+
+    assert saved.status_code == 200, saved.text
+    assert mask_overrides.revision(GAME_ID, player_id) == revision_before + 1
+    process_ctx = get_process_service_stack().analytics.export_query_context(
+        GAME_ID, PERSPECTIVE, ENSURED_TURN
+    )
+    assert resolve_scores_services(process_ctx).mask_overrides is mask_overrides
 
 
 def test_core_requests_resolve_the_process_stack_analytics(client, monkeypatch):
