@@ -4,7 +4,8 @@ Generic re-home splits a shared ``.../analytics/scores`` document whose
 ``inference_rows`` map is keyed by player id into one document per player at
 ``.../analytics/scores/inference_rows/{playerId}``. The logical key does not
 change. An empty remainder deletes the shared document. Row-content upgrade
-stays on read in ``upgrade_persisted_inference_row``.
+stays on read in ``upgrade_persisted_inference_row``, in memory only: a read
+never writes the upgraded row back.
 """
 
 from __future__ import annotations

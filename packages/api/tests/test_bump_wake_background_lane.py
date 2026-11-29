@@ -110,8 +110,9 @@ class _BumpedShell:
         )
 
     def bump_on_hull_mask_change(self) -> None:
+        deleted = self.rows.delete_player_rows(self.ctx.game_id, self.player_id)
         self.invalidation.on_hull_mask_changed(
-            self.ctx.game_id, self.ctx.perspective, BUMP_TURN, self.player_id
+            self.ctx.game_id, self.ctx.perspective, BUMP_TURN, self.player_id, deleted=deleted
         )
 
     def bump_in_a_scores_persist_drain(self, orchestrator: ComputeOrchestrator) -> None:

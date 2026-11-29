@@ -17,8 +17,11 @@ from api.analytics.scores.hull_mask_overrides import HullMaskOverrides
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute import ComputeScope
 from api.serialization.turn import turn_info_from_json
+from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.services.stack import build_service_stack
 from api.storage.memory_asset import MemoryAssetBackend
+
+from tests.scores_exports_helpers import cached_inference_row
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 P5_TURN6_PATH = REPO_ROOT / ".data" / "games" / "628580" / "5" / "turns" / "6.json"
@@ -104,7 +107,8 @@ def test_user_override_intersects_master(sample_turn):
 
 
 def test_effective_mask_resolves_under_the_current_stored_override(sample_turn):
-    overrides = HullMaskOverrides(MemoryAssetBackend(initial={}))
+    backend = MemoryAssetBackend(initial={})
+    overrides = HullMaskOverrides(backend, stored_rows=InferenceRowPersistenceService(backend))
     game_id = 628580
     player_id = sample_turn.players[0].id
     default = overrides.effective_mask(sample_turn, game_id, player_id)
@@ -180,6 +184,41 @@ def test_a_mask_change_through_the_stack_moves_the_scores_epoch_its_bundles_read
     analytics.put_inference_hull_catalog_mask(game_id, perspective, turn_number, player_id, subset)
 
     assert SCORES_PERSISTENCE_POLICY.invalidation_generation(ctx, scope) == before + 1
+
+
+def test_a_mask_save_and_reset_through_the_stack_delete_the_players_rows_everywhere():
+    backend, game_id, perspective, turn_number, player_id = _fixture_backend_with_turn3()
+    analytics = build_service_stack(backend).analytics
+    rows = InferenceRowPersistenceService(backend)
+    other_player_id = player_id + 1
+    stored = ((perspective, turn_number, player_id), (perspective, turn_number + 2, player_id))
+    stored += (
+        (perspective + 1, turn_number, player_id),
+        (perspective, turn_number, other_player_id),
+    )
+    for row_perspective, host_turn, row_player_id in stored:
+        rows.put_row_without_notify(
+            game_id, row_perspective, host_turn, row_player_id, cached_inference_row()
+        )
+    initial = analytics.get_inference_hull_catalog_mask(
+        game_id, perspective, turn_number, player_id
+    )
+    subset = sorted(entry["hullId"] for entry in initial["masterCatalog"])[:2]
+
+    analytics.put_inference_hull_catalog_mask(game_id, perspective, turn_number, player_id, subset)
+
+    assert rows.get_row(game_id, perspective, turn_number + 2, player_id) is None
+    assert rows.get_row(game_id, perspective + 1, turn_number, player_id) is None
+    assert rows.get_row(game_id, perspective, turn_number, player_id) is None
+    assert rows.get_row(game_id, perspective, turn_number, other_player_id) is not None
+
+    rows.put_row_without_notify(
+        game_id, perspective + 1, turn_number + 5, player_id, cached_inference_row()
+    )
+    analytics.reset_inference_hull_catalog_mask(game_id, perspective, turn_number, player_id)
+
+    assert rows.get_row(game_id, perspective + 1, turn_number + 5, player_id) is None
+    assert rows.get_row(game_id, perspective, turn_number, other_player_id) is not None
 
 
 @pytest.mark.skipif(not P5_TURN6_PATH.is_file(), reason="local store only")

@@ -29,12 +29,15 @@ from api.serialization.inference_row_persistence import (
     upgrade_persisted_inference_row,
 )
 from api.services.inference_invalidation_service import InferenceInvalidationService
-from api.services.inference_row_persistence_service import InferenceRowPersistenceService
+from api.services.inference_row_persistence_service import (
+    InferenceRowPersistenceService,
+    PlayerRowsDeleted,
+)
 from api.services.stack import build_service_stack
 from api.storage.memory_asset import MemoryAssetBackend
 
 from tests.file_storage_helpers import open_file_storage_backend
-from tests.scores_exports_helpers import scores_export_context
+from tests.scores_exports_helpers import cached_inference_row, scores_export_context
 from tests.scores_ladder_helpers import stamp_run_ladder
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
@@ -77,25 +80,15 @@ def test_persistence_row_round_trip(persistence):
     assert "diagnostics" not in raw
 
 
-def _cached_row(summary: str = "cached") -> PersistedInferenceRow:
-    return PersistedInferenceRow(
-        status=STATUS_EXACT,
-        summary=summary,
-        solution_count=0,
-        is_complete=True,
-        solutions=[],
-    )
-
-
 def test_row_keys_for_host_turn_is_empty_when_none_stored(persistence):
     assert persistence.row_keys_for_host_turn(628580, 1, 111) == []
 
 
 def test_row_keys_for_host_turn_lists_that_turn_only(persistence):
-    persistence.put_row_without_notify(628580, 1, 111, 9, _cached_row("nine"))
-    persistence.put_row_without_notify(628580, 1, 111, 8, _cached_row("eight"))
-    persistence.put_row_without_notify(628580, 1, 110, 7, _cached_row("prior"))
-    persistence.put_row_without_notify(628580, 2, 111, 8, _cached_row("other perspective"))
+    persistence.put_row_without_notify(628580, 1, 111, 9, cached_inference_row("nine"))
+    persistence.put_row_without_notify(628580, 1, 111, 8, cached_inference_row("eight"))
+    persistence.put_row_without_notify(628580, 1, 110, 7, cached_inference_row("prior"))
+    persistence.put_row_without_notify(628580, 2, 111, 8, cached_inference_row("other perspective"))
 
     assert persistence.row_keys_for_host_turn(628580, 1, 111) == [
         persistence.row_store_key(628580, 1, 111, 8),
@@ -109,9 +102,9 @@ def test_row_keys_for_host_turn_lists_that_turn_only(persistence):
 def test_delete_host_turn_document_removes_player_files_and_shared_document(tmp_path):
     backend = open_file_storage_backend(tmp_path)
     persistence = InferenceRowPersistenceService(backend)
-    persistence.put_row_without_notify(628580, 1, 111, 8, _cached_row())
-    persistence.put_row_without_notify(628580, 1, 111, 9, _cached_row("other"))
-    persistence.put_row_without_notify(628580, 1, 110, 8, _cached_row("prior"))
+    persistence.put_row_without_notify(628580, 1, 111, 8, cached_inference_row())
+    persistence.put_row_without_notify(628580, 1, 111, 9, cached_inference_row("other"))
+    persistence.put_row_without_notify(628580, 1, 110, 8, cached_inference_row("prior"))
     parent = persistence.host_turn_document_key(628580, 1, 111)
     backend.put(parent, {"leftover": True})
 
@@ -128,7 +121,7 @@ def test_delete_host_turn_document_removes_player_files_and_shared_document(tmp_
         assert not (tmp_path / f"{row_key}.json").exists()
 
 
-def test_get_row_upgrades_legacy_row_in_that_players_file(tmp_path):
+def test_get_row_upgrades_a_legacy_row_in_memory_and_writes_nothing(tmp_path):
     backend = open_file_storage_backend(tmp_path)
     persistence = InferenceRowPersistenceService(backend)
     player_key = persistence.row_store_key(628580, 1, 111, 8)
@@ -155,6 +148,7 @@ def test_get_row_upgrades_legacy_row_in_that_players_file(tmp_path):
             "persistence_version": INFERENCE_ROW_PERSISTENCE_VERSION,
         },
     )
+    player_bytes = (tmp_path / f"{player_key}.json").read_bytes()
     sibling_bytes = (tmp_path / f"{sibling_key}.json").read_bytes()
 
     loaded = persistence.get_row(628580, 1, 111, 8)
@@ -162,10 +156,7 @@ def test_get_row_upgrades_legacy_row_in_that_players_file(tmp_path):
     assert loaded is not None
     assert loaded.persistence_version == INFERENCE_ROW_PERSISTENCE_VERSION
     assert loaded.diagnostics is None
-    stored = backend.get(player_key)
-    assert isinstance(stored, dict)
-    assert stored["persistence_version"] == INFERENCE_ROW_PERSISTENCE_VERSION
-    assert "diagnostics" not in stored
+    assert (tmp_path / f"{player_key}.json").read_bytes() == player_bytes
     assert (tmp_path / f"{sibling_key}.json").read_bytes() == sibling_bytes
 
 
@@ -445,24 +436,50 @@ def test_stream_replays_persisted_row_without_scheduler_work(sample_turn, persis
     assert len(scheduler._runs) == 0
 
 
-def test_mask_change_deletes_persisted_row(memory_backend):
-    persistence = InferenceRowPersistenceService(memory_backend)
+def _put_rows(
+    persistence: InferenceRowPersistenceService, rows: tuple[tuple[int, int, int], ...]
+) -> None:
+    for perspective, host_turn, player_id in rows:
+        persistence.put_row_without_notify(
+            628580, perspective, host_turn, player_id, cached_inference_row()
+        )
+
+
+def test_player_row_keys_lists_one_perspectives_stored_rows_of_the_player_by_turn(persistence):
+    _put_rows(persistence, ((1, 111, 8), (1, 109, 8), (1, 110, 9), (2, 111, 8)))
+
+    assert persistence.player_row_keys(628580, 1, 8) == {
+        109: persistence.row_store_key(628580, 1, 109, 8),
+        111: persistence.row_store_key(628580, 1, 111, 8),
+    }
+    assert persistence.player_row_keys(628580, 3, 8) == {}
+
+
+def test_delete_player_rows_deletes_every_turn_and_perspective_and_only_that_player(
+    memory_backend, persistence
+):
+    _put_rows(persistence, ((1, 111, 8), (1, 109, 8), (2, 4, 8), (1, 111, 9), (2, 4, 9)))
+
+    deleted = persistence.delete_player_rows(628580, 8)
+
+    assert deleted == PlayerRowsDeleted(turns_by_perspective={1: (109, 111), 2: (4,)})
+    for perspective, host_turn in ((1, 111), (1, 109), (2, 4)):
+        assert persistence.get_row(628580, perspective, host_turn, 8) is None
+    assert persistence.get_row(628580, 1, 111, 9) is not None
+    assert persistence.get_row(628580, 2, 4, 9) is not None
+    assert memory_backend.get("games/628580/1/turns/111")
+    assert persistence.delete_player_rows(628580, 8) == PlayerRowsDeleted(turns_by_perspective={})
+
+
+def test_on_hull_mask_changed_leaves_stored_rows_to_the_sweep(persistence):
     invalidation = InferenceInvalidationService(persistence)
-    persistence.put_row_without_notify(
-        628580,
-        1,
-        111,
-        8,
-        PersistedInferenceRow(
-            status=STATUS_EXACT,
-            summary="before mask",
-            solution_count=0,
-            is_complete=True,
-            solutions=[],
-        ),
+    _put_rows(persistence, ((1, 111, 8),))
+
+    invalidation.on_hull_mask_changed(
+        628580, 1, 111, 8, deleted=PlayerRowsDeleted(turns_by_perspective={})
     )
-    invalidation.on_hull_mask_changed(628580, 1, 111, 8)
-    assert persistence.get_row(628580, 1, 111, 8) is None
+
+    assert persistence.get_row(628580, 1, 111, 8) is not None
 
 
 def test_recompute_clears_host_turn_document(memory_backend):
@@ -555,7 +572,7 @@ def test_upgrade_persisted_inference_row_copies_accelerated_segments():
     assert upgraded.diagnostics is None
 
 
-def test_get_row_upgrades_legacy_v1_split_row_with_write_back(memory_backend):
+def test_get_row_upgrades_legacy_v1_split_row_on_each_read_without_write_back(memory_backend):
     turn_three, player_id, legacy_row = _legacy_v1_split_row_from_turn_three()
     persistence = InferenceRowPersistenceService(memory_backend)
     store_key = persistence.row_store_key(
@@ -589,11 +606,7 @@ def test_get_row_upgrades_legacy_v1_split_row_with_write_back(memory_backend):
     assert loaded.host_turn_targets
     assert loaded.diagnostics is None
 
-    stored_after = memory_backend.get(store_key)
-    assert stored_after is not None
-    assert stored_after.get("persistence_version") == INFERENCE_ROW_PERSISTENCE_VERSION
-    assert stored_after.get("host_turn_targets")
-    assert "diagnostics" not in stored_after
+    assert memory_backend.get(store_key) == stored_before
 
     reloaded = persistence.get_row(628580, 1, turn_three.settings.turn, player_id)
     assert reloaded == loaded

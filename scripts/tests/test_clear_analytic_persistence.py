@@ -294,3 +294,48 @@ def test_file_backend_clear_removes_per_player_fleet_files(tmp_path) -> None:
         storage.get("games/628580/1/turns/27/analytics/fleet/8")
     with pytest.raises(NotFoundError):
         storage.get("games/628580/1/analytics/fleet-evidence/8")
+
+
+def test_clear_one_player_rows_on_one_perspective_only(storage: MemoryAssetBackend) -> None:
+    for perspective, turn, player_id in ((11, 3, 8), (11, 5, 8), (11, 5, 9), (1, 3, 8)):
+        _put_scores_row(
+            storage, game_id=628580, perspective=perspective, turn=turn, player_id=player_id
+        )
+    scores = InferenceRowPersistenceService(storage)
+
+    result = clear_analytic_persistence(
+        storage,
+        game_id=628580,
+        perspective=11,
+        player_id=8,
+        analytic_ids=frozenset({"scores"}),
+    )
+
+    assert [key for key in result.deleted_player_entries if "/inference_rows/" in key] == [
+        scores.row_store_key(628580, 11, 3, 8),
+        scores.row_store_key(628580, 11, 5, 8),
+    ]
+    assert scores.host_turn_document_key(628580, 11, 3) not in result.deleted_documents
+    assert scores.player_row_keys(628580, 11, 8) == {}
+    assert storage.get(scores.row_store_key(628580, 11, 5, 9))["playerId"] == 9
+    assert storage.get(scores.row_store_key(628580, 1, 3, 8))["playerId"] == 8
+
+
+def test_dry_run_one_player_reports_rows_without_deleting(storage: MemoryAssetBackend) -> None:
+    for perspective, turn in ((11, 3), (1, 4)):
+        _put_scores_row(storage, game_id=628580, perspective=perspective, turn=turn, player_id=8)
+    scores = InferenceRowPersistenceService(storage)
+
+    result = clear_analytic_persistence(
+        storage,
+        game_id=628580,
+        perspective=None,
+        player_id=8,
+        analytic_ids=frozenset({"scores"}),
+        dry_run=True,
+    )
+
+    assert scores.row_store_key(628580, 1, 4, 8) in result.deleted_player_entries
+    assert scores.row_store_key(628580, 11, 3, 8) in result.deleted_player_entries
+    assert storage.get(scores.row_store_key(628580, 1, 4, 8))["playerId"] == 8
+    assert storage.get(scores.row_store_key(628580, 11, 3, 8))["playerId"] == 8

@@ -531,7 +531,7 @@ class TurnAnalyticService:
         player_id: int,
         enabled_hull_ids: list[int],
     ) -> dict[str, object]:
-        payload = self._hull_catalog_masks.put_user_mask(
+        change = self._hull_catalog_masks.put_user_mask(
             game_id,
             perspective,
             turn_number,
@@ -543,8 +543,9 @@ class TurnAnalyticService:
             perspective,
             turn_number,
             player_id,
+            deleted=change.deleted,
         )
-        return payload
+        return change.payload
 
     def reset_inference_hull_catalog_mask(
         self,
@@ -553,7 +554,7 @@ class TurnAnalyticService:
         turn_number: int,
         player_id: int,
     ) -> dict[str, object]:
-        payload = self._hull_catalog_masks.reset_user_mask(
+        change = self._hull_catalog_masks.reset_user_mask(
             game_id,
             perspective,
             turn_number,
@@ -564,8 +565,9 @@ class TurnAnalyticService:
             perspective,
             turn_number,
             player_id,
+            deleted=change.deleted,
         )
-        return payload
+        return change.payload
 
     def recompute_scores_inference(
         self,

@@ -80,7 +80,8 @@ def scores_export_context(
     Each call builds a fresh override store (over a fresh memory backend when
     ``storage`` is omitted), so contexts from separate calls never share mask
     revisions. A test that needs shared revisions reuses one context or builds
-    it from a service stack.
+    it from a service stack. A mask change sweeps the bundle's ``persistence``,
+    or row persistence over the same backend when none is given.
 
     The epoch's fleet term reads ``fleet_persistence``'s turn generations. A
     test with fleet services passes their persistence; a test with none passes
@@ -90,8 +91,11 @@ def scores_export_context(
     fleet_term = (
         fleet_persistence.held_turn_generation if fleet_persistence is not None else _no_fleet_term
     )
+    stored_rows = fields.get("persistence") or InferenceRowPersistenceService(backend)
     return ScoresExportContext(
-        mask_overrides=HullMaskOverrides(backend), fleet_term=fleet_term, **fields
+        mask_overrides=HullMaskOverrides(backend, stored_rows=stored_rows),
+        fleet_term=fleet_term,
+        **fields,
     )
 
 

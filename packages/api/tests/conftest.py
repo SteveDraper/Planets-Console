@@ -214,7 +214,7 @@ _SLOW_TEST_NAMES = frozenset(
         "test_functional_target_for_host_turn_uses_typed_fields",
         "test_functional_target_residual_maps_to_complete_with_leftover",
         "test_functional_target_time_limited_maps_to_stopped_search_status",
-        "test_get_row_upgrades_legacy_v1_split_row_with_write_back",
+        "test_get_row_upgrades_legacy_v1_split_row_on_each_read_without_write_back",
         "test_get_scores_row_inference_emits_applied_fleet_torp_input_status",
         "test_host2_manifest_runs_tier1_without_coverage_gate",
         "test_host51_manifest_case_coverage_passes_tier1",

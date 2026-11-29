@@ -302,25 +302,18 @@ def _clear_scores_player_rows(
     dry_run: bool,
     result: ClearAnalyticPersistenceResult,
 ) -> None:
-    turns_prefix = f"games/{game_id}/{perspective}/turns"
-    for turn_number in _list_int_segments(storage, turns_prefix):
-        document_key = scores.host_turn_document_key(game_id, perspective, turn_number)
-        row_key = scores.row_store_key(game_id, perspective, turn_number, player_id)
+    for turn_number, row_key in scores.player_row_keys(game_id, perspective, player_id).items():
+        result.deleted_player_entries.append(row_key)
         if dry_run:
-            try:
-                storage.get(row_key)
-            except NotFoundError:
-                continue
-            result.deleted_player_entries.append(row_key)
-            continue
-        try:
-            storage.get(row_key)
-        except NotFoundError:
             continue
         scores.delete_row(game_id, perspective, turn_number, player_id)
-        result.deleted_player_entries.append(row_key)
         if not scores.row_keys_for_host_turn(game_id, perspective, turn_number):
-            _delete_document(storage, document_key, dry_run=False, result=result)
+            _delete_document(
+                storage,
+                scores.host_turn_document_key(game_id, perspective, turn_number),
+                dry_run=False,
+                result=result,
+            )
 
 
 def _turns_with_analytic(

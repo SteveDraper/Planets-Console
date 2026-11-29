@@ -23,6 +23,7 @@ from api.analytics.military_score_inference.models import (
     InferenceSolutionShipBuild,
 )
 from api.analytics.military_score_inference.policy_ladder_state import PolicyLadderState
+from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.options import TurnAnalyticsOptions
 from api.analytics.scores.export_precedence import ScoresExportResolutionContext
 from api.analytics.scores.exports import EXPORT_CATALOG
@@ -334,6 +335,17 @@ def schedule_row_with_ladder(
         ),
     )
     return stream_scope
+
+
+def cached_inference_row(summary: str = "cached") -> PersistedInferenceRow:
+    """A complete exact scores row with no solutions, as a stored row in tests."""
+    return PersistedInferenceRow(
+        status=STATUS_EXACT,
+        summary=summary,
+        solution_count=0,
+        is_complete=True,
+        solutions=[],
+    )
 
 
 def put_persisted_row(

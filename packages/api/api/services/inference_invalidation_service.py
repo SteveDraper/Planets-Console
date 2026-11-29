@@ -43,7 +43,10 @@ from api.services.in_flight_orchestrator import (
     OrchestratorResolver,
     in_flight_orchestrator,
 )
-from api.services.inference_row_persistence_service import InferenceRowPersistenceService
+from api.services.inference_row_persistence_service import (
+    InferenceRowPersistenceService,
+    PlayerRowsDeleted,
+)
 
 
 def _no_process_orchestrator() -> ComputeOrchestrator | None:
@@ -417,13 +420,15 @@ class InferenceInvalidationService:
         perspective: int,
         host_turn: int,
         player_id: int,
+        *,
+        deleted: PlayerRowsDeleted,
     ) -> None:
-        """Drop the player's scores row at ``host_turn`` and bump its fleet evidence.
+        """Bump the player's fleet evidence at ``host_turn`` after a hull mask change.
 
-        The bump's wake reschedules that row when it is live, on the
-        orchestrator's background lane.
+        The change's sweep already deleted the player's stored scores rows;
+        ``deleted`` names them. The bump's wake reschedules the row at
+        ``host_turn`` when it is live, on the orchestrator's background lane.
         """
-        self._persistence.delete_row(game_id, perspective, host_turn, player_id)
         self.on_inference_evidence_updated(
             game_id,
             perspective,

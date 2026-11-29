@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from contextlib import AbstractContextManager
+from dataclasses import dataclass
 from typing import Protocol
 
 from api.analytics.export_context import AnalyticQueryContext
@@ -53,6 +55,26 @@ class ScoresPersistGuard(Protocol):
         ...
 
 
+@dataclass(frozen=True, slots=True)
+class PlayerRowsDeleted:
+    """The host turns, per perspective, at which a sweep deleted one player's stored row.
+
+    Perspectives and each perspective's turns ascend; a perspective with no
+    deleted row is absent.
+    """
+
+    turns_by_perspective: Mapping[int, tuple[int, ...]]
+
+
+def _int_segments(storage: StorageBackend, prefix: str) -> list[int]:
+    """The integer child segments under ``prefix``, ascending; empty when it is absent."""
+    try:
+        segments = storage.list(prefix)
+    except NotFoundError:
+        return []
+    return sorted(int(segment) for segment in segments if segment.isdigit())
+
+
 class InferenceRowPersistenceService:
     def __init__(
         self,
@@ -91,10 +113,7 @@ class InferenceRowPersistenceService:
             return None
         if not isinstance(data, dict):
             raise ValidationError("stored inference row must be a JSON object")
-        row = persisted_inference_row_from_json(data)
-        upgraded, changed = upgrade_persisted_inference_row(row)
-        if changed:
-            self.put_row_without_notify(game_id, perspective, host_turn, player_id, upgraded)
+        upgraded, _ = upgrade_persisted_inference_row(persisted_inference_row_from_json(data))
         return upgraded
 
     def wire_complete_for_row(
@@ -121,10 +140,13 @@ class InferenceRowPersistenceService:
 
         ``persist_row_complete_guarded`` calls it inside its guard's hold and
         tells ``on_row_persisted`` after the hold. Cheap terminals
-        (``no_prior_turn`` / ``player_not_found``) written during ensure, and
-        the upgrade of a stored row on read, call it without notifying: they
-        carry no new scores evidence, so they must not abort an in-flight fleet
-        gap-fill.
+        (``no_prior_turn`` / ``player_not_found``) written during ensure call
+        it without notifying: they carry no new scores evidence, so they must
+        not abort an in-flight fleet gap-fill.
+
+        The row is upgraded before it is written. A stored legacy row is
+        upgraded on each read by ``get_row``, in memory only, and stays as it
+        is on disk until its next write or delete.
         """
         prepared, _ = upgrade_persisted_inference_row(row)
         self._storage.put(
@@ -148,6 +170,33 @@ class InferenceRowPersistenceService:
         player_id: int,
     ) -> None:
         self._delete_if_present(self.row_store_key(game_id, perspective, host_turn, player_id))
+
+    def player_row_keys(self, game_id: int, perspective: int, player_id: int) -> dict[int, str]:
+        """Store keys of the player's stored rows on ``perspective``, by host turn, ascending."""
+        keys: dict[int, str] = {}
+        for host_turn in _int_segments(self._storage, f"games/{game_id}/{perspective}/turns"):
+            row_key = self.row_store_key(game_id, perspective, host_turn, player_id)
+            if row_key in self.row_keys_for_host_turn(game_id, perspective, host_turn):
+                keys[host_turn] = row_key
+        return keys
+
+    def delete_player_rows(self, game_id: int, player_id: int) -> PlayerRowsDeleted:
+        """Delete the player's stored rows at every perspective and host turn of the game.
+
+        Host-turn documents and other players' rows are left alone.
+        """
+        turns_by_perspective: dict[int, tuple[int, ...]] = {}
+        for perspective in _int_segments(self._storage, f"games/{game_id}"):
+            deleted = tuple(
+                host_turn
+                for host_turn, row_key in self.player_row_keys(
+                    game_id, perspective, player_id
+                ).items()
+                if self._delete_if_present(row_key)
+            )
+            if deleted:
+                turns_by_perspective[perspective] = deleted
+        return PlayerRowsDeleted(turns_by_perspective=turns_by_perspective)
 
     def row_keys_for_host_turn(self, game_id: int, perspective: int, host_turn: int) -> list[str]:
         """Full store keys for inference rows at this host turn.
@@ -179,11 +228,13 @@ class InferenceRowPersistenceService:
             self._delete_if_present(row_key)
         self._delete_if_present(document_key)
 
-    def _delete_if_present(self, key: str) -> None:
+    def _delete_if_present(self, key: str) -> bool:
+        """Delete ``key``. Return whether a document was present."""
         try:
             self._storage.delete(key)
         except NotFoundError:
-            return
+            return False
+        return True
 
     @staticmethod
     def host_turns_for_turn_write(write: TurnWrite) -> tuple[int, ...]:
