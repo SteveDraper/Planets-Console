@@ -59,10 +59,12 @@ class ExportSeedContext:
 def scores_export_context(
     *, storage: StorageBackend | None = None, **fields: Any
 ) -> ScoresExportContext:
-    """A scores export bundle whose hull mask overrides live on ``storage``.
+    """A scores export bundle with its own hull mask overrides over ``storage``.
 
-    With no ``storage``, the overrides live on a fresh memory backend, so no
-    test shares mask revisions with another.
+    Each call builds a fresh override store (over a fresh memory backend when
+    ``storage`` is omitted), so contexts from separate calls never share mask
+    revisions. A test that needs shared revisions reuses one context or builds
+    it from a service stack.
     """
     backend = storage if storage is not None else MemoryAssetBackend(initial={})
     return ScoresExportContext(mask_overrides=HullMaskOverrides(backend), **fields)

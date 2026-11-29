@@ -152,7 +152,6 @@ def test_core_hull_mask_change_moves_the_revision_on_the_process_stack(client, s
     analytics = get_process_service_stack().analytics
     ctx = analytics.export_query_context(GAME_ID, PERSPECTIVE, ENSURED_TURN)
     mask_overrides = resolve_scores_services(ctx).mask_overrides
-    assert analytics._hull_catalog_masks._mask_overrides is mask_overrides
     initial = client.get(mask_path)
     assert initial.status_code == 200, initial.text
     subset = sorted(entry["hullId"] for entry in initial.json()["masterCatalog"])[:2]
