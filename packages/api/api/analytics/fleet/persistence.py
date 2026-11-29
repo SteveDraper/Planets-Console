@@ -24,11 +24,7 @@ from api.analytics.fleet.serialization import (
     persisted_fleet_ledger_from_json,
     persisted_fleet_ledger_to_json,
 )
-from api.analytics.fleet.stored_documents import (
-    delete_if_present,
-    list_segments,
-    read_json_object,
-)
+from api.analytics.fleet.stored_documents import read_json_object
 from api.analytics.fleet.types import (
     STAMP_CURRENT_EVIDENCE_MARK,
     FleetEvidenceMark,
@@ -40,6 +36,7 @@ from api.analytics.fleet.types import (
 from api.errors import DiscardedWorkRefused, ValidationError
 from api.serialization.backfill_earlier_turns import read_backfill_earlier_turns
 from api.storage.base import StorageBackend
+from api.storage.operations import delete_if_present, list_int_segments
 
 OnSnapshotPersistedCallback = Callable[[int, int, int], None]
 OnLedgerPersistedCallback = Callable[[FleetLedgerPersistedEvent], None]
@@ -786,12 +783,9 @@ class FleetSnapshotPersistenceService:
         perspective: int,
         turn_number: int,
     ) -> list[int]:
-        prefix = self.ledger_prefix(game_id, perspective, turn_number)
-        player_ids: list[int] = []
-        for segment in list_segments(self._storage, prefix):
-            if segment.isdigit():
-                player_ids.append(int(segment))
-        return sorted(player_ids)
+        return list_int_segments(
+            self._storage, self.ledger_prefix(game_id, perspective, turn_number)
+        )
 
     def _remember_ledger_turn(
         self,
@@ -842,9 +836,4 @@ class FleetSnapshotPersistenceService:
                 yield stored_turn
 
     def _stored_turn_numbers(self, game_id: int, perspective: int) -> list[int]:
-        turns_prefix = f"games/{game_id}/{perspective}/turns"
-        turn_numbers: list[int] = []
-        for segment in list_segments(self._storage, turns_prefix):
-            if segment.isdigit():
-                turn_numbers.append(int(segment))
-        return sorted(turn_numbers)
+        return list_int_segments(self._storage, f"games/{game_id}/{perspective}/turns")

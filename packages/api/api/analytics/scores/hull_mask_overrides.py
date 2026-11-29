@@ -62,6 +62,7 @@ from api.serialization.inference_hull_catalog import (
 )
 from api.services.inference_row_persistence_service import PlayerRowsDeleted
 from api.storage.base import StorageBackend
+from api.storage.operations import delete_if_present
 
 _INFERENCE_HULL_CATALOG_MASKS_KEY = "inference_hull_catalog_masks"
 
@@ -136,10 +137,7 @@ class HullMaskOverrides:
             deleted = self._stored_rows.delete_player_rows(game_id, player_id)
             store_key = self.mask_store_key(game_id, player_id)
             if override is None:
-                try:
-                    self._storage.delete(store_key)
-                except NotFoundError:
-                    pass
+                delete_if_present(self._storage, store_key)
             else:
                 self._storage.put(
                     store_key,

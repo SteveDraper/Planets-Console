@@ -22,6 +22,7 @@ from api.services.game_service import GameService
 from api.services.load_all_archive import ArchiveTurnFile
 from api.services.storage_json import require_dict
 from api.storage.base import StorageBackend
+from api.storage.operations import list_int_segments, list_segments
 from api.transport.game_info_update import RefreshGameInfoParams
 
 
@@ -238,27 +239,11 @@ class TurnLoadService:
         """Return sorted perspective slots (0 or 1-based) with turn data already in storage."""
         game_prefix = f"games/{game_id}"
         turn_label = str(turn_number)
-        try:
-            perspective_segments = self._storage.list(game_prefix)
-        except NotFoundError:
-            return []
-
-        stored: list[int] = []
-        for segment in perspective_segments:
-            try:
-                perspective = int(segment)
-            except ValueError:
-                continue
-            if perspective < 0:
-                continue
-            turns_prefix = f"{game_prefix}/{perspective}/turns"
-            try:
-                turn_segments = self._storage.list(turns_prefix)
-            except NotFoundError:
-                continue
-            if turn_label in turn_segments:
-                stored.append(perspective)
-        return sorted(stored)
+        return [
+            perspective
+            for perspective in list_int_segments(self._storage, game_prefix)
+            if turn_label in list_segments(self._storage, f"{game_prefix}/{perspective}/turns")
+        ]
 
     def _load_turn_info_from_storage(
         self,
@@ -418,17 +403,10 @@ class TurnLoadService:
 
     def list_stored_turn_numbers(self, game_id: int, perspective: int) -> list[int]:
         """Return sorted turn numbers already stored for a perspective."""
-        turns_prefix = f"games/{game_id}/{perspective}/turns"
-        try:
-            turn_segments = self._storage.list(turns_prefix)
-        except NotFoundError:
-            return []
-        stored: list[int] = []
-        for segment in turn_segments:
-            try:
-                turn_number = int(segment)
-            except ValueError:
-                continue
-            if turn_number >= 1:
-                stored.append(turn_number)
-        return sorted(stored)
+        return [
+            turn_number
+            for turn_number in list_int_segments(
+                self._storage, f"games/{game_id}/{perspective}/turns"
+            )
+            if turn_number >= 1
+        ]

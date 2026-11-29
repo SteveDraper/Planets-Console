@@ -34,6 +34,7 @@ from api.analytics.persistence_paths import (
 )
 from api.errors import NotFoundError, ValidationError
 from api.storage.base import StorageBackend
+from api.storage.operations import delete_if_present, list_int_segments
 
 
 class HomeworldLocatorPersistenceService:
@@ -265,10 +266,7 @@ class HomeworldLocatorPersistenceService:
             or existing.asserted_planet_ownership
         )
         if not has_asserts:
-            try:
-                self._storage.delete(self.game_global_document_key(game_id))
-            except NotFoundError:
-                pass
+            delete_if_present(self._storage, self.game_global_document_key(game_id))
             self._bump_generations_for_game(game_id)
             return None
         retained_candidates = ensure_candidates_for_asserted_locations(
@@ -302,15 +300,13 @@ class HomeworldLocatorPersistenceService:
         for stored_turn in self._stored_turn_numbers(game_id, perspective):
             if stored_turn < turn_number:
                 continue
-            key = self.evidence_document_key(game_id, perspective, stored_turn)
-            try:
-                self._storage.delete(key)
-            except NotFoundError:
-                continue
-            cleared.append(stored_turn)
+            if delete_if_present(
+                self._storage, self.evidence_document_key(game_id, perspective, stored_turn)
+            ):
+                cleared.append(stored_turn)
         if cleared:
             self.bump_invalidation_generation(game_id, perspective)
-        return sorted(cleared)
+        return cleared
 
     def clear_baseline_for_recompute(self, game_id: int, perspective: int) -> None:
         """Clear inferred game-global state and all evidence aggregates for one perspective."""
@@ -329,18 +325,7 @@ class HomeworldLocatorPersistenceService:
             return self._invalidation_generation.get((game_id, perspective), 0)
 
     def _stored_turn_numbers(self, game_id: int, perspective: int) -> list[int]:
-        prefix = f"games/{game_id}/{perspective}/turns"
-        try:
-            segments = self._storage.list(prefix)
-        except NotFoundError:
-            return []
-        turns: list[int] = []
-        for segment in segments:
-            try:
-                turns.append(int(segment))
-            except ValueError:
-                continue
-        return turns
+        return list_int_segments(self._storage, f"games/{game_id}/{perspective}/turns")
 
     def _has_evidence_aggregate_in_range(
         self,

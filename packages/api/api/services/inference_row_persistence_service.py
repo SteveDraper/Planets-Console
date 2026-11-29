@@ -25,6 +25,7 @@ from api.serialization.inference_row_persistence import (
     wire_complete_from_persisted_row,
 )
 from api.storage.base import StorageBackend
+from api.storage.operations import delete_if_present, list_int_segments, list_segments
 from api.transport.inference_stream_wire import row_complete_to_complete_wire_event
 
 _INFERENCE_ROWS_KEY = "inference_rows"
@@ -64,15 +65,6 @@ class PlayerRowsDeleted:
     """
 
     turns_by_perspective: Mapping[int, tuple[int, ...]]
-
-
-def _int_segments(storage: StorageBackend, prefix: str) -> list[int]:
-    """The integer child segments under ``prefix``, ascending; empty when it is absent."""
-    try:
-        segments = storage.list(prefix)
-    except NotFoundError:
-        return []
-    return sorted(int(segment) for segment in segments if segment.isdigit())
 
 
 class InferenceRowPersistenceService:
@@ -169,12 +161,14 @@ class InferenceRowPersistenceService:
         host_turn: int,
         player_id: int,
     ) -> None:
-        self._delete_if_present(self.row_store_key(game_id, perspective, host_turn, player_id))
+        delete_if_present(
+            self._storage, self.row_store_key(game_id, perspective, host_turn, player_id)
+        )
 
     def player_row_keys(self, game_id: int, perspective: int, player_id: int) -> dict[int, str]:
         """Store keys of the player's stored rows on ``perspective``, by host turn, ascending."""
         keys: dict[int, str] = {}
-        for host_turn in _int_segments(self._storage, f"games/{game_id}/{perspective}/turns"):
+        for host_turn in list_int_segments(self._storage, f"games/{game_id}/{perspective}/turns"):
             row_key = self.row_store_key(game_id, perspective, host_turn, player_id)
             if row_key in self.row_keys_for_host_turn(game_id, perspective, host_turn):
                 keys[host_turn] = row_key
@@ -186,13 +180,13 @@ class InferenceRowPersistenceService:
         Host-turn documents and other players' rows are left alone.
         """
         turns_by_perspective: dict[int, tuple[int, ...]] = {}
-        for perspective in _int_segments(self._storage, f"games/{game_id}"):
+        for perspective in list_int_segments(self._storage, f"games/{game_id}"):
             deleted = tuple(
                 host_turn
                 for host_turn, row_key in self.player_row_keys(
                     game_id, perspective, player_id
                 ).items()
-                if self._delete_if_present(row_key)
+                if delete_if_present(self._storage, row_key)
             )
             if deleted:
                 turns_by_perspective[perspective] = deleted
@@ -205,11 +199,7 @@ class InferenceRowPersistenceService:
         """
         document_key = self.host_turn_document_key(game_id, perspective, host_turn)
         prefix = f"{document_key}/{_INFERENCE_ROWS_KEY}"
-        try:
-            segments = self._storage.list(prefix)
-        except NotFoundError:
-            return []
-        return [f"{prefix}/{segment}" for segment in segments]
+        return [f"{prefix}/{segment}" for segment in list_segments(self._storage, prefix)]
 
     def delete_host_turn_document(
         self,
@@ -225,16 +215,8 @@ class InferenceRowPersistenceService:
         """
         document_key = self.host_turn_document_key(game_id, perspective, host_turn)
         for row_key in self.row_keys_for_host_turn(game_id, perspective, host_turn):
-            self._delete_if_present(row_key)
-        self._delete_if_present(document_key)
-
-    def _delete_if_present(self, key: str) -> bool:
-        """Delete ``key``. Return whether a document was present."""
-        try:
-            self._storage.delete(key)
-        except NotFoundError:
-            return False
-        return True
+            delete_if_present(self._storage, row_key)
+        delete_if_present(self._storage, document_key)
 
     @staticmethod
     def host_turns_for_turn_write(write: TurnWrite) -> tuple[int, ...]:

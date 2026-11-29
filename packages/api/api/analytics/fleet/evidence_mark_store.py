@@ -14,13 +14,10 @@ from api.analytics.fleet.serialization import (
     fleet_evidence_mark_from_json,
     fleet_evidence_mark_to_json,
 )
-from api.analytics.fleet.stored_documents import (
-    delete_if_present,
-    list_segments,
-    read_json_object,
-)
+from api.analytics.fleet.stored_documents import read_json_object
 from api.analytics.fleet.types import FleetEvidenceMark
 from api.storage.base import StorageBackend
+from api.storage.operations import delete_if_present, list_int_segments
 
 _EvidenceMarkKey = tuple[int, int, int]
 _assumed_evidence_marks: ContextVar[Mapping[_EvidenceMarkKey, FleetEvidenceMark]] = ContextVar(
@@ -155,10 +152,7 @@ class FleetEvidenceMarkStore:
         """Remove every evidence mark for one perspective. Return deleted keys."""
         prefix = f"games/{game_id}/{perspective}/analytics/{FLEET_EVIDENCE_MARK_SEGMENT}"
         deleted: list[str] = []
-        for segment in list_segments(self._storage, prefix):
-            if not segment.isdigit():
-                continue
-            player_id = int(segment)
+        for player_id in list_int_segments(self._storage, prefix):
             key = self.key(game_id, perspective, player_id)
             if self.delete(game_id, perspective, player_id):
                 deleted.append(key)
