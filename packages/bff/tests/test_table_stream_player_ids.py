@@ -19,7 +19,6 @@ from api.storage_factory import clear_backend_cache
 from bff.app import app
 from bff.config import BffConfig
 from bff.config import set_config as set_bff_config
-from bff.core_client import clear_core_client_cache
 from bff.diagnostics_buffer import get_diagnostics_buffer
 from fastapi.testclient import TestClient
 
@@ -29,7 +28,6 @@ client = TestClient(app, raise_server_exceptions=False)
 @pytest.fixture(autouse=True)
 def _reset():
     clear_backend_cache()
-    clear_core_client_cache()
     reset_compute_diagnostics_for_tests()
     set_bff_config(BffConfig(diagnostics_buffer_size=10))
     get_diagnostics_buffer().clear()
@@ -42,7 +40,6 @@ def _reset():
         )
     )
     yield
-    clear_core_client_cache()
     clear_backend_cache()
     reset_compute_diagnostics_for_tests()
 

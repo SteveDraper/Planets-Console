@@ -14,7 +14,6 @@ from api.storage_factory import clear_backend_cache, get_storage
 from bff.app import app
 from bff.config import BffConfig
 from bff.config import set_config as set_bff_config
-from bff.core_client import clear_core_client_cache
 from bff.diagnostics_buffer import get_diagnostics_buffer
 from fastapi.testclient import TestClient
 
@@ -26,7 +25,6 @@ ASSETS_DIR = Path(__file__).resolve().parent.parent.parent / "api" / "api" / "st
 @pytest.fixture(autouse=True)
 def _reset_storage():
     clear_backend_cache()
-    clear_core_client_cache()
     clear_sector_title_cache()
     set_bff_config(BffConfig())
     get_diagnostics_buffer().clear()
@@ -38,7 +36,6 @@ def _reset_storage():
         )
     )
     yield
-    clear_core_client_cache()
     clear_backend_cache()
 
 

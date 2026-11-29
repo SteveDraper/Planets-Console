@@ -12,7 +12,6 @@ from api.config import set_config as set_api_config
 from api.storage_factory import clear_backend_cache, get_storage
 from bff.analytics import ANALYTICS_LIST
 from bff.app import app
-from bff.core_client import clear_core_client_cache
 from bff.transport.inference_stream_responses import InferenceStreamCompleteEvent
 from export_chain_test_fixtures import seed_storage_analytics_fixture
 from fastapi.testclient import TestClient
@@ -44,7 +43,6 @@ def _setup_storage_for_core_calls(monkeypatch):
         lambda *_args, **_kwargs: None,
     )
     clear_backend_cache()
-    clear_core_client_cache()
     set_api_config(
         ApiConfig(
             storage_backend="ephemeral",
@@ -61,7 +59,6 @@ def _setup_storage_for_core_calls(monkeypatch):
         perspective=PERSPECTIVE,
     )
     yield
-    clear_core_client_cache()
     clear_backend_cache()
     reset_orchestrators_for_tests()
 

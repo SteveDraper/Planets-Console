@@ -3,8 +3,9 @@
 Mounted at prefix `/games` on the BFF sub-app (**GET /games**). The root server mounts the
 BFF at `/bff`, so the SPA uses **GET /bff/games**.
 
-Routes delegate to the process-singleton ``CoreClient`` (``get_core_client``), which calls
-Core services only -- no direct storage access in this router.
+Routes delegate to the ``CoreClient`` facade over the process service stack
+(``get_core_client``), which calls Core services only -- no direct storage access in this
+router.
 
 **GET /games** uses ``GameService.list_stored_games()``: stored game ids under ``games/``,
 optional ``sectorName`` from in-process memo or ``games/{id}/info`` (empty list when the

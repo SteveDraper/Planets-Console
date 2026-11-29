@@ -507,20 +507,12 @@ class CoreClient:
         )
 
 
-_core_client_singleton: CoreClient | None = None
+def get_core_client() -> CoreClient:
+    """Build a Core facade over the live process service stack.
 
-
-def clear_core_client_cache() -> None:
-    """Drop the cached BFF facade (tests after ``clear_backend_cache`` / config change).
-
-    Does not tear down the process service graph; that dies with storage via
-    ``clear_backend_cache``.
+    Built on each call, so the facade never outlives a stack dropped by
+    ``clear_backend_cache``. All state lives in the stack's services.
     """
-    global _core_client_singleton
-    _core_client_singleton = None
-
-
-def _build_core_client() -> CoreClient:
     stack = get_process_service_stack()
     return CoreClient(
         game_service=stack.games,
@@ -531,11 +523,3 @@ def _build_core_client() -> CoreClient:
         credential_service=stack.credentials,
         league_team_directory_service=stack.league_teams,
     )
-
-
-def get_core_client() -> CoreClient:
-    """Process-singleton in-process Core facade (one service stack per storage backend)."""
-    global _core_client_singleton
-    if _core_client_singleton is None:
-        _core_client_singleton = _build_core_client()
-    return _core_client_singleton
