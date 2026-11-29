@@ -6,8 +6,8 @@ Registrations here are minimal single-step analytics keyed by row scope
 ``tests.compute_pool_test_helpers`` to drive pool steps by hand.
 :class:`ArmableRootPlanHook` lands test actions inside one later submission.
 ``close_background_lane_at_teardown`` closes the background lane of an
-orchestrator a test builds directly, and :func:`hold_background_lane` keeps a
-lane busy.
+orchestrator a test builds directly, and ``hold_background_lane`` keeps a
+lane busy until the test releases it or ends.
 """
 
 from __future__ import annotations
@@ -16,7 +16,6 @@ import threading
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
-from functools import partial
 from typing import TYPE_CHECKING
 
 import pytest
@@ -74,11 +73,30 @@ def close_background_lane_at_teardown() -> Iterator[
         orchestrator.close_background_lane(timeout=BACKGROUND_LANE_WAIT_SECONDS)
 
 
-def hold_background_lane(orchestrator: ComputeOrchestrator) -> threading.Event:
-    """Occupy ``orchestrator``'s lane until the returned event is set (or the wait times out)."""
-    release = threading.Event()
-    orchestrator.run_in_background_lane(partial(release.wait, BACKGROUND_LANE_WAIT_SECONDS))
-    return release
+HoldBackgroundLane = Callable[[ComputeOrchestrator], threading.Event]
+
+
+@pytest.fixture
+def hold_background_lane(close_background_lane_at_teardown) -> Iterator[HoldBackgroundLane]:
+    """Occupy an orchestrator's lane until the returned event is set; teardown sets each one.
+
+    The hold has no timeout, so assertions made while it is held cannot race
+    a self-release, and a failing test never leaves the lane blocked. Its
+    teardown runs before ``close_background_lane_at_teardown`` closes lanes;
+    request it after any other fixture that closes or resets the orchestrator,
+    so its teardown runs before that one's.
+    """
+    releases: list[threading.Event] = []
+
+    def hold(orchestrator: ComputeOrchestrator) -> threading.Event:
+        release = threading.Event()
+        releases.append(release)
+        orchestrator.run_in_background_lane(release.wait)
+        return release
+
+    yield hold
+    for release in releases:
+        release.set()
 
 
 class StubPersistencePolicy:

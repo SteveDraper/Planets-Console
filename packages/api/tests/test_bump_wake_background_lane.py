@@ -42,7 +42,7 @@ from api.services.inference_invalidation_service import InferenceInvalidationSer
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.memory_asset import MemoryAssetBackend
 
-from tests.compute_orchestrator_fixtures import BACKGROUND_LANE_WAIT_SECONDS, hold_background_lane
+from tests.compute_orchestrator_fixtures import BACKGROUND_LANE_WAIT_SECONDS
 from tests.export_chain_test_fixtures import (
     enable_backfill_earlier_turns,
     export_chain_query_context,
@@ -199,7 +199,9 @@ def _drain_lane(orchestrator: ComputeOrchestrator) -> None:
 
 @pytest.mark.parametrize("backfill_enabled", [True, False], ids=["backfill on", "backfill off"])
 @pytest.mark.parametrize("trigger", ["scores persist drain", "hull mask change"])
-def test_a_bump_wake_fetches_only_on_the_lane(sample_turn, orchestrator, backfill_enabled, trigger):
+def test_a_bump_wake_fetches_only_on_the_lane(
+    sample_turn, orchestrator, hold_background_lane, backfill_enabled, trigger
+):
     bumped = _bumped_shell(sample_turn, backfill_enabled=backfill_enabled)
     release = hold_background_lane(orchestrator)
 
@@ -223,7 +225,7 @@ def test_a_bump_wake_fetches_only_on_the_lane(sample_turn, orchestrator, backfil
 
 @pytest.mark.parametrize("lane_held", [False, True], ids=["lane idle", "lane held"])
 def test_a_woken_row_re_admits_against_the_bumped_epoch_and_mark(
-    sample_turn, orchestrator, lane_held
+    sample_turn, orchestrator, hold_background_lane, lane_held
 ):
     bumped = _bumped_shell(sample_turn, backfill_enabled=True)
     epoch_before, mark_before = bumped.epoch_and_mark()
@@ -250,7 +252,7 @@ def test_a_woken_row_re_admits_against_the_bumped_epoch_and_mark(
 
 
 def test_a_live_row_whose_stream_ended_before_the_lane_ran_its_wake_submits_nothing(
-    sample_turn, orchestrator
+    sample_turn, orchestrator, hold_background_lane
 ):
     bumped = _bumped_shell(sample_turn, backfill_enabled=True)
     release = hold_background_lane(orchestrator)
@@ -266,7 +268,7 @@ def test_a_live_row_whose_stream_ended_before_the_lane_ran_its_wake_submits_noth
 
 
 def test_a_held_admission_wake_whose_stream_ended_submits_the_fleet_scope_on_the_lane(
-    sample_turn, orchestrator, monkeypatch
+    sample_turn, orchestrator, hold_background_lane, monkeypatch
 ):
     bumped = _bumped_shell(sample_turn, backfill_enabled=True)
     known_turn = SHELL_TURN

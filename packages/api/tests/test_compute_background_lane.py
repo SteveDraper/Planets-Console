@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import logging
 import threading
-import time
 from collections.abc import Callable
 from dataclasses import replace
 from functools import partial
@@ -35,7 +34,7 @@ from api.services.in_flight_orchestrator import in_flight_orchestrator
 
 from tests.compute_orchestrator_fixtures import (
     BACKGROUND_LANE_WAIT_SECONDS,
-    hold_background_lane,
+    HoldBackgroundLane,
     inline_compute_registration,
     make_compute_scope,
     make_export_scope,
@@ -69,10 +68,20 @@ def orchestrator(close_background_lane_at_teardown):
     )
 
 
-def _release_after(release: threading.Event, seconds: float) -> threading.Timer:
-    timer = threading.Timer(seconds, release.set)
-    timer.start()
-    return timer
+def _releasing_on_entry[T](
+    lane_wait: Callable[[float], T], release: threading.Event
+) -> Callable[[float], T]:
+    """Wrap a lane drain or close so it sets ``release`` as it starts, before it waits.
+
+    A lane item held on ``release`` then runs only once teardown reaches that
+    wait, so a teardown that unregisters or drops state first is caught.
+    """
+
+    def release_then_wait(timeout: float) -> T:
+        release.set()
+        return lane_wait(timeout)
+
+    return release_then_wait
 
 
 def test_lane_work_runs_on_the_lane_thread_after_earlier_post_lock_callbacks(orchestrator):
@@ -114,7 +123,7 @@ def test_inside_a_drain_the_post_waits_for_callbacks_queued_before_it(orchestrat
     assert ran == ["lane work"]
 
 
-def test_posting_never_waits_on_a_busy_lane(orchestrator):
+def test_posting_never_waits_on_a_busy_lane(orchestrator, hold_background_lane):
     release = hold_background_lane(orchestrator)
     ran: list[str] = []
 
@@ -193,54 +202,70 @@ def test_a_post_after_close_is_refused_under_the_lane_label(orchestrator, caplog
     assert record.exc_info[0] is OffLockRunnerClosedError
 
 
-def test_test_reset_closes_the_lane_before_it_drops_the_singleton():
+def test_test_reset_closes_the_lane_before_it_drops_the_singleton(
+    hold_background_lane, monkeypatch
+):
     installed = get_compute_orchestrator()
     release = hold_background_lane(installed)
+    monkeypatch.setattr(
+        installed,
+        "close_background_lane",
+        _releasing_on_entry(installed.close_background_lane, release),
+    )
     seen_by_lane: list[tuple[bool, bool]] = []
     installed.run_in_background_lane(
         lambda: seen_by_lane.append(
             (peek_compute_orchestrator() is installed, get_compute_orchestrator() is installed)
         )
     )
-    timer = _release_after(release, 0.1)
 
     shutdown_compute_orchestrator_for_tests()
-    timer.join()
 
     assert seen_by_lane == [(True, True)]
     assert peek_compute_orchestrator() is None
 
 
-def _drains_lane_before_unregistering(scheduler: InferenceRowScheduler | FleetTableStreamScheduler):
+def _drains_lane_before_unregistering(
+    scheduler: InferenceRowScheduler | FleetTableStreamScheduler,
+    hold_background_lane: HoldBackgroundLane,
+    monkeypatch: pytest.MonkeyPatch,
+):
     """Lane work already posted at shutdown runs while the scheduler's callbacks are registered."""
     attachment = scheduler._orchestrator_attachment
     bound = attachment.ensure_registered()
     release = hold_background_lane(bound)
+    monkeypatch.setattr(
+        bound, "drain_background_lane", _releasing_on_entry(bound.drain_background_lane, release)
+    )
     still_registered: list[bool] = []
     bound.run_in_background_lane(
         lambda: still_registered.append(attachment.registered_orchestrator() is bound)
     )
-    timer = _release_after(release, 0.1)
 
     scheduler.shutdown()
-    timer.join()
 
     assert still_registered == [True]
     assert attachment.registered_orchestrator() is None
 
 
-def test_scores_scheduler_shutdown_drains_the_lane_before_unregistering(make_inference_scheduler):
-    _drains_lane_before_unregistering(make_inference_scheduler(defer_orchestrator_submit=True))
+def test_scores_scheduler_shutdown_drains_the_lane_before_unregistering(
+    make_inference_scheduler, hold_background_lane, monkeypatch
+):
+    _drains_lane_before_unregistering(
+        make_inference_scheduler(defer_orchestrator_submit=True), hold_background_lane, monkeypatch
+    )
 
 
 def test_fleet_scheduler_shutdown_drains_the_lane_before_unregistering(
-    make_fleet_table_stream_scheduler,
+    make_fleet_table_stream_scheduler, hold_background_lane, monkeypatch
 ):
-    _drains_lane_before_unregistering(make_fleet_table_stream_scheduler())
+    _drains_lane_before_unregistering(
+        make_fleet_table_stream_scheduler(), hold_background_lane, monkeypatch
+    )
 
 
 def test_a_stream_end_pending_at_scores_shutdown_runs_its_released_inline_step_while_registered(
-    make_inference_scheduler, sample_turn, monkeypatch
+    make_inference_scheduler, hold_background_lane, sample_turn, monkeypatch
 ):
     """The runner closes first, so the end's pause release reaches the lane before the drain."""
     registered_when_run: list[bool] = []
@@ -248,9 +273,6 @@ def test_a_stream_end_pending_at_scores_shutdown_runs_its_released_inline_step_w
     attachment = scheduler._orchestrator_attachment
 
     def run_step(job: dict[str, str]) -> dict[str, str]:
-        # Long enough that a teardown which unregisters before draining the lane
-        # gets there first.
-        time.sleep(0.1)
         registered_when_run.append(attachment.registered_orchestrator() is not None)
         return {"result": job["scope"]}
 
@@ -263,6 +285,12 @@ def test_a_stream_end_pending_at_scores_shutdown_runs_its_released_inline_step_w
     scheduler.pause_globally(stream_scope)
     bound = attachment.registered_orchestrator()
     assert bound is not None
+    lane_release = hold_background_lane(bound)
+    monkeypatch.setattr(
+        bound,
+        "drain_background_lane",
+        _releasing_on_entry(bound.drain_background_lane, lane_release),
+    )
     ctx = make_fixture_query_context(sample_turn, registry=DIAMOND_FIXTURE_EXPORT_REGISTRY)
     scope = make_compute_scope(SHARED_ID, make_export_scope(sample_turn))
     hold = bound.observers.register_dispatch_gate(lambda _node: False)

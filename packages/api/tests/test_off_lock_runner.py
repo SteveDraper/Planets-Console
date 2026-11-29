@@ -119,12 +119,20 @@ def test_drain_waits_for_work_posted_before_it(runner) -> None:
     assert recorder.labels == ["after"]
 
 
-def test_drain_with_no_live_thread_returns_at_once(runner) -> None:
+def test_drain_of_an_idle_never_started_runner_returns_at_once_and_starts_no_thread(
+    runner,
+) -> None:
     assert runner.drain(timeout=WAIT_SECONDS) is True
+    assert _live_runner_thread_count() == 0
 
-    runner.post(lambda: None)
 
-    assert runner.drain(timeout=WAIT_SECONDS) is False
+def test_drain_runs_work_posted_before_any_start(runner) -> None:
+    """A drain that lands between ``post`` and ``ensure_started`` waits for the work."""
+    recorder = _Recorder()
+    runner.post(recorder.item("posted"))
+
+    assert runner.drain(timeout=WAIT_SECONDS) is True
+    assert recorder.labels == ["posted"]
 
 
 def test_drain_on_the_runner_thread_returns_false_at_once(runner) -> None:
@@ -152,10 +160,8 @@ def test_an_item_that_raises_is_logged_and_the_next_one_runs(runner, caplog) -> 
     assert any("item failed" in record.getMessage() or record.exc_info for record in caplog.records)
 
 
-def test_a_base_exception_ends_the_thread_and_the_backlog_resumes_on_the_next_start(
-    runner, caplog
-) -> None:
-    recorder = _Recorder()
+def _end_the_thread_with_one_item_queued(runner: OffLockRunner, recorder: _Recorder) -> None:
+    """Kill the runner thread with a ``BaseException`` while a ``"kept"`` item waits behind it."""
     blocked = threading.Event()
     runner.ensure_started()
 
@@ -163,17 +169,34 @@ def test_a_base_exception_ends_the_thread_and_the_backlog_resumes_on_the_next_st
         blocked.wait(WAIT_SECONDS)
         raise KeyboardInterrupt
 
-    with caplog.at_level(logging.ERROR):
-        runner.post(interrupt)
-        runner.post(recorder.item("kept"))
-        blocked.set()
-        assert _wait_until(lambda: not _runner_thread_alive())
-
+    runner.post(interrupt)
+    runner.post(recorder.item("kept"))
+    blocked.set()
+    assert _wait_until(lambda: not _runner_thread_alive())
     assert recorder.labels == []
+
+
+def test_a_base_exception_ends_the_thread_and_the_backlog_resumes_on_the_next_start(
+    runner, caplog
+) -> None:
+    recorder = _Recorder()
+
+    with caplog.at_level(logging.ERROR):
+        _end_the_thread_with_one_item_queued(runner, recorder)
+
     assert caplog.records
     runner.ensure_started()
 
     assert recorder.wait_for(1)
+    assert recorder.labels == ["kept"]
+
+
+def test_drain_resumes_a_backlog_left_by_a_base_exception(runner, caplog) -> None:
+    recorder = _Recorder()
+    with caplog.at_level(logging.ERROR):
+        _end_the_thread_with_one_item_queued(runner, recorder)
+
+    assert runner.drain(timeout=WAIT_SECONDS) is True
     assert recorder.labels == ["kept"]
 
 

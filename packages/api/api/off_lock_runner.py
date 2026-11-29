@@ -10,7 +10,8 @@ takes, so the ``finally`` must not take one. It posts the teardown to an
 lock, held for constant-time bookkeeping and never across posted work, and
 puts the item on a ``queue.SimpleQueue``, which is reentrant and never
 blocks. Work posted while no runner thread is alive (before the first start,
-or after the thread died) stays queued and runs once a thread is started.
+or after the thread died) stays queued and runs once a thread is started:
+by ``ensure_started``, or by a ``drain`` or ``close`` that finds work pending.
 
 A runner counts its pending items: posted and not yet finished. An item that
 posts another keeps the count above zero, so ``drain`` and ``close`` wait
@@ -55,7 +56,7 @@ class OffLockRunner:
     An item that raises an ``Exception`` is logged and the next item runs. A
     ``BaseException`` ends the thread and is logged once; the item it
     interrupted is lost, the rest of the queue is kept, and the next
-    ``ensure_started`` starts a thread that resumes it.
+    ``ensure_started``, ``drain`` or ``close`` starts a thread that resumes it.
 
     ``close`` ends the runner for good: it runs the backlog, then refuses every
     later post as a contained failure under the runner's ``label``, and no
@@ -98,18 +99,15 @@ class OffLockRunner:
     def drain(self, timeout: float) -> bool:
         """Wait up to ``timeout`` until no item is pending, including items posted by items.
 
-        Returns whether the runner went idle. With no live runner thread it
-        returns at once: True when nothing is pending. Called on the runner
+        Returns whether the runner went idle. Work pending with no live runner
+        thread starts one, unless the runner is closed. Called on the runner
         thread itself it returns False at once, since that thread cannot wait
-        on its own queue.
+        on its own queue. Call holding no lock posted work takes.
         """
         with self._state:
-            thread = self._thread
-            if thread is threading.current_thread():
+            if self._thread is threading.current_thread():
                 return False
-            if thread is None or not thread.is_alive():
-                return self._pending == 0
-            return self._state.wait_for(lambda: self._pending == 0, timeout)
+            return self._wait_until_idle_locked(timeout)
 
     def close(self, *, timeout: float = 1.0) -> None:
         """Run every pending item, then refuse later posts and stop the thread for good.
@@ -130,9 +128,7 @@ class OffLockRunner:
         with self._state:
             if self._is_closed:
                 return
-            if self._pending:
-                self._start_thread_locked()
-            is_idle = self._state.wait_for(lambda: self._pending == 0, timeout)
+            is_idle = self._wait_until_idle_locked(timeout)
             if self._is_closed:
                 return
             self._is_closed = True
@@ -146,6 +142,11 @@ class OffLockRunner:
                 self._thread_name,
                 timeout,
             )
+
+    def _wait_until_idle_locked(self, timeout: float) -> bool:
+        if self._pending and not self._is_closed:
+            self._start_thread_locked()
+        return self._state.wait_for(lambda: self._pending == 0, timeout)
 
     def _start_thread_locked(self) -> None:
         if self._thread is not None and self._thread.is_alive():
@@ -173,7 +174,7 @@ class OffLockRunner:
                     self._finish_item()
         except BaseException:
             logger.exception(
-                "%s thread stopped unexpectedly; the next ensure_started resumes the queue",
+                "%s thread stopped unexpectedly; a later start, drain or close resumes the queue",
                 self._thread_name,
             )
 

@@ -61,8 +61,10 @@ class OrchestratorBackgroundLaneMixin:
     def drain_background_lane(self: ComputeOrchestrator, timeout: float) -> bool:
         """Wait up to ``timeout`` until no lane item is pending; return whether it went idle.
 
-        Items posted by pending items count as pending too. Called on the lane itself it returns
-        False at once, since the lane cannot wait on its own queue.
+        Items posted by pending items count as pending too. A post still queued as a
+        post-lock callback (a ``run_in_background_lane`` reached inside another thread's
+        active drain) is not counted until that callback posts it. Called on the lane itself
+        it returns False at once, since the lane cannot wait on its own queue.
         """
         return self._background_lane.drain(timeout)
 

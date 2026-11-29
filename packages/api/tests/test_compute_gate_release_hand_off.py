@@ -55,8 +55,8 @@ from api.storage.memory_asset import MemoryAssetBackend
 
 from tests.compute_orchestrator_fixtures import (
     BACKGROUND_LANE_WAIT_SECONDS,
+    HoldBackgroundLane,
     RecordingPoolSubmitter,
-    hold_background_lane,
     inline_compute_registration,
     make_compute_scope,
     make_export_scope,
@@ -175,7 +175,7 @@ LANE = BACKGROUND_LANE_THREAD_NAME
 ON_THE_LANE = [("build", LANE), ("run", LANE)]
 
 
-def test_a_freeze_disarm_runs_the_released_inline_step_on_the_lane(diagnosed):
+def test_a_freeze_disarm_runs_the_released_inline_step_on_the_lane(diagnosed, hold_background_lane):
     diagnosed.controller.set_freeze_armed(diagnosed.shell, freeze_armed=True)
     diagnosed.submit()
     assert diagnosed.state() == "ready"
@@ -191,7 +191,9 @@ def test_a_freeze_disarm_runs_the_released_inline_step_on_the_lane(diagnosed):
     assert diagnosed.state() == "complete"
 
 
-def test_a_single_step_commits_its_inline_target_and_runs_it_on_the_lane(diagnosed):
+def test_a_single_step_commits_its_inline_target_and_runs_it_on_the_lane(
+    diagnosed, hold_background_lane
+):
     diagnosed.controller.set_freeze_armed(diagnosed.shell, freeze_armed=True)
     diagnosed.controller.set_allowlist(diagnosed.shell, frozenset({diagnosed.scope.player_id}))
     diagnosed.submit()
@@ -209,7 +211,7 @@ def test_a_single_step_commits_its_inline_target_and_runs_it_on_the_lane(diagnos
 
 
 def test_run_steps_through_an_inline_chain_while_the_lane_is_held(
-    sample_turn, close_background_lane_at_teardown
+    sample_turn, close_background_lane_at_teardown, hold_background_lane
 ):
     chain = _diagnosed(sample_turn, close_background_lane_at_teardown, steps=2)
     chain.controller.set_freeze_armed(chain.shell, freeze_armed=True)
@@ -229,7 +231,9 @@ def test_run_steps_through_an_inline_chain_while_the_lane_is_held(
     assert chain.controller.preview_single_step(chain.shell) == (None, "nothing_steppable")
 
 
-def _held_then_released(diagnosed: _Diagnosed) -> threading.Event:
+def _held_then_released(
+    diagnosed: _Diagnosed, hold_background_lane: HoldBackgroundLane
+) -> threading.Event:
     """Commit the scope's inline record to a held lane through a gate release."""
     hold = diagnosed.orchestrator.observers.register_dispatch_gate(lambda _node: False)
     diagnosed.submit()
@@ -251,9 +255,11 @@ def _dropped_step_records(orchestrator: ComputeOrchestrator) -> list[tuple[str, 
     return dropped
 
 
-def test_an_inline_record_aborted_while_it_waits_on_the_lane_never_builds(diagnosed):
+def test_an_inline_record_aborted_while_it_waits_on_the_lane_never_builds(
+    diagnosed, hold_background_lane
+):
     dropped = _dropped_step_records(diagnosed.orchestrator)
-    release = _held_then_released(diagnosed)
+    release = _held_then_released(diagnosed, hold_background_lane)
 
     assert diagnosed.orchestrator.abort_scope(diagnosed.scope, ComputeScopeAbortedError("stop"))
     release.set()
@@ -264,9 +270,11 @@ def test_an_inline_record_aborted_while_it_waits_on_the_lane_never_builds(diagno
     assert diagnosed.state() == "failed"
 
 
-def test_an_inline_record_stopped_after_its_step_while_it_waits_never_builds(diagnosed):
+def test_an_inline_record_stopped_after_its_step_while_it_waits_never_builds(
+    diagnosed, hold_background_lane
+):
     dropped = _dropped_step_records(diagnosed.orchestrator)
-    release = _held_then_released(diagnosed)
+    release = _held_then_released(diagnosed, hold_background_lane)
 
     with diagnosed.orchestrator.observers.condition:
         diagnosed.orchestrator.nodes[
@@ -303,7 +311,7 @@ def test_the_inline_item_runs_after_the_callbacks_its_commit_queued(diagnosed):
 
 
 @pytest.mark.parametrize("surface", ["pool", "inline"])
-def test_both_surfaces_share_one_start_decision(diagnosed, surface):
+def test_both_surfaces_share_one_start_decision(diagnosed, hold_background_lane, surface):
     dropped = _dropped_step_records(diagnosed.orchestrator)
     hold = diagnosed.orchestrator.observers.register_dispatch_gate(lambda _node: False)
     diagnosed.submit()
