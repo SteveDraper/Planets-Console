@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from api.analytics import TurnAnalyticsOptions
 from api.analytics.compute_context import AnalyticComputeContext
@@ -17,11 +17,10 @@ from api.analytics.homeworld_locator.constants import ANALYTIC_ID as HOMEWORLD_A
 from api.analytics.homeworld_locator.persistence import HomeworldLocatorPersistenceService
 from api.analytics.registry import dispatch_turn_analytic
 from api.analytics.scores.export_services import ScoresExportContext
-from api.analytics.scores.hull_mask_overrides import hull_mask_overrides_for
+from api.analytics.scores.hull_mask_overrides import HullMaskOverrides
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute.batch_compute import ensure_table_map_compute
 from api.compute.diagnostics import ShellContextKey, get_compute_diagnostics_controller
-from api.compute.runtime import peek_compute_orchestrator
 from api.diagnostics import NOOP_DIAGNOSTICS, Diagnostics
 from api.errors import LoginCredentialsRequiredError, NotFoundError, UpstreamPlanetsError
 from api.models.game import TurnInfo
@@ -44,58 +43,41 @@ if TYPE_CHECKING:
     from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 
 
+class AnalyticStateServices(NamedTuple):
+    """The analytic state owners over one storage backend that a ``TurnAnalyticService`` reads.
+
+    Built wired by ``api.services.stack.build_analytic_state_services``.
+    """
+
+    storage: StorageBackend
+    mask_overrides: HullMaskOverrides
+    inference_persistence: InferenceRowPersistenceService
+    inference_invalidation: InferenceInvalidationService
+    inference_scheduler: InferenceRowScheduler
+    fleet_persistence: FleetSnapshotPersistenceService
+    homeworld_persistence: HomeworldLocatorPersistenceService
+
+
 class TurnAnalyticService:
     """Compute registered turn analytics for a game, perspective, and turn."""
 
     def __init__(
         self,
         turns: TurnLoadService,
-        hull_catalog_masks: InferenceHullCatalogService | None = None,
+        state: AnalyticStateServices,
         *,
-        storage: StorageBackend | None = None,
-        inference_persistence: InferenceRowPersistenceService | None = None,
-        inference_invalidation: InferenceInvalidationService | None = None,
-        inference_scheduler: InferenceRowScheduler | None = None,
-        fleet_persistence: FleetSnapshotPersistenceService | None = None,
-        homeworld_persistence: HomeworldLocatorPersistenceService | None = None,
         planets_client_factory: Callable[[], PlanetsNuClient] | None = None,
     ) -> None:
         self._turns = turns
         self._planets_client_factory = planets_client_factory or PlanetsNuClient.from_config
-        if storage is None:
-            from api.storage_factory import get_storage
-
-            storage = get_storage()
-        self._storage = storage
-        if hull_catalog_masks is not None:
-            self._hull_catalog_masks = hull_catalog_masks
-        else:
-            self._hull_catalog_masks = InferenceHullCatalogService(
-                turns, hull_mask_overrides_for(storage)
-            )
-        if inference_persistence is not None:
-            self._inference_persistence = inference_persistence
-        else:
-            self._inference_persistence = InferenceRowPersistenceService(storage)
-        if homeworld_persistence is not None:
-            self._homeworld_persistence = homeworld_persistence
-        else:
-            self._homeworld_persistence = HomeworldLocatorPersistenceService(storage)
-        if fleet_persistence is not None:
-            self._fleet_persistence = fleet_persistence
-        else:
-            self._fleet_persistence = FleetSnapshotPersistenceService(storage)
-        if inference_invalidation is not None:
-            self._inference_invalidation = inference_invalidation
-        else:
-            self._inference_invalidation = InferenceInvalidationService(
-                self._inference_persistence,
-                fleet_persistence=self._fleet_persistence,
-                orchestrator=peek_compute_orchestrator,
-            )
-            self._inference_invalidation.wire_fleet_invalidation_to_persistence()
-            self._inference_invalidation.wire_scores_invalidation_to_fleet_persistence()
-        self._inference_scheduler = inference_scheduler
+        self._storage = state.storage
+        self._mask_overrides = state.mask_overrides
+        self._hull_catalog_masks = InferenceHullCatalogService(turns, state.mask_overrides)
+        self._inference_persistence = state.inference_persistence
+        self._inference_invalidation = state.inference_invalidation
+        self._inference_scheduler = state.inference_scheduler
+        self._fleet_persistence = state.fleet_persistence
+        self._homeworld_persistence = state.homeworld_persistence
 
     def _load_scoreboard_turn(
         self,
@@ -328,9 +310,9 @@ class TurnAnalyticService:
 
     def _scores_export_context(self) -> ScoresExportContext:
         return ScoresExportContext(
-            mask_overrides=hull_mask_overrides_for(self._storage),
+            mask_overrides=self._mask_overrides,
             persistence=self._inference_persistence,
-            scheduler=self._inference_scheduler_instance(),
+            scheduler=self._inference_scheduler,
         )
 
     def get_scores_row_inference(
@@ -432,7 +414,7 @@ class TurnAnalyticService:
             resolve_fleet_torp_resolution_for_player=resolve_fleet_torp_resolution_for_player,
             export_services=export_services,
             persistence=self._inference_persistence,
-            scheduler=self._inference_scheduler_instance(),
+            scheduler=self._inference_scheduler,
             query_context=query_ctx,
         )
 
@@ -467,18 +449,8 @@ class TurnAnalyticService:
             query_context=query_ctx,
         )
 
-    def _inference_scheduler_instance(self) -> InferenceRowScheduler:
-        if self._inference_scheduler is not None:
-            return self._inference_scheduler
-        from api.analytics.military_score_inference.inference_scheduler import (
-            get_inference_row_scheduler,
-        )
-
-        return get_inference_row_scheduler()
-
     def shutdown_background_workers(self) -> None:
-        if self._inference_scheduler is not None:
-            self._inference_scheduler.shutdown()
+        self._inference_scheduler.shutdown()
 
     def _inference_scheduler_scope(
         self,
@@ -495,7 +467,7 @@ class TurnAnalyticService:
             perspective=perspective,
             turn_number=turn_number,
         )
-        return scope, self._inference_scheduler_instance()
+        return scope, self._inference_scheduler
 
     def get_inference_global_pause_status(
         self,

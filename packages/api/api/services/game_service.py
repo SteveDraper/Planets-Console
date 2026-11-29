@@ -29,10 +29,6 @@ from api.transport.sector_display import (
 )
 
 _sector_title_by_stored_game_id: dict[str, str | None] = {}
-# Serializes the read and the write of a Backfill earlier turns choice, so
-# exactly one concurrent writer sees the off-to-on transition. Every service
-# instance shares it because the Core router builds a stack per request.
-_backfill_earlier_turns_write_lock = threading.Lock()
 
 
 # (game_id, previous_or_None, refreshed) -- listeners decide feature-specific invalidation.
@@ -63,6 +59,10 @@ class GameService:
         self._credentials = credentials or CredentialService(storage)
         self._on_game_info_refreshed = on_game_info_refreshed
         self._on_backfill_enabled = on_backfill_enabled
+        # Serializes the read and the write of a Backfill earlier turns choice, so
+        # exactly one concurrent writer through this service sees the off-to-on
+        # transition. The process service stack holds the one writing instance.
+        self._backfill_earlier_turns_write_lock = threading.Lock()
 
     @staticmethod
     def is_game_finished(info: GameInfo) -> bool:
@@ -229,7 +229,7 @@ class GameService:
         if not isinstance(enabled, bool):
             raise ValidationError("backfillEarlierTurns must be a boolean.")
         self.get_game_info(game_id)
-        with _backfill_earlier_turns_write_lock:
+        with self._backfill_earlier_turns_write_lock:
             was_enabled = read_backfill_earlier_turns(self._storage, game_id)
             self._storage.put(
                 backfill_earlier_turns_store_key(game_id),

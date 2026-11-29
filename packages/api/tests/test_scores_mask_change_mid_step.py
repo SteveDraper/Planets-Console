@@ -21,6 +21,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, replace
 
 import pytest
+from api.analytics.homeworld_locator.persistence import HomeworldLocatorPersistenceService
 from api.analytics.military_score_inference.hull_catalog_mask import ResolvedHullCatalogMask
 from api.analytics.military_score_inference.inference_stream_orchestration import (
     InferenceStreamOrchestration,
@@ -35,9 +36,8 @@ from api.analytics.military_score_inference.solver import STATUS_NO_EXACT_SOLUTI
 from api.analytics.scores.export_services import resolve_scores_services
 from api.analytics.scores.tier_row_run_registry import get_row_run
 from api.compute.running_step import RunningStepDisposition
-from api.services.inference_hull_catalog_service import InferenceHullCatalogService
 from api.services.inference_invalidation_service import InferenceInvalidationService
-from api.services.turn_analytic_service import TurnAnalyticService
+from api.services.turn_analytic_service import AnalyticStateServices, TurnAnalyticService
 from api.storage.memory_asset import MemoryAssetBackend
 
 from tests.accelerated_segment_helpers import accelerated_split_orchestration
@@ -77,17 +77,23 @@ def _save_mask_through_core(ladder: ShellLadder, *, perspective: int) -> None:
     """
     turns = _TurnsAt(ladder.sample_turn)
     fleet = fleet_persistence(ladder.ctx)
+    scores_services = resolve_scores_services(ladder.ctx)
+    storage = MemoryAssetBackend(initial={})
     analytics = TurnAnalyticService(
         turns,
-        InferenceHullCatalogService(turns, resolve_scores_services(ladder.ctx).mask_overrides),
-        storage=MemoryAssetBackend(initial={}),
-        inference_persistence=ladder.persistence,
-        inference_invalidation=InferenceInvalidationService(
-            ladder.persistence,
+        AnalyticStateServices(
+            storage=storage,
+            mask_overrides=scores_services.mask_overrides,
+            inference_persistence=ladder.persistence,
+            inference_invalidation=InferenceInvalidationService(
+                ladder.persistence,
+                fleet_persistence=fleet,
+                orchestrator=lambda: ladder.orchestrator,
+            ),
+            inference_scheduler=scores_services.scheduler,
             fleet_persistence=fleet,
-            orchestrator=lambda: ladder.orchestrator,
+            homeworld_persistence=HomeworldLocatorPersistenceService(storage),
         ),
-        fleet_persistence=fleet,
     )
     analytics.put_inference_hull_catalog_mask(
         GAME_ID, perspective, ladder.scope.turn, ladder.player_id, sorted(ladder.changed_override)

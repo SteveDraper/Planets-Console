@@ -1,22 +1,36 @@
-"""Service graph builders: full stack vs game+credential pair."""
+"""Service graph builders and the process service stack."""
 
 from __future__ import annotations
 
+import threading
+
+import pytest
+from api import storage_factory
 from api.analytics.military_score_inference.inference_scheduler import (
     get_inference_row_scheduler,
     inference_row_scheduler_if_initialized,
     reset_inference_row_scheduler_for_tests,
 )
+from api.config import ApiConfig, set_config
 from api.services.credential_service import CredentialService
 from api.services.game_service import GameService
-from api.services.stack import (
-    build_default_game_credential_services,
-    build_game_credential_services,
-    clear_process_service_stack,
-    get_process_service_stack,
-)
+from api.services.stack import build_game_credential_services
 from api.storage.memory_asset import MemoryAssetBackend
-from api.storage_factory import clear_backend_cache
+from api.storage_factory import clear_backend_cache, get_process_service_stack, get_storage
+
+
+@pytest.fixture(autouse=True)
+def _ephemeral_process_storage():
+    clear_backend_cache()
+    set_config(
+        ApiConfig(
+            storage_backend="ephemeral",
+            storage_asset_path=None,
+            include_dummy_data=False,
+        )
+    )
+    yield
+    clear_backend_cache()
 
 
 def test_build_game_credential_services_returns_games_and_credentials(monkeypatch):
@@ -47,72 +61,83 @@ def test_build_game_credential_services_returns_games_and_credentials(monkeypatc
     assert constructed == []
 
 
-def test_build_default_game_credential_services_uses_process_storage(monkeypatch):
-    storage = MemoryAssetBackend(initial={})
-    monkeypatch.setattr("api.storage_factory.get_storage", lambda: storage)
-    constructed: list[str] = []
-
-    class TrackingTurnAnalyticService:
-        def __init__(self, *args, **kwargs) -> None:
-            constructed.append("TurnAnalyticService")
-
-    monkeypatch.setattr(
-        "api.services.stack.TurnAnalyticService",
-        TrackingTurnAnalyticService,
-    )
-
-    games, credentials = build_default_game_credential_services()
-
-    assert isinstance(games, GameService)
-    assert isinstance(credentials, CredentialService)
-    assert constructed == []
-
-
-def test_get_process_service_stack_is_a_singleton(monkeypatch):
-    storage = MemoryAssetBackend(initial={})
-    monkeypatch.setattr("api.storage_factory.get_storage", lambda: storage)
-    clear_process_service_stack()
-    try:
-        first = get_process_service_stack()
-        second = get_process_service_stack()
-        assert first is second
-        assert first.games is second.games
-        assert first.turns is second.turns
-    finally:
-        clear_process_service_stack()
+def test_get_process_service_stack_is_a_singleton():
+    first = get_process_service_stack()
+    second = get_process_service_stack()
+    assert first is second
+    assert first.games is second.games
+    assert first.turns is second.turns
 
 
 def test_clear_backend_cache_drops_process_service_stack(monkeypatch):
-    storage = MemoryAssetBackend(initial={})
-    monkeypatch.setattr("api.storage_factory.get_storage", lambda: storage)
-    clear_process_service_stack()
-    try:
-        first = get_process_service_stack()
-        shutdown_calls: list[bool] = []
-        original_shutdown = first.analytics.shutdown_background_workers
+    first = get_process_service_stack()
+    first_storage = get_storage()
+    shutdown_calls: list[bool] = []
+    original_shutdown = first.analytics.shutdown_background_workers
 
-        def tracking_shutdown() -> None:
-            shutdown_calls.append(True)
-            original_shutdown()
+    def tracking_shutdown() -> None:
+        shutdown_calls.append(True)
+        original_shutdown()
 
-        monkeypatch.setattr(first.analytics, "shutdown_background_workers", tracking_shutdown)
-        clear_backend_cache()
-        assert shutdown_calls == [True]
-        rebuilt = get_process_service_stack()
-        assert rebuilt is not first
-        assert rebuilt.games is not first.games
-        assert rebuilt.turns is not first.turns
-    finally:
-        clear_process_service_stack()
+    monkeypatch.setattr(first.analytics, "shutdown_background_workers", tracking_shutdown)
+    clear_backend_cache()
+    assert shutdown_calls == [True]
+    rebuilt = get_process_service_stack()
+    assert rebuilt is not first
+    assert rebuilt.games is not first.games
+    assert rebuilt.turns is not first.turns
+    assert get_storage() is not first_storage
 
 
 def test_clear_backend_cache_resets_analytic_singletons():
     reset_inference_row_scheduler_for_tests()
     scheduler = get_inference_row_scheduler()
-    try:
-        clear_process_service_stack()
-        assert inference_row_scheduler_if_initialized() is scheduler
-        clear_backend_cache()
-        assert inference_row_scheduler_if_initialized() is None
-    finally:
-        clear_process_service_stack()
+    assert inference_row_scheduler_if_initialized() is scheduler
+    clear_backend_cache()
+    assert inference_row_scheduler_if_initialized() is None
+
+
+def test_concurrent_first_use_builds_one_backend_and_one_stack(monkeypatch):
+    building = threading.Event()
+    release = threading.Event()
+    backend_opens: list[MemoryAssetBackend] = []
+    stack_builds: list[object] = []
+    real_backend = storage_factory.MemoryAssetBackend
+    real_build_service_stack = storage_factory.build_service_stack
+
+    def gated_backend(**kwargs) -> MemoryAssetBackend:
+        building.set()
+        assert release.wait(timeout=5)
+        backend = real_backend(**kwargs)
+        backend_opens.append(backend)
+        return backend
+
+    def gated_build_service_stack(storage):
+        assert release.wait(timeout=5)
+        stack = real_build_service_stack(storage)
+        stack_builds.append(storage)
+        return stack
+
+    monkeypatch.setattr(storage_factory, "MemoryAssetBackend", gated_backend)
+    monkeypatch.setattr(storage_factory, "build_service_stack", gated_build_service_stack)
+    stacks: list[object] = []
+    stacks_lock = threading.Lock()
+
+    def first_use() -> None:
+        stack = get_process_service_stack()
+        with stacks_lock:
+            stacks.append(stack)
+
+    threads = [threading.Thread(target=first_use) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    assert building.wait(timeout=5)
+    release.set()
+    for thread in threads:
+        thread.join(timeout=5)
+
+    assert len(stacks) == len(threads)
+    assert all(stack is stacks[0] for stack in stacks)
+    assert len(backend_opens) == 1
+    assert stack_builds == [backend_opens[0]]
+    assert get_storage() is backend_opens[0]

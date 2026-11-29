@@ -166,12 +166,11 @@ class _ReadersMeetStorage:
 
 
 def test_concurrent_enables_notify_once(storage):
-    shared = _ReadersMeetStorage(storage)
     notified: list[int] = []
-    services = [GameService(shared, on_backfill_enabled=notified.append) for _ in range(2)]
+    service = GameService(_ReadersMeetStorage(storage), on_backfill_enabled=notified.append)
     writers = [
         threading.Thread(target=service.set_backfill_earlier_turns, args=(_GAME_ID, True))
-        for service in services
+        for _ in range(2)
     ]
     for writer in writers:
         writer.start()

@@ -17,7 +17,7 @@ from api.storage_factory import clear_backend_cache
 from bff.app import app
 from bff.config import BffConfig
 from bff.config import set_config as set_bff_config
-from bff.core_client import clear_core_client_cache, get_core_client
+from bff.core_client import get_core_client
 from bff.routers.games import post_backfill_walks_stop
 from fastapi import BackgroundTasks
 from fastapi.testclient import TestClient
@@ -39,14 +39,12 @@ class _RecordingCore:
 @pytest.fixture(autouse=True)
 def _reset():
     clear_backend_cache()
-    clear_core_client_cache()
     set_bff_config(BffConfig())
     set_api_config(
         ApiConfig(storage_backend="ephemeral", storage_asset_path=None, include_dummy_data=False)
     )
     yield
     reset_orchestrators_for_tests()
-    clear_core_client_cache()
     clear_backend_cache()
 
 

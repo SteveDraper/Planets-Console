@@ -18,7 +18,6 @@ from api.storage_factory import clear_backend_cache, get_storage
 from bff.app import app
 from bff.config import BffConfig
 from bff.config import set_config as set_bff_config
-from bff.core_client import clear_core_client_cache
 from fastapi.testclient import TestClient
 
 client = TestClient(app, raise_server_exceptions=False)
@@ -29,7 +28,6 @@ _PERSPECTIVE = 1
 @pytest.fixture(autouse=True)
 def _reset_storage():
     clear_backend_cache()
-    clear_core_client_cache()
     clear_process_turn_info_cache()
     set_bff_config(BffConfig())
     set_api_config(
@@ -40,7 +38,6 @@ def _reset_storage():
         )
     )
     yield
-    clear_core_client_cache()
     clear_process_turn_info_cache()
     clear_backend_cache()
 

@@ -28,9 +28,9 @@ def _default_stream_token_resolver(scope: InferenceStreamScope) -> str | None:
 class ScoresExportContext:
     """Inference services used by scores export ensure and materialization.
 
-    ``mask_overrides`` is the storage backend's one hull mask override store
-    (``hull_mask_overrides_for``). Its revision is part of the scores epoch, so
-    every bundle for a backend must carry that same instance.
+    ``mask_overrides`` is the service stack's one hull mask override store. Its
+    revision is part of the scores epoch, so every bundle built by a stack
+    carries that same instance.
     """
 
     mask_overrides: HullMaskOverrides = field(kw_only=True)

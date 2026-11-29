@@ -26,7 +26,7 @@ from api.analytics.military_score_inference.inference_scheduler import Inference
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.options import TurnAnalyticsOptions
 from api.analytics.scores.export_services import ScoresExportContext
-from api.analytics.scores.hull_mask_overrides import hull_mask_overrides_for
+from api.analytics.scores.hull_mask_overrides import HullMaskOverrides
 from api.analytics.turn_roster import iter_turn_players
 from api.concepts.accelerated_scoreboard import accelerated_ensure_floor
 from api.errors import NotFoundError
@@ -59,13 +59,15 @@ class ExportSeedContext:
 def scores_export_context(
     *, storage: StorageBackend | None = None, **fields: Any
 ) -> ScoresExportContext:
-    """A scores export bundle whose hull mask overrides live on ``storage``.
+    """A scores export bundle with its own hull mask overrides over ``storage``.
 
-    With no ``storage``, the overrides live on a fresh memory backend, so no
-    test shares mask revisions with another.
+    Each call builds a fresh override store (over a fresh memory backend when
+    ``storage`` is omitted), so contexts from separate calls never share mask
+    revisions. A test that needs shared revisions reuses one context or builds
+    it from a service stack.
     """
     backend = storage if storage is not None else MemoryAssetBackend(initial={})
-    return ScoresExportContext(mask_overrides=hull_mask_overrides_for(backend), **fields)
+    return ScoresExportContext(mask_overrides=HullMaskOverrides(backend), **fields)
 
 
 def enable_backfill_earlier_turns(ctx) -> None:

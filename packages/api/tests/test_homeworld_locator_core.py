@@ -68,6 +68,8 @@ from api.concepts.homeworld_layout import (
 from api.errors import ValidationError
 from api.models.game import TurnInfo
 from api.serialization.turn import turn_info_from_json
+from api.services.stack import build_analytic_state_services
+from api.services.turn_analytic_service import TurnAnalyticService
 from api.storage.memory_asset import MemoryAssetBackend
 
 from tests.file_storage_helpers import open_file_storage_backend
@@ -520,7 +522,6 @@ def test_turn_analytic_service_wires_ensure_turn_when_username_set(
 ) -> None:
     """Turn-load username credential installs ensure_turn on the query context only."""
     from api.analytics.homeworld_locator.constants import ANALYTIC_ID
-    from api.services.turn_analytic_service import TurnAnalyticService
 
     late = replace(sample_turn, settings=replace(sample_turn.settings, turn=111))
     turn_one = replace(sample_turn, settings=replace(sample_turn.settings, turn=1))
@@ -546,8 +547,7 @@ def test_turn_analytic_service_wires_ensure_turn_when_username_set(
 
     svc = TurnAnalyticService(
         _Turns(),  # type: ignore[arg-type]
-        storage=persistence._storage,
-        homeworld_persistence=persistence,
+        build_analytic_state_services(persistence._storage),
         planets_client_factory=_FakePlanets.from_config,
     )
 

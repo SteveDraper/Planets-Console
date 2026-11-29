@@ -6,11 +6,12 @@ import pytest
 from api.errors import NotFoundError, ValidationError
 from api.models.game_info_operations import GameInfoUpdateOperation
 from api.services.game_service import GameService, clear_sector_title_cache
-from api.services.stack import clear_process_service_stack, get_process_service_stack
+from api.services.stack import ServiceStack
+from api.storage_factory import clear_backend_cache, get_process_service_stack
 from api.transport.concept_warp_well import CoordinateInWarpWellRequest, WarpWellTypeParam
 from api.transport.game_info_update import GameInfoUpdateRequest
 from api.transport.turn_ensure import TurnEnsureRequest
-from bff.core_client import CoreClient, clear_core_client_cache, get_core_client
+from bff.core_client import CoreClient, get_core_client
 from fastapi import HTTPException
 
 
@@ -31,38 +32,35 @@ def _core_client(**overrides: object) -> CoreClient:
 @pytest.fixture(autouse=True)
 def _clear_sector_cache():
     clear_sector_title_cache()
-    clear_core_client_cache()
-    clear_process_service_stack()
+    clear_backend_cache()
     yield
     clear_sector_title_cache()
-    clear_core_client_cache()
-    clear_process_service_stack()
+    clear_backend_cache()
 
 
-def test_get_core_client_returns_process_singleton():
-    first = get_core_client()
-    second = get_core_client()
-    assert first is second
-
-
-def test_get_core_client_shares_process_service_stack():
-    client = get_core_client()
-    stack = get_process_service_stack()
+def _assert_wraps_stack(client: CoreClient, stack: ServiceStack) -> None:
     assert client._games is stack.games
     assert client._turns is stack.turns
+    assert client._load_all is stack.load_all
+    assert client._concepts is stack.concepts
+    assert client._analytics is stack.analytics
+    assert client._credentials is stack.credentials
+    assert client._league_teams is stack.league_teams
 
 
-def test_clear_core_client_cache_drops_facade_not_process_stack():
-    client = get_core_client()
-    stack = get_process_service_stack()
+def test_get_core_client_wraps_process_service_stack():
+    _assert_wraps_stack(get_core_client(), get_process_service_stack())
 
-    clear_core_client_cache()
 
-    rebuilt = get_core_client()
-    assert rebuilt is not client
-    assert get_process_service_stack() is stack
-    assert rebuilt._games is stack.games
-    assert rebuilt._turns is stack.turns
+def test_get_core_client_wraps_live_stack_after_clear_backend_cache():
+    old_stack = get_process_service_stack()
+    get_core_client()
+
+    clear_backend_cache()
+
+    live_stack = get_process_service_stack()
+    assert live_stack is not old_stack
+    _assert_wraps_stack(get_core_client(), live_stack)
 
 
 def test_get_turn_analytics_maps_core_errors_to_http():

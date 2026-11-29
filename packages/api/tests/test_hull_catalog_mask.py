@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 
 import pytest
-from api.analytics.export_context import make_analytic_query_context
 from api.analytics.military_score_inference.hull_catalog_mask import (
     default_enabled_hull_ids_for_player,
     master_hull_ids_for_race,
@@ -12,16 +11,14 @@ from api.analytics.military_score_inference.hull_catalog_mask import (
     standard_settings_adjusted_basehulls,
     swaps_for_enabled_settings,
 )
-from api.analytics.options import TurnAnalyticsOptions
 from api.analytics.scores.compute_orchestration import SCORES_PERSISTENCE_POLICY
-from api.analytics.scores.hull_mask_overrides import hull_mask_overrides_for
+from api.analytics.scores.export_services import resolve_scores_services
+from api.analytics.scores.hull_mask_overrides import HullMaskOverrides
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute import ComputeScope
 from api.serialization.turn import turn_info_from_json
 from api.services.stack import build_service_stack
 from api.storage.memory_asset import MemoryAssetBackend
-
-from tests.export_chain_test_fixtures import scores_export_context
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 P5_TURN6_PATH = REPO_ROOT / ".data" / "games" / "628580" / "5" / "turns" / "6.json"
@@ -107,7 +104,7 @@ def test_user_override_intersects_master(sample_turn):
 
 
 def test_effective_mask_resolves_under_the_current_stored_override(sample_turn):
-    overrides = hull_mask_overrides_for(MemoryAssetBackend(initial={}))
+    overrides = HullMaskOverrides(MemoryAssetBackend(initial={}))
     game_id = 628580
     player_id = sample_turn.players[0].id
     default = overrides.effective_mask(sample_turn, game_id, player_id)
@@ -137,37 +134,36 @@ def _fixture_backend_with_turn3() -> tuple[MemoryAssetBackend, int, int, int, in
     return backend, game_id, perspective, turn_number, player_id
 
 
-def test_a_mask_change_through_one_service_stack_is_seen_through_another():
+def test_each_service_stack_owns_one_hull_mask_store():
     backend, game_id, perspective, turn_number, player_id = _fixture_backend_with_turn3()
-    writer = build_service_stack(backend).analytics
-    reader = build_service_stack(backend).analytics
-    initial = reader.get_inference_hull_catalog_mask(game_id, perspective, turn_number, player_id)
+    analytics = build_service_stack(backend).analytics
+    other_stack_analytics = build_service_stack(backend).analytics
+    ctx = analytics.export_query_context(game_id, perspective, turn_number)
+    overrides = resolve_scores_services(ctx).mask_overrides
+    initial = analytics.get_inference_hull_catalog_mask(
+        game_id, perspective, turn_number, player_id
+    )
     subset = sorted(entry["hullId"] for entry in initial["masterCatalog"])[:2]
-    overrides = hull_mask_overrides_for(backend)
 
-    writer.put_inference_hull_catalog_mask(game_id, perspective, turn_number, player_id, subset)
+    analytics.put_inference_hull_catalog_mask(game_id, perspective, turn_number, player_id, subset)
 
     assert overrides.revision(game_id, player_id) == 1
-    seen = reader.get_inference_hull_catalog_mask(game_id, perspective, turn_number, player_id)
+    seen = analytics.get_inference_hull_catalog_mask(game_id, perspective, turn_number, player_id)
     assert seen["userEnabledHullIds"] == subset
+    other_ctx = other_stack_analytics.export_query_context(game_id, perspective, turn_number)
+    assert resolve_scores_services(other_ctx).mask_overrides is not overrides
 
-    writer.reset_inference_hull_catalog_mask(game_id, perspective, turn_number, player_id)
+    analytics.reset_inference_hull_catalog_mask(game_id, perspective, turn_number, player_id)
 
     assert overrides.revision(game_id, player_id) == 2
-    seen = reader.get_inference_hull_catalog_mask(game_id, perspective, turn_number, player_id)
+    seen = analytics.get_inference_hull_catalog_mask(game_id, perspective, turn_number, player_id)
     assert seen["hasUserOverride"] is False
 
 
-def test_a_mask_change_through_one_stack_moves_the_scores_epoch_another_stack_reads():
+def test_a_mask_change_through_the_stack_moves_the_scores_epoch_its_bundles_read():
     backend, game_id, perspective, turn_number, player_id = _fixture_backend_with_turn3()
-    writer = build_service_stack(backend).analytics
-    ctx = make_analytic_query_context(
-        _load_standard_fixture_turn(),
-        TurnAnalyticsOptions(),
-        export_services={SCORES_ANALYTIC_ID: scores_export_context(storage=backend)},
-        game_id=game_id,
-        perspective=perspective,
-    )
+    analytics = build_service_stack(backend).analytics
+    ctx = analytics.export_query_context(game_id, perspective, turn_number)
     scope = ComputeScope(
         analytic_id=SCORES_ANALYTIC_ID,
         game_id=game_id,
@@ -176,10 +172,12 @@ def test_a_mask_change_through_one_stack_moves_the_scores_epoch_another_stack_re
         player_id=player_id,
     )
     before = SCORES_PERSISTENCE_POLICY.invalidation_generation(ctx, scope)
-    initial = writer.get_inference_hull_catalog_mask(game_id, perspective, turn_number, player_id)
+    initial = analytics.get_inference_hull_catalog_mask(
+        game_id, perspective, turn_number, player_id
+    )
     subset = sorted(entry["hullId"] for entry in initial["masterCatalog"])[:2]
 
-    writer.put_inference_hull_catalog_mask(game_id, perspective, turn_number, player_id, subset)
+    analytics.put_inference_hull_catalog_mask(game_id, perspective, turn_number, player_id, subset)
 
     assert SCORES_PERSISTENCE_POLICY.invalidation_generation(ctx, scope) == before + 1
 

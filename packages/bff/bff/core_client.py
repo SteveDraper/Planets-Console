@@ -22,12 +22,12 @@ from api.services.game_service import GameService
 from api.services.in_flight_orchestrator import process_in_flight_orchestrator
 from api.services.league_team_directory import LeagueTeamDirectoryService
 from api.services.load_all_turns import LoadAllTurnsService
-from api.services.stack import get_process_service_stack
 from api.services.territory_movie import TerritoryMovieService
 from api.services.turn_analytic_service import TurnAnalyticService
 from api.services.turn_concept_service import TurnConceptService
 from api.services.turn_load_service import TurnLoadService
 from api.services.viewpoint_eligibility import ViewpointEligibilityService
+from api.storage_factory import get_process_service_stack
 from api.transport.backfill_earlier_turns import BackfillEarlierTurnsBody
 from api.transport.concept_stellar_cartography import (
     StellarCartographySampleResponse,
@@ -507,20 +507,12 @@ class CoreClient:
         )
 
 
-_core_client_singleton: CoreClient | None = None
+def get_core_client() -> CoreClient:
+    """Build a Core facade over the live process service stack.
 
-
-def clear_core_client_cache() -> None:
-    """Drop the cached BFF facade (tests after ``clear_backend_cache`` / config change).
-
-    Does not tear down the process service graph; that dies with storage via
-    ``clear_backend_cache``.
+    Built on each call, so the facade never outlives a stack dropped by
+    ``clear_backend_cache``. All state lives in the stack's services.
     """
-    global _core_client_singleton
-    _core_client_singleton = None
-
-
-def _build_core_client() -> CoreClient:
     stack = get_process_service_stack()
     return CoreClient(
         game_service=stack.games,
@@ -531,11 +523,3 @@ def _build_core_client() -> CoreClient:
         credential_service=stack.credentials,
         league_team_directory_service=stack.league_teams,
     )
-
-
-def get_core_client() -> CoreClient:
-    """Process-singleton in-process Core facade (one service stack per storage backend)."""
-    global _core_client_singleton
-    if _core_client_singleton is None:
-        _core_client_singleton = _build_core_client()
-    return _core_client_singleton

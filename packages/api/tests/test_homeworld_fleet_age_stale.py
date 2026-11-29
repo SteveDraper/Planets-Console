@@ -39,7 +39,7 @@ from api.analytics.homeworld_locator.types import (
 )
 from api.analytics.turn_roster import iter_turn_players
 from api.errors import ValidationError
-from api.services.stack import build_service_stack
+from api.services.stack import build_analytic_state_services, build_service_stack
 from api.services.turn_analytic_service import TurnAnalyticService
 from api.storage.memory_asset import MemoryAssetBackend
 
@@ -184,16 +184,9 @@ def test_refetch_notice_survives_a_new_service_and_a_client_ahead() -> None:
         from_turn=1,
     )
 
-    polled = TurnAnalyticService(
-        object(),  # type: ignore[arg-type]
-        storage=storage,
-        homeworld_persistence=second,
-        planets_client_factory=lambda: None,
-    )
-    assert polled.fleet_age_refetch_notice(7, 1, after_epoch=1) == {"epoch": 2, "fromTurn": 6}
     restarted = TurnAnalyticService(
         object(),  # type: ignore[arg-type]
-        storage=storage,
+        build_analytic_state_services(storage),
         planets_client_factory=lambda: None,
     )
     assert restarted.fleet_age_refetch_notice(7, 1, after_epoch=1) == {"epoch": 2, "fromTurn": 6}
