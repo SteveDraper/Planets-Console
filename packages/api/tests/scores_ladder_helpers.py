@@ -15,12 +15,14 @@ test module shares both fixtures.
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from unittest.mock import patch
 
 import pytest
 from api.analytics.fleet import REGISTRATION as FLEET_REGISTRATION
+from api.analytics.fleet.injected_services import resolve_fleet_services
 from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.analytics.military_score_inference.hull_catalog_mask import resolve_hull_catalog_mask
 from api.analytics.military_score_inference.inference_row_runner import (
@@ -45,6 +47,7 @@ from api.analytics.scores import REGISTRATION as SCORES_REGISTRATION
 from api.analytics.scores.compute_orchestration import (
     SCORES_TIER_SOLVE,
     build_scores_tier_solve_job_wire,
+    fleet_term,
 )
 from api.analytics.scores.export_services import resolve_scores_services
 from api.analytics.scores.tier_row_run_registry import (
@@ -327,6 +330,31 @@ class ShellLadder:
         resolve_scores_services(self.ctx).mask_overrides.change(
             GAME_ID, self.player_id, self.changed_override
         )
+
+    def bump_prior_fleet_turn(self) -> None:
+        """Bump the player's fleet@(N-1) turn generation, which moves the ladder's fleet term."""
+        resolve_fleet_services(self.ctx).persistence.bump_player_and_turn_invalidations(
+            GAME_ID, self.scope.perspective, self.player_id, (self.scope.turn - 1,)
+        )
+
+    def start_prior_fleet_bump(self) -> tuple[threading.Thread, threading.Event]:
+        """Start ``bump_prior_fleet_turn`` on a worker thread.
+
+        Returns the started worker and an event set once the bump has landed.
+        """
+        bumped = threading.Event()
+
+        def bump() -> None:
+            self.bump_prior_fleet_turn()
+            bumped.set()
+
+        worker = threading.Thread(target=bump)
+        worker.start()
+        return worker, bumped
+
+    def fleet_term(self) -> int:
+        """The fleet@(N-1) term of the ladder's scores epoch."""
+        return fleet_term(self.ctx, self.scope)
 
     def persisted_summary(self) -> str | None:
         row = self.persistence.get_row(

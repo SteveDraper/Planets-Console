@@ -20,6 +20,7 @@ from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.fleet.storage_migration import FLEET_LEDGERS_KEY
 from api.analytics.fleet.types import (
     FleetAcquisitionLedger,
+    FleetEvidenceMark,
     FleetFieldKnown,
     FleetMaterializationProvenance,
     FleetShipRecord,
@@ -679,6 +680,12 @@ def test_inference_row_persisted_invalidates_cached_fleet_for_refinement(
     memory_backend,
     load_turn,
 ):
+    """A scores row persist notify reopens an ensure-final fleet ledger so it refines.
+
+    Player 8's fleet@111 is final before the row lands; only on_row_persisted
+    bumps the evidence mark and makes the ledger not final, and the
+    rematerialize then folds the row's single cruiser build into the placeholder.
+    """
     from api.analytics.fleet.held_solutions import (
         FleetInferenceMaterialization,
         FleetInferenceSupport,
@@ -713,15 +720,15 @@ def test_inference_row_persisted_invalidates_cached_fleet_for_refinement(
         110,
         ensure_fleet_baseline(628580, 1, turn_110),
     )
-    # Leaf requires final prior; stamp provenance after baseline put.
-    for player in ensure_fleet_baseline(628580, 1, turn_110).players:
-        existing = fleet_persistence.get_ledger(628580, 1, 110, player.player_id)
+
+    def stamp_ledger_final(turn_number: int, player_id: int) -> None:
+        existing = fleet_persistence.get_ledger(628580, 1, turn_number, player_id)
         assert existing is not None
         fleet_persistence.put_ledger(
             628580,
             1,
-            110,
-            player.player_id,
+            turn_number,
+            player_id,
             PersistedFleetLedger(
                 ledger=existing.ledger,
                 provenance=FleetMaterializationProvenance(
@@ -730,6 +737,10 @@ def test_inference_row_persisted_invalidates_cached_fleet_for_refinement(
                 ),
             ),
         )
+
+    # Leaf requires final prior; stamp provenance after baseline put.
+    for player in ensure_fleet_baseline(628580, 1, turn_110).players:
+        stamp_ledger_final(110, player.player_id)
 
     snapshot = get_or_materialize_fleet_snapshot(
         fleet_persistence,
@@ -744,6 +755,10 @@ def test_inference_row_persisted_invalidates_cached_fleet_for_refinement(
         event.kind == "scoreboard_delta" for record in koshling.records for event in record.events
     )
     assert fleet_persistence.get_snapshot(628580, 1, 111) is not None
+    # fleet@111 was ensure-final before this scores row landed.
+    stamp_ledger_final(111, 8)
+    assert fleet_persistence.has_final_ledger(628580, 1, 111, 8) is True
+    assert fleet_persistence.evidence_mark(628580, 1, 8) == FleetEvidenceMark(evidence_generation=0)
 
     inference_persistence.put_row_without_notify(
         628580,
@@ -774,6 +789,10 @@ def test_inference_row_persisted_invalidates_cached_fleet_for_refinement(
     inference_persistence.on_row_persisted(628580, 1, 111, 8, on_walk=False)
     assert fleet_persistence.get_ledger(628580, 1, 111, 8) is not None
     assert not fleet_persistence.has_final_ledger(628580, 1, 111, 8)
+    assert fleet_persistence.evidence_mark(628580, 1, 8) == FleetEvidenceMark(
+        evidence_generation=1,
+        applies_from_turn=111,
+    )
     other_player_ids = [
         player_id
         for player_id in fleet_persistence.list_ledger_player_ids(628580, 1, 111)
