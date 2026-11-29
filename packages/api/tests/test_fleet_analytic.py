@@ -3,7 +3,7 @@
 import pytest
 from api.analytics import TurnAnalyticsOptions, get_turn_analytic
 from api.analytics.compute_context import invoke_analytic_compute
-from api.analytics.fleet import ANALYTIC_ID, compute_fleet, get_fleet
+from api.analytics.fleet import ANALYTIC_ID, compute_fleet, materialize_fleet
 from api.analytics.fleet.compute_services import build_ephemeral_fleet_compute_services
 from api.analytics.registry import TURN_ANALYTICS
 from api.errors import ValidationError
@@ -16,7 +16,17 @@ def test_fleet_registered_in_turn_analytics():
 
 
 def test_fleet_compute_returns_players_with_observed_records(sample_turn):
-    data = get_fleet(sample_turn)
+    services = build_ephemeral_fleet_compute_services(
+        sample_turn, persistence=memory_fleet_persistence()
+    )
+    data = invoke_analytic_compute(
+        materialize_fleet,
+        sample_turn,
+        game_id=services.game_id,
+        perspective=services.perspective,
+        load_turn=services.load_turn,
+        export_services={ANALYTIC_ID: services},
+    )
     assert data["analyticId"] == "fleet"
     players = data["players"]
     assert len(players) == 4

@@ -8,7 +8,6 @@ _LAZY_EXPORTS = frozenset(
     {
         "REGISTRATION",
         "compute_fleet",
-        "get_fleet",
         "iter_fleet_table_stream",
         "materialize_fleet",
     }

@@ -716,7 +716,7 @@ def _materialize_fleet_snapshot_chain(
 ) -> FleetTurnSnapshot:
     """Gap-fill fleet ledgers for every roster player through turn T.
 
-    Multi-turn path for roster snapshot / ``get_fleet`` callers that skip REST
+    Multi-turn path for roster snapshot / ``materialize_fleet`` callers that skip REST
     ensure. REST ``compute_fleet`` reads the durable snapshot only. Not the
     player-scoped export ensure path -- see ``ensure_fleet_export``.
     """
@@ -931,7 +931,7 @@ def get_or_materialize_fleet_snapshot(
 ) -> FleetTurnSnapshot:
     """Return a cached snapshot or multi-turn gap-fill for the full roster.
 
-    Skip-service / ``get_fleet`` unwind via ``_materialize_fleet_snapshot_chain``
+    Skip-service / ``materialize_fleet`` unwind via ``_materialize_fleet_snapshot_chain``
     when a durable ensure-final snapshot is not already present. Player-scoped
     leaf ``get_or_materialize_fleet_ledger_for_player`` remains single-turn.
     ``query_context`` is retained for call-site compatibility and does not nest

@@ -1,7 +1,7 @@
 """Fleet turn analytic registration and public compute entrypoints."""
 
 from api.analytics.catalog import catalog_entry
-from api.analytics.compute_context import AnalyticComputeContext, invoke_analytic_compute
+from api.analytics.compute_context import AnalyticComputeContext
 from api.analytics.export_context import AnalyticQueryContext
 from api.analytics.fleet.compute_orchestration import (
     FLEET_COMPUTE_PROFILE,
@@ -37,7 +37,7 @@ def compute_fleet(ctx: AnalyticComputeContext) -> dict:
 
     REST ``get_turn_analytics`` ensures per-player scopes through the
     orchestrator first. This handler reads that snapshot or fails if it is
-    missing. Direct callers that skip ensure use ``get_fleet``.
+    missing. Callers that skip ensure use ``materialize_fleet``.
     """
     from api.analytics.fleet.chain import require_fleet_snapshot
     from api.analytics.fleet.compute_services import resolve_fleet_compute_services
@@ -70,26 +70,6 @@ def materialize_fleet(ctx: AnalyticComputeContext) -> dict:
         query_context=ctx.exports,
     )
     return fleet_turn_snapshot_to_compute_wire(snapshot, ctx.turn)
-
-
-def get_fleet(turn: TurnInfo) -> dict:
-    """Convenience entry for tests and direct callers without REST ensure."""
-    from api.analytics.fleet.compute_services import build_ephemeral_fleet_compute_services
-    from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
-    from api.storage.memory_asset import MemoryAssetBackend
-
-    services = build_ephemeral_fleet_compute_services(
-        turn,
-        persistence=FleetSnapshotPersistenceService(MemoryAssetBackend(initial={})),
-    )
-    return invoke_analytic_compute(
-        materialize_fleet,
-        turn,
-        game_id=services.game_id,
-        perspective=services.perspective,
-        load_turn=services.load_turn,
-        export_services={ANALYTIC_ID: services},
-    )
 
 
 def _load_fleet_export_catalog():
