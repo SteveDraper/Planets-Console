@@ -14,6 +14,7 @@ from api.analytics.export_context import (
     make_analytic_query_context,
 )
 from api.analytics.export_types import ExportScope
+from api.analytics.military_score_inference.hull_catalog_mask import resolve_hull_catalog_mask
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 from api.analytics.military_score_inference.inference_stream_rows import (
     ImmediateRowAdmission,
@@ -440,3 +441,19 @@ def materialize_scores_tree(ctx, player_id: int, *, turn: int | None = None):
         player_id=player_id,
     )
     return EXPORT_CATALOG.materialize_export_tree(ctx, scope), scope
+
+
+def hull_catalog_mask_branch(turn, player_id: int, override) -> dict[str, list[int]]:
+    """The export's ``hullCatalogMask`` branch for ``player_id`` under ``override``."""
+    resolved = resolve_hull_catalog_mask(turn, player_id, user_enabled_hull_ids=override)
+    return {"enabledHullIds": sorted(resolved.effective_enabled_hull_ids)}
+
+
+def override_unlike_the_default_mask(turn, player_id: int) -> frozenset[int]:
+    """An override whose effective mask differs from the player's default mask."""
+    default = resolve_hull_catalog_mask(turn, player_id, user_enabled_hull_ids=None)
+    override = frozenset({min(default.effective_enabled_hull_ids)})
+    assert hull_catalog_mask_branch(turn, player_id, override) != hull_catalog_mask_branch(
+        turn, player_id, None
+    )
+    return override

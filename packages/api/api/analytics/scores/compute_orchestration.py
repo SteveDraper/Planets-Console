@@ -110,8 +110,9 @@ def build_scores_materialize_job_wire(
 ) -> dict[str, Any]:
     """Materialize scores export tree on the orchestration plane."""
     from api.analytics.scores.exports import (
+        RevisionUnsettled,
+        _materialize_scores_export_tree,
         admit_scores_export_work,
-        materialize_scores_export_tree,
     )
 
     del dependency_outputs
@@ -123,7 +124,9 @@ def build_scores_materialize_job_wire(
         overlay_ensure=False,
         backfill_earlier_turns=submission_open.backfill_earlier_turns,
     )
-    tree = materialize_scores_export_tree(ctx, export_scope)
+    tree = _materialize_scores_export_tree(
+        ctx, export_scope, over_cap=RevisionUnsettled.RETURN_LAST
+    )
     return {"exportTree": tree}
 
 
@@ -153,7 +156,9 @@ def build_scores_tier_solve_job_wire(
     Invariant: when ensure is satisfied and evidence is still open, this dispatch
     must attach a ``runId`` from the tier registry. Parking on ``{runId: None}``
     with open evidence is forbidden -- that state has no armed wake publisher and
-    hung dependents (Birds hang). Raise instead.
+    hung dependents (Birds hang). Raise instead. A hull mask revision that keeps
+    moving through admit's retries can also reach this branch: admit returns its
+    last result, the second claim finds no run, and the node fails.
 
     The RowRun comes from ``claim_tier_ladder``, one registry operation that
     chooses the run, stamps it with this node execution and the scores epoch,

@@ -257,11 +257,9 @@ def test_stopped_when_ladder_time_limited(sample_turn):
     )
 
     ctx = scores_query_context(sample_turn, scheduler=scheduler)
-    tree, scope = materialize_scores_tree(ctx, player_id)
+    tree, _scope = materialize_scores_tree(ctx, player_id)
     assert tree["meta"]["searchStatus"] == "stopped"
     assert tree["meta"]["solutionsHeld"] == 1
-    assert EXPORT_CATALOG.is_persisted is not None
-    assert EXPORT_CATALOG.is_persisted(ctx, scope) is False
 
 
 def test_stopped_when_ladder_last_status_stopped(sample_turn):
@@ -288,11 +286,9 @@ def test_stopped_when_ladder_last_status_stopped(sample_turn):
     )
 
     ctx = scores_query_context(sample_turn, scheduler=scheduler)
-    tree, scope = materialize_scores_tree(ctx, player_id)
+    tree, _scope = materialize_scores_tree(ctx, player_id)
     assert tree["meta"]["searchStatus"] == "stopped"
     assert tree["meta"]["solutionsHeld"] == 1
-    assert EXPORT_CATALOG.is_persisted is not None
-    assert EXPORT_CATALOG.is_persisted(ctx, scope) is False
 
 
 def test_stopped_when_persisted_row_stopped(sample_turn, persistence):
@@ -325,13 +321,11 @@ def test_stopped_when_persisted_row_stopped(sample_turn, persistence):
     tree, scope = materialize_scores_tree(ctx, player_id)
     assert tree["meta"]["searchStatus"] == "stopped"
     assert tree["meta"]["solutionsHeld"] == 1
-    assert EXPORT_CATALOG.is_persisted is not None
-    assert EXPORT_CATALOG.is_persisted(ctx, scope) is False
     assert EXPORT_CATALOG.is_ensure_satisfied is not None
     assert EXPORT_CATALOG.is_ensure_satisfied(ctx, scope) is True
 
 
-def test_first_turn_immediate_complete_is_ensure_satisfied_not_persisted(sample_turn):
+def test_first_turn_immediate_complete_is_ensure_satisfied(sample_turn):
     first_turn = first_turn_from(sample_turn)
     player_id = inference_target_player_id(first_turn)
 
@@ -341,7 +335,5 @@ def test_first_turn_immediate_complete_is_ensure_satisfied_not_persisted(sample_
     )
     tree, scope = materialize_scores_tree(ctx, player_id)
     assert tree["meta"]["searchStatus"] == "complete"
-    assert EXPORT_CATALOG.is_persisted is not None
-    assert EXPORT_CATALOG.is_persisted(ctx, scope) is False
     assert EXPORT_CATALOG.is_ensure_satisfied is not None
     assert EXPORT_CATALOG.is_ensure_satisfied(ctx, scope) is True

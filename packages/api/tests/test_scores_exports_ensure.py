@@ -326,8 +326,6 @@ def test_probe_after_prior_turn_admit_omits_missing_step(sample_turn, persistenc
         is True
     )
     assert persistence.get_row(GAME_ID, perspective(sample_turn), 110, player_id) is None
-    assert EXPORT_CATALOG.is_persisted is not None
-    assert EXPORT_CATALOG.is_persisted(ctx, scope) is False
     assert EXPORT_CATALOG.is_ensure_satisfied is not None
     assert EXPORT_CATALOG.is_ensure_satisfied(ctx, scope) is True
 

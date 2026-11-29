@@ -50,7 +50,6 @@ ScoresExportPrecedenceBranch = Literal[
 ]
 
 _PRIORITY_STOPPED_PERSISTED_STATUSES = frozenset({STATUS_STOPPED, STATUS_TIME_LIMITED})
-_AUTHORITATIVE_PERSISTED_BRANCHES = frozenset({"priority_persisted", "fallback_persisted"})
 
 
 @dataclass(frozen=True)
@@ -448,12 +447,3 @@ def _materialize_scores_export_payload(
         return _payload_from_functional_host_turn(functional_payload)
 
     return ScoresExportPayload([], None, 0)
-
-
-def is_scores_export_authoritatively_persisted(resolved: ScoresExportResolved) -> bool:
-    """True when a persisted inference row authoritatively completes this scope."""
-    decision = resolved.decision
-    return (
-        decision.branch in _AUTHORITATIVE_PERSISTED_BRANCHES
-        and decision.search_status == "complete"
-    )

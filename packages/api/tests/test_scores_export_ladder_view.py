@@ -11,7 +11,6 @@ from dataclasses import replace
 
 import pytest
 from api.analytics.export_types import ExportScope
-from api.analytics.military_score_inference.hull_catalog_mask import resolve_hull_catalog_mask
 from api.analytics.military_score_inference.inference_scheduler import (
     InferenceRowScheduler,
     reset_inference_row_scheduler_for_tests,
@@ -35,10 +34,12 @@ from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from tests.scores_exports_helpers import (
     FRESH_SCORES_EPOCH,
     GAME_ID,
+    hull_catalog_mask_branch,
     inference_solution,
     inference_target_player_id,
     materialize_scores_tree,
     minimal_scores_export_resolution_context,
+    override_unlike_the_default_mask,
     perspective,
     schedule_row_with_ladder,
     scores_inference_snapshot,
@@ -74,21 +75,6 @@ def scheduled_run(sample_turn):
     run.ladder.ladder_state.step_diagnostics = list(STEP_DIAGNOSTICS)
     run.ladder.ladder_state.last_diagnostics = {"source": "scheduler_ladder"}
     return scheduler, run, player_id
-
-
-def _mask_branch(sample_turn, player_id, override) -> dict[str, list[int]]:
-    resolved = resolve_hull_catalog_mask(sample_turn, player_id, user_enabled_hull_ids=override)
-    return {"enabledHullIds": sorted(resolved.effective_enabled_hull_ids)}
-
-
-def _override_unlike_the_default(sample_turn, player_id) -> frozenset[int]:
-    """An override whose effective mask differs from the player's default mask."""
-    default = resolve_hull_catalog_mask(sample_turn, player_id, user_enabled_hull_ids=None)
-    override = frozenset({min(default.effective_enabled_hull_ids)})
-    assert _mask_branch(sample_turn, player_id, override) != _mask_branch(
-        sample_turn, player_id, None
-    )
-    return override
 
 
 def _resolution_context(sample_turn, player_id):
@@ -191,7 +177,7 @@ def test_a_stale_ladder_tree_has_no_tier_emissions_and_the_snapshots_mask(
     sample_turn, scheduled_run
 ):
     _, run, player_id = scheduled_run
-    override = _override_unlike_the_default(sample_turn, player_id)
+    override = override_unlike_the_default_mask(sample_turn, player_id)
     for view, expected_emissions in (
         (CurrentLadder(run, run.ladder), True),
         (StaleLadder(run), False),
@@ -216,7 +202,7 @@ def test_a_stale_ladder_tree_has_no_tier_emissions_and_the_snapshots_mask(
         )
 
         assert ("tierEmissions" in tree) is expected_emissions
-        assert tree["hullCatalogMask"] == _mask_branch(sample_turn, player_id, override)
+        assert tree["hullCatalogMask"] == hull_catalog_mask_branch(sample_turn, player_id, override)
 
 
 def test_an_export_after_a_mask_change_holds_nothing_from_the_old_ladder(
@@ -227,7 +213,7 @@ def test_an_export_after_a_mask_change_holds_nothing_from_the_old_ladder(
     before, scope = materialize_scores_tree(ctx, player_id)
     assert before["meta"]["solutionsHeld"] == 1
 
-    override = _override_unlike_the_default(sample_turn, player_id)
+    override = override_unlike_the_default_mask(sample_turn, player_id)
     resolve_scores_services(ctx).mask_overrides.change(GAME_ID, player_id, override)
     ctx.invalidate_export_scope_cache(SCORES_ANALYTIC_ID, scope)
     after, _ = materialize_scores_tree(ctx, player_id)
@@ -237,5 +223,5 @@ def test_an_export_after_a_mask_change_holds_nothing_from_the_old_ladder(
     assert after["solutions"] == []
     assert "tierEmissions" not in after
     assert "diagnostics" not in after
-    assert before["hullCatalogMask"] == _mask_branch(sample_turn, player_id, None)
-    assert after["hullCatalogMask"] == _mask_branch(sample_turn, player_id, override)
+    assert before["hullCatalogMask"] == hull_catalog_mask_branch(sample_turn, player_id, None)
+    assert after["hullCatalogMask"] == hull_catalog_mask_branch(sample_turn, player_id, override)
