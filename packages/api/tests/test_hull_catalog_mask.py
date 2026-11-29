@@ -4,6 +4,13 @@ import json
 from pathlib import Path
 
 import pytest
+from api.analytics.fleet.fleet_table_stream_registry import get_fleet_table_stream_registry
+from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
+from api.analytics.fleet.types import (
+    FleetAcquisitionLedger,
+    FleetMaterializationProvenance,
+    PersistedFleetLedger,
+)
 from api.analytics.military_score_inference.hull_catalog_mask import (
     default_enabled_hull_ids_for_player,
     master_hull_ids_for_race,
@@ -11,17 +18,27 @@ from api.analytics.military_score_inference.hull_catalog_mask import (
     standard_settings_adjusted_basehulls,
     swaps_for_enabled_settings,
 )
+from api.analytics.military_score_inference.inference_stream_scope import InferenceStreamScope
+from api.analytics.military_score_inference.inference_table_stream_registry import (
+    get_inference_table_stream_registry,
+)
 from api.analytics.scores.compute_orchestration import SCORES_PERSISTENCE_POLICY
 from api.analytics.scores.export_services import resolve_scores_services
 from api.analytics.scores.hull_mask_overrides import HullMaskOverrides
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute import ComputeScope
+from api.compute.pools import reset_compute_worker_pool_for_tests
+from api.compute.runtime import get_compute_orchestrator
 from api.serialization.turn import turn_info_from_json
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.services.stack import build_service_stack
 from api.storage.memory_asset import MemoryAssetBackend
 
+from tests.compute_orchestrator_fixtures import BACKGROUND_LANE_WAIT_SECONDS
+from tests.on_walk_helpers import fleet_persistence
+from tests.on_walk_live_helpers import attach_stream
 from tests.scores_exports_helpers import cached_inference_row
+from tests.walk_band_helpers import no_live_streams
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 P5_TURN6_PATH = REPO_ROOT / ".data" / "games" / "628580" / "5" / "turns" / "6.json"
@@ -219,6 +236,81 @@ def test_a_mask_save_and_reset_through_the_stack_delete_the_players_rows_everywh
 
     assert rows.get_row(game_id, perspective + 1, turn_number + 5, player_id) is None
     assert rows.get_row(game_id, perspective, turn_number, other_player_id) is not None
+
+
+def _final_fleet_ledger(player_id: int) -> PersistedFleetLedger:
+    return PersistedFleetLedger(
+        ledger=FleetAcquisitionLedger(player_id=player_id, records=[]),
+        provenance=FleetMaterializationProvenance(
+            turn_evidence_at_n=True,
+            prior_ledger_at_n_minus_1=True,
+        ),
+    )
+
+
+@pytest.fixture
+def _no_live_streams():
+    yield from no_live_streams()
+
+
+@pytest.mark.usefixtures("_no_live_streams")
+def test_a_mask_save_bumps_another_perspective_from_its_earliest_swept_turn_and_wakes_it():
+    """Fleet ledgers there stop being final from the earliest swept turn; its open rows wake.
+
+    The ledgers are stored before the rows, since a fleet@(N-1) ledger persist
+    deletes the scores@N row, and the lane is drained so the re-admits those
+    persists post do not reach the streams.
+    """
+    orchestrator = get_compute_orchestrator(
+        worker_pool=reset_compute_worker_pool_for_tests(worker_count=0)
+    )
+    backend, game_id, perspective, turn_number, player_id = _fixture_backend_with_turn3()
+    analytics = build_service_stack(backend).analytics
+    other_perspective = perspective + 1
+    swept_turns = (turn_number + 2, turn_number + 5)
+    fleet = fleet_persistence(analytics.export_query_context(game_id, perspective, turn_number))
+    ledger_turns = (swept_turns[0] - 1, swept_turns[0], swept_turns[1])
+    for ledger_turn in ledger_turns:
+        fleet.put_ledger(
+            game_id, other_perspective, ledger_turn, player_id, _final_fleet_ledger(player_id)
+        )
+    rows = InferenceRowPersistenceService(backend)
+    for host_turn in swept_turns:
+        rows.put_row_without_notify(
+            game_id, other_perspective, host_turn, player_id, cached_inference_row()
+        )
+    assert orchestrator.drain_background_lane(timeout=BACKGROUND_LANE_WAIT_SECONDS)
+    assert all(
+        fleet.has_final_ledger(game_id, other_perspective, ledger_turn, player_id)
+        for ledger_turn in ledger_turns
+    )
+    stream_turn = swept_turns[0] + 1
+    streams = [
+        attach_stream(registry, scope, None, None, [player_id])
+        for registry, scope in (
+            (
+                get_inference_table_stream_registry(),
+                InferenceStreamScope(game_id, other_perspective, stream_turn),
+            ),
+            (
+                get_fleet_table_stream_registry(),
+                FleetTableStreamScope(game_id, other_perspective, stream_turn),
+            ),
+        )
+    ]
+    initial = analytics.get_inference_hull_catalog_mask(
+        game_id, perspective, turn_number, player_id
+    )
+    subset = sorted(entry["hullId"] for entry in initial["masterCatalog"])[:2]
+
+    analytics.put_inference_hull_catalog_mask(game_id, perspective, turn_number, player_id, subset)
+    assert orchestrator.drain_background_lane(timeout=BACKGROUND_LANE_WAIT_SECONDS)
+
+    assert [
+        fleet.has_final_ledger(game_id, other_perspective, ledger_turn, player_id)
+        for ledger_turn in ledger_turns
+    ] == [True, False, False]
+    assert [stream.rescheduled_player_ids for stream in streams] == [[player_id], [player_id]]
 
 
 @pytest.mark.skipif(not P5_TURN6_PATH.is_file(), reason="local store only")

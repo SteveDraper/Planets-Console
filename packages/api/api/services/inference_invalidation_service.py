@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from functools import partial
 
 from api.analytics.fleet.compute_orchestration import wake_fleet_scope
@@ -21,7 +22,9 @@ from api.analytics.military_score_inference.inference_table_stream_registry impo
     reschedule_inference_row,
 )
 from api.analytics.off_mode import MarkPersist, off_mode_mark_persist
+from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.analytics.walk_row_reschedule import reschedule_walk_rows
+from api.analytics.walk_shell_watch import LiveWalkShell, live_walk_shells
 from api.callback_containment import FailureCollector
 from api.compute.in_flight_settle import PlayerWork
 from api.compute.orchestrator import ComputeOrchestrator
@@ -47,6 +50,43 @@ from api.services.inference_row_persistence_service import (
     InferenceRowPersistenceService,
     PlayerRowsDeleted,
 )
+
+
+def mask_change_bumps(
+    deleted: PlayerRowsDeleted,
+    live_rows: Iterable[LiveWalkShell],
+    *,
+    game_id: int,
+    player_id: int,
+    request_perspective: int,
+    request_turn: int,
+) -> dict[int, int]:
+    """The perspectives a hull mask change bumps, each with the turn to bump from.
+
+    A perspective is affected when the sweep deleted the player's rows there,
+    when the player has a live scoreboard row there in this game, or when it
+    is the request perspective (at ``request_turn``). Its bump turn is the
+    earliest of its affected turns. Live fleet rows do not count: a fleet
+    ledger below the earliest swept turn never read a swept row.
+    Perspectives ascend.
+    """
+    affected = [(request_perspective, request_turn)]
+    affected.extend(
+        (perspective, host_turn)
+        for perspective, host_turns in deleted.turns_by_perspective.items()
+        for host_turn in host_turns
+    )
+    affected.extend(
+        (row.key.perspective, row.key.turn)
+        for row in live_rows
+        if row.key.game_id == game_id
+        and row.key.player_id == player_id
+        and row.stream.analytic_id == SCORES_ANALYTIC_ID
+    )
+    earliest: dict[int, int] = {}
+    for perspective, turn in affected:
+        earliest[perspective] = min(turn, earliest.get(perspective, turn))
+    return dict(sorted(earliest.items()))
 
 
 def _no_process_orchestrator() -> ComputeOrchestrator | None:
@@ -423,19 +463,44 @@ class InferenceInvalidationService:
         *,
         deleted: PlayerRowsDeleted,
     ) -> None:
-        """Bump the player's fleet evidence at ``host_turn`` after a hull mask change.
+        """Bump the player's fleet evidence on every perspective the change affects.
 
         The change's sweep already deleted the player's stored scores rows;
-        ``deleted`` names them. The bump's wake reschedules the row at
-        ``host_turn`` when it is live, on the orchestrator's background lane.
+        ``deleted`` names them. One lock-free ``live_walk_shells()`` scan and
+        :func:`mask_change_bumps` choose the perspectives and their turns: those
+        with swept rows or live scoreboard rows of the player, and the request
+        perspective at ``host_turn``. Each gets one durable bump
+        (:meth:`on_inference_evidence_updated`), in turn, from its earliest
+        affected turn. The bump invalidates the fleet ledgers built from that
+        turn on, and its wake reschedules the player's live rows there from
+        that turn on, on the orchestrator's background lane.
+
+        Every bump runs even when an earlier one fails; the first failure is
+        raised after the last bump.
         """
-        self.on_inference_evidence_updated(
-            game_id,
-            perspective,
-            host_turn,
-            player_id,
-            durable=True,
+        bumps = mask_change_bumps(
+            deleted,
+            live_walk_shells(),
+            game_id=game_id,
+            player_id=player_id,
+            request_perspective=perspective,
+            request_turn=host_turn,
         )
+        failures = FailureCollector()
+        for bump_perspective, bump_turn in bumps.items():
+            failures.run(
+                partial(
+                    self.on_inference_evidence_updated,
+                    game_id,
+                    bump_perspective,
+                    bump_turn,
+                    player_id,
+                    durable=True,
+                ),
+                "Hull mask bump",
+            )
+        if failures.first_error is not None:
+            raise failures.first_error
 
     def recompute_host_turn(
         self,

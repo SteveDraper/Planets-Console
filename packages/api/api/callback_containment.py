@@ -21,6 +21,7 @@ ContainmentLabel = Literal[
     "Ready-queue listener",
     "Inline-start listener",
     "Fleet ledger bump",
+    "Hull mask bump",
     "Backfill earlier turns listener",
     "After-root-plans callback",
     "Turn-stored scores delete",
