@@ -162,14 +162,10 @@ def test_a_mask_change_after_the_orchestrators_check_refuses_the_write(ladder):
     assert node.state != "complete"
 
 
-def _fleet_term(ladder) -> int:
-    return compute_orchestration.fleet_term(ladder.ctx, ladder.scope)
-
-
 def test_a_fleet_prior_turn_bump_after_the_orchestrators_check_refuses_the_write(ladder):
     ladder.submit()
     result_wire = ladder.execute_tier(durable_row_complete("built from the old fleet term"))
-    term_before = _fleet_term(ladder)
+    term_before = ladder.fleet_term()
     decide = compute_orchestration.decide_scores_row_persist
 
     def bump_then_decide(run_id: str):
@@ -182,7 +178,7 @@ def test_a_fleet_prior_turn_bump_after_the_orchestrators_check_refuses_the_write
         ladder.complete_tier(result_wire)
 
     node = ladder.orchestrator.nodes[ladder.scope]
-    assert _fleet_term(ladder) != term_before
+    assert ladder.fleet_term() != term_before
     assert ladder.persisted_summary() is None
     assert node.state != "failed", node.error
     assert node.state != "complete"
@@ -190,48 +186,42 @@ def test_a_fleet_prior_turn_bump_after_the_orchestrators_check_refuses_the_write
 
 def test_a_fleet_prior_turn_bump_waits_for_an_admitted_write(ladder):
     epoch = SCORES_PERSISTENCE_POLICY.invalidation_generation(ladder.ctx, ladder.scope)
-    term_before = _fleet_term(ladder)
-    bumped = threading.Event()
-
-    def bump() -> None:
-        ladder.bump_prior_fleet_turn()
-        bumped.set()
+    term_before = ladder.fleet_term()
 
     with _claim_epoch_guard(ladder, epoch).admitted():
-        worker = threading.Thread(target=bump)
-        worker.start()
-        assert not bumped.wait(timeout=0.2)
-        assert _fleet_term(ladder) == term_before
+        worker, bumped = ladder.start_prior_fleet_bump()
+        bumped_inside = bumped.wait(timeout=0.2)
+        term_inside = ladder.fleet_term()
     worker.join(timeout=5)
+
+    assert not bumped_inside
+    assert term_inside == term_before
     assert bumped.is_set()
-    assert _fleet_term(ladder) != term_before
+    assert ladder.fleet_term() != term_before
 
 
 def test_a_fleet_prior_turn_bump_during_the_scores_write_waits_for_it(ladder):
     ladder.submit()
     result_wire = ladder.execute_tier(durable_row_complete("written while fleet bumps"))
-    term_before = _fleet_term(ladder)
-    bumped = threading.Event()
-    workers: list[threading.Thread] = []
+    term_before = ladder.fleet_term()
+    bumps: list[tuple[threading.Thread, threading.Event]] = []
+    # (bump landed, fleet term) as seen inside the write, before the row is put.
+    seen_inside: list[tuple[bool, int]] = []
     put_row = InferenceRowPersistenceService.put_row_without_notify
     persist = type(SCORES_PERSISTENCE_POLICY).persist
 
-    def bump() -> None:
-        ladder.bump_prior_fleet_turn()
-        bumped.set()
-
     def bump_during_put(self, *args, **kwargs) -> None:
-        worker = threading.Thread(target=bump)
-        workers.append(worker)
-        worker.start()
-        assert not bumped.wait(timeout=0.2)
-        assert _fleet_term(ladder) == term_before
+        worker, bumped = ladder.start_prior_fleet_bump()
+        bumps.append((worker, bumped))
+        seen_inside.append((bumped.wait(timeout=0.2), ladder.fleet_term()))
         put_row(self, *args, **kwargs)
 
     def persist_then_join(self, *args, **kwargs) -> None:
-        persist(self, *args, **kwargs)
-        for worker in workers:
-            worker.join(timeout=5)
+        try:
+            persist(self, *args, **kwargs)
+        finally:
+            for worker, _bumped in bumps:
+                worker.join(timeout=5)
 
     with (
         patch.object(InferenceRowPersistenceService, "put_row_without_notify", bump_during_put),
@@ -240,9 +230,10 @@ def test_a_fleet_prior_turn_bump_during_the_scores_write_waits_for_it(ladder):
         ladder.complete_tier(result_wire)
 
     node = ladder.orchestrator.nodes[ladder.scope]
+    assert seen_inside == [(False, term_before)], "the fleet bump was not blocked by the write"
     assert ladder.persisted_summary() == "written while fleet bumps"
-    assert bumped.is_set()
-    assert _fleet_term(ladder) != term_before
+    assert [bumped.is_set() for _worker, bumped in bumps] == [True]
+    assert ladder.fleet_term() != term_before
     assert node.state != "failed", node.error
 
 

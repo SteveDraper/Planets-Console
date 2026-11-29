@@ -193,6 +193,8 @@ class FleetSnapshotPersistenceService:
         self._known_ledger_turns: dict[tuple[int, int, int], set[int]] = {}
         # Re-entrant so a stamp can hold this lock across helpers that also take it.
         # That hold runs from the epoch compare through the ledger write.
+        # A held_turn_generation holder (the scores persist guard) re-enters it on
+        # the same thread when its row write reads the player's evidence mark.
         self._generation_lock = threading.RLock()
         self._evidence_mark_store = FleetEvidenceMarkStore(storage, self._generation_lock)
 
