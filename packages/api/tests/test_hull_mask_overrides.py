@@ -23,12 +23,17 @@ class _CountingBackend(MemoryAssetBackend):
     def __init__(self) -> None:
         super().__init__(initial={})
         self.get_calls = 0
+        self.get_started = threading.Event()
+        self.release_get = threading.Event()
+        self.release_get.set()
         self.put_started = threading.Event()
         self.release_put = threading.Event()
         self.release_put.set()
 
     def get(self, key: str):
         self.get_calls += 1
+        self.get_started.set()
+        assert self.release_get.wait(timeout=5)
         return super().get(key)
 
     def put(self, key: str, value) -> None:
@@ -138,4 +143,71 @@ def test_revision_reads_do_not_wait_on_a_change_in_progress():
 
     backend.release_put.set()
     worker.join(timeout=5)
+    assert store.revision(GAME_ID, PLAYER_ID) == 1
+
+
+def _snapshot_in_another_thread(store: HullMaskOverrides) -> HullMaskSnapshot:
+    snapshots: list[HullMaskSnapshot] = []
+    worker = threading.Thread(target=lambda: snapshots.append(store.snapshot(GAME_ID, PLAYER_ID)))
+    worker.start()
+    worker.join(timeout=5)
+    assert not worker.is_alive(), "snapshot() waited on the key lock"
+    return snapshots[0]
+
+
+def test_a_first_snapshot_does_not_wait_on_a_held_key_lock():
+    store = HullMaskOverrides(MemoryAssetBackend(initial={}))
+
+    with store.hold(GAME_ID, PLAYER_ID):
+        snapshot = _snapshot_in_another_thread(store)
+
+    assert snapshot == HullMaskSnapshot(revision=0, user_override=None)
+
+
+def test_a_later_snapshot_does_not_wait_on_a_held_key_lock():
+    store = HullMaskOverrides(MemoryAssetBackend(initial={}))
+    store.change(GAME_ID, PLAYER_ID, frozenset({2}))
+
+    with store.hold(GAME_ID, PLAYER_ID):
+        snapshot = _snapshot_in_another_thread(store)
+
+    assert snapshot == HullMaskSnapshot(revision=1, user_override=frozenset({2}))
+
+
+def test_a_first_load_has_revision_zero_and_the_stored_override():
+    backend = MemoryAssetBackend(initial={})
+    HullMaskOverrides(backend).change(GAME_ID, PLAYER_ID, frozenset({4, 7}))
+
+    store = HullMaskOverrides(backend)
+
+    assert store.snapshot(GAME_ID, PLAYER_ID) == HullMaskSnapshot(
+        revision=0, user_override=frozenset({4, 7})
+    )
+
+
+def test_revision_never_loads_a_stored_override():
+    backend = _CountingBackend()
+    HullMaskOverrides(backend).change(GAME_ID, PLAYER_ID, frozenset({1}))
+    store = HullMaskOverrides(backend)
+
+    assert store.revision(GAME_ID, PLAYER_ID) == 0
+    assert backend.get_calls == 0
+
+
+def test_a_first_load_published_after_a_change_returns_the_change_snapshot():
+    backend = _CountingBackend()
+    store = HullMaskOverrides(backend)
+    backend.release_get.clear()
+    snapshots: list[HullMaskSnapshot] = []
+    reader = threading.Thread(target=lambda: snapshots.append(store.snapshot(GAME_ID, PLAYER_ID)))
+    reader.start()
+    assert backend.get_started.wait(timeout=5)
+
+    store.change(GAME_ID, PLAYER_ID, frozenset({9}))
+    backend.release_get.set()
+    reader.join(timeout=5)
+
+    changed = HullMaskSnapshot(revision=1, user_override=frozenset({9}))
+    assert snapshots == [changed]
+    assert store.snapshot(GAME_ID, PLAYER_ID) == changed
     assert store.revision(GAME_ID, PLAYER_ID) == 1
