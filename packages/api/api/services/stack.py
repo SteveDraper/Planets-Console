@@ -25,7 +25,7 @@ from api.services.inference_invalidation_service import InferenceInvalidationSer
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.services.league_team_directory import LeagueTeamDirectoryService
 from api.services.load_all_turns import LoadAllTurnsService
-from api.services.turn_analytic_service import TurnAnalyticService
+from api.services.turn_analytic_service import AnalyticStateServices, TurnAnalyticService
 from api.services.turn_concept_service import TurnConceptService
 from api.services.turn_load_service import TurnLoadService
 from api.services.turn_stored_fan_out import TurnStoredFanOut
@@ -44,8 +44,8 @@ class ServiceStack(NamedTuple):
     league_teams: LeagueTeamDirectoryService
 
 
-def build_service_stack(storage: StorageBackend) -> ServiceStack:
-    credentials = CredentialService(storage)
+def build_analytic_state_services(storage: StorageBackend) -> AnalyticStateServices:
+    """Analytic persistence, invalidation and the scores scheduler over ``storage``, wired."""
     fleet_persistence = FleetSnapshotPersistenceService(storage)
     homeworld_persistence = HomeworldLocatorPersistenceService(storage)
     wire_fleet_age_identity_changed(fleet_persistence, homeworld_persistence)
@@ -58,6 +58,36 @@ def build_service_stack(storage: StorageBackend) -> ServiceStack:
     )
     inference_invalidation.wire_fleet_invalidation_to_persistence()
     inference_invalidation.wire_scores_invalidation_to_fleet_persistence()
+
+    def on_held_solutions_updated(session) -> None:
+        inference_invalidation.on_inference_evidence_updated(
+            session.game_id,
+            session.perspective,
+            session.turn_number,
+            session.player_id,
+            durable=False,
+        )
+
+    inference_scheduler = create_inference_row_scheduler(
+        on_held_solutions_updated=on_held_solutions_updated,
+    )
+    inference_invalidation.bind_scheduler(inference_scheduler)
+    return AnalyticStateServices(
+        storage=storage,
+        mask_overrides=HullMaskOverrides(storage),
+        inference_persistence=inference_persistence,
+        inference_invalidation=inference_invalidation,
+        inference_scheduler=inference_scheduler,
+        fleet_persistence=fleet_persistence,
+        homeworld_persistence=homeworld_persistence,
+    )
+
+
+def build_service_stack(storage: StorageBackend) -> ServiceStack:
+    credentials = CredentialService(storage)
+    analytic_state = build_analytic_state_services(storage)
+    homeworld_persistence = analytic_state.homeworld_persistence
+    fleet_persistence = analytic_state.fleet_persistence
 
     def on_game_info_refreshed(
         game_id: int,
@@ -80,20 +110,6 @@ def build_service_stack(storage: StorageBackend) -> ServiceStack:
     )
     league_teams = LeagueTeamDirectoryService(storage, games)
 
-    def on_held_solutions_updated(session) -> None:
-        inference_invalidation.on_inference_evidence_updated(
-            session.game_id,
-            session.perspective,
-            session.turn_number,
-            session.player_id,
-            durable=False,
-        )
-
-    inference_scheduler = create_inference_row_scheduler(
-        on_held_solutions_updated=on_held_solutions_updated,
-    )
-    inference_invalidation.bind_scheduler(inference_scheduler)
-
     def invalidate_fleet_ledgers(write: TurnWrite) -> None:
         fleet_persistence.invalidate_for_turn_write(
             write.game_id, write.perspective, write.turn_number
@@ -105,7 +121,7 @@ def build_service_stack(storage: StorageBackend) -> ServiceStack:
         )
 
     turn_stored = TurnStoredFanOut(
-        inference_invalidation,
+        analytic_state.inference_invalidation,
         (invalidate_fleet_ledgers, invalidate_homeworld_evidence),
         peek_compute_orchestrator,
     )
@@ -118,16 +134,7 @@ def build_service_stack(storage: StorageBackend) -> ServiceStack:
     )
     load_all = LoadAllTurnsService(credentials, games, turns)
     concepts = TurnConceptService(turns)
-    analytics = TurnAnalyticService(
-        turns,
-        storage=storage,
-        mask_overrides=HullMaskOverrides(storage),
-        inference_persistence=inference_persistence,
-        inference_invalidation=inference_invalidation,
-        inference_scheduler=inference_scheduler,
-        fleet_persistence=fleet_persistence,
-        homeworld_persistence=homeworld_persistence,
-    )
+    analytics = TurnAnalyticService(turns, analytic_state)
     return ServiceStack(
         games=games,
         turns=turns,

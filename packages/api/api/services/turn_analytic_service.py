@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from api.analytics import TurnAnalyticsOptions
 from api.analytics.compute_context import AnalyticComputeContext
@@ -43,32 +43,41 @@ if TYPE_CHECKING:
     from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 
 
+class AnalyticStateServices(NamedTuple):
+    """The analytic state owners over one storage backend that a ``TurnAnalyticService`` reads.
+
+    Built wired by ``api.services.stack.build_analytic_state_services``.
+    """
+
+    storage: StorageBackend
+    mask_overrides: HullMaskOverrides
+    inference_persistence: InferenceRowPersistenceService
+    inference_invalidation: InferenceInvalidationService
+    inference_scheduler: InferenceRowScheduler
+    fleet_persistence: FleetSnapshotPersistenceService
+    homeworld_persistence: HomeworldLocatorPersistenceService
+
+
 class TurnAnalyticService:
     """Compute registered turn analytics for a game, perspective, and turn."""
 
     def __init__(
         self,
         turns: TurnLoadService,
+        state: AnalyticStateServices,
         *,
-        storage: StorageBackend,
-        mask_overrides: HullMaskOverrides,
-        inference_persistence: InferenceRowPersistenceService,
-        inference_invalidation: InferenceInvalidationService,
-        inference_scheduler: InferenceRowScheduler,
-        fleet_persistence: FleetSnapshotPersistenceService,
-        homeworld_persistence: HomeworldLocatorPersistenceService,
         planets_client_factory: Callable[[], PlanetsNuClient] | None = None,
     ) -> None:
         self._turns = turns
         self._planets_client_factory = planets_client_factory or PlanetsNuClient.from_config
-        self._storage = storage
-        self._mask_overrides = mask_overrides
-        self._hull_catalog_masks = InferenceHullCatalogService(turns, mask_overrides)
-        self._inference_persistence = inference_persistence
-        self._inference_invalidation = inference_invalidation
-        self._inference_scheduler = inference_scheduler
-        self._fleet_persistence = fleet_persistence
-        self._homeworld_persistence = homeworld_persistence
+        self._storage = state.storage
+        self._mask_overrides = state.mask_overrides
+        self._hull_catalog_masks = InferenceHullCatalogService(turns, state.mask_overrides)
+        self._inference_persistence = state.inference_persistence
+        self._inference_invalidation = state.inference_invalidation
+        self._inference_scheduler = state.inference_scheduler
+        self._fleet_persistence = state.fleet_persistence
+        self._homeworld_persistence = state.homeworld_persistence
 
     def _load_scoreboard_turn(
         self,

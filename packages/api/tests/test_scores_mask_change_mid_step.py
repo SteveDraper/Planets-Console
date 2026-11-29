@@ -37,7 +37,7 @@ from api.analytics.scores.export_services import resolve_scores_services
 from api.analytics.scores.tier_row_run_registry import get_row_run
 from api.compute.running_step import RunningStepDisposition
 from api.services.inference_invalidation_service import InferenceInvalidationService
-from api.services.turn_analytic_service import TurnAnalyticService
+from api.services.turn_analytic_service import AnalyticStateServices, TurnAnalyticService
 from api.storage.memory_asset import MemoryAssetBackend
 
 from tests.accelerated_segment_helpers import accelerated_split_orchestration
@@ -81,17 +81,19 @@ def _save_mask_through_core(ladder: ShellLadder, *, perspective: int) -> None:
     storage = MemoryAssetBackend(initial={})
     analytics = TurnAnalyticService(
         turns,
-        storage=storage,
-        mask_overrides=scores_services.mask_overrides,
-        inference_persistence=ladder.persistence,
-        inference_invalidation=InferenceInvalidationService(
-            ladder.persistence,
+        AnalyticStateServices(
+            storage=storage,
+            mask_overrides=scores_services.mask_overrides,
+            inference_persistence=ladder.persistence,
+            inference_invalidation=InferenceInvalidationService(
+                ladder.persistence,
+                fleet_persistence=fleet,
+                orchestrator=lambda: ladder.orchestrator,
+            ),
+            inference_scheduler=scores_services.scheduler,
             fleet_persistence=fleet,
-            orchestrator=lambda: ladder.orchestrator,
+            homeworld_persistence=HomeworldLocatorPersistenceService(storage),
         ),
-        inference_scheduler=scores_services.scheduler,
-        fleet_persistence=fleet,
-        homeworld_persistence=HomeworldLocatorPersistenceService(storage),
     )
     analytics.put_inference_hull_catalog_mask(
         GAME_ID, perspective, ladder.scope.turn, ladder.player_id, sorted(ladder.changed_override)

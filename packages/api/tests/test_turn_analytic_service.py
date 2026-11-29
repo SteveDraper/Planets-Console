@@ -5,7 +5,8 @@ from pathlib import Path
 
 import pytest
 from api.errors import NotFoundError
-from api.services.stack import build_service_stack
+from api.services.stack import build_analytic_state_services, build_service_stack
+from api.services.turn_analytic_service import TurnAnalyticService
 from api.storage.memory_asset import MemoryAssetBackend
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
@@ -186,7 +187,6 @@ class TestTurnAnalytics:
         from api.storage.memory_asset import MemoryAssetBackend
 
         from tests.fixtures.export_framework.harness import clone_turn_at
-        from tests.turn_analytic_service_helpers import turn_analytic_service_over
 
         turns = {
             1: clone_turn_at(sample_turn, 1),
@@ -219,9 +219,9 @@ class TestTurnAnalytics:
             def from_config():
                 return object()
 
-        svc = turn_analytic_service_over(
+        svc = TurnAnalyticService(
             _Turns(),  # type: ignore[arg-type]
-            storage,
+            build_analytic_state_services(storage),
             planets_client_factory=_FakePlanets.from_config,
         )
         _turn, ctx = svc._build_analytic_query_context(628580, 1, 3, username="captain")

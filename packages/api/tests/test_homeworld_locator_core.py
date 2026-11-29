@@ -68,10 +68,11 @@ from api.concepts.homeworld_layout import (
 from api.errors import ValidationError
 from api.models.game import TurnInfo
 from api.serialization.turn import turn_info_from_json
+from api.services.stack import build_analytic_state_services
+from api.services.turn_analytic_service import TurnAnalyticService
 from api.storage.memory_asset import MemoryAssetBackend
 
 from tests.file_storage_helpers import open_file_storage_backend
-from tests.turn_analytic_service_helpers import turn_analytic_service_over
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
 
@@ -544,10 +545,9 @@ def test_turn_analytic_service_wires_ensure_turn_when_username_set(
         def from_config():
             return object()
 
-    svc = turn_analytic_service_over(
+    svc = TurnAnalyticService(
         _Turns(),  # type: ignore[arg-type]
-        persistence._storage,
-        homeworld_persistence=persistence,
+        build_analytic_state_services(persistence._storage),
         planets_client_factory=_FakePlanets.from_config,
     )
 
