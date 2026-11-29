@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import AbstractContextManager, contextmanager, nullcontext
+from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
 from typing import Any, assert_never
@@ -32,9 +32,14 @@ from api.analytics.off_mode_wire import (
     copy_submission_open_fields,
     parse_off_mode_wire,
 )
-from api.analytics.scores.export_services import ScoresExportContext, resolve_scores_services
+from api.analytics.scores.epoch import (
+    current_scores_epoch,
+    scores_epoch_from,
+    scores_epoch_held,
+    scores_player_id,
+)
+from api.analytics.scores.export_services import resolve_scores_services
 from api.analytics.scores.exports import stored_closed_horwasp_skip
-from api.analytics.scores.hull_mask_overrides import HullMaskSnapshot
 from api.analytics.scores.prior_fleet_resolution import resolve_prior_fleet_for_scores
 from api.analytics.scores.row_lifecycle import apply_scores_row_lifecycle
 from api.analytics.scores.tier_row_run_registry import (
@@ -47,7 +52,6 @@ from api.analytics.scores.tier_row_run_registry import (
 from api.compute.profile import AnalyticComputeProfile, ComputeStepSpec
 from api.compute.scope import (
     ComputeScope,
-    ScopeKeySpec,
     compute_scope_to_export_scope,
     format_compute_scope_key,
 )
@@ -65,8 +69,6 @@ logger = logging.getLogger(__name__)
 # The scores epoch a tier step's ladder was claimed at, carried from its job
 # wire to its persist.
 CLAIM_EPOCH_WIRE_FIELD = "claimEpoch"
-
-SCORES_SCOPE_KEY_SPEC = ScopeKeySpec(axes=("perspective", "turn", "player_id"))
 
 SCORES_COMPUTE_PROFILE = AnalyticComputeProfile(
     steps=(
@@ -186,8 +188,7 @@ def build_scores_tier_solve_job_wire(
         claim_tier_ladder,
         scope,
         execution_generation=execution_generation,
-        scores_epoch=claim_epoch,
-        rebuild=LadderRebuild(user_override=mask_snapshot.user_override),
+        rebuild=LadderRebuild(user_override=mask_snapshot.user_override, scores_epoch=claim_epoch),
         is_execution_live=is_execution_live,
     )
     claim = claim_ladder()
@@ -384,7 +385,7 @@ class ClaimEpochPersistGuard:
     The orchestrator checks the epoch under its own lock, then releases it
     before ``persist``. This guard checks again under the player's hull mask
     key lock and then fleet's generation lock for ``fleet@(N-1)``
-    (``_scores_epoch_held``), and holds both across the write, so a mask
+    (``scores_epoch_held``), and holds both across the write, so a mask
     change or a fleet@(N-1) bump lands either before the check (and the write
     is refused) or after the write.
     """
@@ -397,8 +398,8 @@ class ClaimEpochPersistGuard:
     def admitted(self) -> Iterator[None]:
         services = resolve_scores_services(self.ctx)
         with (
-            services.mask_overrides.hold(self.scope.game_id, _scores_player_id(self.scope)),
-            _scores_epoch_held(services, self.scope) as current,
+            services.mask_overrides.hold(self.scope.game_id, scores_player_id(self.scope)),
+            scores_epoch_held(services, self.scope) as current,
         ):
             if current != self.claim_epoch:
                 raise DiscardedWorkRefused(
@@ -515,89 +516,6 @@ class ScoresPersistencePolicy:
 
     def invalidation_generation(self, ctx: AnalyticQueryContext, scope: ComputeScope) -> int:
         return current_scores_epoch(ctx, scope)
-
-
-def current_scores_epoch(ctx: AnalyticQueryContext, scope: ComputeScope) -> int:
-    """The scope's scores epoch now: the fleet term plus the player's hull mask revision.
-
-    A read through ``_scores_epoch_held``, released on return. The persist
-    guard reads the same held epoch and keeps it, so a persist refused by the
-    guard is one the orchestrator also sees as stale.
-    """
-    with _scores_epoch_held(resolve_scores_services(ctx), scope) as epoch:
-        return epoch
-
-
-def scores_epoch_from(
-    services: ScoresExportContext, scope: ComputeScope
-) -> tuple[int, HullMaskSnapshot]:
-    """The scope's scores epoch now, and the mask snapshot whose revision it carries.
-
-    The snapshot is read first and the fleet term after it, so a mask change
-    landing after the snapshot moves the epoch past the one returned: work
-    labelled with this epoch is discarded, never served as current with the
-    old mask. The fleet term's hold is released on return.
-    """
-    mask_snapshot = services.mask_overrides.snapshot(scope.game_id, _scores_player_id(scope))
-    with _fleet_term_held(services, scope) as term:
-        return scores_epoch(term, mask_snapshot.revision), mask_snapshot
-
-
-@contextmanager
-def _scores_epoch_held(services: ScoresExportContext, scope: ComputeScope) -> Iterator[int]:
-    """Yield the scope's scores epoch, with its fleet term held current for the block.
-
-    The fleet term is read under ``_fleet_term_held``. The mask revision is
-    read without a lock and without loading the override (the same revision
-    ``scores_epoch_from``'s snapshot carries); the orchestrator reads under its
-    own lock and the guard reads under the player's mask key lock, taken
-    before this hold.
-    """
-    with _fleet_term_held(services, scope) as term:
-        mask_revision = services.mask_overrides.revision(scope.game_id, _scores_player_id(scope))
-        yield scores_epoch(term, mask_revision)
-
-
-def scores_epoch(fleet_term: int, mask_revision: int) -> int:
-    """Combine the scores epoch's two terms.
-
-    Both terms only increase, so their sum moves whenever either moves and
-    never returns to an earlier value. Callers compare epochs for equality only.
-    """
-    return fleet_term + mask_revision
-
-
-def _fleet_term_held(
-    services: ScoresExportContext, scope: ComputeScope
-) -> AbstractContextManager[int]:
-    """Yield the scores epoch's fleet term, held current for the block.
-
-    The term is ``fleet@(N-1)``'s turn-scoped generation, read through the
-    bundle's ``fleet_term`` reader (fleet's ``held_turn_generation``, whose
-    caller contract the block keeps). ``scores@N`` tracks that one prior turn,
-    so same-player fleet activity on other turns does not discard in-flight
-    tier work. It is 0, with nothing held, for a scope with no prior turn
-    (turn 1 is an admission skip). This is the one home of that turn rule.
-    """
-    export_scope = _export_scope_for_compute(scope)
-    if export_scope is None or export_scope.player_id is None or export_scope.turn <= 1:
-        return nullcontext(0)
-
-    return services.fleet_term(
-        scope.game_id,
-        scope.perspective,
-        export_scope.player_id,
-        export_scope.turn - 1,
-    )
-
-
-def _scores_player_id(scope: ComputeScope) -> int:
-    """The concrete player a scores scope is keyed by (``SCORES_SCOPE_KEY_SPEC``)."""
-    if not isinstance(scope.player_id, int):
-        raise ValueError(
-            f"scores scope requires a concrete player: {format_compute_scope_key(scope)}"
-        )
-    return scope.player_id
 
 
 def _fleet_torp_input_status_for_persist(run_id: str) -> str | None:

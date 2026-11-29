@@ -15,7 +15,11 @@ from api.analytics.export_context import (
 )
 from api.analytics.export_types import ExportScope
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
-from api.analytics.military_score_inference.inference_stream_rows import schedule_inference_row
+from api.analytics.military_score_inference.inference_stream_rows import (
+    ImmediateRowAdmission,
+    RowStreamAdmission,
+    schedule_inference_row,
+)
 from api.analytics.military_score_inference.inference_stream_scope import InferenceStreamScope
 from api.analytics.military_score_inference.models import (
     InferenceSolution,
@@ -26,7 +30,9 @@ from api.analytics.military_score_inference.policy_ladder_state import PolicyLad
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.options import TurnAnalyticsOptions
 from api.analytics.scores.export_precedence import ScoresExportResolutionContext
+from api.analytics.scores.export_snapshot import SchedulerLadderView, ScoresInferenceSnapshot
 from api.analytics.scores.exports import EXPORT_CATALOG
+from api.analytics.scores.hull_mask_overrides import HullMaskSnapshot
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
@@ -36,6 +42,10 @@ from tests.export_chain_test_fixtures import scores_export_context
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
 GAME_ID = 628580
+
+# The scores epoch of every scope in a fresh export context: no hull mask
+# change and no fleet@(N-1) bump.
+FRESH_SCORES_EPOCH = 0
 
 
 class AdmitEveryWrite:
@@ -108,6 +118,26 @@ def minimal_scores_export_resolution_context(
         load_scoreboard_turn=lambda _: None,
         get_persisted_row=None,
         player_score=score,
+    )
+
+
+def scores_inference_snapshot(
+    *,
+    persisted_row: PersistedInferenceRow | None = None,
+    stream_admission: RowStreamAdmission | None = None,
+    ensure_sync_admission: ImmediateRowAdmission | None = None,
+    scheduler: SchedulerLadderView | None = None,
+    globally_paused: bool = False,
+) -> ScoresInferenceSnapshot:
+    """A snapshot as gathered in a fresh export context (mask revision 0, no override)."""
+    return ScoresInferenceSnapshot(
+        persisted_row=persisted_row,
+        stream_admission=stream_admission,
+        ensure_sync_admission=ensure_sync_admission,
+        scheduler=scheduler,
+        globally_paused=globally_paused,
+        mask_snapshot=HullMaskSnapshot(revision=0, user_override=None),
+        scores_epoch=FRESH_SCORES_EPOCH,
     )
 
 
@@ -310,6 +340,7 @@ def schedule_row_with_ladder(
     time_limited: bool = False,
     ladder_complete: bool = False,
     game_id: int = GAME_ID,
+    scores_epoch: int | None = FRESH_SCORES_EPOCH,
 ) -> InferenceStreamScope:
     score = next(row for row in sample_turn.scores if row.ownerid == player_id)
     schedule_inference_row(
@@ -333,6 +364,7 @@ def schedule_row_with_ladder(
             time_limited=time_limited,
             ladder_complete=ladder_complete,
         ),
+        scores_epoch=scores_epoch,
     )
     return stream_scope
 

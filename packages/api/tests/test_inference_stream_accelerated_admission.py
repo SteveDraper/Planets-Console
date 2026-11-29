@@ -321,7 +321,7 @@ def _hull_mask(*hull_ids: int) -> ResolvedHullCatalogMask:
 
 
 @pytest.mark.parametrize("ladder_mask", [_hull_mask(1, 2), None])
-def test_segment_continuation_keeps_the_ladder_state_mask(
+def test_segment_continuation_keeps_the_ladder_state_mask_and_scores_epoch(
     sample_turn, monkeypatch, ladder_mask
 ) -> None:
     orchestration = accelerated_split_orchestration(sample_turn, sample_turn.scores[0])
@@ -336,8 +336,12 @@ def test_segment_continuation_keeps_the_ladder_state_mask(
         resolved_mask=ladder_mask,
     )
     run = new_tier_row_run(session)
-    run.ladder = replace(run.ladder, orchestration=orchestration)
-    run.ladder = replace(run.ladder, ladder_state=new_ladder_state(session))
+    run.ladder = replace(
+        run.ladder,
+        orchestration=orchestration,
+        ladder_state=new_ladder_state(session),
+        scores_epoch=5,
+    )
 
     def fake_tier_step(state, *_args, **_kwargs) -> None:
         session.resolved_mask = _hull_mask(3)
@@ -359,6 +363,7 @@ def test_segment_continuation_keeps_the_ladder_state_mask(
 
     assert isinstance(outcome, TierJobContinue)
     assert run.ladder.ladder_state.resolved_mask is ladder_mask
+    assert run.ladder.scores_epoch == 5
 
 
 def test_accelerated_backfill_unavailable_stream_skip_has_no_diagnostics(sample_turn) -> None:

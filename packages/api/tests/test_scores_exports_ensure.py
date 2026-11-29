@@ -86,7 +86,7 @@ def _assert_probe_does_not_compute(monkeypatch):
     )
     monkeypatch.setattr(
         export_precedence,
-        "solutions_from_scheduler_run",
+        "solutions_from_current_ladder",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(
             AssertionError("probe must not materialize scheduler solutions")
         ),

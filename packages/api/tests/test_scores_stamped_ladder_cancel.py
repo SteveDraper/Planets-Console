@@ -135,7 +135,6 @@ def test_a_claim_for_an_ended_execution_changes_nothing(
         claim_tier_ladder(
             scope,
             execution_generation=generation,
-            scores_epoch=CLAIM_SCORES_EPOCH,
             rebuild=NO_OVERRIDE_REBUILD,
             is_execution_live=_ended,
         )

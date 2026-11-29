@@ -149,11 +149,7 @@ def _scores_turn_evidence_closed_for_player(
         )
 
     player_score = next((row for row in turn.scores if row.ownerid == player_id), None)
-    snapshot = gather_scores_materialization_probe_snapshot(
-        scores_services,
-        scope,
-        turn,
-    )
+    snapshot = gather_scores_materialization_probe_snapshot(scores_services, scope)
     resolution_context = ScoresExportResolutionContext(
         scoreboard_turn=turn_number,
         turn=turn,

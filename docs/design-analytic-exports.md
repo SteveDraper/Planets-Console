@@ -369,6 +369,8 @@ envelope; **`probe`** uses the same reason strings where applicable.
 
 When materializing from the live inference scheduler, ladder state with **`time_limited=True`** maps to export **`stopped`**, not **`in_progress`**. The solver may still hold partial top-K solutions, but that outcome is terminal for export lifecycle: consumers should warn and offer refresh rather than wait for further progress on the same run.
 
+A live ladder serves the export only when it was computed for the export's **scores epoch** (the fleet@(N-1) term plus the player's hull mask revision, read from one mask snapshot before anything else is gathered). A ladder from an older scores epoch, or one no claim has rebuilt yet, exports as **`in_progress`** with nothing held (no solutions, diagnostics or tier emissions) until its rebuild runs; a global pause still reports **`paused`**. `hullCatalogMask` comes from the same mask snapshot, so a live ladder's solutions are never shown beside a mask from another revision.
+
 Do **not** warn on **`complete`** even when all solution paths are **`none`**.
 
 **Analytic freshness** (turn-load only, Provisional, first compute in progress, complete) is the on-screen per-player state of the fleet and scoreboard tables ([design-fleet-analytic.md](design-fleet-analytic.md) §8.4). It is not `searchStatus` and it does not replace this field.

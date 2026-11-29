@@ -122,7 +122,11 @@ def _outcome_after_ladder_complete(
     if orchestration is not None:
         segment_row_complete = orchestration.finish_ladder_segment(state, observation, turn)
         if segment_row_complete is None:
-            run.ladder = TierLadder(continue_ladder_state(state, run.session), orchestration)
+            run.ladder = TierLadder(
+                continue_ladder_state(state, run.session),
+                orchestration,
+                scores_epoch=run.ladder.scores_epoch,
+            )
             return TierJobContinue()
         return TierJobRowComplete(row_complete=segment_row_complete)
 

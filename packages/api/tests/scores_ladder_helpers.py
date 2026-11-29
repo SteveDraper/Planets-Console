@@ -47,8 +47,8 @@ from api.analytics.scores import REGISTRATION as SCORES_REGISTRATION
 from api.analytics.scores.compute_orchestration import (
     SCORES_TIER_SOLVE,
     build_scores_tier_solve_job_wire,
-    scores_epoch_from,
 )
+from api.analytics.scores.epoch import scores_epoch_from
 from api.analytics.scores.export_services import resolve_scores_services
 from api.analytics.scores.tier_row_run_registry import (
     LadderClaim,
@@ -67,13 +67,13 @@ from tests.scores_exports_helpers import GAME_ID, inference_target_player_id, pe
 from tests.submission_open_helpers import explicit_submission_open, live_execution
 from tests.table_stream_test_helpers import end_stream_inline
 
-# A ladder rebuild under no user mask override, for tests that claim directly.
-NO_OVERRIDE_REBUILD = LadderRebuild(user_override=None)
-
 # The execution generation and scores epoch a direct claim carries unless the
 # test names another.
 CLAIM_EXECUTION_GENERATION = 1
 CLAIM_SCORES_EPOCH = 0
+
+# A ladder rebuild under no user mask override, for tests that claim directly.
+NO_OVERRIDE_REBUILD = LadderRebuild(user_override=None, scores_epoch=CLAIM_SCORES_EPOCH)
 
 
 def claim_ladder(
@@ -86,8 +86,7 @@ def claim_ladder(
     return claim_tier_ladder(
         scope,
         execution_generation=execution_generation,
-        scores_epoch=scores_epoch,
-        rebuild=NO_OVERRIDE_REBUILD,
+        rebuild=LadderRebuild(user_override=None, scores_epoch=scores_epoch),
         is_execution_live=live_execution,
     )
 

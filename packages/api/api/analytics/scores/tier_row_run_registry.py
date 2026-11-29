@@ -282,7 +282,7 @@ def new_tier_row_run(
             turn_number=session.turn_number,
         ),
     )
-    return RowRun(session, ladder=TierLadder(ladder_state, orchestration))
+    return RowRun(session, ladder=TierLadder(ladder_state, orchestration, scores_epoch=None))
 
 
 def register_row_run(run: RowRun, *, precedence: ClaimPrecedence) -> None:
@@ -334,7 +334,6 @@ def claim_tier_ladder(
     scope: ComputeScope,
     *,
     execution_generation: int,
-    scores_epoch: int,
     rebuild: LadderRebuild,
     is_execution_live: Callable[[], bool],
 ) -> LadderClaim | None:
@@ -366,7 +365,8 @@ def claim_tier_ladder(
     next tier step applies before it solves: a fresh run, a run whose ladder a
     stale stamp names (a new execution, or a moved epoch such as a hull mask
     change), and a finished held ladder all restart from ``rebuild``'s mask.
-    ``rebuild`` and ``scores_epoch`` must come from one mask snapshot.
+    The claim's scores epoch is ``rebuild.scores_epoch``: the stamp, the
+    serving check and a rebuilt ladder all carry it.
 
     Every other ``REGISTERED`` or ``DETACHED`` run for the scope (its other
     candidates and the stamped shell) is retired (the RETIRE side) and named
@@ -388,6 +388,7 @@ def claim_tier_ladder(
     aborted execution leaves that newer stamp alone.
     """
     scope_key = InferenceRowScope.from_root(scope)
+    scores_epoch = rebuild.scores_epoch
     with _lock:
         if not is_execution_live():
             raise ComputeExecutionEndedError(

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 from api.analytics.export_context import make_analytic_query_context
+from api.analytics.export_types import ExportScope
 from api.analytics.military_score_inference.inference_scheduler import (
     InferenceRowScheduler,
     reset_inference_row_scheduler_for_tests,
@@ -69,6 +70,19 @@ def test_turn_not_stored_materialize_asserts(sample_turn):
     )
     with pytest.raises(ValidationError, match="not stored"):
         materialize_scores_tree(ctx, player_id)
+
+
+def test_a_player_less_scope_is_refused_before_any_gather(sample_turn):
+    ctx = scores_query_context(sample_turn, scheduler=InferenceRowScheduler(worker_count=0))
+    scope = ExportScope(
+        game_id=ctx.game_id,
+        perspective=ctx.perspective,
+        turn=ctx.ambient_turn,
+        player_id=None,
+    )
+
+    with pytest.raises(ValidationError, match="requires a player_id"):
+        EXPORT_CATALOG.materialize_export_tree(ctx, scope)
 
 
 def test_not_started_when_no_persistence_or_scheduler(sample_turn):

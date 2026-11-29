@@ -14,8 +14,10 @@ from api.analytics.fleet.injected_services import resolve_fleet_services
 from api.analytics.scores.compute_orchestration import (
     CLAIM_EPOCH_WIRE_FIELD,
     SCORES_PERSISTENCE_POLICY,
-    SCORES_SCOPE_KEY_SPEC,
     ClaimEpochPersistGuard,
+)
+from api.analytics.scores.epoch import (
+    SCORES_SCOPE_KEY_SPEC,
     current_scores_epoch,
     scores_epoch_from,
 )

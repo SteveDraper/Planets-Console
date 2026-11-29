@@ -9,6 +9,7 @@ from api.analytics.export_context import AnalyticQueryContext
 from api.analytics.export_types import ExportScope, PathPrefixScopeRule
 from api.analytics.exports.catalog import AnalyticExportCatalog
 from api.analytics.exports.meta_wire import build_export_meta_branch
+from api.analytics.military_score_inference.hull_catalog_mask import resolve_hull_catalog_mask
 from api.analytics.military_score_inference.inference_admission import (
     admission_skip_complete_event,
     is_build_inference_available,
@@ -44,9 +45,12 @@ from api.analytics.scores.export_precedence import (
 from api.analytics.scores.export_schema import EXPORT_VALUE_SCHEMA
 from api.analytics.scores.export_services import ScoresExportContext, resolve_scores_services
 from api.analytics.scores.export_snapshot import (
+    CurrentLadder,
     ScoresInferenceSnapshot,
+    StaleLadder,
     gather_scores_ensure_probe_snapshot,
     gather_scores_inference_snapshot,
+    gather_scores_materialization_probe_snapshot,
     scores_inference_stream_scope,
 )
 from api.analytics.scores.export_wire import wire_complete_event_from_terminal_admission
@@ -197,12 +201,7 @@ def _scores_ensure_probe_snapshot_for_scope(
     if turn is None:
         return None
 
-    snapshot = gather_scores_ensure_probe_snapshot(
-        ctx,
-        services,
-        scope,
-        turn,
-    )
+    snapshot = gather_scores_ensure_probe_snapshot(ctx, services, scope)
     return snapshot, _scores_resolution_context(ctx, services, scope, turn)
 
 
@@ -249,13 +248,7 @@ def is_scores_export_turn_evidence_closed(ctx: AnalyticQueryContext, scope: Expo
     if not is_build_inference_available(turn):
         return True
 
-    from api.analytics.scores.export_snapshot import gather_scores_materialization_probe_snapshot
-
-    snapshot = gather_scores_materialization_probe_snapshot(
-        services,
-        scope,
-        turn,
-    )
+    snapshot = gather_scores_materialization_probe_snapshot(services, scope)
     resolution_context = _scores_resolution_context(ctx, services, scope, turn)
     return is_scores_export_turn_evidence_closed_from_snapshot(
         snapshot,
@@ -296,7 +289,7 @@ def admit_scores_export_work(
     if persist_missing_admission_skip(ctx, scope):
         return True
 
-    snapshot = gather_scores_ensure_probe_snapshot(ctx, services, scope, turn)
+    snapshot = gather_scores_ensure_probe_snapshot(ctx, services, scope)
     resolution_context = _scores_resolution_context(ctx, services, scope, turn)
     if is_scores_export_ensure_satisfied_from_snapshot(
         snapshot,
@@ -314,7 +307,7 @@ def admit_scores_export_work(
     )
     if not mutated:
         return is_scores_export_ensure_satisfied_from_snapshot(
-            gather_scores_ensure_probe_snapshot(ctx, services, scope, turn),
+            gather_scores_ensure_probe_snapshot(ctx, services, scope),
             resolution_context=resolution_context,
         )
 
@@ -552,10 +545,14 @@ def build_scores_export_materialized_tree(
     resolved: ScoresExportResolved,
     scope: ExportScope,
     *,
-    services: ScoresExportContext,
+    player_id: int,
     turn: TurnInfo,
 ) -> dict[str, Any]:
-    """Materialize the full scores export value tree for one resolved snapshot."""
+    """Materialize the full scores export value tree for one resolved snapshot.
+
+    ``hullCatalogMask`` is resolved from the snapshot's own mask snapshot, the
+    one its scores epoch (and so its scheduler ladder view) was formed from.
+    """
     payload = resolved.payload
     tree: dict[str, Any] = {
         "meta": build_export_meta_branch(
@@ -582,12 +579,12 @@ def build_scores_export_materialized_tree(
     if tier_emissions is not None:
         tree["tierEmissions"] = tier_emissions
 
-    if scope.player_id is not None:
-        resolved_mask = services.mask_overrides.effective_mask(turn, scope.game_id, scope.player_id)
-        tree["hullCatalogMask"] = _hull_catalog_mask_branch(
-            resolved_mask.effective_enabled_hull_ids
-        )
-
+    resolved_mask = resolve_hull_catalog_mask(
+        turn,
+        player_id,
+        user_enabled_hull_ids=resolved.snapshot.mask_snapshot.user_override,
+    )
+    tree["hullCatalogMask"] = _hull_catalog_mask_branch(resolved_mask.effective_enabled_hull_ids)
     return tree
 
 
@@ -604,10 +601,11 @@ def _tier_emissions_from_resolved(
         wire_event = wire_complete_event_from_terminal_admission(terminal)
         return tier_emissions_from_wire_complete(wire_event)
 
-    scheduler_run = resolved.snapshot.scheduler_run
-    if scheduler_run is None:
-        return None
-    step_diagnostics = scheduler_run.ladder.ladder_state.step_diagnostics
+    match resolved.snapshot.scheduler:
+        case CurrentLadder(ladder=ladder):
+            step_diagnostics = ladder.ladder_state.step_diagnostics
+        case StaleLadder() | None:
+            return None
     if not step_diagnostics:
         return None
     emissions = compact_tier_emissions_from_step_diagnostics(step_diagnostics)
@@ -615,15 +613,18 @@ def _tier_emissions_from_resolved(
 
 
 def materialize_scores_export_tree(ctx: AnalyticQueryContext, scope: ExportScope) -> dict[str, Any]:
+    player_id = scope.player_id
+    if player_id is None:
+        raise ValidationError("scores export materialization requires a player_id")
     turn = ctx.load_turn(scope.turn)
     if turn is None:
         raise ValidationError(f"Turn {scope.turn} is not stored")
 
-    services, resolved = _scores_resolved(ctx, scope, turn=turn)
+    _, resolved = _scores_resolved(ctx, scope, turn=turn)
     return build_scores_export_materialized_tree(
         resolved,
         scope,
-        services=services,
+        player_id=player_id,
         turn=turn,
     )
 
