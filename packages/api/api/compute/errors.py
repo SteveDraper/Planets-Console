@@ -78,16 +78,18 @@ class ComputeWaitTimeoutError(TimeoutError):
 
 
 class NestedBlockingWaitError(CoreAPIError):
-    """A blocking orchestrator wait was called inside a post-lock drain or a step.
+    """A blocking orchestrator wait was called inside a post-lock drain, a step or a lane item.
 
     A wait there could block on work that only the suspended drain on the same
-    thread would run, and leaf steps never wait by design. Raised before any
+    thread would run, or on a background lane item queued behind the one
+    waiting, and leaf steps never wait by design. Raised before any
     planning, turn fetch or condition wait.
     """
 
     def __init__(self, operation: str) -> None:
         super().__init__(
-            f"{operation} cannot run inside a compute post-lock drain or a compute step"
+            f"{operation} cannot run inside a compute post-lock drain, a compute step "
+            "or a compute background lane item"
         )
         self.operation = operation
 

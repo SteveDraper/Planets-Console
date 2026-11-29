@@ -30,10 +30,12 @@ def rows_with_stopped_scope(
 
 
 def reschedule_walk_rows(rows: Iterable[LiveWalkShell]) -> None:
-    """Reschedule each row through its stream controller.
+    """Reschedule each row whose stream is still live through its stream controller.
 
-    Runs outside every orchestrator and stream lock: a reschedule cancels and
-    submits.
+    A row whose stream ended after the scan that found it is skipped, since
+    the reschedule may run well after that scan. Runs outside every
+    orchestrator and stream lock: a reschedule cancels and submits.
     """
     for row in rows:
-        row.stream.controller.reschedule_player(row.key.player_id)
+        if row.stream.is_live():
+            row.stream.controller.reschedule_player(row.key.player_id)

@@ -89,6 +89,7 @@ def _submit_gate_held_nodes(sample_turn, persistence, scheduler) -> tuple[Comput
 def test_a_run_accepted_while_paused_waits_at_the_gate_until_resume(
     sample_turn, persistence, workerless_pool, scheduler
 ) -> None:
+    """Resume submits the released pool step before it returns, and runs no inline step here."""
     scope = stream_scope_for_turn(sample_turn)
     token = scheduler.begin_scope(scope)
     scheduler.pause_globally(scope)
@@ -103,10 +104,18 @@ def test_a_run_accepted_while_paused_waits_at_the_gate_until_resume(
     assert _pool_scopes(workerless_pool) == set()
     assert scheduler.global_pause_status(scope)["heldJobCount"] == 1
 
+    inline_start_threads: list[str] = []
+    orchestrator.observers.register_inline_start_listener(
+        lambda _scope, _node, _step_kind: inline_start_threads.append(
+            threading.current_thread().name
+        )
+    )
+
     scheduler.resume_globally(scope)
 
     assert root_scope not in orchestrator.ready_scopes()
     assert _pool_scopes(workerless_pool) == {root_scope}
+    assert threading.current_thread().name not in inline_start_threads
 
 
 def test_held_job_count_reads_the_gate_orchestrator_without_a_stream_binding(

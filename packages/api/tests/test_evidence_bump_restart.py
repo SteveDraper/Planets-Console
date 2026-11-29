@@ -13,11 +13,15 @@ makes itself where it matters.
   kept step still queued runs on its pre-bump epoch, takes an epoch retry and
   never stamps.
 - A turn with no live row is never woken, and another player is untouched.
+
+The wake runs on the walk orchestrator's background lane, after the settle's
+abort listeners; a bump here waits for the lane before it returns.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterator
+from functools import partial
 
 import pytest
 from api.analytics.fleet.constants import ANALYTIC_ID as FLEET_ANALYTIC_ID
@@ -41,6 +45,7 @@ from api.storage.memory_asset import MemoryAssetBackend
 from api.streaming.table_stream.connect import AdmissionDispatch
 
 from tests.compute_lifecycle_records import record_lifecycle
+from tests.compute_orchestrator_fixtures import BACKGROUND_LANE_WAIT_SECONDS
 from tests.export_chain_test_fixtures import enable_backfill_earlier_turns
 from tests.off_mode_catch_up_helpers import context_at_turn, write_evidence_mark
 from tests.on_walk_helpers import fleet_persistence
@@ -75,13 +80,23 @@ def _no_live_streams() -> Iterator[None]:
 
 
 @pytest.fixture
-def walk(sample_turn) -> Walk:
+def walk(sample_turn, close_background_lane_at_teardown) -> Walk:
     """The player's walk with Backfill earlier turns on, at the shell turn."""
-    return Walk.at_shell_turn(sample_turn)
+    walk = Walk.at_shell_turn(sample_turn)
+    close_background_lane_at_teardown(walk.orchestrator)
+    return walk
 
 
 def _bump(walk: Walk, host_turn: int, *, backfill_enabled: bool = True) -> set[int]:
-    """A durable bump of the walk player's evidence at ``host_turn``."""
+    """A durable bump of the walk player's evidence at ``host_turn``, then its wake on the lane."""
+    try:
+        return _bump_without_waiting(walk, host_turn, backfill_enabled=backfill_enabled)
+    finally:
+        assert walk.orchestrator.drain_background_lane(timeout=BACKGROUND_LANE_WAIT_SECONDS)
+
+
+def _bump_without_waiting(walk: Walk, host_turn: int, *, backfill_enabled: bool = True) -> set[int]:
+    """A durable bump that returns before the lane runs its wake."""
     return InferenceInvalidationService(
         InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
         fleet_persistence=fleet_persistence(walk.ctx),
@@ -217,7 +232,7 @@ def test_with_the_setting_off_running_off_walk_work_on_a_live_row_turn_is_kept(w
 
 
 def test_with_the_setting_off_a_queued_off_walk_step_is_kept_epoch_retried_and_never_stamps(
-    sample_turn,
+    sample_turn, close_background_lane_at_teardown
 ):
     """The kept step was committed under the pre-bump epoch and not yet picked.
 
@@ -226,6 +241,7 @@ def test_with_the_setting_off_a_queued_off_walk_step_is_kept_epoch_retried_and_n
     """
     host, ctx = context_at_turn(sample_turn, SHELL_TURN + 2)
     off_mode = Walk(ctx, first_player_id(host))
+    close_background_lane_at_teardown(off_mode.orchestrator)
     persistence = fleet_persistence(ctx)
     keys = (ctx.game_id, ctx.perspective, off_mode.player_id)
     row = off_mode.open_shell(turn=BASELINE_TURN)
@@ -391,7 +407,12 @@ def test_with_the_setting_on_a_bumped_scoreboard_only_row_schedules_instead_of_i
 # --- The wake runs after the settle's abort listeners, and even when the mark write fails ---
 
 
-def test_the_bump_drains_the_abort_listeners_before_it_reschedules_a_row(walk, monkeypatch):
+@pytest.mark.parametrize("in_a_drain", [False, True], ids=["on its own", "in a drain"])
+def test_the_abort_listeners_run_before_the_wake_reschedules_a_row(walk, monkeypatch, in_a_drain):
+    """Outside a drain the bump's own drain runs them; inside one, the active drain does.
+
+    Either way the wake is posted to the lane only after the listeners ran.
+    """
     shell = walk.open_shell()
     walk.submit_shell()
     order: list[str] = []
@@ -405,7 +426,14 @@ def test_the_bump_drains_the_abort_listeners_before_it_reschedules_a_row(walk, m
         lambda player_id: order.append("reschedule") or reschedule_player(player_id),
     )
 
-    _bump(walk, BASELINE_TURN + 1)
+    if in_a_drain:
+        observers = walk.orchestrator.observers
+        with observers.condition:
+            observers.schedule_post_lock(partial(_bump_without_waiting, walk, BASELINE_TURN + 1))
+        observers.drain_post_lock_callbacks()
+        assert walk.orchestrator.drain_background_lane(timeout=BACKGROUND_LANE_WAIT_SECONDS)
+    else:
+        _bump(walk, BASELINE_TURN + 1)
 
     assert "reschedule" in order
     assert order.index("reschedule") > max(

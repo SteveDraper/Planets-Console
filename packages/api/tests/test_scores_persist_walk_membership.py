@@ -22,6 +22,7 @@ from api.compute.wire import StepResult
 from api.errors import ValidationError
 from api.services.inference_invalidation_service import InferenceInvalidationService
 
+from tests.compute_orchestrator_fixtures import BACKGROUND_LANE_WAIT_SECONDS
 from tests.export_chain_test_fixtures import enable_backfill_earlier_turns
 from tests.on_walk_helpers import fleet_persistence
 from tests.scores_ladder_helpers import ShellLadder, durable_row_complete
@@ -105,6 +106,11 @@ def _persist_payload(ladder: ShellLadder, *, on_walk: bool) -> dict[str, object]
     return result.payload
 
 
+def _wait_for_wakes(ladder: ShellLadder) -> None:
+    """Wait for a bump's wake, which runs on the ladder orchestrator's background lane."""
+    assert ladder.orchestrator.drain_background_lane(timeout=BACKGROUND_LANE_WAIT_SECONDS)
+
+
 def _mark_and_epoch(ladder: ShellLadder) -> tuple[int, int]:
     fleet = fleet_persistence(ladder.ctx)
     keys = (ladder.ctx.game_id, ladder.scope.perspective, ladder.player_id)
@@ -124,6 +130,7 @@ def test_t13_a_persist_admitted_on_a_walk_stamps_after_its_node_is_aborted(
     before = _mark_and_epoch(ladder)
 
     SCORES_PERSISTENCE_POLICY.persist(ladder.ctx, ladder.scope, payload)
+    _wait_for_wakes(ladder)
 
     assert ladder.orchestrator.nodes[ladder.scope].state == "failed"
     assert ladder.persisted_summary() == "hop row"
@@ -141,6 +148,7 @@ def test_a_persist_admitted_off_any_walk_takes_the_ordinary_bump_and_wakes_no_cl
     generation, epoch = _mark_and_epoch(ladder)
 
     SCORES_PERSISTENCE_POLICY.persist(ladder.ctx, ladder.scope, payload)
+    _wait_for_wakes(ladder)
 
     assert ladder.persisted_summary() == "hop row"
     assert _mark_and_epoch(ladder) == (generation + 1, epoch + 1)

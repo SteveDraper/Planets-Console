@@ -180,7 +180,7 @@ class InferenceInvalidationService:
         durable: bool,
         recompute: BumpRecompute,
     ) -> set[int]:
-        """Settle, then bump the mark and the epoch in the same lock hold, then wake.
+        """Settle, then bump the mark and the epoch in the same lock hold, then post the wake.
 
         The live rows that choose the settle policy are scanned first, with no
         lock. The ledger bump runs as the settle's ``then``, so no plan can
@@ -190,17 +190,22 @@ class InferenceInvalidationService:
         stopped by the settle. The bump runs in the same hold even when
         ``recompute`` settles nothing.
 
-        The settle's queued abort listeners are drained before the wake, as
-        the game stop drains before its reschedules. Outside a drain, each
-        row's listeners have therefore run before the row is re-admitted. A
-        durable bump runs inside a scores persist callback, where the drain
-        call returns at once (the active drain runs the listeners after that
-        callback), so there the wake re-admits rows before their abort
-        listeners run.
+        The wake (each row's cancel and re-admit, whose submit may fetch
+        missing chain turns from Planets.nu) runs on the orchestrator's
+        background lane, never on this thread: a scores persist drain, a
+        hull-mask request thread or a held-admission callback. Its post is
+        queued behind the settle's abort listeners, so the listeners run
+        first and the wake after them: outside a drain, this bump's own drain
+        runs both; inside a scores persist callback, the active drain runs
+        them after the callback returns. Every re-admit plans after the
+        publish, against the bumped mark and epoch or newer ones. A wake
+        target found by the scan may be stale by the time the lane runs it;
+        :meth:`_wake` skips a live row whose stream has ended since.
 
         A mark write that raises an ``Exception`` is contained and logged; the
-        stopped rows are still woken, then that error is raised as it was. An
-        interrupt in the mark write propagates at once, without the wake.
+        wake of the stopped rows is still posted, then that error is raised as
+        it was. An interrupt in the mark write propagates at once, without the
+        wake.
         """
         orchestrator = self._current_orchestrator()
         known_turns: set[int] = set()
@@ -234,22 +239,23 @@ class InferenceInvalidationService:
                 then=bump_contained,
             )
         orchestrator.drain_post_lock_callbacks()
-        self._wake(
-            recompute.wake_targets(
-                known_turns=frozenset(known_turns),
-                stopped=stopped,
-                live_rows=player_live_walk_rows(game_id, perspective, player_id),
-            )
+        targets = recompute.wake_targets(
+            known_turns=frozenset(known_turns),
+            stopped=stopped,
+            live_rows=player_live_walk_rows(game_id, perspective, player_id),
         )
+        orchestrator.run_in_background_lane(partial(self._wake, targets))
         if bump_failures.first_error is not None:
             raise bump_failures.first_error
         return known_turns
 
     def _wake(self, targets: tuple[WakeTarget, ...]) -> None:
-        """Run each wake target.
+        """Run each wake target; runs on the orchestrator's background lane.
 
-        A live row reschedules through its own stream. A fleet scope
-        reschedules its open stream's row, or else is submitted ``force_fresh``.
+        A live row reschedules through its own stream while that stream is
+        still live. A fleet scope reschedules its open stream's row, or else,
+        with no stream open (including one that ended after the scan), is
+        submitted ``force_fresh``.
         """
         reschedule_walk_rows(target.row for target in targets if isinstance(target, LiveRowWake))
         for target in targets:
@@ -361,6 +367,10 @@ class InferenceInvalidationService:
 
         Own-DAG elision (#204): when scores is already a non-terminal dependent of
         that fleet scope on the same orchestrator DAG, skip wipe and reschedule.
+
+        The check and the row delete run on the persisting thread. The row's
+        re-admit, whose submit may fetch missing chain turns, is posted to the
+        orchestrator's background lane, so it runs after the delete.
         """
         host_turn = event.fleet_turn + 1
         scope = self._scope(event.game_id, event.perspective, host_turn)
@@ -377,7 +387,9 @@ class InferenceInvalidationService:
         )
         if not should_reschedule:
             return
-        reschedule_inference_row(scope, event.player_id)
+        self._current_orchestrator().run_in_background_lane(
+            partial(reschedule_inference_row, scope, event.player_id)
+        )
 
     def on_fleet_snapshot_persisted(
         self,
@@ -408,7 +420,8 @@ class InferenceInvalidationService:
     ) -> None:
         """Drop the player's scores row at ``host_turn`` and bump its fleet evidence.
 
-        The bump's wake reschedules that row when it is live.
+        The bump's wake reschedules that row when it is live, on the
+        orchestrator's background lane.
         """
         self._persistence.delete_row(game_id, perspective, host_turn, player_id)
         self.on_inference_evidence_updated(

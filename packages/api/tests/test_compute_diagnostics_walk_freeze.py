@@ -31,6 +31,7 @@ from api.services.inference_row_persistence_service import InferenceRowPersisten
 from api.storage.memory_asset import MemoryAssetBackend
 
 from tests.compute_lifecycle_records import record_lifecycle
+from tests.compute_orchestrator_fixtures import BACKGROUND_LANE_WAIT_SECONDS
 from tests.compute_pool_test_helpers import QUEUED_ONLY_STEP_WORK
 from tests.off_mode_catch_up_helpers import context_at_turn, store_generation, write_evidence_mark
 from tests.on_walk_helpers import fleet_persistence
@@ -62,9 +63,11 @@ def _diagnostics_enabled() -> Iterator[None]:
 
 
 @pytest.fixture
-def walk(sample_turn) -> Walk:
+def walk(sample_turn, close_background_lane_at_teardown) -> Walk:
     """The player's walk with Backfill earlier turns on, at the shell turn."""
-    return Walk.at_shell_turn(sample_turn)
+    walk = Walk.at_shell_turn(sample_turn)
+    close_background_lane_at_teardown(walk.orchestrator)
+    return walk
 
 
 def _shell(walk: Walk, *, turn: int = SHELL_TURN, perspective_offset: int = 0) -> ShellContextKey:
@@ -92,7 +95,7 @@ def _complete_hops_through(walk: Walk, last_turn: int) -> None:
 
 
 def _bump(walk: Walk, host_turn: int, *, backfill_enabled: bool = True) -> None:
-    """A durable bump of the walk player's evidence at ``host_turn``."""
+    """A durable bump of the walk player's evidence at ``host_turn``, then its wake on the lane."""
     InferenceInvalidationService(
         InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
         fleet_persistence=fleet_persistence(walk.ctx),
@@ -106,6 +109,7 @@ def _bump(walk: Walk, host_turn: int, *, backfill_enabled: bool = True) -> None:
         backfill_earlier_turns=backfill_enabled,
     )
     walk.orchestrator.drain_post_lock_callbacks()
+    assert walk.orchestrator.drain_background_lane(timeout=BACKGROUND_LANE_WAIT_SECONDS)
 
 
 def _queued_items(controller: ComputeDiagnosticsController, shell: ShellContextKey) -> list:

@@ -11,14 +11,18 @@ condition.
 
 from __future__ import annotations
 
+import logging
 import threading
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from api.compute.orchestrator_background_lane import BACKGROUND_LANE_TEARDOWN_WAIT_SECONDS
 from api.compute.orchestrator_observers import NodeDispatchGate, ScopeOutcomeListener
 
 if TYPE_CHECKING:
     from api.compute.orchestrator import ComputeOrchestrator
+
+logger = logging.getLogger(__name__)
 
 
 class SchedulerOrchestratorAttachment:
@@ -27,7 +31,8 @@ class SchedulerOrchestratorAttachment:
     ``ensure_registered`` takes the orchestrator condition on first use for the
     current process orchestrator. Call it outside the scheduler lock, and not
     from a caller that already holds that condition. ``registered_orchestrator``
-    reads the registration without registering. ``shutdown`` unregisters both
+    reads the registration without registering. ``drain_background_lane``
+    waits for that orchestrator's lane, and ``shutdown`` unregisters both
     callbacks.
     """
 
@@ -89,6 +94,27 @@ class SchedulerOrchestratorAttachment:
         if self._orchestrator is not orchestrator or self._unregister_listener is None:
             return False
         return self._dispatch_gate is None or self._unregister_gate is not None
+
+    def drain_background_lane(self) -> None:
+        """Wait for the registered orchestrator's background lane to go idle.
+
+        A scheduler's teardown calls this after closing its own off-lock
+        runner and before ``shutdown``, so lane work posted until then,
+        including what the runner's last stream ends posted, runs while the
+        scheduler's callbacks are still registered. Does
+        nothing when no orchestrator is registered, and never creates one. A
+        lane that stays busy past the wait is logged, and teardown goes on.
+        Call holding no lock lane work takes.
+        """
+        orchestrator = self.registered_orchestrator()
+        if orchestrator is None:
+            return
+        if not orchestrator.drain_background_lane(timeout=BACKGROUND_LANE_TEARDOWN_WAIT_SECONDS):
+            logger.warning(
+                "compute background lane still busy %.1fs into a table-stream scheduler "
+                "teardown; teardown goes on",
+                BACKGROUND_LANE_TEARDOWN_WAIT_SECONDS,
+            )
 
     def shutdown(self) -> None:
         """Unregister callbacks. Caller must not hold the scheduler lock."""

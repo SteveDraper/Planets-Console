@@ -58,13 +58,17 @@ def _invalidation(ctx, orchestrator: ComputeOrchestrator) -> InferenceInvalidati
     )
 
 
-def test_on_walk_scoreboard_persist_stamps_and_a_stray_persist_bumps(sample_turn):
+def test_on_walk_scoreboard_persist_stamps_and_a_stray_persist_bumps(
+    sample_turn, close_background_lane_at_teardown
+):
     """Membership is the producing execution's, so a walk persist stamps even after a stray bump."""
     host, ctx = context_at_turn(sample_turn, 10)
     enable_backfill_earlier_turns(ctx)
     player_id = first_player_id(host)
     persistence = fleet_persistence(ctx)
-    orchestrator = submit_shell(ctx, SCORES_ANALYTIC_ID, 10, player_id)
+    orchestrator = close_background_lane_at_teardown(
+        submit_shell(ctx, SCORES_ANALYTIC_ID, 10, player_id)
+    )
     invalidation = _invalidation(ctx, orchestrator)
 
     invalidation.on_scores_row_persisted(ctx.game_id, ctx.perspective, 10, player_id, on_walk=True)
@@ -90,14 +94,16 @@ def test_on_walk_scoreboard_persist_stamps_and_a_stray_persist_bumps(sample_turn
 
 
 def test_scoreboard_persist_produced_off_the_walk_bumps_while_an_on_walk_node_is_live(
-    sample_turn,
+    sample_turn, close_background_lane_at_teardown
 ):
     """An in-flight on-walk node at the scope does not lend its membership to the persist."""
     host, ctx = context_at_turn(sample_turn, 10)
     enable_backfill_earlier_turns(ctx)
     player_id = first_player_id(host)
     persistence = fleet_persistence(ctx)
-    orchestrator = submit_shell(ctx, SCORES_ANALYTIC_ID, 10, player_id)
+    orchestrator = close_background_lane_at_teardown(
+        submit_shell(ctx, SCORES_ANALYTIC_ID, 10, player_id)
+    )
     scope = shell_scope(ctx, SCORES_ANALYTIC_ID, 10, player_id)
     assert orchestrator.nodes[scope].submission_open.on_walk
     assert not orchestrator.nodes[scope].is_terminal
@@ -138,14 +144,16 @@ def test_two_open_turns_stamp_without_discarding_each_other(sample_turn):
     assert persistence.player_invalidation_generation(ctx.game_id, ctx.perspective, player_id) == 0
 
 
-def test_backfill_scoreboard_persist_that_opened_no_walk_bumps(sample_turn):
+def test_backfill_scoreboard_persist_that_opened_no_walk_bumps(
+    sample_turn, close_background_lane_at_teardown
+):
     """Backfill on is not membership: the producing execution must be on a walk."""
     host, ctx = context_at_turn(sample_turn, 10)
     enable_backfill_earlier_turns(ctx)
     player_id = first_player_id(host)
     persistence = fleet_persistence(ctx)
     accept_shell(ctx, FLEET_ANALYTIC_ID, 10, player_id)
-    orchestrator = ComputeOrchestrator(compute_registry={})
+    orchestrator = close_background_lane_at_teardown(ComputeOrchestrator(compute_registry={}))
     _scores_node(orchestrator, ctx, player_id, 10, open_turn=10, backfill=True)
 
     _invalidation(ctx, orchestrator).on_scores_row_persisted(

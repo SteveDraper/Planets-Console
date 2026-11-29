@@ -72,17 +72,17 @@ def _session_for_turn(
     )
 
 
-def _count_process_dispatch_passes(monkeypatch: pytest.MonkeyPatch) -> list[int]:
-    """Count dispatch passes on the process orchestrator, where the pause gate is registered."""
+def _count_process_release_passes(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """Count release passes on the process orchestrator, where the pause gate is registered."""
     orchestrator = get_compute_orchestrator()
     calls = [0]
-    real_dispatch = orchestrator.dispatch_ready_work
+    real_release = orchestrator.release_ready_work
 
-    def count_dispatch() -> None:
+    def count_release() -> None:
         calls[0] += 1
-        real_dispatch()
+        real_release()
 
-    monkeypatch.setattr(orchestrator, "dispatch_ready_work", count_dispatch)
+    monkeypatch.setattr(orchestrator, "release_ready_work", count_release)
     return calls
 
 
@@ -190,7 +190,7 @@ def test_pause_counts_gated_orchestrator_continuation(
                 )
             }
 
-            self.dispatch_passes = 0
+            self.release_passes = 0
 
         def peek_ready_step_indexes(self, scopes: tuple) -> dict:
             return {
@@ -199,8 +199,11 @@ def test_pause_counts_gated_orchestrator_continuation(
                 if scope in scopes and node.state == "ready"
             }
 
-        def dispatch_ready_work(self) -> None:
-            self.dispatch_passes += 1
+        def release_ready_work(self) -> None:
+            self.release_passes += 1
+
+        def drain_background_lane(self, timeout: float) -> bool:
+            return True
 
     fake_orchestrator = FakeOrchestrator()
     scheduler.pause_globally(scope)
@@ -217,7 +220,7 @@ def test_pause_counts_gated_orchestrator_continuation(
 
     resumed = scheduler.resume_globally(scope)
     assert resumed["heldContinuationCount"] == 0
-    assert fake_orchestrator.dispatch_passes == 1
+    assert fake_orchestrator.release_passes == 1
 
 
 def test_resume_runs_a_dispatch_pass_on_the_pause_gate_orchestrator(
@@ -232,11 +235,11 @@ def test_resume_runs_a_dispatch_pass_on_the_pause_gate_orchestrator(
     )
     scheduler.begin_scope(scope)
     scheduler.pause_globally(scope)
-    dispatch_calls = _count_process_dispatch_passes(monkeypatch)
+    release_calls = _count_process_release_passes(monkeypatch)
 
     scheduler.resume_globally(scope)
 
-    assert dispatch_calls == [1]
+    assert release_calls == [1]
 
 
 def test_resume_commits_every_tier_solve_the_pause_gate_held_in_its_one_pass(
@@ -266,11 +269,11 @@ def test_resume_commits_every_tier_solve_the_pause_gate_held_in_its_one_pass(
         orchestrator.submit(ComputeRequest(ctx=ctx, scope=root_scope, step_kind=SCORES_TIER_SOLVE))
     assert set(orchestrator.ready_scopes()) == set(held)
     assert pool.snapshot_work_queue() == ()
-    dispatch_calls = _count_process_dispatch_passes(monkeypatch)
+    release_calls = _count_process_release_passes(monkeypatch)
 
     scheduler.resume_globally(scope)
 
-    assert dispatch_calls == [1]
+    assert release_calls == [1]
     assert orchestrator.ready_scopes() == ()
     assert all(orchestrator.nodes[root_scope].state == "running" for root_scope in held)
     assert {queued.item.scope for queued in pool.snapshot_work_queue()} == set(held)

@@ -276,6 +276,11 @@ class ComputeDiagnosticsController(DiagnosticsOrchestratorBindMixin):
         When the target would dispatch but no orchestrator accepts the slot (e.g. a
         later non-diagnostics gate rejected the node), arms are cleared and this
         returns ``False`` so Run does not spin on a no-op.
+
+        The release commits on this thread and an inline target runs on its
+        orchestrator's background lane, so this can return ``True`` with that
+        target still ``running``; Run's next preview then reports
+        ``work_in_progress`` until it finishes.
         """
         self.on_shell_context(shell)
         # Pool / ready snapshot before taking ``_lock`` -- pool workers call into the
@@ -428,10 +433,14 @@ class ComputeDiagnosticsController(DiagnosticsOrchestratorBindMixin):
             remove_in_flight_by_object_ids(self._in_flight, orphan_ids)
 
     def _redispatch_after_gate_change(self, game_id: int) -> None:
-        """Re-dispatch ready nodes and wake held pool items after a gate change."""
+        """Release ready nodes and wake held pool items after a gate change.
+
+        Each release commits on this thread and runs its inline steps on the
+        orchestrator's background lane (``release_ready_work``).
+        """
         for bound in self._bound_orchestrators_snapshot():
             if bound.game_id is None or bound.game_id == game_id:
-                bound.orchestrator.dispatch_ready_work()
+                bound.orchestrator.release_ready_work()
         self._pool_hold_notify()
 
     def _redispatch_single_step_target(
@@ -440,11 +449,13 @@ class ComputeDiagnosticsController(DiagnosticsOrchestratorBindMixin):
         *,
         orchestrator_id: int | None,
     ) -> None:
-        """Dispatch the armed would-dispatch target on its orchestrator only.
+        """Release the armed would-dispatch target on its orchestrator only.
 
         Preferring the previewed orchestrator avoids other bound DAGs evaluating
         the armed slot. Falls back to all game orchestrators when the preview had
-        no registration id (tests without a worker pool).
+        no registration id (tests without a worker pool). The release commits
+        on this thread, so the armed slot is consumed (or not) when this
+        returns; an inline target then runs on the background lane.
         """
         if orchestrator_id is None:
             self._redispatch_after_gate_change(game_id)
@@ -453,7 +464,7 @@ class ComputeDiagnosticsController(DiagnosticsOrchestratorBindMixin):
             if (
                 bound.game_id is None or bound.game_id == game_id
             ) and bound.orchestrator.pool_registration_id == orchestrator_id:
-                bound.orchestrator.dispatch_ready_work()
+                bound.orchestrator.release_ready_work()
                 break
         self._pool_hold_notify()
 

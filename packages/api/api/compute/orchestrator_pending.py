@@ -8,6 +8,7 @@ job-wire builders and pool submit never nest under the condition.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Self
 
 from api.compute.orchestrator_state import ComputeNodeRun
 from api.compute.profile import ComputeStepSpec
@@ -41,9 +42,29 @@ class PendingStep:
     registration: AnalyticComputeRegistration
     step: ComputeStepSpec
     job_wire_kwargs: BuildStepJobWireKwargs
-    # The node execution this attempt was dispatched for.
+    # The node execution this attempt was dispatched for, and its step index then.
     execution_generation: int
+    step_index: int
     is_handed_on: bool = False
+
+    @classmethod
+    def committed_for(
+        cls,
+        node: ComputeNodeRun,
+        *,
+        registration: AnalyticComputeRegistration,
+        step: ComputeStepSpec,
+        job_wire_kwargs: BuildStepJobWireKwargs,
+    ) -> Self:
+        """Record the attempt for ``node``'s current execution generation and step index."""
+        return cls(
+            node=node,
+            registration=registration,
+            step=step,
+            job_wire_kwargs=job_wire_kwargs,
+            execution_generation=node.execution_generation,
+            step_index=node.step_index,
+        )
 
 
 @dataclass(eq=False)

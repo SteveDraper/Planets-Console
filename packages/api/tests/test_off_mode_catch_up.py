@@ -40,6 +40,7 @@ from api.services.inference_invalidation_service import InferenceInvalidationSer
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.memory_asset import MemoryAssetBackend
 
+from tests.compute_orchestrator_fixtures import BACKGROUND_LANE_WAIT_SECONDS
 from tests.fleet_exports_helpers import first_player_id
 from tests.off_mode_catch_up_helpers import (
     FLEET_SCORES_REGISTRY,
@@ -71,6 +72,11 @@ def _invalidation(persistence, orchestrator: ComputeOrchestrator) -> InferenceIn
         fleet_persistence=persistence,
         orchestrator=lambda: orchestrator,
     )
+
+
+def _drain_lane(orchestrator: ComputeOrchestrator) -> None:
+    """Wait for the bump's wake, which runs on the orchestrator's background lane."""
+    assert orchestrator.drain_background_lane(timeout=BACKGROUND_LANE_WAIT_SECONDS)
 
 
 def _record_fleet_scope_wakes(monkeypatch) -> list[int]:
@@ -307,7 +313,9 @@ def test_opening_turn_does_not_rewrite_a_later_turn(sample_turn):
     assert later.ledger.records[0].record_id == "ship-411"
 
 
-def test_catch_up_scoreboard_stamps_and_new_information_bumps(sample_turn):
+def test_catch_up_scoreboard_stamps_and_new_information_bumps(
+    sample_turn, close_background_lane_at_teardown
+):
     _host, ctx = context_at_turn(sample_turn, 40)
     player_id = first_player_id(sample_turn)
     services = ctx.export_services[FLEET_ANALYTIC_ID]
@@ -321,7 +329,7 @@ def test_catch_up_scoreboard_stamps_and_new_information_bumps(sample_turn):
         applies_from=40,
     )
     store_generation(persistence, ctx.game_id, ctx.perspective, 40, player_id, 3, ship_id=40)
-    orchestrator = ComputeOrchestrator(compute_registry={})
+    orchestrator = close_background_lane_at_teardown(ComputeOrchestrator(compute_registry={}))
     root = install_submission_root(orchestrator, ctx.game_id, ctx.perspective, player_id, 40)
     offscreen = ComputeScope(
         analytic_id=FLEET_ANALYTIC_ID,
@@ -359,7 +367,9 @@ def test_catch_up_scoreboard_stamps_and_new_information_bumps(sample_turn):
     assert persistence.get_ledger(ctx.game_id, ctx.perspective, 40, player_id) is not None
 
 
-def test_scores_root_backfill_wins_and_a_later_turn_does_not_consume(sample_turn):
+def test_scores_root_backfill_wins_and_a_later_turn_does_not_consume(
+    sample_turn, close_background_lane_at_teardown
+):
     """The scores root's carried backfill classifies the persist.
 
     Fleet carrying backfill off would stamp. Scores carrying it on bumps, and
@@ -377,7 +387,7 @@ def test_scores_root_backfill_wins_and_a_later_turn_does_not_consume(sample_turn
         generation=3,
         applies_from=40,
     )
-    orchestrator = ComputeOrchestrator(compute_registry={})
+    orchestrator = close_background_lane_at_teardown(ComputeOrchestrator(compute_registry={}))
     fleet = install_submission_root(orchestrator, ctx.game_id, ctx.perspective, player_id, 40)
     scores_scope = ComputeScope(
         analytic_id=SCORES_ANALYTIC_ID,
@@ -410,7 +420,9 @@ def test_scores_root_backfill_wins_and_a_later_turn_does_not_consume(sample_turn
     assert fresh.open_turn_consumed is False
 
 
-def test_root_bump_consumes_the_root_and_wakes_live_rows_not_the_root(sample_turn, monkeypatch):
+def test_root_bump_consumes_the_root_and_wakes_live_rows_not_the_root(
+    sample_turn, monkeypatch, close_background_lane_at_teardown
+):
     """The claim still consumes the open root; the wake follows live rows, not roots."""
     host, ctx = context_at_turn(sample_turn, 6)
     player_id = first_player_id(host)
@@ -427,7 +439,7 @@ def test_root_bump_consumes_the_root_and_wakes_live_rows_not_the_root(sample_tur
         store_generation(
             persistence, ctx.game_id, ctx.perspective, turn, player_id, 2, ship_id=turn
         )
-    orchestrator = ComputeOrchestrator(compute_registry={})
+    orchestrator = close_background_lane_at_teardown(ComputeOrchestrator(compute_registry={}))
     root = install_submission_root(orchestrator, ctx.game_id, ctx.perspective, player_id, 4)
     root.submission_open = SubmissionOpen(
         open_turn=root.submission_open.open_turn,
@@ -438,6 +450,7 @@ def test_root_bump_consumes_the_root_and_wakes_live_rows_not_the_root(sample_tur
     invalidation = _invalidation(persistence, orchestrator)
 
     invalidation.on_scores_row_persisted(ctx.game_id, ctx.perspective, 4, player_id, on_walk=False)
+    _drain_lane(orchestrator)
 
     assert root.open_turn_consumed is True
     bumped = persistence.evidence_mark(ctx.game_id, ctx.perspective, player_id)
@@ -557,14 +570,16 @@ def _other_thread_can_take(orchestrator: ComputeOrchestrator) -> bool:
     return taken[0]
 
 
-def test_the_bump_settles_then_publishes_in_one_lock_hold_then_wakes(sample_turn, monkeypatch):
+def test_the_bump_settles_then_publishes_in_one_lock_hold_then_wakes(
+    sample_turn, monkeypatch, close_background_lane_at_teardown
+):
     """Both durable entry points settle, publish the mark and epoch, then wake.
 
     When ``invalidate_player_ledgers_from_turn`` is entered, the settle has
     aborted the off-screen work and kept the running off-walk node on the
     watched live-row turn, the epoch and mark have not moved, and the
     orchestrator lock is still held, so no plan can register in between.
-    The live row is rescheduled only after that call returns.
+    The live row is rescheduled on the lane, only after that call returns.
     """
     host, ctx = context_at_turn(sample_turn, 40)
     player_id = first_player_id(host)
@@ -583,9 +598,11 @@ def test_the_bump_settles_then_publishes_in_one_lock_hold_then_wakes(sample_turn
     def drive(call) -> None:
         # The bump drains what its settle queued, so the orchestrator needs the
         # real registrations; its pool has no workers, so nothing runs.
-        orchestrator = ComputeOrchestrator(
-            compute_registry=FLEET_SCORES_REGISTRY,
-            worker_pool=reset_compute_worker_pool_for_tests(worker_count=0),
+        orchestrator = close_background_lane_at_teardown(
+            ComputeOrchestrator(
+                compute_registry=FLEET_SCORES_REGISTRY,
+                worker_pool=reset_compute_worker_pool_for_tests(worker_count=0),
+            )
         )
         row_scope = install_submission_root(
             orchestrator, ctx.game_id, ctx.perspective, player_id, 40
@@ -625,6 +642,7 @@ def test_the_bump_settles_then_publishes_in_one_lock_hold_then_wakes(sample_turn
         persistence.invalidate_player_ledgers_from_turn = spy_invalidate
         try:
             call(_invalidation(persistence, orchestrator))
+            _drain_lane(orchestrator)
         finally:
             persistence.invalidate_player_ledgers_from_turn = original_invalidate
             _close_live_streams()
@@ -668,7 +686,9 @@ def test_the_bump_settles_then_publishes_in_one_lock_hold_then_wakes(sample_turn
     drive(update_evidence)
 
 
-def test_held_admission_leaves_executing_work_for_epoch_retry(sample_turn, monkeypatch):
+def test_held_admission_leaves_executing_work_for_epoch_retry(
+    sample_turn, monkeypatch, close_background_lane_at_teardown
+):
     """Held admission bumps the epoch and leaves an executing node running."""
     host, ctx = context_at_turn(sample_turn, 40)
     player_id = first_player_id(host)
@@ -689,7 +709,7 @@ def test_held_admission_leaves_executing_work_for_epoch_retry(sample_turn, monke
         "api.services.inference_invalidation_service.wake_fleet_scope",
         lambda _scope, **_kwargs: True,
     )
-    orchestrator = ComputeOrchestrator(compute_registry={})
+    orchestrator = close_background_lane_at_teardown(ComputeOrchestrator(compute_registry={}))
     running = ComputeScope(
         analytic_id=FLEET_ANALYTIC_ID,
         game_id=ctx.game_id,
@@ -733,7 +753,7 @@ def test_held_admission_leaves_executing_work_for_epoch_retry(sample_turn, monke
 
 @pytest.mark.parametrize("backfill_enabled", [False, True])
 def test_a_durable_bump_wakes_live_rows_from_the_host_turn_and_leaves_other_turns_on_disk(
-    sample_turn, monkeypatch, backfill_enabled
+    sample_turn, monkeypatch, backfill_enabled, close_background_lane_at_teardown
 ):
     """Under either setting, only the player's live rows at the host turn and later wake.
 
@@ -748,7 +768,7 @@ def test_a_durable_bump_wakes_live_rows_from_the_host_turn_and_leaves_other_turn
         store_generation(
             persistence, ctx.game_id, ctx.perspective, turn, player_id, 1, ship_id=turn
         )
-    orchestrator = ComputeOrchestrator(compute_registry={})
+    orchestrator = close_background_lane_at_teardown(ComputeOrchestrator(compute_registry={}))
     install_submission_root(orchestrator, ctx.game_id, ctx.perspective, player_id, 4)
     fleet_scope_wakes = _record_fleet_scope_wakes(monkeypatch)
     fleet_row = _open_fleet_row(ctx, player_id, 5)
@@ -763,6 +783,7 @@ def test_a_durable_bump_wakes_live_rows_from_the_host_turn_and_leaves_other_turn
         durable=True,
         backfill_earlier_turns=backfill_enabled,
     )
+    _drain_lane(orchestrator)
 
     assert fleet_row.rescheduled_player_ids == [player_id]
     assert later_scoreboard.rescheduled_player_ids == [player_id]

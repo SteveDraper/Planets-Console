@@ -5,21 +5,27 @@ Registrations here are minimal single-step analytics keyed by row scope
 (``tests.fixtures.export_framework``) for dependency edges, and with
 ``tests.compute_pool_test_helpers`` to drive pool steps by hand.
 :class:`ArmableRootPlanHook` lands test actions inside one later submission.
+``close_background_lane_at_teardown`` closes the background lane of an
+orchestrator a test builds directly, and ``hold_background_lane`` keeps a
+lane busy until the test releases it or ends.
 """
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+import pytest
 from api.analytics.catalog import TurnAnalyticCatalogEntry
 from api.analytics.export_types import ExportScope
 from api.analytics.exports.empty import empty_export_catalog_for
 from api.analytics.registration import TurnAnalyticRegistration
 from api.compute import (
     AnalyticComputeProfile,
+    ComputeOrchestrator,
     ComputeScope,
     ComputeStepSpec,
     ScopeKeySpec,
@@ -41,6 +47,56 @@ if TYPE_CHECKING:
     from api.compute.dag import PlannedComputeNode
 
 ROW_SCOPE_KEY = ScopeKeySpec(axes=("perspective", "turn", "player_id"))
+
+BACKGROUND_LANE_WAIT_SECONDS = 2.0
+
+
+@pytest.fixture
+def close_background_lane_at_teardown() -> Iterator[
+    Callable[[ComputeOrchestrator], ComputeOrchestrator]
+]:
+    """Close the background lane of each orchestrator handed in, when the test ends.
+
+    For an orchestrator a test builds directly whose work reaches its lane (a
+    gate release with inline work, or ``run_in_background_lane``). Its backlog
+    runs, later posts are refused and its thread stops, so no lane thread or
+    item outlives the test. Returns the orchestrator it is given.
+    """
+    orchestrators: list[ComputeOrchestrator] = []
+
+    def close_at_teardown(orchestrator: ComputeOrchestrator) -> ComputeOrchestrator:
+        orchestrators.append(orchestrator)
+        return orchestrator
+
+    yield close_at_teardown
+    for orchestrator in orchestrators:
+        orchestrator.close_background_lane(timeout=BACKGROUND_LANE_WAIT_SECONDS)
+
+
+HoldBackgroundLane = Callable[[ComputeOrchestrator], threading.Event]
+
+
+@pytest.fixture
+def hold_background_lane(close_background_lane_at_teardown) -> Iterator[HoldBackgroundLane]:
+    """Occupy an orchestrator's lane until the returned event is set; teardown sets each one.
+
+    The hold has no timeout, so assertions made while it is held cannot race
+    a self-release, and a failing test never leaves the lane blocked. Its
+    teardown runs before ``close_background_lane_at_teardown`` closes lanes;
+    request it after any other fixture that closes or resets the orchestrator,
+    so its teardown runs before that one's.
+    """
+    releases: list[threading.Event] = []
+
+    def hold(orchestrator: ComputeOrchestrator) -> threading.Event:
+        release = threading.Event()
+        releases.append(release)
+        orchestrator.run_in_background_lane(release.wait)
+        return release
+
+    yield hold
+    for release in releases:
+        release.set()
 
 
 class StubPersistencePolicy:

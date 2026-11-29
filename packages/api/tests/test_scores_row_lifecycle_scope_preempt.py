@@ -109,7 +109,7 @@ def test_begin_scope_detaches_no_run(scheduler, sample_turn, claim):
 
 
 @pytest.mark.parametrize("turn_offset", [1, 0], ids=["scope-change", "same-scope-preempt"])
-def test_begin_scope_clears_pause_and_bindings_and_runs_one_dispatch_pass(
+def test_begin_scope_clears_pause_and_bindings_and_runs_one_release_pass(
     scheduler, sample_turn, turn_offset, monkeypatch
 ):
     scope = _stream_scope(sample_turn)
@@ -127,14 +127,14 @@ def test_begin_scope_clears_pause_and_bindings_and_runs_one_dispatch_pass(
     )
     assert list(scheduler._stream_bindings) == [token]
     orchestrator = get_compute_orchestrator()
-    dispatch_passes: list[None] = []
-    monkeypatch.setattr(orchestrator, "dispatch_ready_work", lambda: dispatch_passes.append(None))
+    release_passes: list[None] = []
+    monkeypatch.setattr(orchestrator, "release_ready_work", lambda: release_passes.append(None))
 
     scheduler.begin_scope(_stream_scope(sample_turn, turn_offset=turn_offset))
 
     assert scheduler._globally_paused is False
     assert scheduler._stream_bindings == {}
-    assert dispatch_passes == [None]
+    assert release_passes == [None]
     for session in (bound, paused_bound):
         assert get_row_run_phase(session.run_id) is RowRunPhase.REGISTERED
 

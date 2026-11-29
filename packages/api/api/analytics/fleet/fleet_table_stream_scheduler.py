@@ -31,7 +31,7 @@ from api.compute.orchestrator_observers import ScopeLifecycleSnapshot
 from api.compute.runtime import get_compute_orchestrator
 from api.compute.scope import ComputeScope
 from api.models.game import TurnInfo
-from api.streaming.table_stream.off_lock_runner import OffLockRunner
+from api.off_lock_runner import OffLockRunner
 from api.streaming.table_stream.pending_accepts import PendingAccepts
 from api.streaming.table_stream.scheduler_orchestrator_attachment import (
     SchedulerOrchestratorAttachment,
@@ -103,7 +103,9 @@ class FleetTableStreamScheduler:
             on_scope_outcome=self._on_orchestrator_scope_outcome,
         )
         # Runs each table stream's end, posted by its connect ``finally``.
-        self.off_lock_runner = OffLockRunner(thread_name=FLEET_OFF_LOCK_THREAD_NAME)
+        self.off_lock_runner = OffLockRunner(
+            thread_name=FLEET_OFF_LOCK_THREAD_NAME, label="Table stream end"
+        )
         self._subscribe_to_ledger_writes()
 
     def begin_scope(self, scope: FleetTableStreamScope) -> str:
@@ -326,12 +328,17 @@ class FleetTableStreamScheduler:
     def shutdown(self) -> None:
         """Drop all stream state and unregister the orchestrator and ledger listeners.
 
-        Runs the queued stream ends and stops the off-lock runner first; a
-        runner that outlives its shutdown wait is logged, and its remaining
-        ends run after the stream state is dropped. Safe to call more than
-        once, and for test teardown after dropping a service stack.
+        Closes the off-lock runner first: the queued stream ends, and any work
+        they post, run, and every later post is refused. Then drains the bound
+        orchestrator's background lane, so lane work posted until then runs
+        against the live callbacks. Only then is the stream state dropped and
+        the listeners unregistered. A runner or lane that outlives its wait is
+        logged, and its remaining work runs after the stream state is dropped.
+        Safe to call more than once, and for test teardown after dropping a
+        service stack; streams cannot end on the scheduler afterwards.
         """
-        self.off_lock_runner.shutdown()
+        self.off_lock_runner.close()
+        self._orchestrator_attachment.drain_background_lane()
         with self._lock:
             self._drop_active_stream_state_locked()
         self._orchestrator_attachment.shutdown()

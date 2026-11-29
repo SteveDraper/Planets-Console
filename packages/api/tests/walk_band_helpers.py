@@ -329,8 +329,10 @@ def start_walk_held_at_the_baseline_persist(
 
 
 def finish_walk(walk: BaselineWalk) -> None:
+    """Release the baseline hop, wait for the walk, then for the wakes its persists posted."""
     walk.release_baseline_hop.set()
     walk.handle.wait(timeout=WALK_TIMEOUT_SECONDS)
+    assert peek_compute_orchestrator().drain_background_lane(timeout=WALK_TIMEOUT_SECONDS)
 
 
 def assert_walk_stamped_the_ensure_baseline_without_bumping(walk: BaselineWalk) -> None:

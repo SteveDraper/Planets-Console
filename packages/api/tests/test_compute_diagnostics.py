@@ -42,6 +42,7 @@ from api.compute.wire import StepResult
 from api.config import ApiConfig, set_config
 
 from tests.compute_orchestrator_fixtures import (
+    BACKGROUND_LANE_WAIT_SECONDS,
     StubPersistencePolicy,
 )
 from tests.compute_pool_test_helpers import QUEUED_ONLY_STEP_WORK, complete_running_pool_step
@@ -581,7 +582,9 @@ def test_single_step_redispatches_ready_node_into_pool(sample_turn):
     assert orchestrator.nodes[scope].state == "running"
 
 
-def test_single_step_inline_ready_clears_orphan_pool_grant(sample_turn):
+def test_single_step_inline_ready_clears_orphan_pool_grant(
+    sample_turn, close_background_lane_at_teardown
+):
     """Inline single-step must not leave a dequeue grant for a later frozen pool item."""
     from api.analytics.exports.catalog import AnalyticExportCatalog
     from api.analytics.exports.registry import merge_export_registry
@@ -597,9 +600,11 @@ def test_single_step_inline_ready_clears_orphan_pool_grant(sample_turn):
         registry=merge_export_registry(scores_stub_export),
     )
     pool = reset_compute_worker_pool_for_tests(worker_count=0)
-    orchestrator = ComputeOrchestrator(
-        compute_registry=compute_registry,
-        worker_pool=pool,
+    orchestrator = close_background_lane_at_teardown(
+        ComputeOrchestrator(
+            compute_registry=compute_registry,
+            worker_pool=pool,
+        )
     )
     controller = get_compute_diagnostics_controller()
     controller.bind_orchestrator(orchestrator, ctx)
@@ -628,6 +633,8 @@ def test_single_step_inline_ready_clears_orphan_pool_grant(sample_turn):
     assert orchestrator.nodes[inline_scope].state == "ready"
 
     assert controller.single_step(shell) is True
+    # The inline target runs on the orchestrator's background lane.
+    assert orchestrator.drain_background_lane(timeout=BACKGROUND_LANE_WAIT_SECONDS)
     assert orchestrator.nodes[inline_scope].state == "complete"
     assert controller._single_step.dispatch_slots_remaining == 0
     assert controller._single_step.grants_remaining == 0
