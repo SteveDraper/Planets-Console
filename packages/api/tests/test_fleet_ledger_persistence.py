@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
@@ -576,3 +577,22 @@ def test_refined_put_ledger_stamps_current_generation_only_for_that_player(
     assert untouched["evidenceGeneration"] == 0
     assert persistence.has_final_ledger(628580, 1, 111, 8) is True
     assert persistence.get_ledger(628580, 1, 111, 3) is not None
+
+
+def test_a_bump_waits_for_a_held_turn_generation(persistence):
+    persistence.bump_player_and_turn_invalidations(628580, 1, 8, (110,))
+    bumped = threading.Event()
+
+    def bump() -> None:
+        persistence.bump_player_and_turn_invalidations(628580, 1, 8, (110,))
+        bumped.set()
+
+    with persistence.held_turn_generation(628580, 1, 8, 110) as generation:
+        worker = threading.Thread(target=bump)
+        worker.start()
+        assert not bumped.wait(timeout=0.2)
+        assert generation == 1
+        assert persistence.turn_invalidation_generation(628580, 1, 8, 110) == generation
+    worker.join(timeout=5)
+    assert bumped.is_set()
+    assert persistence.turn_invalidation_generation(628580, 1, 8, 110) == 2

@@ -520,8 +520,27 @@ class FleetSnapshotPersistenceService:
         turn: int,
     ) -> int:
         """Return the turn-scoped epoch that scores@N reads for prior fleet@(N-1)."""
+        with self.held_turn_generation(game_id, perspective, player_id, turn) as generation:
+            return generation
+
+    @contextmanager
+    def held_turn_generation(
+        self,
+        game_id: int,
+        perspective: int,
+        player_id: int,
+        turn: int,
+    ) -> Iterator[int]:
+        """Yield one turn's epoch and keep it current for the block.
+
+        No bump of that turn's epoch lands inside the block. The contract is
+        scoped to this key even though the lock behind it is service-wide.
+        Inside the block the caller does storage I/O only: it takes no other
+        lock (orchestrator, scheduler, mask), does no Planets.nu I/O and runs
+        no callbacks, so the generation lock stays a leaf.
+        """
         with self._generation_lock:
-            return self._turn_invalidation_generation.get(
+            yield self._turn_invalidation_generation.get(
                 (game_id, perspective, player_id, turn),
                 0,
             )
