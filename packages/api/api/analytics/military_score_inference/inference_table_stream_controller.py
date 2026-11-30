@@ -221,23 +221,6 @@ class InferenceTableStreamController(
         scheduled = self.schedule_player_row(player_id, admission)
         if scheduled is None:
             return AdmissionDispatch(schedule_failed=True)
-        existing = self.scheduled_rows.get(player_id)
-        if existing is not None and existing.session.run_id != scheduled.session.run_id:
-            # Invalidation rescheduled during enqueue: keep the fresher row. Returning an
-            # empty dispatch would still count as admitted and leave multiplex waiting on
-            # zero rows (globalPause only, scheduler_runs cleared after cancel).
-            self.scheduler.cancel_row_run(scheduled.session.run_id)
-            if not existing.session.cancel_token.is_cancelled():
-                return AdmissionDispatch(scheduled=existing)
-            scheduled = existing
-        if scheduled.session.cancel_token.is_cancelled():
-            # Fleet persist (or other invalidation) cancelled this run before adopt and did
-            # not leave a live replacement in scheduled_rows. Schedule again so connect does
-            # not enter multiplex with only globalPause.
-            replacement = self.schedule_player_row(player_id, admission)
-            if replacement is None or replacement.session.cancel_token.is_cancelled():
-                return AdmissionDispatch(schedule_failed=True)
-            return self._deferred_schedule_dispatch(replacement, prelude)
         return self._deferred_schedule_dispatch(scheduled, prelude)
 
     def readmit_failure_wire_events(
@@ -307,17 +290,6 @@ class InferenceTableStreamController(
             before_collect_cancels=self._refresh_host_turn,
         )
 
-    def adopt_admission_scheduled_row(
-        self,
-        player_id: int,
-        row: ScheduledInferenceRow,
-    ) -> bool:
-        return super().adopt_admission_scheduled_row(
-            player_id,
-            row,
-            cancel_run_id=self.scheduler.cancel_row_run,
-        )
-
     def push_admission_wire_terminal(self, session: InferenceRowStreamSession) -> bool:
         """Push immediate/cached admission wire for an empty peer complete.
 
@@ -364,8 +336,9 @@ class InferenceTableStreamController(
         """Deliver a domain event to this open multiplex (bound queue or pending wire).
 
         Bound rows enqueue on the session queue for multiplex drain. Unbound rows
-        (missed adopt / unbind) push tagged wire onto ``pending_wire_events`` so the
-        connect loop still yields terminals instead of staying preamble-only.
+        (a run that is not the player's installed row) push tagged wire onto
+        ``pending_wire_events`` so the connect loop still yields terminals instead of
+        staying preamble-only.
         """
         with self.stream_lock:
             scheduled = self.scheduled_rows.get(session.player_id)

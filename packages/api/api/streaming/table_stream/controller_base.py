@@ -10,7 +10,8 @@ Safe choreography (see ``reschedule_one`` / ``reschedule_all`` /
 ``install_admission_dispatch`` / ``close_failed_readmit``):
 
 1. Under lock: optional refresh; pop the player's scheduled row (or every row)
-   and start one ``AdmissionAttempt`` per player.
+   and start one ``AdmissionAttempt`` per player. Connect starts its attempt
+   with ``begin_connect_attempt``, only for a player no reschedule reached.
 2. Outside lock: cancel the old runs; stop if a newer attempt has started;
    resolve admission and ``dispatch_admission`` (schedule).
 3. Under lock again: ``install_admission_dispatch`` installs only while the
@@ -35,7 +36,7 @@ from typing import TYPE_CHECKING, Generic, Protocol, TypeVar
 
 from api.callback_containment import run_contained
 from api.streaming.table_stream import stream_drain
-from api.streaming.table_stream.connect import AdmissionDispatch
+from api.streaming.table_stream.connect import AdmissionAttempt, AdmissionDispatch
 
 if TYPE_CHECKING:
     from api.analytics.export_context import AnalyticQueryContext
@@ -73,18 +74,6 @@ class OnWalkStreamController(WorkAcceptedSink, Protocol):
 
     @property
     def query_context(self) -> AnalyticQueryContext | None: ...
-
-
-@dataclass(frozen=True)
-class AdmissionAttempt:
-    """One admission of one player's row: the player and its per-stream attempt number.
-
-    Starting an attempt makes every earlier attempt for the player stale. Only
-    the latest attempt installs its row or closes it on failure.
-    """
-
-    player_id: int
-    number: int
 
 
 class AdmissionInstallMode(StrEnum):
@@ -158,42 +147,16 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
             enqueue(row)
         self.wake_multiplex.set()
 
-    def register_scheduled_row(self, player_id: int, row: ScheduledT) -> None:
-        """Install ``row`` outside any attempt; the player's in-flight attempts go stale."""
-        with self.stream_lock:
-            self._begin_attempt_locked(player_id)
-            self.scheduled_rows[player_id] = row
+    def begin_connect_attempt(self, player_id: int) -> AdmissionAttempt | None:
+        """Start connect's attempt for the player; None when an attempt already started.
 
-    def adopt_admission_scheduled_row(
-        self,
-        player_id: int,
-        row: ScheduledT,
-        *,
-        cancel_run_id: Callable[[str], None],
-    ) -> bool:
-        """Register connect admission unless invalidation rescheduled during enqueue.
-
-        Returns False when a fresher row is already registered for ``player_id``.
-        An adopted row starts a new attempt, so every in-flight attempt for the
-        player goes stale.
+        Connect reaches each player once. A reschedule that reached the player
+        first started its own attempt and owns that row, so connect skips it.
         """
         with self.stream_lock:
-            existing = self.scheduled_rows.get(player_id)
-            new_run_id = self._run_id_for_scheduled_row(row)
-            cancel_token = getattr(getattr(row, "session", None), "cancel_token", None)
-            is_cancelled = getattr(cancel_token, "is_cancelled", None)
-            if callable(is_cancelled) and bool(is_cancelled()):
-                # Invalidation cancelled this connect-enqueued run before adopt; keep any
-                # fresher row already registered and do not resurrect the cancelled one.
-                return False
-            if existing is not None:
-                existing_run_id = self._run_id_for_scheduled_row(existing)
-                if existing_run_id != new_run_id:
-                    cancel_run_id(new_run_id)
-                    return False
-            self._begin_attempt_locked(player_id)
-            self.scheduled_rows[player_id] = row
-            return True
+            if player_id in self.admission_attempts:
+                return None
+            return self._begin_attempt_locked(player_id)
 
     def dispatch_admission(
         self,

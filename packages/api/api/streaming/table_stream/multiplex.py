@@ -48,6 +48,31 @@ def _close_pending_terminal_run(
         stream_drain.close(run_id)
 
 
+def yield_pending_wire(
+    pending_events_provider: Callable[[], list[dict[str, object]]],
+    *,
+    active_rows: Callable[[], tuple[ScheduledStreamRow[EventT], ...]],
+    pending_run_ids: set[str],
+    terminal_types: frozenset[str],
+) -> Iterator[dict[str, object]]:
+    """Yield the pending wire; a pending terminal closes the run that emitted it.
+
+    A pending complete/error is the terminal of the run named by its ``runId``.
+    That run's queue is closed, and its id dropped from ``pending_run_ids``,
+    before the caller next reads the queues, so an already-queued progress or
+    solution cannot reopen a finished row on the client. Every queue read
+    follows this, so a row's pending paint always precedes its queued terminal.
+    """
+    for event in pending_events_provider():
+        yield event
+        if event.get("type") in terminal_types:
+            _close_pending_terminal_run(
+                event,
+                active_rows=active_rows,
+                pending_run_ids=pending_run_ids,
+            )
+
+
 def drain_available_multiplex_events(
     rows: tuple[ScheduledStreamRow[EventT], ...],
     *,
@@ -158,18 +183,12 @@ def iter_multiplexed_stream_events(
         if is_stream_active is not None and not is_stream_active():
             return
         if pending_events_provider is not None:
-            for event in pending_events_provider():
-                yield event
-                # A pending complete/error is the terminal of the run that emitted
-                # it. Drop that run's queue before the read below so an
-                # already-queued progress or solution cannot reopen a finished row
-                # on the client.
-                if event.get("type") in terminal_types:
-                    _close_pending_terminal_run(
-                        event,
-                        active_rows=active_rows,
-                        pending_run_ids=pending_run_ids,
-                    )
+            yield from yield_pending_wire(
+                pending_events_provider,
+                active_rows=active_rows,
+                pending_run_ids=pending_run_ids,
+                terminal_types=terminal_types,
+            )
         if not pending_run_ids:
             pending_run_ids = wait_and_refresh_pending()
             continue

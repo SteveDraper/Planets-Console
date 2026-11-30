@@ -67,6 +67,7 @@ from tests.on_walk_helpers import fleet_persistence
 from tests.scores_exports_helpers import GAME_ID
 from tests.scores_ladder_helpers import ShellLadder, durable_row_complete
 from tests.scores_row_lifecycle_test_helpers import schedule_row_admission
+from tests.table_stream_test_helpers import install_scheduled_row
 
 CONTINUE = TierJobContinue()
 ABSENT = PersistDecision.refuse(should_retire=False)
@@ -195,8 +196,10 @@ def test_a_reopen_during_the_last_tier_gets_the_terminal_through_orphan_delivery
         game_id=GAME_ID,
         perspective=ladder.stream_scope.perspective,
     )
-    controller.register_scheduled_row(
-        ladder.player_id, ScheduledInferenceRow(player_id=ladder.player_id, session=reopened)
+    install_scheduled_row(
+        controller,
+        ladder.player_id,
+        ScheduledInferenceRow(player_id=ladder.player_id, session=reopened),
     )
     controller.attach()
     ladder.complete_tier(result_wire)

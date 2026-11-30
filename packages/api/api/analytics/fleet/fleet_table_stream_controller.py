@@ -52,9 +52,6 @@ class FleetTableStreamController(
     def current_scheduled_players(self) -> tuple[ScheduledFleetPlayer, ...]:
         return self.current_scheduled_rows()
 
-    def register_scheduled_player(self, player_id: int, row: ScheduledFleetPlayer) -> None:
-        self.register_scheduled_row(player_id, row)
-
     def _tagged_events(
         self,
         events: tuple[dict[str, object], ...],
@@ -186,14 +183,3 @@ class FleetTableStreamController(
 
     def detach(self) -> None:
         detach_fleet_table_stream(self.stream_token)
-
-    def adopt_admission_scheduled_row(
-        self,
-        player_id: int,
-        row: ScheduledFleetPlayer,
-    ) -> bool:
-        return super().adopt_admission_scheduled_row(
-            player_id,
-            row,
-            cancel_run_id=self.scheduler.cancel_player_run,
-        )

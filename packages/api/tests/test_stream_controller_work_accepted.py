@@ -22,6 +22,8 @@ from api.streaming.table_stream.controller_base import TableStreamControllerBase
 from api.transport.fleet_table_stream import fleet_work_accepted_event
 from api.transport.inference_stream_wire import domain_event_to_wire_events
 
+from tests.table_stream_test_helpers import install_scheduled_row
+
 
 class _RecordingLock:
     def __init__(self) -> None:
@@ -77,7 +79,7 @@ def test_enqueue_on_scheduled_row_holds_the_stream_lock_during_the_put() -> None
         player_ids=(4,),
         stream_lock=lock,
     )
-    controller.register_scheduled_row(4, _RecordingRow(_RecordingSession(event_queue)))
+    install_scheduled_row(controller, 4, _RecordingRow(_RecordingSession(event_queue)))
 
     controller.enqueue_on_scheduled_row(
         4, lambda row: row.session.event_queue.put({"type": "work_accepted"})
@@ -104,7 +106,8 @@ def test_fleet_emit_work_accepted_queues_the_fleet_event(sample_turn) -> None:
         perspective=1,
     )
     controller = _controller_shell(FleetTableStreamController)
-    controller.register_scheduled_row(
+    install_scheduled_row(
+        controller,
         player_id,
         ScheduledFleetPlayer(player_id=player_id, session=session),
     )
@@ -136,7 +139,8 @@ def test_inference_emit_work_accepted_queues_the_domain_event(sample_turn) -> No
         turn_number=sample_turn.settings.turn,
     )
     controller = _controller_shell(InferenceTableStreamController)
-    controller.register_scheduled_row(
+    install_scheduled_row(
+        controller,
         player_id,
         ScheduledInferenceRow(player_id=player_id, session=session),
     )

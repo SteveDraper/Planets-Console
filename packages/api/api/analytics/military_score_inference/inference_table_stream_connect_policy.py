@@ -21,7 +21,8 @@ from api.analytics.military_score_inference.inference_stream_scope import Infere
 from api.analytics.military_score_inference.inference_table_stream_controller import (
     InferenceTableStreamController,
 )
-from api.streaming.table_stream.connect import AdmissionDispatch
+from api.streaming.table_stream.connect import AdmissionAttempt, AdmissionDispatch
+from api.streaming.table_stream.controller_base import AdmissionInstallMode
 from api.transport.inference_stream import inference_global_pause_event
 
 
@@ -61,15 +62,17 @@ class InferenceTableStreamConnectPolicy:
     def current_scheduled_rows(self) -> tuple[ScheduledInferenceRow, ...]:
         return self.controller.current_scheduled_rows()
 
-    def register_scheduled_row(self, player_id: int, scheduled: ScheduledInferenceRow) -> None:
-        self.controller.register_scheduled_row(player_id, scheduled)
+    def begin_connect_attempt(self, player_id: int) -> AdmissionAttempt | None:
+        return self.controller.begin_connect_attempt(player_id)
 
-    def adopt_admission_scheduled_row(
+    def install_connect_dispatch(
         self,
-        player_id: int,
-        scheduled: ScheduledInferenceRow,
+        attempt: AdmissionAttempt,
+        dispatch: AdmissionDispatch[ScheduledInferenceRow],
     ) -> bool:
-        return self.controller.adopt_admission_scheduled_row(player_id, scheduled)
+        return self.controller.install_admission_dispatch(
+            attempt, dispatch, mode=AdmissionInstallMode.CONNECT
+        )
 
     def drain_pending_wire_events(self) -> list[dict[str, object]]:
         return self.controller.drain_pending_wire_events()

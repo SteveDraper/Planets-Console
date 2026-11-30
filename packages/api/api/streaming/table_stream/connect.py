@@ -1,4 +1,4 @@
-"""The connect policy a table stream supplies, and its admission dispatch type."""
+"""The connect policy a table stream supplies, and its admission attempt and dispatch types."""
 
 from __future__ import annotations
 
@@ -10,6 +10,18 @@ from typing import Generic, Protocol, TypeVar
 ScheduledT = TypeVar("ScheduledT")
 AdmissionT = TypeVar("AdmissionT")
 EventT = TypeVar("EventT")
+
+
+@dataclass(frozen=True)
+class AdmissionAttempt:
+    """One admission of one player's row: the player and its per-stream attempt number.
+
+    Starting an attempt makes every earlier attempt for the player stale. Only
+    the latest attempt installs its row or closes it on failure.
+    """
+
+    player_id: int
+    number: int
 
 
 @dataclass(frozen=True)
@@ -47,9 +59,25 @@ class TableStreamConnectPolicy(Protocol[ScheduledT, AdmissionT, EventT]):
 
     def current_scheduled_rows(self) -> tuple[ScheduledT, ...]: ...
 
-    def register_scheduled_row(self, player_id: int, scheduled: ScheduledT) -> None: ...
+    def begin_connect_attempt(self, player_id: int) -> AdmissionAttempt | None:
+        """Start connect's attempt for the player; None when an attempt already started.
 
-    def adopt_admission_scheduled_row(self, player_id: int, scheduled: ScheduledT) -> bool: ...
+        A reschedule that reached the player first owns its row, so connect
+        skips the player.
+        """
+        ...
+
+    def install_connect_dispatch(
+        self,
+        attempt: AdmissionAttempt,
+        dispatch: AdmissionDispatch[ScheduledT],
+    ) -> bool:
+        """Install the row only while ``attempt`` is the player's latest; return whether it did.
+
+        A stale attempt releases the run it dispatched. Connect yields the
+        wires and holds the submit itself.
+        """
+        ...
 
     def drain_pending_wire_events(self) -> list[dict[str, object]]: ...
 

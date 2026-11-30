@@ -14,9 +14,7 @@ claimed), or inside A's tier step (A's step in flight).
 from __future__ import annotations
 
 import enum
-import queue
 import threading
-import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -26,7 +24,6 @@ from api.analytics.export_context import (
     make_analytic_query_context,
 )
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
-from api.analytics.military_score_inference.inference_stream_domain_events import RowComplete
 from api.analytics.military_score_inference.inference_stream_rows import (
     ScheduledInferenceRow,
     schedule_inference_row,
@@ -44,7 +41,6 @@ from api.analytics.military_score_inference.inference_table_stream_registry impo
     reset_inference_table_stream_registry_for_tests,
 )
 from api.analytics.military_score_inference.models import InferenceResult
-from api.analytics.military_score_inference.policy_ladder_state import PolicyLadderState
 from api.analytics.military_score_inference.row_complete_factory import row_complete_with_summary
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.options import TurnAnalyticsOptions
@@ -65,13 +61,19 @@ from api.storage.memory_asset import MemoryAssetBackend
 from api.streaming.table_stream.row_run_admission import RowLifecycleOp
 
 from tests.export_chain_test_fixtures import scores_export_context
+from tests.scores_held_worker_helpers import (
+    WorkerGate,
+    hold_first_ladder_claim,
+    patch_tier_step_that_completes_the_ladder,
+)
 from tests.scores_row_lifecycle_test_helpers import (
     _patch_scores_dag_without_fleet_deps,
     _wait_until,
     schedule_row_admission,
     stream_scope,
+    wait_for_row_complete,
 )
-from tests.table_stream_test_helpers import end_stream_inline
+from tests.table_stream_test_helpers import end_stream_inline, install_scheduled_row
 
 GAME_ID = 628580
 PERSPECTIVE = 1
@@ -132,39 +134,6 @@ class SupersededCancel:
         end_stream_inline(self.scheduler, self.controller.scope, self.controller.stream_token)
 
 
-def _tier_step_that_completes_the_ladder(
-    held_at: HeldAt, worker_held: threading.Event, release_worker: threading.Event
-) -> Callable[..., None]:
-    step_calls: list[None] = []
-
-    def tier_step(state: PolicyLadderState, *_args, **_kwargs) -> None:
-        step_calls.append(None)
-        if held_at is HeldAt.TIER_STEP and len(step_calls) == 1:
-            worker_held.set()
-            release_worker.wait(timeout=5.0)
-        state.policy_steps_attempted.append(state.policy_steps[state.next_step_index].id)
-        state.next_step_index += 1
-        state.ladder_complete = True
-
-    return tier_step
-
-
-def _hold_first_ladder_claim(
-    monkeypatch: pytest.MonkeyPatch, worker_held: threading.Event, release_worker: threading.Event
-) -> None:
-    real_claim = compute_orchestration.claim_tier_ladder
-    claim_calls: list[None] = []
-
-    def held_claim(*args, **kwargs):
-        claim_calls.append(None)
-        if len(claim_calls) == 1:
-            worker_held.set()
-            release_worker.wait(timeout=5.0)
-        return real_claim(*args, **kwargs)
-
-    monkeypatch.setattr(compute_orchestration, "claim_tier_ladder", held_claim)
-
-
 def _record_persist_decisions(
     monkeypatch: pytest.MonkeyPatch,
 ) -> list[tuple[str, PersistDecision]]:
@@ -219,14 +188,12 @@ def _supersede_cancel(
     reset_compute_worker_pool_for_tests(worker_count=1)
     _patch_scores_dag_without_fleet_deps(monkeypatch)
 
-    worker_held = threading.Event()
-    release_worker = threading.Event()
-    monkeypatch.setattr(
-        "api.analytics.military_score_inference.inference_row_runner.run_policy_ladder_tier_step",
-        _tier_step_that_completes_the_ladder(held_at, worker_held, release_worker),
+    gate = WorkerGate()
+    patch_tier_step_that_completes_the_ladder(
+        monkeypatch, gate if held_at is HeldAt.TIER_STEP else None
     )
     if held_at is HeldAt.LADDER_CLAIM:
-        _hold_first_ladder_claim(monkeypatch, worker_held, release_worker)
+        hold_first_ladder_claim(monkeypatch, gate)
     decisions = _record_persist_decisions(monkeypatch)
 
     persistence = InferenceRowPersistenceService(MemoryAssetBackend(initial={}))
@@ -253,7 +220,7 @@ def _supersede_cancel(
         reset_inference_table_stream_registry_for_tests()
 
     request.addfinalizer(cleanup)
-    request.addfinalizer(release_worker.set)
+    request.addfinalizer(gate.release.set)
     controller = InferenceTableStreamController(
         scope=scope,
         stream_token=stream_token,
@@ -272,8 +239,8 @@ def _supersede_cancel(
     )
     assert scheduled_a is not None
     scheduler.accept_pending_run(scheduled_a.session.run_id)
-    controller.register_scheduled_row(player_id, scheduled_a)
-    _wait_until(worker_held.is_set)
+    install_scheduled_row(controller, player_id, scheduled_a)
+    _wait_until(gate.held.is_set)
 
     sibling_c = schedule_inference_row(
         scheduler,
@@ -297,20 +264,8 @@ def _supersede_cancel(
         run_b=scheduled_b.session,
         sibling_c=sibling_c,
         decisions=decisions,
-        release_worker=release_worker,
+        release_worker=gate.release,
     )
-
-
-def _wait_for_row_complete(session: InferenceRowStreamSession) -> RowComplete:
-    deadline = time.monotonic() + 2.0
-    while time.monotonic() < deadline:
-        try:
-            event = session.event_queue.get(timeout=0.05)
-        except queue.Empty:
-            continue
-        if isinstance(event, RowComplete):
-            return event
-    raise AssertionError(f"run {session.run_id} reached no RowComplete")
 
 
 def _assert_a_is_superseded_and_its_late_persist_refused(case: SupersededCancel) -> None:
@@ -333,7 +288,7 @@ def test_superseded_cancel_before_the_ladder_claim_refuses_a_and_persists_b(
     _assert_a_is_superseded_and_its_late_persist_refused(case)
 
     case.release_worker.set()
-    _wait_for_row_complete(case.run_b)
+    wait_for_row_complete(case.run_b)
     _wait_until(lambda: case.stored_row() is not None)
     assert case.decisions_for(case.run_b.run_id) == [PersistDecision.allow()]
     assert case.decisions_for(case.run_a.run_id) == [REFUSED_WITH_NOTHING_TO_RETIRE]
@@ -372,7 +327,7 @@ def test_superseded_cancel_mid_step_refuses_a_late_persist(
     _assert_a_is_superseded_and_its_late_persist_refused(case)
 
     case.release_worker.set()
-    _wait_for_row_complete(case.run_b)
+    wait_for_row_complete(case.run_b)
     _wait_until(lambda: len(case.decisions_for(case.run_a.run_id)) == 2)
     assert case.decisions_for(case.run_a.run_id) == [REFUSED_WITH_NOTHING_TO_RETIRE] * 2
     assert case.run_a.run_id not in retained_row_run_ids_for_tests()
@@ -391,7 +346,7 @@ def test_superseded_cancel_mid_step_persists_b(
     case = superseded_cancel_mid_step
 
     case.release_worker.set()
-    _wait_for_row_complete(case.run_b)
+    wait_for_row_complete(case.run_b)
     _wait_until(lambda: case.stored_row() is not None)
 
     case.end_stream()

@@ -44,6 +44,7 @@ from api.services.inference_invalidation_service import InferenceInvalidationSer
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.services.turn_stored_fan_out import TurnStoredFanOut
 from api.storage.memory_asset import MemoryAssetBackend
+from api.streaming.table_stream.controller_base import AdmissionInstallMode
 
 from tests.compute_pool_test_helpers import complete_running_pool_step
 from tests.scores_exports_helpers import minimal_stream_query_context
@@ -54,7 +55,7 @@ from tests.scores_row_lifecycle_test_helpers import (
     schedule_row_admission,
     stream_scope,
 )
-from tests.table_stream_test_helpers import end_stream_inline
+from tests.table_stream_test_helpers import end_stream_inline, install_scheduled_row
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
 
@@ -335,7 +336,7 @@ def test_reschedule_completed_scores_row_submits_fresh_orchestrator_work(
             player_id=player_id,
             stream_token=stream_token,
         )
-        controller.register_scheduled_row(player_id, scheduled)
+        install_scheduled_row(controller, player_id, scheduled)
     scheduled_rows = controller.scheduled_rows
     binding = next(iter(scheduler._stream_bindings.values()))
     before_run_id = scheduled_rows[target_player_id].session.run_id
@@ -822,174 +823,6 @@ def test_recompute_force_schedules_immediate_path_players(
     thread.join(timeout=2.0)
 
 
-def test_dispatch_admission_keeps_fresher_row_when_invalidation_wins_race(
-    sample_turn,
-    monkeypatch,
-    make_inference_scheduler,
-):
-    """Connect admission must not drop the stream when reschedule wins the race.
-
-    If fleet persist reschedules during ``schedule_player_row``, returning an empty
-    AdmissionDispatch leaves multiplex with zero rows (globalPause only).
-    """
-    reset_inference_table_stream_registry_for_tests()
-    scheduler = _install_workerless_scheduler(
-        monkeypatch, make_inference_scheduler=make_inference_scheduler
-    )
-    player_id = sample_turn.scores[0].ownerid
-    scope = stream_scope(sample_turn)
-    stream_token = scheduler.begin_scope(scope)
-    controller = InferenceTableStreamController(
-        scope=scope,
-        stream_token=stream_token,
-        turn=sample_turn,
-        player_ids=(player_id,),
-        scheduler=scheduler,
-        game_id=628580,
-        perspective=1,
-        query_context=minimal_stream_query_context(sample_turn),
-    )
-
-    fresher = schedule_player_row(
-        scheduler,
-        sample_turn,
-        player_id=player_id,
-        stream_token=stream_token,
-    )
-    controller.register_scheduled_row(player_id, fresher)
-    fresher_run_id = fresher.session.run_id
-
-    stale = schedule_player_row(
-        scheduler,
-        sample_turn,
-        player_id=player_id,
-        stream_token=stream_token,
-    )
-    assert stale.session.run_id != fresher_run_id
-
-    monkeypatch.setattr(
-        controller,
-        "schedule_player_row",
-        lambda _player_id, _admission: stale,
-    )
-
-    dispatch = controller.dispatch_admission(
-        player_id, schedule_row_admission(sample_turn, player_id)
-    )
-    assert dispatch.schedule_failed is False
-    assert dispatch.scheduled is not None
-    assert dispatch.scheduled.session.run_id == fresher_run_id
-    assert controller.scheduled_rows[player_id].session.run_id == fresher_run_id
-    assert fresher_run_id in scheduler._runs
-    assert stale.session.run_id not in scheduler._runs
-
-    end_stream_inline(scheduler, controller.scope, controller.stream_token)
-    reset_inference_table_stream_registry_for_tests()
-
-
-def test_dispatch_admission_reschedules_when_connect_run_cancelled_before_adopt(
-    sample_turn,
-    monkeypatch,
-    make_inference_scheduler,
-):
-    """If invalidation cancels the connect-enqueued run with no replacement, reschedule."""
-    reset_inference_table_stream_registry_for_tests()
-    scheduler = _install_workerless_scheduler(
-        monkeypatch, make_inference_scheduler=make_inference_scheduler
-    )
-    player_id = sample_turn.scores[0].ownerid
-    scope = stream_scope(sample_turn)
-    stream_token = scheduler.begin_scope(scope)
-    controller = InferenceTableStreamController(
-        scope=scope,
-        stream_token=stream_token,
-        turn=sample_turn,
-        player_ids=(player_id,),
-        scheduler=scheduler,
-        game_id=628580,
-        perspective=1,
-        query_context=minimal_stream_query_context(sample_turn),
-    )
-
-    cancelled = schedule_player_row(
-        scheduler,
-        sample_turn,
-        player_id=player_id,
-        stream_token=stream_token,
-    )
-    scheduler.cancel_row_run(cancelled.session.run_id)
-    assert cancelled.session.cancel_token.is_cancelled()
-
-    replacement = schedule_player_row(
-        scheduler,
-        sample_turn,
-        player_id=player_id,
-        stream_token=stream_token,
-    )
-    assert replacement.session.run_id != cancelled.session.run_id
-
-    calls = {"n": 0}
-
-    def schedule_once_cancelled_then_live(_player_id: int, _admission: ScheduleRowAdmission):
-        calls["n"] += 1
-        if calls["n"] == 1:
-            return cancelled
-        return replacement
-
-    monkeypatch.setattr(controller, "schedule_player_row", schedule_once_cancelled_then_live)
-
-    dispatch = controller.dispatch_admission(
-        player_id, schedule_row_admission(sample_turn, player_id)
-    )
-    assert dispatch.schedule_failed is False
-    assert dispatch.scheduled is not None
-    assert dispatch.scheduled.session.run_id == replacement.session.run_id
-    assert not dispatch.scheduled.session.cancel_token.is_cancelled()
-    assert cancelled.session.run_id not in scheduler._runs
-    assert replacement.session.run_id in scheduler._runs
-
-    end_stream_inline(scheduler, controller.scope, controller.stream_token)
-    reset_inference_table_stream_registry_for_tests()
-
-
-def test_adopt_admission_rejects_cancelled_connect_run(
-    sample_turn,
-    monkeypatch,
-    make_inference_scheduler,
-):
-    reset_inference_table_stream_registry_for_tests()
-    scheduler = _install_workerless_scheduler(
-        monkeypatch, make_inference_scheduler=make_inference_scheduler
-    )
-    player_id = sample_turn.scores[0].ownerid
-    scope = stream_scope(sample_turn)
-    stream_token = scheduler.begin_scope(scope)
-    controller = InferenceTableStreamController(
-        scope=scope,
-        stream_token=stream_token,
-        turn=sample_turn,
-        player_ids=(player_id,),
-        scheduler=scheduler,
-        game_id=628580,
-        perspective=1,
-        query_context=minimal_stream_query_context(sample_turn),
-    )
-
-    cancelled = schedule_player_row(
-        scheduler,
-        sample_turn,
-        player_id=player_id,
-        stream_token=stream_token,
-    )
-    scheduler.cancel_row_run(cancelled.session.run_id)
-
-    assert controller.adopt_admission_scheduled_row(player_id, cancelled) is False
-    assert player_id not in controller.scheduled_rows
-
-    end_stream_inline(scheduler, controller.scope, controller.stream_token)
-    reset_inference_table_stream_registry_for_tests()
-
-
 def test_reschedule_row_with_running_node_does_not_deadlock(
     sample_turn, monkeypatch, request, make_inference_scheduler
 ):
@@ -1042,7 +875,7 @@ def test_reschedule_row_with_running_node_does_not_deadlock(
         player_id=target_player_id,
         stream_token=stream_token,
     )
-    controller.register_scheduled_row(target_player_id, scheduled)
+    install_scheduled_row(controller, target_player_id, scheduled)
     before_run_id = scheduled.session.run_id
     binding = next(iter(scheduler._stream_bindings.values()))
     scope = scores_root_scope_for_session(scheduled.session)
@@ -1075,18 +908,18 @@ def test_reschedule_row_with_running_node_does_not_deadlock(
     assert not any(isinstance(e, RowFailed) for e in queued)
 
 
-def test_cancel_raced_schedule_does_not_abort_live_sibling_scope(
+def test_a_stale_connect_install_keeps_the_newer_attempts_live_row(
     sample_turn,
     monkeypatch,
     request,
     make_inference_scheduler,
 ):
-    """Cancelling a duplicate schedule must not fail the survivor's running node.
+    """A connect attempt a reschedule overtook releases only its own run.
 
-    ``dispatch_admission`` schedules the new row (force_fresh attach caches the
-    in-flight execution generation) and then ``cancel_row_run`` on that duplicate
-    so the existing row wins. Aborting that shared generation leaves scores
-    ``failed`` and fleet ``waiting_deps`` with the stream row still in progress.
+    The reschedule's survivor row is installed under a newer attempt while its
+    node runs. Connect's dispatch registers a duplicate run for the same scope;
+    its stale install keeps the survivor installed and live, and releases the
+    duplicate without aborting the survivor's execution generation.
     """
     from api.compute.pools import reset_compute_worker_pool_for_tests
     from api.compute.runtime import get_compute_orchestrator, reset_orchestrators_for_tests
@@ -1121,13 +954,15 @@ def test_cancel_raced_schedule_does_not_abort_live_sibling_scope(
     controller.attach()
     _patch_scores_dag_without_fleet_deps(monkeypatch)
 
+    connect_attempt = controller.begin_connect_attempt(player_id)
+    assert connect_attempt is not None
     survivor = schedule_player_row(
         scheduler,
         sample_turn,
         player_id=player_id,
         stream_token=stream_token,
     )
-    controller.register_scheduled_row(player_id, survivor)
+    install_scheduled_row(controller, player_id, survivor)
     scope = scores_root_scope_for_session(survivor.session)
     orchestrator = get_compute_orchestrator()
     assert orchestrator.nodes[scope].state == "running"
@@ -1136,13 +971,20 @@ def test_cancel_raced_schedule_does_not_abort_live_sibling_scope(
     dispatch = controller.dispatch_admission(
         player_id, schedule_row_admission(sample_turn, player_id)
     )
+    assert dispatch.scheduled is not None
+    duplicate_run_id = dispatch.scheduled.session.run_id
+    assert duplicate_run_id != survivor.session.run_id
 
+    assert not controller.install_admission_dispatch(
+        connect_attempt, dispatch, mode=AdmissionInstallMode.CONNECT
+    )
+
+    assert controller.scheduled_rows[player_id] is survivor
+    assert duplicate_run_id not in scheduler._runs
     node = orchestrator.nodes[scope]
     assert node.state == "running"
     assert node.error is None
     assert orchestrator.execution_generation_for_scope(scope) == before_generation
-    assert dispatch.scheduled is not None
-    assert dispatch.scheduled.session.run_id == survivor.session.run_id
     assert not survivor.session.cancel_token.is_cancelled()
     assert scheduler._runs[survivor.session.run_id].root_scope == scope
 
@@ -1216,7 +1058,6 @@ def test_reschedule_after_cancel_replaces_aborted_node_despite_cached_admission(
     """
     from api.analytics.military_score_inference.inference_stream_rows import (
         CachedCompleteRowAdmission,
-        ScheduleRowAdmission,
     )
     from api.compute.pools import reset_compute_worker_pool_for_tests
     from api.compute.runtime import get_compute_orchestrator, reset_orchestrators_for_tests
@@ -1270,7 +1111,7 @@ def test_reschedule_after_cancel_replaces_aborted_node_despite_cached_admission(
         player_id=player_id,
         stream_token=stream_token,
     )
-    controller.register_scheduled_row(player_id, scheduled)
+    install_scheduled_row(controller, player_id, scheduled)
     before_run_id = scheduled.session.run_id
     before_generation = get_compute_orchestrator().execution_generation_for_scope(
         scores_root_scope_for_session(scheduled.session)
