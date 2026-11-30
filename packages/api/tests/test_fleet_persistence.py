@@ -659,9 +659,7 @@ def _wired_fleet_inference_services(memory_backend):
         orchestrator=peek_compute_orchestrator,
     )
     invalidation.wire_fleet_invalidation_to_persistence()
-    from api.analytics.military_score_inference.inference_scheduler import (
-        InferenceRowScheduler,
-    )
+    from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 
     scheduler = InferenceRowScheduler(
         worker_count=0,
@@ -819,6 +817,7 @@ def test_inference_row_persisted_invalidates_cached_fleet_for_refinement(
     assert refined_placeholder.build_option_sets[0].hull_id == 13
 
 
+@pytest.mark.usefixtures("no_scores_row_runs")
 def test_held_solutions_scheduler_callback_invalidates_cached_fleet_snapshot(
     sample_turn,
     memory_backend,

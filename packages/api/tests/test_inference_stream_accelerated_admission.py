@@ -53,6 +53,8 @@ from api.transport.inference_stream_wire import (
 
 from tests.accelerated_segment_helpers import accelerated_split_orchestration
 
+pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
+
 
 def test_new_ladder_state_uses_full_k_per_segment() -> None:
     assert new_ladder_state().resolved_max_solutions == 20
@@ -131,13 +133,9 @@ def _admit_one_solution_during_a_tier(
     segment_index: int,
 ) -> tuple[InferenceRowStreamSession, InferenceStreamOrchestration]:
     """Run one accelerated tier through the scheduler's callbacks; the solve admits one solution."""
-    from api.analytics.military_score_inference.inference_scheduler import (
-        InferenceRowScheduler,
-        reset_inference_row_scheduler_for_tests,
-    )
+    from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
     from api.analytics.scores.tier_row_run_registry import get_row_run, get_tier_callbacks
 
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     scheduler.begin_scope(
         InferenceStreamScope(

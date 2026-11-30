@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+import pytest
 from api.analytics.export_context import make_analytic_query_context
 from api.analytics.fleet.chain import ensure_fleet_baseline
 from api.analytics.fleet.compute_orchestration import (
@@ -30,10 +31,7 @@ from api.analytics.fleet.types import (
     FleetMaterializationProvenance,
     PersistedFleetLedger,
 )
-from api.analytics.military_score_inference.inference_scheduler import (
-    InferenceRowScheduler,
-    reset_inference_row_scheduler_for_tests,
-)
+from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 from api.analytics.military_score_inference.solver import (
     STATUS_EXACT,
     STATUS_NO_EXACT_SOLUTION,
@@ -57,6 +55,8 @@ from tests.scores_exports_helpers import (
     ship_build_wire,
 )
 from tests.submission_open_helpers import explicit_submission_open
+
+pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
 
 _FLEET_ANALYTIC_ID = "fleet"
 
@@ -184,7 +184,6 @@ def test_no_exact_scores_turn_preserves_prior_record_ids_and_option_sets(sample_
     Cyborg/680224 turn-5 hang fingerprint: unsolved scores closed evidence, then
     fleet rematerialized without carrying turn-4 recordIds / buildOptionSets.
     """
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = sample_turn.scores[0].ownerid
     game_perspective = perspective(sample_turn)
@@ -337,7 +336,6 @@ def test_stale_dependency_prior_must_not_override_final_disk_ledger(sample_turn)
     Observation persist loads the prior at write time. A ledger captured earlier
     on the dependency wire is not folded -- matching the Cyborg t4/t5 split.
     """
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = sample_turn.scores[0].ownerid
     game_perspective = perspective(sample_turn)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
+import pytest
 from api.analytics import export_context as export_context_module
 from api.analytics.export_types import ExportScopeOverrides
 from api.compute import export_ensure as export_ensure_module
@@ -13,6 +14,8 @@ from tests.fixtures.export_framework.harness import (
     first_player_id,
     make_fixture_query_context,
 )
+
+pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
 
 
 def test_ensure_blocked_does_not_submit_orchestrator(sample_turn, monkeypatch):
@@ -43,14 +46,10 @@ def test_query_registered_analytic_uses_orchestrator_ensure(sample_turn, persist
     Scores CP-SAT remains mocked at the ensure entrypoint; fleet cold ensure is
     covered without entrypoint mocking in ``test_ensure_fleet_export_*``.
     """
-    from api.analytics.military_score_inference.inference_scheduler import (
-        InferenceRowScheduler,
-        reset_inference_row_scheduler_for_tests,
-    )
+    from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 
     from tests.scores_exports_helpers import prior_turn_ensure_context
 
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     ctx, _scope, player_id, _, _ = prior_turn_ensure_context(
         sample_turn,

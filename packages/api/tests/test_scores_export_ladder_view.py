@@ -11,10 +11,7 @@ from dataclasses import replace
 
 import pytest
 from api.analytics.export_types import ExportScope
-from api.analytics.military_score_inference.inference_scheduler import (
-    InferenceRowScheduler,
-    reset_inference_row_scheduler_for_tests,
-)
+from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 from api.analytics.military_score_inference.solver import STATUS_STOPPED
 from api.analytics.scores.export_precedence import (
     is_scores_export_ensure_satisfied_from_snapshot,
@@ -47,6 +44,8 @@ from tests.scores_exports_helpers import (
     stream_scope_for_turn,
 )
 
+pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
+
 STEP_DIAGNOSTICS = [
     {
         "policyStepId": "full_components",
@@ -61,7 +60,6 @@ STEP_DIAGNOSTICS = [
 @pytest.fixture
 def scheduled_run(sample_turn):
     """A scheduler run whose ladder holds one solution and step diagnostics at the fresh epoch."""
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = inference_target_player_id(sample_turn)
     schedule_row_with_ladder(

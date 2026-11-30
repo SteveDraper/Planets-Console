@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+import pytest
 from api.analytics.fleet.chain import apply_fleet_turn_delta, ensure_fleet_baseline
 from api.analytics.fleet.compute_services import build_ephemeral_fleet_compute_services
 from api.analytics.fleet.held_solutions import FleetInferenceMaterialization, FleetInferenceSupport
@@ -30,10 +31,7 @@ from api.analytics.military_score_inference.analytic import infer_military_score
 from api.analytics.military_score_inference.host_turn_targets import (
     host_turn_targets_from_wire_event,
 )
-from api.analytics.military_score_inference.inference_scheduler import (
-    InferenceRowScheduler,
-    reset_inference_row_scheduler_for_tests,
-)
+from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 from api.analytics.military_score_inference.models import InferenceSolutionAction
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.serialization.inference_row_persistence import PersistedInferenceRow
@@ -53,6 +51,8 @@ from tests.scores_exports_helpers import (
     ship_build_domain,
     ship_build_wire,
 )
+
+pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
 
 
 def _turn_with_score_delta(
@@ -148,7 +148,6 @@ def test_placeholder_rows_remain_unknown_when_inference_in_progress_with_no_solu
 
 
 def test_streaming_refine_updates_option_sets(sample_turn):
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = inference_target_player_id(sample_turn)
     turn = replace(
@@ -246,7 +245,6 @@ def test_refine_preserves_scoreboard_ship_id_bounds(sample_turn):
     Persist phase-2 refine runs after materialize has tightened ``lte`` bounds; wiping
     them left intermediate-turn rows as ``?`` while unreined same-turn rows kept bounds.
     """
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = inference_target_player_id(sample_turn)
     turn = replace(
@@ -321,7 +319,6 @@ def test_refine_preserves_scoreboard_ship_id_bounds(sample_turn):
 
 def test_refine_preserves_full_information_observation_option_set(sample_turn):
     """Own-perspective sighting locks confirmed fit; phase-2 refine must not replace it."""
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = 8
     turn_number = sample_turn.settings.turn
@@ -444,7 +441,6 @@ def test_refine_preserves_full_information_observation_option_set(sample_turn):
 
 def test_refine_preserves_partial_observation_hull_and_fills_unknown_axes(sample_turn):
     """Foreign fog sighting locks hull only; refine may attach inferred fits for other axes."""
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = 8
     perspective_id = 1
@@ -570,7 +566,6 @@ def test_refine_preserves_partial_observation_hull_and_fills_unknown_axes(sample
 
 def test_refine_drops_option_sets_for_hulls_other_than_observed(sample_turn):
     """Fog-known hull must not inherit foreign inference fits (Falcon←DSS fingerprint)."""
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = 8
     perspective_id = 1
@@ -702,7 +697,6 @@ def test_refine_drops_option_sets_for_hulls_other_than_observed(sample_turn):
 
 
 def test_streaming_refine_updates_freighter_option_sets(sample_turn):
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = inference_target_player_id(sample_turn)
     turn = replace(
@@ -1020,7 +1014,6 @@ def test_wire_output_uses_consistent_option_set_tuples_not_field_cartesian_produ
 
 
 def test_ephemeral_compute_services_refine_from_scheduler(sample_turn):
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = inference_target_player_id(sample_turn)
     turn = _turn_with_score_delta(

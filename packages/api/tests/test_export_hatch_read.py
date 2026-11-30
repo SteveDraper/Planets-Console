@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
+import pytest
 from api.analytics import export_context as export_context_module
 from api.analytics.export_context import make_analytic_query_context
 from api.analytics.export_types import ExportScope, ExportScopeOverrides
@@ -16,6 +17,8 @@ from tests.fixtures.export_framework.harness import (
     make_fixture_query_context,
 )
 from tests.fixtures.export_framework.state import FIXTURE_EXPORT_STATE
+
+pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
 
 ALPHA_PATHS = ["$.payload.label"]
 
@@ -224,17 +227,13 @@ def test_hatch_read_compute_in_flight_is_in_progress(sample_turn, persistence):
 
 
 def test_hatch_read_scores_scheduler_held_row_is_in_progress(sample_turn):
-    from api.analytics.military_score_inference.inference_scheduler import (
-        InferenceRowScheduler,
-        reset_inference_row_scheduler_for_tests,
-    )
+    from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
     from api.analytics.scores.exports import EXPORT_CATALOG
     from api.compute.export_ensure import export_scope_is_ensure_final
 
     from tests.scores_exports_helpers import inference_target_player_id as scores_player_id
     from tests.scores_exports_helpers import schedule_row_with_ladder, scores_query_context
 
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = scores_player_id(sample_turn)
     schedule_row_with_ladder(

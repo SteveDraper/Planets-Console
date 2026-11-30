@@ -623,3 +623,13 @@ def get_tier_callbacks(run_id: str) -> InferenceTierJobCallbacks | None:
 
 def reset_tier_row_run_registry_for_tests() -> None:
     clear_row_runs()
+
+
+def retained_row_run_ids_for_tests() -> frozenset[str]:
+    """Ids of every RowRun, cancelled admission or tier callback still retained."""
+    with _lock:
+        return (
+            frozenset(_runs_by_id)
+            | frozenset(_cancelled_admissions)
+            | frozenset(_tier_callbacks_by_run_id)
+        )

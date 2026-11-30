@@ -169,9 +169,35 @@ def _isolate_fleet_table_stream_compute_state(
 
 
 @pytest.fixture(autouse=True)
+def _fail_on_leaked_scores_row_runs(_fail_on_contained_callback_errors):
+    """Fail a test that leaves a scores RowRun in the process-wide registry.
+
+    The process scheduler reset (torn down just before this check) clears the
+    runs it owns. A test that registers a RowRun any other way, for example
+    through a local ``InferenceRowScheduler`` or ``register_row_run``, owns its
+    cleanup through the ``no_scores_row_runs`` fixture.
+    """
+    yield
+    from api.analytics.scores.tier_row_run_registry import (
+        reset_tier_row_run_registry_for_tests,
+        retained_row_run_ids_for_tests,
+    )
+
+    leaked = retained_row_run_ids_for_tests()
+    if leaked:
+        reset_tier_row_run_registry_for_tests()
+        pytest.fail(
+            f"scores RowRuns leaked past the test: {sorted(leaked)}; "
+            "request the no_scores_row_runs fixture",
+            pytrace=False,
+        )
+
+
+@pytest.fixture(autouse=True)
 def _reset_table_stream_scheduler_singletons(
     _isolate_compute_orchestrator_singleton,
     _isolate_fleet_table_stream_compute_state,
+    _fail_on_leaked_scores_row_runs,
 ):
     """Reset each process table-stream scheduler the test instantiated.
 

@@ -5,10 +5,7 @@ from __future__ import annotations
 import pytest
 from api.analytics.export_context import make_analytic_query_context
 from api.analytics.export_types import ExportScope
-from api.analytics.military_score_inference.inference_scheduler import (
-    InferenceRowScheduler,
-    reset_inference_row_scheduler_for_tests,
-)
+from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 from api.analytics.military_score_inference.inference_stream_rows import schedule_inference_row
 from api.analytics.military_score_inference.models import InferenceSolutionAction
 from api.analytics.military_score_inference.solver import STATUS_EXACT, STATUS_STOPPED
@@ -31,6 +28,8 @@ from tests.scores_exports_helpers import (
     ship_build_wire,
     stream_scope_for_turn,
 )
+
+pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
 
 
 def test_turn_not_stored_query_unavailable(sample_turn):
@@ -86,7 +85,6 @@ def test_a_player_less_scope_is_refused_before_any_gather(sample_turn):
 
 
 def test_not_started_when_no_persistence_or_scheduler(sample_turn):
-    reset_inference_row_scheduler_for_tests()
     player_id = inference_target_player_id(sample_turn)
     ctx = scores_query_context(sample_turn, scheduler=InferenceRowScheduler(worker_count=0))
     tree, _scope = materialize_scores_tree(ctx, player_id)
@@ -95,7 +93,6 @@ def test_not_started_when_no_persistence_or_scheduler(sample_turn):
 
 
 def test_in_progress_when_scheduler_holds_row(sample_turn):
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = inference_target_player_id(sample_turn)
     schedule_row_with_ladder(
@@ -134,7 +131,6 @@ def test_in_progress_when_scheduler_holds_row(sample_turn):
 
 
 def test_persisted_row_replay_overrides_scheduler_state(sample_turn, persistence):
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = inference_target_player_id(sample_turn)
     put_persisted_row(
@@ -193,7 +189,6 @@ def test_persisted_row_replay_overrides_scheduler_state(sample_turn, persistence
 
 
 def test_paused_when_globally_paused_on_active_stream(make_inference_scheduler, sample_turn):
-    reset_inference_row_scheduler_for_tests()
     scheduler = make_inference_scheduler(worker_count=0)
     player_id = inference_target_player_id(sample_turn)
     stream_scope = stream_scope_for_turn(sample_turn)
@@ -212,7 +207,6 @@ def test_paused_when_globally_paused_on_active_stream(make_inference_scheduler, 
 
 
 def test_in_progress_on_a_fresh_ladder(sample_turn):
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = inference_target_player_id(sample_turn)
     score = next(row for row in sample_turn.scores if row.ownerid == player_id)
@@ -233,7 +227,6 @@ def test_in_progress_on_a_fresh_ladder(sample_turn):
 
 
 def test_stopped_when_ladder_time_limited(sample_turn):
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = inference_target_player_id(sample_turn)
     schedule_row_with_ladder(
@@ -263,7 +256,6 @@ def test_stopped_when_ladder_time_limited(sample_turn):
 
 
 def test_stopped_when_ladder_last_status_stopped(sample_turn):
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = inference_target_player_id(sample_turn)
     schedule_row_with_ladder(

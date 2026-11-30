@@ -19,10 +19,7 @@ from api.analytics.military_score_inference.inference_api_payload import (
     STATUS_SOLVER_ERROR,
     product_payload_fields,
 )
-from api.analytics.military_score_inference.inference_scheduler import (
-    InferenceRowScheduler,
-    reset_inference_row_scheduler_for_tests,
-)
+from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 from api.analytics.military_score_inference.inference_stream_rows import (
     CachedCompleteRowAdmission,
     ImmediateRowAdmission,
@@ -53,6 +50,8 @@ from tests.scores_exports_helpers import (
     ship_build_wire,
     stream_scope_for_turn,
 )
+
+pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
 
 
 def test_complete_search_statuses_are_persistable_union_fallback_complete():
@@ -127,7 +126,6 @@ def test_persisted_time_limited_is_priority_stopped_and_closes_turn_evidence(sam
 
 
 def test_active_scheduler_overrides_fallback_persisted_terminal_status(sample_turn):
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = first_player_id(sample_turn)
     schedule_row_with_ladder(
@@ -159,7 +157,6 @@ def test_active_scheduler_overrides_fallback_persisted_terminal_status(sample_tu
 
 
 def test_scheduler_branch_search_status_in_progress(sample_turn):
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = first_player_id(sample_turn)
     schedule_row_with_ladder(
@@ -183,7 +180,6 @@ def test_scheduler_branch_search_status_in_progress(sample_turn):
 
 
 def test_decision_search_status_available_without_payload_materialization(sample_turn):
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = first_player_id(sample_turn)
     schedule_row_with_ladder(
@@ -395,7 +391,6 @@ def test_ensure_satisfied_tracks_precedence_branch(
 
 
 def test_scheduler_branch_ensure_satisfied_without_complete(sample_turn):
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = first_player_id(sample_turn)
     schedule_row_with_ladder(
@@ -423,7 +418,6 @@ def test_scheduler_branch_ensure_satisfied_without_complete(sample_turn):
 
 
 def test_scheduler_branch_surfaces_ladder_diagnostics_from_snapshot(sample_turn):
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = first_player_id(sample_turn)
     schedule_row_with_ladder(
