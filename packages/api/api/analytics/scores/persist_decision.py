@@ -30,7 +30,8 @@ class PersistDecision:
     ``allowed`` -- write may proceed (retained shell admission).
     ``should_retire`` -- only meaningful on refuse: retire compact cancel
     admission memory after the silent no-write. Unknown / absent refuse does
-    not retire.
+    not retire. A superseded cancel (a later ``REGISTERED`` run at the scope
+    replaced the cancel memory) is an absent refuse: nothing to retire.
     ``retire_after_write`` -- only meaningful on allow: retire the retained
     shell after a successful durable write (``DETACHED`` late persist). Live
     ``REGISTERED`` shells stay; their stream's end detaches them, which retires

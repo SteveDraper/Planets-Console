@@ -46,6 +46,7 @@ one lock; pure map in `persist_decision.persist_decision_from_admission`):
 - `allowed` -- may write
 - `should_retire` -- on refuse, retire compact cancel admission after silent no-write
 - `retire_after_write` -- on allow, retire the retained shell after a successful write (`DETACHED` late persist)
+- A superseded cancel (§1: a later `REGISTERED` run at the scope replaced its compact cancel memory) is `ABSENT`: `refuse(should_retire=False)`, no write, and nothing to retire
 
 Admission and shell phase are snapshotted atomically into that decision. Once
 the decision is taken, a later cancel does not revoke it for that persist
