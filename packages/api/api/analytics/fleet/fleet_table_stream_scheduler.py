@@ -51,12 +51,13 @@ __all__ = [
 ]
 
 
-@dataclass
+@dataclass(frozen=True)
 class _FleetStreamOrchestratorBinding:
     """One table-stream's leader context on the process-wide singleton orchestrator.
 
-    Query context only. The scope-outcome listener is scheduler-lifetime; see
-    ``SchedulerOrchestratorAttachment``.
+    Shared by every run admitted under the stream's token; each run holds it for
+    its own lifetime. Query context only. The scope-outcome listener is
+    scheduler-lifetime; see ``SchedulerOrchestratorAttachment``.
     """
 
     orchestrator: ComputeOrchestrator
@@ -65,10 +66,18 @@ class _FleetStreamOrchestratorBinding:
 
 @dataclass
 class _FleetPlayerOrchestratorRun:
+    """One admitted player run and the stream binding it was admitted under.
+
+    The run is the one holder of its binding and root scope: its accept submits
+    with them, and the scope-outcome listener reloads storage through the
+    binding's query context, so neither reads the scheduler's stream bindings.
+    """
+
     session: FleetPlayerStreamSession
     host_turn_number: int
     progress_tracker: FleetLedgerWireProgressTracker
     root_scope: ComputeScope
+    binding: _FleetStreamOrchestratorBinding
 
 
 # The thread that ends this scheduler's table streams.
@@ -216,46 +225,37 @@ class FleetTableStreamScheduler:
                 turn=host_turn_number,
                 player_id=player_id,
             )
-            run = _FleetPlayerOrchestratorRun(
+            self._runs[session.run_id] = _FleetPlayerOrchestratorRun(
                 session=session,
                 host_turn_number=host_turn_number,
                 progress_tracker=progress_tracker,
                 root_scope=root_scope,
+                binding=binding,
             )
-            self._runs[session.run_id] = run
-            self._pending_accepts.register(
-                session.run_id,
-                self._player_accept(binding, root_scope, session.run_id),
-            )
+            self._pending_accepts.register(session.run_id, self._player_accept(session.run_id))
         return session
 
     def accept_pending_run(self, run_id: str) -> None:
         """Submit a run whose accept is still pending. A second call is a no-op."""
         self._pending_accepts.accept(run_id)
 
-    def _player_accept(
-        self,
-        binding: _FleetStreamOrchestratorBinding,
-        scope: ComputeScope,
-        run_id: str,
-    ) -> Callable[[], None]:
+    def _player_accept(self, run_id: str) -> Callable[[], None]:
+        """Return the accept for ``run_id``: submit the run if it is still registered.
+
+        The binding and root scope come from the run, read under ``self._lock``.
+        """
+
         def accept() -> None:
             with self._lock:
                 run = self._runs.get(run_id)
-                if run is None:
-                    return
-                session = run.session
+            if run is None:
+                return
             self._orchestrator_attachment.ensure_registered()
-            self._submit_accepted_player_run(binding, scope, session)
+            self._submit_accepted_player_run(run)
 
         return accept
 
-    def _submit_accepted_player_run(
-        self,
-        binding: _FleetStreamOrchestratorBinding,
-        scope: ComputeScope,
-        session: FleetPlayerStreamSession,
-    ) -> None:
+    def _submit_accepted_player_run(self, run: _FleetPlayerOrchestratorRun) -> None:
         # Submit outside the scheduler lock: ``orchestrator.submit`` drains diagnostics
         # listeners and may re-enter scores persist / fleet reschedule paths that need
         # this lock (ABBA with pool workers finishing ``tier_solve`` persist).
@@ -263,15 +263,15 @@ class FleetTableStreamScheduler:
         # node may still be ``complete`` on this orchestrator (hollow after ledger
         # wipe). Closed-stream wakes use the same primitive via ``wake_fleet_scope``.
         # Without force_fresh, submit attaches to that terminal and never rematerializes.
-        binding.orchestrator.submit(
+        run.binding.orchestrator.submit(
             ComputeRequest(
-                scope=scope,
+                scope=run.root_scope,
                 force_fresh=True,
-                ctx=binding.query_context,
+                ctx=run.binding.query_context,
             )
         )
-        session.event_queue.put(fleet_work_accepted_event())
-        _wake_multiplex_for_session(session)
+        run.session.event_queue.put(fleet_work_accepted_event())
+        _wake_multiplex_for_session(run.session)
 
     def cancel_player_run(self, run_id: str) -> None:
         """Token-only cancel -- no scores-style shell admission or abort_scope.
@@ -288,11 +288,12 @@ class FleetTableStreamScheduler:
             self._pending_accepts.discard(run_id)
 
     def end_table_stream(self, scope: FleetTableStreamScope, stream_token: str, /) -> None:
-        """End one stream: when it still owns the scope, drop every run and its binding.
+        """End one stream: when it still owns the scope, drop every run and binding.
 
         Every fleet run belongs to the active stream (a preempt or scope change
         drops all runs, and admission rejects any other token), so an owner end
-        cancels every run token, discards every pending accept and drops the
+        cancels every run token, discards every pending accept, and drops the
+        runs (each with the binding it holds) and the token-keyed stream
         bindings. A stream that no longer owns the scope ends without touching
         the current stream's state. Never calls into the orchestrator. A table
         stream's connect posts it to the off-lock runner.
@@ -399,22 +400,27 @@ class FleetTableStreamScheduler:
 
         for run in matching_runs:
             session = run.session
-            cancelled = session.cancel_token.is_cancelled()
             if snapshot.state == "failed":
                 detail = (
                     str(snapshot.error)
                     if snapshot.error is not None
                     else "Fleet ledger materialization failed"
                 )
-                _emit_fleet_materialization_error(session, cancelled=cancelled, detail=detail)
+                _emit_fleet_materialization_error(
+                    session,
+                    cancelled=session.cancel_token.is_cancelled(),
+                    detail=detail,
+                )
                 continue
             if snapshot.state != "complete" or snapshot.result_wire is None:
                 continue
             persisted = _persisted_ledger_from_result_wire_or_storage(
                 scope,
                 snapshot.result_wire,
-                stream_bindings=self._stream_bindings,
+                persistence=resolve_fleet_services(run.binding.query_context).persistence,
             )
+            # Read after the reload so it reflects a cancel that lands during it.
+            cancelled = session.cancel_token.is_cancelled()
             if persisted is None:
                 _emit_fleet_materialization_error(
                     session,
@@ -543,12 +549,14 @@ def _persisted_ledger_from_result_wire_or_storage(
     scope: ComputeScope,
     result_wire: object | None,
     *,
-    stream_bindings: dict[str, _FleetStreamOrchestratorBinding],
+    persistence: FleetSnapshotPersistenceService,
 ) -> PersistedFleetLedger | None:
     """Resolve a final ledger from the outcome wire or durable persistence.
 
-    Satisfaction short-circuit may complete with ``{}``; reload from storage so
-    the stream still emits progress instead of a false materialization error.
+    Satisfaction short-circuit may complete with ``{}``; reload from
+    ``persistence`` (the run's binding's) so the stream still emits progress
+    instead of a false materialization error. A stored ledger counts only when
+    it is ensure-final.
     """
     if isinstance(result_wire, dict):
         persisted_wire = result_wire.get("persistedLedgerWire")
@@ -558,22 +566,20 @@ def _persisted_ledger_from_result_wire_or_storage(
         return None
     if scope.turn == "*" or not isinstance(scope.turn, int):
         return None
-    for binding in stream_bindings.values():
-        services = resolve_fleet_services(binding.query_context)
-        persisted = services.persistence.get_ledger(
-            scope.game_id,
-            scope.perspective,
-            scope.turn,
-            scope.player_id,
-        )
-        if persisted is not None and services.persistence.ledger_is_ensure_final(
-            scope.game_id,
-            scope.perspective,
-            scope.turn,
-            scope.player_id,
-            persisted,
-        ):
-            return persisted
+    persisted = persistence.get_ledger(
+        scope.game_id,
+        scope.perspective,
+        scope.turn,
+        scope.player_id,
+    )
+    if persisted is not None and persistence.ledger_is_ensure_final(
+        scope.game_id,
+        scope.perspective,
+        scope.turn,
+        scope.player_id,
+        persisted,
+    ):
+        return persisted
     return None
 
 

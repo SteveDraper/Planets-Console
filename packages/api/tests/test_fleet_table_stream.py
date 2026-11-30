@@ -42,7 +42,11 @@ from api.transport.fleet_table_stream import (
 )
 
 from tests.export_chain_test_fixtures import memory_fleet_persistence
-from tests.fleet_table_stream_test_helpers import query_context_for_fleet_services
+from tests.fleet_table_stream_test_helpers import (
+    fleet_orchestrator_run,
+    listener_stream_binding,
+    query_context_for_fleet_services,
+)
 from tests.scores_exports_helpers import scores_export_context
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
@@ -529,8 +533,8 @@ def test_cancel_before_accept_does_not_submit(
     stream_token = scheduler.begin_scope(scope)
     submitted: list[str] = []
 
-    def record_submit(_binding, _scope, session) -> None:
-        submitted.append(session.run_id)
+    def record_submit(run) -> None:
+        submitted.append(run.session.run_id)
 
     monkeypatch.setattr(scheduler, "_submit_accepted_player_run", record_submit)
     query_context = query_context_for_fleet_services(services, host_turn=sample_turn)
@@ -649,9 +653,6 @@ def test_orchestrator_node_complete_emits_complete_after_progress_when_session_c
         FleetPlayerStreamSession,
         _initial_wire_before_ledger,
     )
-    from api.analytics.fleet.fleet_table_stream_scheduler import (
-        _FleetPlayerOrchestratorRun,
-    )
     from api.analytics.fleet.serialization import persisted_fleet_ledger_to_json
     from api.analytics.fleet.types import FleetMaterializationProvenance, PersistedFleetLedger
     from api.compute.orchestrator_observers import ScopeLifecycleSnapshot
@@ -702,11 +703,16 @@ def test_orchestrator_node_complete_emits_complete_after_progress_when_session_c
         player_id=player_id,
     )
     scheduler = make_fleet_table_stream_scheduler()
-    scheduler._runs[session.run_id] = _FleetPlayerOrchestratorRun(
-        session=session,
-        host_turn_number=112,
-        progress_tracker=progress_tracker,
+    scheduler._runs[session.run_id] = fleet_orchestrator_run(
+        session,
         root_scope=scope,
+        progress_tracker=progress_tracker,
+        binding=listener_stream_binding(
+            FleetComputeServices(
+                persistence=persistence, game_id=628580, perspective=1, load_turn=load_turn
+            ),
+            host_turn=turn_112,
+        ),
     )
     scheduler._on_orchestrator_scope_outcome(
         ScopeLifecycleSnapshot(
@@ -734,7 +740,6 @@ def test_orchestrator_empty_complete_reloads_final_ledger_from_persistence(
     make_fleet_table_stream_scheduler,
 ):
     """Satisfaction short-circuit ``{}`` must not emit fleet materialization error."""
-    from api.analytics.export_context import make_analytic_query_context
     from api.analytics.fleet.chain import ensure_fleet_baseline_for_player
     from api.analytics.fleet.constants import ANALYTIC_ID
     from api.analytics.fleet.fleet_table_player_run import (
@@ -742,12 +747,7 @@ def test_orchestrator_empty_complete_reloads_final_ledger_from_persistence(
         FleetPlayerStreamSession,
         _initial_wire_before_ledger,
     )
-    from api.analytics.fleet.fleet_table_stream_scheduler import (
-        _FleetPlayerOrchestratorRun,
-        _FleetStreamOrchestratorBinding,
-    )
     from api.analytics.fleet.types import FleetMaterializationProvenance, PersistedFleetLedger
-    from api.analytics.options import TurnAnalyticsOptions
     from api.compute.orchestrator_observers import ScopeLifecycleSnapshot
     from api.compute.scope import ComputeScope
 
@@ -793,24 +793,12 @@ def test_orchestrator_empty_complete_reloads_final_ledger_from_persistence(
         perspective=1,
         load_turn=lambda turn_number: turn if turn_number == 112 else None,
     )
-    ctx = make_analytic_query_context(
-        turn,
-        TurnAnalyticsOptions(),
-        load_turn=fleet_services.load_turn,
-        export_services={ANALYTIC_ID: fleet_services},
-        game_id=fleet_services.game_id,
-        perspective=fleet_services.perspective,
-    )
     scheduler = make_fleet_table_stream_scheduler()
-    scheduler._stream_bindings["tok"] = _FleetStreamOrchestratorBinding(
-        orchestrator=None,  # type: ignore[arg-type]
-        query_context=ctx,
-    )
-    scheduler._runs[session.run_id] = _FleetPlayerOrchestratorRun(
-        session=session,
-        host_turn_number=112,
-        progress_tracker=progress_tracker,
+    scheduler._runs[session.run_id] = fleet_orchestrator_run(
+        session,
         root_scope=scope,
+        progress_tracker=progress_tracker,
+        binding=listener_stream_binding(fleet_services, host_turn=turn),
     )
     scheduler._on_orchestrator_scope_outcome(
         ScopeLifecycleSnapshot(
@@ -846,7 +834,6 @@ def test_a_failed_fleet_node_on_a_rows_chain_paints_an_error_unless_it_was_abort
     """An abort is not a row error: whoever ended the node reschedules the row."""
     from api.analytics.fleet.constants import ANALYTIC_ID
     from api.analytics.fleet.fleet_table_player_run import FleetPlayerStreamSession
-    from api.analytics.fleet.fleet_table_stream_scheduler import _FleetPlayerOrchestratorRun
     from api.compute.orchestrator_observers import ScopeLifecycleSnapshot
     from api.compute.scope import ComputeScope
 
@@ -860,12 +847,7 @@ def test_a_failed_fleet_node_on_a_rows_chain_paints_an_error_unless_it_was_abort
         analytic_id=ANALYTIC_ID, game_id=628580, perspective=1, turn=112, player_id=player_id
     )
     scheduler = make_fleet_table_stream_scheduler()
-    scheduler._runs[session.run_id] = _FleetPlayerOrchestratorRun(
-        session=session,
-        host_turn_number=112,
-        progress_tracker=None,  # type: ignore[arg-type]
-        root_scope=root_scope,
-    )
+    scheduler._runs[session.run_id] = fleet_orchestrator_run(session, root_scope=root_scope)
 
     scheduler._on_orchestrator_scope_outcome(
         ScopeLifecycleSnapshot(

@@ -19,12 +19,8 @@ from api.analytics.fleet.compute_orchestration import (
 )
 from api.analytics.fleet.compute_plane.observation_leg import run_fleet_observation_leg
 from api.analytics.fleet.compute_services import build_ephemeral_fleet_compute_services
-from api.analytics.fleet.fleet_table_player_run import (
-    FleetLedgerWireProgressTracker,
-    FleetPlayerStreamSession,
-)
+from api.analytics.fleet.fleet_table_player_run import FleetPlayerStreamSession
 from api.analytics.fleet.fleet_table_stream_scheduler import (
-    _FleetPlayerOrchestratorRun,
     get_fleet_table_stream_scheduler,
     reset_fleet_table_stream_scheduler_for_tests,
 )
@@ -50,6 +46,7 @@ from api.models.enums import PlayerStatus
 
 from tests.export_chain_test_fixtures import memory_fleet_persistence
 from tests.fleet_fixtures import single_ship_turn
+from tests.fleet_table_stream_test_helpers import fleet_orchestrator_run
 from tests.submission_open_helpers import explicit_submission_open
 
 _FLEET = "fleet"
@@ -959,11 +956,8 @@ def test_saved_approximate_file_replaces_turn_load_rows() -> None:
         game_id=services.game_id,
         perspective=services.perspective,
     )
-    scheduler._runs[session.run_id] = _FleetPlayerOrchestratorRun(
-        session=session,
-        host_turn_number=5,
-        progress_tracker=FleetLedgerWireProgressTracker(host_turn=turn),
-        root_scope=_scope(services, turn, player_id),
+    scheduler._runs[session.run_id] = fleet_orchestrator_run(
+        session, root_scope=_scope(services, turn, player_id)
     )
     _write_observation(services, ctx, turn, player_id)
     events: list[dict[str, object]] = []
