@@ -1,9 +1,9 @@
 """Every scores epoch reader forms the epoch from the scores bundle alone.
 
 The bundle's ``fleet_term`` reader and its hull mask overrides are the epoch's
-two terms. The wire build, the persist guard, the orchestrator and fleet's
-held read of scores solutions therefore agree on one epoch, including a
-query context that carries no fleet services.
+two terms. The wire build, the persist guard, the orchestrator, both probe gathers
+and fleet's held read of scores solutions therefore agree on one epoch,
+including a query context that carries no fleet services.
 """
 
 from __future__ import annotations
@@ -11,22 +11,28 @@ from __future__ import annotations
 import pytest
 from api.analytics.fleet import held_solutions
 from api.analytics.fleet.injected_services import resolve_fleet_services
+from api.analytics.military_score_inference.inference_row_runner import TierJobContinue
+from api.analytics.military_score_inference.row_run import RowRun
 from api.analytics.scores.compute_orchestration import (
     CLAIM_EPOCH_WIRE_FIELD,
     SCORES_PERSISTENCE_POLICY,
     ClaimEpochPersistGuard,
 )
 from api.analytics.scores.epoch import (
-    SCORES_SCOPE_KEY_SPEC,
     current_scores_epoch,
     scores_epoch_from,
 )
 from api.analytics.scores.export_services import resolve_scores_services
-from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
-from api.compute.scope import normalize_export_scope_to_compute_scope
+from api.analytics.scores.export_snapshot import (
+    gather_scores_ensure_probe_snapshot,
+    gather_scores_materialization_probe_snapshot,
+)
+from api.analytics.scores.exports import ScoresExportResolved
+from api.analytics.scores.scheduler_ladder_view import CurrentLadder
+from api.compute.scope import compute_scope_to_export_scope
 from api.exceptions import DiscardedWorkRefused
 
-from tests.scores_exports_helpers import GAME_ID
+from tests.scores_exports_helpers import GAME_ID, inference_solution
 from tests.scores_ladder_helpers import ShellLadder
 
 pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
@@ -38,24 +44,28 @@ def _prior_fleet_turn_generation(ladder: ShellLadder) -> int:
     )
 
 
-def test_fleets_held_read_sees_the_fleet_prior_turn_term(ladder, monkeypatch):
+def test_fleets_held_read_serves_a_ladder_claimed_at_the_fleet_prior_turn_term(ladder, monkeypatch):
     ladder.bump_prior_fleet_turn()
     fleet_term = _prior_fleet_turn_generation(ladder)
     assert fleet_term > 0
-    held_read_epochs: list[int] = []
+    ladder.submit()
+
+    def hold_one_solution(run: RowRun) -> None:
+        run.ladder.ladder_state.merged_solutions = [inference_solution(objective_value=40)]
+
+    ladder.execute_tier(TierJobContinue(), on_tier_step=hold_one_solution)
+    held_reads: list[ScoresExportResolved] = []
     held_scores_for_scope = held_solutions.held_scores_for_scope
 
-    def record_epoch(held_ctx, scope, *, turn):
+    def record_held_read(held_ctx, scope, *, turn):
         assert "fleet" not in held_ctx.export_services
-        compute_scope = normalize_export_scope_to_compute_scope(
-            scope, analytic_id=SCORES_ANALYTIC_ID, scope_key_spec=SCORES_SCOPE_KEY_SPEC
-        )
-        held_read_epochs.append(current_scores_epoch(held_ctx, compute_scope))
-        return held_scores_for_scope(held_ctx, scope, turn=turn)
+        resolved = held_scores_for_scope(held_ctx, scope, turn=turn)
+        held_reads.append(resolved)
+        return resolved
 
-    monkeypatch.setattr(held_solutions, "held_scores_for_scope", record_epoch)
+    monkeypatch.setattr(held_solutions, "held_scores_for_scope", record_held_read)
     inference = resolve_fleet_services(ladder.ctx).inference_materialization.inference
-    inference.held_inference_for_scoreboard_turn(
+    held = inference.held_inference_for_scoreboard_turn(
         game_id=GAME_ID,
         perspective=ladder.scope.perspective,
         scoreboard_turn=ladder.scope.turn,
@@ -64,7 +74,38 @@ def test_fleets_held_read_sees_the_fleet_prior_turn_term(ladder, monkeypatch):
         load_turn=ladder.ctx.load_turn,
     )
 
-    assert held_read_epochs == [fleet_term]
+    [resolved] = held_reads
+    assert resolved.snapshot.mask_snapshot.revision == 0
+    assert resolved.snapshot.scores_epoch == fleet_term
+    assert isinstance(resolved.snapshot.scheduler, CurrentLadder)
+    assert [solution["objectiveValue"] for solution in held.solutions] == [40]
+
+
+@pytest.mark.parametrize(
+    "gather_probe",
+    [
+        pytest.param(
+            lambda ctx, scope: gather_scores_materialization_probe_snapshot(
+                resolve_scores_services(ctx), scope
+            ),
+            id="materialization_probe",
+        ),
+        pytest.param(
+            lambda ctx, scope: gather_scores_ensure_probe_snapshot(
+                ctx, resolve_scores_services(ctx), scope
+            ),
+            id="ensure_probe",
+        ),
+    ],
+)
+def test_each_probe_gather_forms_the_epoch_with_the_fleet_prior_turn_term(ladder, gather_probe):
+    ladder.bump_prior_fleet_turn()
+    epoch = current_scores_epoch(ladder.ctx, ladder.scope)
+    assert epoch == _prior_fleet_turn_generation(ladder) > 0
+
+    snapshot = gather_probe(ladder.ctx, compute_scope_to_export_scope(ladder.scope))
+
+    assert snapshot.scores_epoch == epoch
 
 
 def test_the_wire_build_the_guard_and_the_orchestrator_share_one_epoch(ladder):
