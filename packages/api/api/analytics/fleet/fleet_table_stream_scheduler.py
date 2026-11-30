@@ -151,7 +151,7 @@ class FleetTableStreamScheduler:
         fleet_services: FleetComputeServices,
         persistence: FleetSnapshotPersistenceService,
         query_context: AnalyticQueryContext,
-        stream_token: str | None = None,
+        stream_token: str,
     ) -> FleetPlayerStreamSession | None:
         """Admit one fleet player run and register its orchestrator accept.
 
@@ -166,13 +166,11 @@ class FleetTableStreamScheduler:
 
         Every admitted enqueue registers a new run for ``session``, even when
         another run for the same player is registered, and returns ``session``.
-        None means rejected: no stream token, or the token lost the scope.
+        None means rejected: ``stream_token`` lost the scope.
         Registration is the last fallible step: the orchestrator callbacks are
         registered and the ledger is read before the run is registered, so a
         failure leaves nothing registered.
         """
-        if stream_token is None:
-            return None
         host_turn = session.turn
         host_turn_number = host_turn.settings.turn
         player_id = session.player_id

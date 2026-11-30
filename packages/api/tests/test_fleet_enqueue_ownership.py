@@ -1,18 +1,29 @@
-"""Fleet stream-bound enqueue: each enqueue owns one new run, and registration comes last."""
+"""Fleet stream-bound enqueue: each enqueue owns one new run, registration comes last, and a
+lost scope schedules nothing."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
 import pytest
 from api.analytics.export_context import AnalyticQueryContext
+from api.analytics.fleet import fleet_table_stream_rows
 from api.analytics.fleet.compute_services import build_ephemeral_fleet_compute_services
 from api.analytics.fleet.fleet_table_player_run import (
     FleetPlayerStreamSession,
     ScheduledFleetPlayer,
 )
-from api.analytics.fleet.fleet_table_stream_rows import schedule_fleet_player_run
+from api.analytics.fleet.fleet_table_stream_controller import FleetTableStreamController
+from api.analytics.fleet.fleet_table_stream_registry import (
+    reschedule_fleet_table_player,
+    reset_fleet_table_stream_registry_for_tests,
+)
+from api.analytics.fleet.fleet_table_stream_rows import (
+    SchedulePlayerAdmission,
+    iter_fleet_table_stream_events,
+    schedule_fleet_player_run,
+)
 from api.analytics.fleet.fleet_table_stream_scheduler import FleetTableStreamScheduler
 from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
 from api.analytics.fleet.injected_services import FleetComputeServices
@@ -164,3 +175,85 @@ def test_schedule_returns_its_own_run_when_a_reschedule_lands_before_it_returns(
 
     assert scheduled is not None
     assert scheduled.session is own_sessions[0]
+
+
+def _lose_scope(stream: _OpenFleetStream) -> None:
+    """Preempt the stream's scope with another stream, as a newer connect does."""
+    stream.scheduler.begin_scope(stream.scope)
+
+
+def _always_schedule(
+    monkeypatch: pytest.MonkeyPatch, *, before: Callable[[], None] = lambda: None
+) -> None:
+    def resolve(*_args: object, **_kwargs: object) -> SchedulePlayerAdmission:
+        before()
+        return SchedulePlayerAdmission()
+
+    monkeypatch.setattr(
+        "api.analytics.fleet.fleet_table_stream_controller.resolve_player_stream_admission",
+        resolve,
+    )
+    monkeypatch.setattr(fleet_table_stream_rows, "resolve_player_stream_admission", resolve)
+
+
+@pytest.fixture
+def controller(stream) -> Iterator[FleetTableStreamController]:
+    reset_fleet_table_stream_registry_for_tests()
+    controller = FleetTableStreamController(
+        scope=stream.scope,
+        stream_token=stream.stream_token,
+        turn=stream.turn,
+        player_ids=(stream.player_id,),
+        scheduler=stream.scheduler,
+        fleet_services=stream.services,
+        persistence=stream.services.persistence,
+        query_context=stream.query_context,
+    )
+    controller.attach()
+    yield controller
+    reset_fleet_table_stream_registry_for_tests()
+
+
+def test_a_lost_scope_dispatch_is_schedule_failed_with_no_wire(stream, controller):
+    _lose_scope(stream)
+
+    dispatch = controller.dispatch_admission(stream.player_id, SchedulePlayerAdmission())
+
+    assert dispatch.schedule_failed
+    assert dispatch.wire_events == ()
+    assert dispatch.scheduled is None
+    assert stream.scheduler._runs == {}
+
+
+def test_reschedules_return_false_and_show_nothing_when_the_scope_is_lost(
+    stream, controller, monkeypatch
+):
+    _always_schedule(monkeypatch)
+    _lose_scope(stream)
+
+    assert reschedule_fleet_table_player(stream.scope, stream.player_id) is False
+    assert controller.reschedule_all_players() is False
+
+    assert controller.scheduled_rows == {}
+    assert controller.pending_wire_events == []
+    assert stream.scheduler._runs == {}
+
+
+def test_connect_yields_nothing_for_a_player_whose_schedule_lost_the_scope(stream, monkeypatch):
+    _always_schedule(monkeypatch, before=lambda: _lose_scope(stream))
+
+    events = list(
+        iter_fleet_table_stream_events(
+            stream.turn,
+            (stream.player_id,),
+            game_id=GAME_ID,
+            perspective=PERSPECTIVE,
+            fleet_services=stream.services,
+            persistence=stream.services.persistence,
+            query_context=stream.query_context,
+            scheduler=stream.scheduler,
+        )
+    )
+
+    assert events == []
+    assert stream.scheduler._runs == {}

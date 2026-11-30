@@ -157,12 +157,12 @@ def schedule_fleet_player_run(
     fleet_services: FleetComputeServices,
     persistence: FleetSnapshotPersistenceService,
     query_context: AnalyticQueryContext,
-    stream_token: str | None = None,
+    stream_token: str,
 ) -> ScheduledFleetPlayer | None:
     """Admit one player run and register its orchestrator accept.
 
-    Returns the run this call registered, or None when the enqueue was
-    rejected. Does not submit. The caller runs ``scheduler.accept_pending_run``.
+    Returns the run this call registered, or None when ``stream_token`` lost
+    the scope. Does not submit. The caller runs ``scheduler.accept_pending_run``.
     """
     session = scheduler.enqueue_player_run(
         FleetPlayerStreamSession(

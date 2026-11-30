@@ -77,16 +77,7 @@ class FleetTableStreamController(
             query_context=self.query_context,
         )
         if scheduled is None:
-            return AdmissionDispatch(
-                wire_events=(
-                    tag_fleet_table_stream_event(
-                        fleet_error_event(
-                            "Fleet ledger materialization could not be scheduled",
-                        ),
-                        player_id=player_id,
-                    ),
-                ),
-            )
+            return AdmissionDispatch(schedule_failed=True)
         prelude: tuple[dict[str, object], ...] = ()
         if isinstance(admission, RosterThenScheduleAdmission):
             prelude = self._tagged_events(admission.events, player_id)

@@ -716,7 +716,7 @@ def test_reschedule_player_does_not_deadlock_when_schedule_reenters_invalidation
         perspective: int,
         fleet_services,
         persistence,
-        stream_token: str | None = None,
+        stream_token: str,
         query_context=None,
     ) -> ScheduledFleetPlayer:
         del _scheduler, fleet_services, persistence, stream_token, query_context
