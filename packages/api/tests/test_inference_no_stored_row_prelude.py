@@ -36,6 +36,7 @@ from tests.scores_exports_helpers import (
     minimal_stream_query_context,
     scores_export_context,
 )
+from tests.scores_row_lifecycle_test_helpers import schedule_row_admission
 from tests.table_stream_test_helpers import end_stream_inline
 
 
@@ -95,7 +96,9 @@ def test_schedule_admission_yields_no_stored_row_before_deferred_submit(
         query_context=minimal_stream_query_context(sample_turn),
     )
 
-    scheduled = controller.dispatch_admission(player_id, ScheduleRowAdmission())
+    scheduled = controller.dispatch_admission(
+        player_id, schedule_row_admission(sample_turn, player_id)
+    )
     assert submitted == []
     assert scheduled.defer_submit is not None
     assert scheduled.schedule_failed is False

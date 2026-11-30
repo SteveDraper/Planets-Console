@@ -9,7 +9,11 @@ from dataclasses import dataclass
 
 import pytest
 from api.off_lock_runner import OffLockRunner
-from api.streaming.table_stream.connect import AdmissionDispatch
+from api.streaming.table_stream.connect import AdmissionAttempt, AdmissionDispatch
+from api.streaming.table_stream.controller_base import (
+    AdmissionInstallMode,
+    TableStreamControllerBase,
+)
 from api.streaming.table_stream.scoped_connect import iter_table_stream_connect_with_scope
 from api.streaming.table_stream.stream_scheduler import TableStreamScheduler
 
@@ -23,6 +27,24 @@ def end_stream_inline[ScopeT](
     hold no lock the end takes.
     """
     scheduler.end_table_stream(scope, stream_token)
+
+
+def install_scheduled_row[ScheduledT, AdmissionT](
+    controller: TableStreamControllerBase[ScheduledT, AdmissionT],
+    player_id: int,
+    row: ScheduledT,
+) -> AdmissionAttempt:
+    """Install ``row`` for ``player_id`` as a new admission attempt; return the attempt.
+
+    The attempt makes every earlier attempt for the player stale, as a
+    reschedule's would. The row is installed only, with no wire and no submit.
+    """
+    with controller.stream_lock:
+        attempt = controller._begin_attempt_locked(player_id)
+    assert controller.install_admission_dispatch(
+        attempt, AdmissionDispatch(scheduled=row), mode=AdmissionInstallMode.CONNECT
+    )
+    return attempt
 
 
 STREAM_END_WAIT_SECONDS = 2.0
@@ -145,10 +167,12 @@ class IdleConnectPolicy:
     def current_scheduled_rows(self) -> tuple[object, ...]:
         return ()
 
-    def register_scheduled_row(self, player_id: int, scheduled: object) -> None:
+    def begin_connect_attempt(self, player_id: int) -> AdmissionAttempt | None:
         raise AssertionError("an idle stream admits no player")
 
-    def adopt_admission_scheduled_row(self, player_id: int, scheduled: object) -> bool:
+    def install_connect_dispatch(
+        self, attempt: AdmissionAttempt, dispatch: AdmissionDispatch[object]
+    ) -> bool:
         raise AssertionError("an idle stream admits no player")
 
     def drain_pending_wire_events(self) -> list[dict[str, object]]:

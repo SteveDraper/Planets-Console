@@ -7,22 +7,36 @@ orchestrator submit/drain. Those paths may re-enter the controller (invalidation
 → reschedule, domain-event delivery) and ``stream_lock`` is not reentrant.
 
 Safe choreography (see ``reschedule_one`` / ``reschedule_all`` /
-``install_admission_dispatch``):
+``install_admission_dispatch`` / ``close_failed_readmit``):
 
-1. Under lock: snapshot cancel targets / clear scheduled rows; optional refresh.
-2. Outside lock: cancel runs, resolve admission, ``dispatch_admission`` (schedule).
-3. Under lock again: install wires/scheduled via ``install_admission_dispatch``;
-   cancel raced schedules outside the lock.
+1. Under lock: optional refresh; pop the player's scheduled row (or every row)
+   and start one ``AdmissionAttempt`` per player. Connect starts its attempt
+   with ``begin_connect_attempt``, only for a player no reschedule reached.
+2. Outside lock: cancel the old runs; stop if a newer attempt has started;
+   resolve admission and ``dispatch_admission`` (schedule).
+3. Under lock again: ``install_admission_dispatch`` installs only while the
+   attempt is still the player's latest. Outside the lock, a stale attempt
+   releases its own run; a current one runs ``defer_submit``.
+
+Each player's re-admit (steps 2 and 3) runs contained. When a step raises,
+``close_failed_readmit`` takes the lock and, only while the attempt is still
+the latest and the analytic admits the failure, pushes the analytic's error
+terminal onto ``pending_wire_events`` and closes the installed run's drain.
+The attempt's run is released outside the lock.
 """
 
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import FrozenInstanceError, dataclass, field
+from enum import StrEnum
+from functools import partial
 from typing import TYPE_CHECKING, Generic, Protocol, TypeVar
 
-from api.streaming.table_stream.connect import AdmissionDispatch
+from api.callback_containment import run_contained
+from api.streaming.table_stream import stream_drain
+from api.streaming.table_stream.connect import AdmissionAttempt, AdmissionDispatch
 
 if TYPE_CHECKING:
     from api.analytics.export_context import AnalyticQueryContext
@@ -47,7 +61,8 @@ class OnWalkStreamController(WorkAcceptedSink, Protocol):
     def reschedule_player(self, player_id: int) -> bool:
         """Cancel ``player_id``'s row run and re-admit it.
 
-        Returns whether the re-admission is in place.
+        A failed re-admit closes the row with an error instead of raising.
+        Returns False only when the stream lost its scope.
         """
         ...
 
@@ -61,6 +76,15 @@ class OnWalkStreamController(WorkAcceptedSink, Protocol):
     def query_context(self) -> AnalyticQueryContext | None: ...
 
 
+class AdmissionInstallMode(StrEnum):
+    """How ``install_admission_dispatch`` applies a current attempt's dispatch."""
+
+    # Install the row only; connect yields the wires and holds the submit itself.
+    CONNECT = "connect"
+    # Install the row, push the wires to pending and run ``defer_submit``.
+    REDISPATCH = "redispatch"
+
+
 @dataclass(kw_only=True)
 class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
     """Shared state for one stream.
@@ -68,11 +92,15 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
     ``player_ids`` is the roster the stream was opened for. It is set once at
     construction and cannot be reassigned, so a lock-free liveness scan reads
     the same players the stream serves.
+
+    ``admission_attempts`` holds each player's latest attempt number. It is
+    read and written only under ``stream_lock``.
     """
 
     stream_token: str
     player_ids: tuple[int, ...]
     scheduled_rows: dict[int, ScheduledT] = field(default_factory=dict)
+    admission_attempts: dict[int, int] = field(default_factory=dict)
     pending_wire_events: list[dict[str, object]] = field(default_factory=list)
     stream_lock: threading.Lock = field(default_factory=threading.Lock)
     wake_multiplex: threading.Event = field(default_factory=threading.Event)
@@ -119,37 +147,16 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
             enqueue(row)
         self.wake_multiplex.set()
 
-    def register_scheduled_row(self, player_id: int, row: ScheduledT) -> None:
-        with self.stream_lock:
-            self.scheduled_rows[player_id] = row
+    def begin_connect_attempt(self, player_id: int) -> AdmissionAttempt | None:
+        """Start connect's attempt for the player; None when an attempt already started.
 
-    def adopt_admission_scheduled_row(
-        self,
-        player_id: int,
-        row: ScheduledT,
-        *,
-        cancel_run_id: Callable[[str], None],
-    ) -> bool:
-        """Register connect admission unless invalidation rescheduled during enqueue.
-
-        Returns False when a fresher row is already registered for ``player_id``.
+        Connect reaches each player once. A reschedule that reached the player
+        first started its own attempt and owns that row, so connect skips it.
         """
         with self.stream_lock:
-            existing = self.scheduled_rows.get(player_id)
-            new_run_id = self._run_id_for_scheduled_row(row)
-            cancel_token = getattr(getattr(row, "session", None), "cancel_token", None)
-            is_cancelled = getattr(cancel_token, "is_cancelled", None)
-            if callable(is_cancelled) and bool(is_cancelled()):
-                # Invalidation cancelled this connect-enqueued run before adopt; keep any
-                # fresher row already registered and do not resurrect the cancelled one.
-                return False
-            if existing is not None:
-                existing_run_id = self._run_id_for_scheduled_row(existing)
-                if existing_run_id != new_run_id:
-                    cancel_run_id(new_run_id)
-                    return False
-            self.scheduled_rows[player_id] = row
-            return True
+            if player_id in self.admission_attempts:
+                return None
+            return self._begin_attempt_locked(player_id)
 
     def dispatch_admission(
         self,
@@ -158,52 +165,98 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
     ) -> AdmissionDispatch[ScheduledT]:
         raise NotImplementedError
 
-    def register_admitted_schedule(self, player_id: int, admission: AdmissionT) -> bool:
-        """Legacy helper: dispatch then mutate scheduled/pending **without** ``stream_lock``.
+    def readmit_failure_wire_events(
+        self,
+        player_id: int,
+        error: Exception,
+        installed: ScheduledT | None,
+    ) -> tuple[dict[str, object], ...]:
+        """The error terminal a failed re-admit shows on the player's row.
 
-        Connect uses ``dispatch_admission`` + ``adopt_admission_scheduled_row`` instead.
-        Reschedule paths must use ``reschedule_one`` / ``reschedule_all`` (cancel and
-        schedule outside the lock; install via ``install_admission_dispatch``).
-
-        Do **not** call this while holding ``stream_lock``, and do not use it from
-        reschedule: ``dispatch_admission`` may schedule/submit and re-enter the
-        controller, which deadlocks on the non-reentrant lock.
+        ``installed`` is the attempt's installed row, or None when the attempt
+        failed before installing one. Called under ``stream_lock``.
         """
-        dispatch = self.dispatch_admission(player_id, admission)
-        if dispatch.schedule_failed:
-            return False
-        if dispatch.wire_events:
-            self.pending_wire_events.extend(dispatch.wire_events)
-        if dispatch.scheduled is not None:
-            self.scheduled_rows[player_id] = dispatch.scheduled
-        if dispatch.defer_submit is not None:
-            dispatch.defer_submit()
-        return True
+        raise NotImplementedError
+
+    def admit_readmit_failure(self, installed: ScheduledT) -> bool:
+        """Whether the failed attempt's installed row still shows the error.
+
+        False when its run was cancelled (an explicit cancel or the stream's end
+        does not start an attempt), so the cancel stays silent. Called under
+        ``stream_lock``; it must not re-enter the controller.
+        """
+        raise NotImplementedError
+
+    def release_attempt_run(self, run_id: str) -> None:
+        """Drop a run its attempt no longer wants: stale, failed or rolled back.
+
+        Called outside ``stream_lock``.
+        """
+        raise NotImplementedError
 
     def install_admission_dispatch(
         self,
-        player_id: int,
+        attempt: AdmissionAttempt,
         dispatch: AdmissionDispatch[ScheduledT],
         *,
-        cancel_run_id: Callable[[str], None],
+        mode: AdmissionInstallMode,
     ) -> bool:
-        """Apply one admission result under ``stream_lock``; cancel raced schedules."""
-        raced_run_id: str | None = None
+        """Install ``dispatch`` while ``attempt`` is the player's latest; return whether it did.
+
+        Installing never starts an attempt, so an attempt's own install never
+        makes it stale. A stale attempt installs and pushes nothing, runs no
+        submit and releases the run it dispatched. ``REDISPATCH`` also pushes
+        the wires to pending and runs ``defer_submit`` outside the lock.
+        """
         with self.stream_lock:
-            if player_id in self.scheduled_rows:
+            is_current = self._is_latest_attempt_locked(attempt)
+            if is_current:
                 if dispatch.scheduled is not None:
-                    raced_run_id = self._run_id_for_scheduled_row(dispatch.scheduled)
-            else:
-                if dispatch.wire_events:
+                    self.scheduled_rows[attempt.player_id] = dispatch.scheduled
+                if mode is AdmissionInstallMode.REDISPATCH:
                     self.pending_wire_events.extend(dispatch.wire_events)
-                if dispatch.scheduled is not None:
-                    self.scheduled_rows[player_id] = dispatch.scheduled
-        if raced_run_id is not None:
-            cancel_run_id(raced_run_id)
-        elif dispatch.defer_submit is not None:
-            dispatch.defer_submit()
-        self.wake_multiplex.set()
+        if not is_current:
+            if dispatch.scheduled is not None:
+                self._release_contained(self._run_id_for_scheduled_row(dispatch.scheduled))
+            return False
+        if mode is AdmissionInstallMode.REDISPATCH:
+            self.wake_multiplex.set()
+            if dispatch.defer_submit is not None:
+                dispatch.defer_submit()
         return True
+
+    def close_failed_readmit(
+        self,
+        attempt: AdmissionAttempt,
+        error: Exception,
+        run_id: str | None,
+    ) -> bool:
+        """Close a failed attempt's row with its error; release the run it dispatched.
+
+        Under ``stream_lock`` the row is closed only while ``attempt`` is still
+        the player's latest and, when a row is installed, the analytic admits the
+        failure. Closing pushes the error terminal onto pending wire and closes
+        the installed run's drain. ``run_id`` is the run the attempt dispatched,
+        or None when it failed before dispatching one; it is released outside
+        the lock whether or not the row was closed. Returns whether it was.
+        """
+        is_closed = False
+        with self.stream_lock:
+            if self._is_latest_attempt_locked(attempt):
+                installed = self.scheduled_rows.get(attempt.player_id)
+                if installed is None or self.admit_readmit_failure(installed):
+                    self._push_pending_terminal_locked(
+                        self.readmit_failure_wire_events(attempt.player_id, error, installed),
+                        close_run_ids=()
+                        if installed is None
+                        else (self._run_id_for_scheduled_row(installed),),
+                    )
+                    is_closed = True
+        if is_closed:
+            self.wake_multiplex.set()
+        if run_id is not None:
+            self._release_contained(run_id)
+        return is_closed
 
     def reschedule_one(
         self,
@@ -214,34 +267,37 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
         active_run_id_for_player: Callable[[int], str | None] | None = None,
         before_collect_cancels: Callable[[], None] | None = None,
     ) -> bool:
-        """Cancel and re-admit one player without holding ``stream_lock`` across schedule."""
+        """Cancel and re-admit one player as a new attempt, contained per player.
+
+        A failure from the cancel through the submit closes the row with an
+        error instead of raising. Returns True when the row was re-admitted,
+        closed, or left to a newer attempt; False only when dispatch reports
+        the stream lost its scope.
+        """
         cancel_run_ids: list[str] = []
         with self.stream_lock:
             if before_collect_cancels is not None:
                 before_collect_cancels()
-            old_row = self.scheduled_rows.get(player_id)
+            old_row = self.scheduled_rows.pop(player_id, None)
             if old_row is not None:
                 cancel_run_ids.append(self._run_id_for_scheduled_row(old_row))
-                self.scheduled_rows.pop(player_id, None)
             elif active_run_id_for_player is not None:
                 active_run_id = active_run_id_for_player(player_id)
                 if active_run_id is not None:
                     cancel_run_ids.append(active_run_id)
-        for run_id in cancel_run_ids:
-            cancel_run_id(run_id)
-        with self.stream_lock:
-            if player_id in self.scheduled_rows:
-                self.wake_multiplex.set()
-                return True
-        admission = resolve_admission(player_id)
-        dispatch = self.dispatch_admission(player_id, admission)
+            attempt = self._begin_attempt_locked(player_id)
+        dispatch = self._dispatch_readmit(
+            attempt,
+            cancel_run_ids,
+            cancel_run_id=cancel_run_id,
+            resolve_admission=resolve_admission,
+        )
+        if dispatch is None:
+            return True
         if dispatch.schedule_failed:
             return False
-        return self.install_admission_dispatch(
-            player_id,
-            dispatch,
-            cancel_run_id=cancel_run_id,
-        )
+        self._install_readmit(attempt, dispatch)
+        return True
 
     def reschedule_all(
         self,
@@ -250,34 +306,138 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
         resolve_admission: Callable[[int], AdmissionT],
         before_collect_cancels: Callable[[], None] | None = None,
     ) -> bool:
-        """Cancel and re-admit every player; schedule/submit outside ``stream_lock``."""
+        """Cancel and re-admit every player, one contained attempt each.
+
+        Every row is popped and every attempt started in one hold. Each
+        player's cancel and dispatch run, then each install; a failed player's
+        row is closed and the others proceed. Returns True when every row was
+        re-admitted, closed, or left to a newer attempt. False means dispatch
+        reported the stream lost its scope: the runs already dispatched are
+        released and no row is closed, because the stream is ending.
+        """
         with self.stream_lock:
             if before_collect_cancels is not None:
                 before_collect_cancels()
-            cancel_run_ids = self._scheduled_run_ids_locked()
-            self.scheduled_rows.clear()
-        for run_id in cancel_run_ids:
-            cancel_run_id(run_id)
+            old_run_ids = self._scheduled_rows_by_player_locked()
+            attempts = tuple(self._begin_attempt_locked(player_id) for player_id in self.player_ids)
 
-        dispatches: list[tuple[int, AdmissionDispatch[ScheduledT]]] = []
-        for player_id in self.player_ids:
-            admission = resolve_admission(player_id)
-            dispatch = self.dispatch_admission(player_id, admission)
-            if dispatch.schedule_failed:
-                for _, prior in dispatches:
-                    if prior.scheduled is not None:
-                        cancel_run_id(self._run_id_for_scheduled_row(prior.scheduled))
-                return False
-            dispatches.append((player_id, dispatch))
-
-        for player_id, dispatch in dispatches:
-            if not self.install_admission_dispatch(
-                player_id,
-                dispatch,
+        dispatches: list[tuple[AdmissionAttempt, AdmissionDispatch[ScheduledT]]] = []
+        for attempt in attempts:
+            old_run_id = old_run_ids.get(attempt.player_id)
+            dispatch = self._dispatch_readmit(
+                attempt,
+                () if old_run_id is None else (old_run_id,),
                 cancel_run_id=cancel_run_id,
-            ):
+                resolve_admission=resolve_admission,
+            )
+            if dispatch is None:
+                continue
+            if dispatch.schedule_failed:
+                for _, dispatched in dispatches:
+                    if dispatched.scheduled is not None:
+                        self._release_contained(
+                            self._run_id_for_scheduled_row(dispatched.scheduled)
+                        )
                 return False
+            dispatches.append((attempt, dispatch))
+
+        for attempt, dispatch in dispatches:
+            self._install_readmit(attempt, dispatch)
         return True
+
+    def _dispatch_readmit(
+        self,
+        attempt: AdmissionAttempt,
+        cancel_run_ids: Iterable[str],
+        *,
+        cancel_run_id: Callable[[str], None],
+        resolve_admission: Callable[[int], AdmissionT],
+    ) -> AdmissionDispatch[ScheduledT] | None:
+        """Cancel the old runs, then dispatch ``attempt`` unless a newer attempt started.
+
+        Contained: a failure closes the row. Returns None when the attempt
+        failed or was overtaken, so it registered no run.
+        """
+        dispatch: AdmissionDispatch[ScheduledT] | None = None
+
+        def cancel_and_dispatch() -> None:
+            nonlocal dispatch
+            for run_id in cancel_run_ids:
+                cancel_run_id(run_id)
+            with self.stream_lock:
+                if not self._is_latest_attempt_locked(attempt):
+                    return
+            admission = resolve_admission(attempt.player_id)
+            dispatch = self.dispatch_admission(attempt.player_id, admission)
+
+        if not self._run_readmit_step(attempt, cancel_and_dispatch, run_id=None):
+            return None
+        return dispatch
+
+    def _install_readmit(
+        self,
+        attempt: AdmissionAttempt,
+        dispatch: AdmissionDispatch[ScheduledT],
+    ) -> None:
+        """Install and submit ``dispatch`` contained; a failure closes the row."""
+        scheduled = dispatch.scheduled
+        run_id = None if scheduled is None else self._run_id_for_scheduled_row(scheduled)
+
+        def install() -> None:
+            self.install_admission_dispatch(attempt, dispatch, mode=AdmissionInstallMode.REDISPATCH)
+
+        self._run_readmit_step(attempt, install, run_id=run_id)
+
+    def _run_readmit_step(
+        self,
+        attempt: AdmissionAttempt,
+        step: Callable[[], None],
+        *,
+        run_id: str | None,
+    ) -> bool:
+        """Run one step of ``attempt`` contained; on failure close the row. Returns success."""
+        error = run_contained(step, "Table stream admission attempt")
+        if error is None:
+            return True
+        self.close_failed_readmit(attempt, error, run_id)
+        return False
+
+    def _release_contained(self, run_id: str) -> None:
+        """Release ``run_id``; a failure is logged, since the row's outcome is already decided."""
+        run_contained(partial(self.release_attempt_run, run_id), "Table stream admission attempt")
+
+    def _push_pending_terminal_locked(
+        self,
+        wires: Iterable[dict[str, object]],
+        *,
+        close_run_ids: Iterable[str],
+    ) -> None:
+        """Push a row's terminal wire onto pending and close the drains of ``close_run_ids``.
+
+        Caller holds ``stream_lock`` and wakes the multiplex after releasing it.
+        """
+        self.pending_wire_events.extend(wires)
+        for run_id in close_run_ids:
+            stream_drain.close(run_id)
+
+    def _begin_attempt_locked(self, player_id: int) -> AdmissionAttempt:
+        """Start the player's next attempt. Caller holds ``stream_lock``."""
+        number = self.admission_attempts.get(player_id, 0) + 1
+        self.admission_attempts[player_id] = number
+        return AdmissionAttempt(player_id=player_id, number=number)
+
+    def _is_latest_attempt_locked(self, attempt: AdmissionAttempt) -> bool:
+        """Whether no later attempt has started for the player. Caller holds ``stream_lock``."""
+        return self.admission_attempts.get(attempt.player_id) == attempt.number
+
+    def _scheduled_rows_by_player_locked(self) -> dict[int, str]:
+        """Pop every scheduled row; return each player's run id. Caller holds ``stream_lock``."""
+        run_ids = {
+            player_id: self._run_id_for_scheduled_row(row)
+            for player_id, row in self.scheduled_rows.items()
+        }
+        self.scheduled_rows.clear()
+        return run_ids
 
     def _scheduled_run_ids_locked(self) -> tuple[str, ...]:
         """Run ids of the roster's scheduled rows, in roster order. Caller holds ``stream_lock``."""

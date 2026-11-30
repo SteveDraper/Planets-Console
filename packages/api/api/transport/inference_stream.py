@@ -156,7 +156,8 @@ def iter_inference_ndjson_lines(iterator: Iterator[InferenceStreamItem]) -> Iter
         yield json.dumps(item) + "\n"
 
 
-def _inference_stream_error_detail(exc: BaseException) -> str:
+def inference_stream_error_detail(exc: BaseException) -> str:
+    """A scores stream failure's client detail: a package error's message, else a generic one."""
     if isinstance(exc, PlanetsConsoleError):
         return str(exc) or _INFERENCE_STREAM_UNEXPECTED_ERROR_DETAIL
     return _INFERENCE_STREAM_UNEXPECTED_ERROR_DETAIL
@@ -171,4 +172,4 @@ def stream_inference_ndjson(
     except Exception as exc:
         if not isinstance(exc, PlanetsConsoleError):
             logger.exception("Inference NDJSON stream failed")
-        yield json.dumps(inference_error_event(_inference_stream_error_detail(exc))) + "\n"
+        yield json.dumps(inference_error_event(inference_stream_error_detail(exc))) + "\n"

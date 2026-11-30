@@ -500,6 +500,10 @@ def decide_scores_row_persist(run_id: str) -> PersistDecision:
     - ``CANCEL_DENY`` → ``refuse(should_retire=True)``
     - ``ABSENT`` → ``refuse(should_retire=False)``
 
+    A cancelled run whose scope a later ``REGISTERED`` run has superseded is
+    ``ABSENT``, not ``CANCEL_DENY``: the scope's compact cancel memory went
+    with the supersede, so the refuse has nothing to retire.
+
     Both refuse outcomes must not write. Persist policy treats them as silent
     no-ops. Cancel intent must go through
     :func:`api.analytics.scores.row_lifecycle.apply_scores_row_lifecycle`

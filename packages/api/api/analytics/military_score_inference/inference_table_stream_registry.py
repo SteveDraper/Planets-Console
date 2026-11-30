@@ -63,7 +63,11 @@ def deliver_inference_domain_event_to_open_stream(
 
 
 def reschedule_inference_row(scope: InferenceStreamScope, player_id: int) -> bool:
-    """Cancel and reschedule one row on the open table stream for ``scope``."""
+    """Cancel and reschedule one row on the open table stream for ``scope``.
+
+    False when no stream is open or it lost its scope; a failed re-admit closes
+    the row with an error and counts as handled.
+    """
     controller = controller_for_scope(scope)
     if controller is None:
         return False

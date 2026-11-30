@@ -651,8 +651,8 @@ def test_reschedule_player_does_not_deadlock_when_schedule_reenters_invalidation
     """Schedule under stream_lock must not re-enter reschedule via invalidation.
 
     Production hang (game 680224): ``reschedule_player`` held ``stream_lock`` across
-    ``register_admitted_schedule`` → ``schedule_fleet_player_run`` → orchestrator
-    submit/persist. Scores persist then called ``on_inference_evidence_updated`` →
+    scheduling (``schedule_fleet_player_run`` → orchestrator submit/persist). Scores
+    persist then called ``on_inference_evidence_updated`` →
     ``reschedule_fleet_table_player`` → ``reschedule_player``, which blocked forever
     on the same non-reentrant lock (0% CPU; turn-6 workers stuck; turn-8 waiting_deps).
     """
@@ -716,7 +716,7 @@ def test_reschedule_player_does_not_deadlock_when_schedule_reenters_invalidation
         perspective: int,
         fleet_services,
         persistence,
-        stream_token: str | None = None,
+        stream_token: str,
         query_context=None,
     ) -> ScheduledFleetPlayer:
         del _scheduler, fleet_services, persistence, stream_token, query_context

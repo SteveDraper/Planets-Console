@@ -25,7 +25,11 @@ from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.models.game import TurnInfo
 from api.streaming.table_stream.connect import AdmissionDispatch
 from api.streaming.table_stream.controller_base import TableStreamControllerBase
-from api.transport.fleet_table_stream import fleet_error_event, fleet_work_accepted_event
+from api.transport.fleet_table_stream import (
+    fleet_error_event,
+    fleet_table_stream_error_detail,
+    fleet_work_accepted_event,
+)
 
 
 @dataclass(kw_only=True)
@@ -44,12 +48,6 @@ class FleetTableStreamController(
     fleet_services: FleetComputeServices
     persistence: FleetSnapshotPersistenceService
     query_context: AnalyticQueryContext
-
-    def current_scheduled_players(self) -> tuple[ScheduledFleetPlayer, ...]:
-        return self.current_scheduled_rows()
-
-    def register_scheduled_player(self, player_id: int, row: ScheduledFleetPlayer) -> None:
-        self.register_scheduled_row(player_id, row)
 
     def _tagged_events(
         self,
@@ -79,16 +77,7 @@ class FleetTableStreamController(
             query_context=self.query_context,
         )
         if scheduled is None:
-            return AdmissionDispatch(
-                wire_events=(
-                    tag_fleet_table_stream_event(
-                        fleet_error_event(
-                            "Fleet ledger materialization could not be scheduled",
-                        ),
-                        player_id=player_id,
-                    ),
-                ),
-            )
+            return AdmissionDispatch(schedule_failed=True)
         prelude: tuple[dict[str, object], ...] = ()
         if isinstance(admission, RosterThenScheduleAdmission):
             prelude = self._tagged_events(admission.events, player_id)
@@ -102,6 +91,27 @@ class FleetTableStreamController(
             scheduled=scheduled,
             defer_submit=defer_submit,
         )
+
+    def readmit_failure_wire_events(
+        self,
+        player_id: int,
+        error: Exception,
+        installed: ScheduledFleetPlayer | None,
+    ) -> tuple[dict[str, object], ...]:
+        """The error terminal; it names no run, since the base closes the installed drain."""
+        return (
+            tag_fleet_table_stream_event(
+                fleet_error_event(fleet_table_stream_error_detail(error)),
+                player_id=player_id,
+            ),
+        )
+
+    def admit_readmit_failure(self, installed: ScheduledFleetPlayer) -> bool:
+        """False when the run's token is cancelled: fleet's cancel record is the token."""
+        return not installed.session.cancel_token.is_cancelled()
+
+    def release_attempt_run(self, run_id: str) -> None:
+        self.scheduler.cancel_player_run(run_id)
 
     def _active_run_id_for_player(self, player_id: int) -> str | None:
         active = self.scheduler.row_run_for_player(self.scope, player_id)
@@ -161,14 +171,3 @@ class FleetTableStreamController(
 
     def detach(self) -> None:
         detach_fleet_table_stream(self.stream_token)
-
-    def adopt_admission_scheduled_row(
-        self,
-        player_id: int,
-        row: ScheduledFleetPlayer,
-    ) -> bool:
-        return super().adopt_admission_scheduled_row(
-            player_id,
-            row,
-            cancel_run_id=self.scheduler.cancel_player_run,
-        )

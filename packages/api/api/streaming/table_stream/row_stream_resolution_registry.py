@@ -20,6 +20,7 @@ from api.streaming.table_stream.row_stream_resolution import (
     RowStreamResolution,
     RowStreamResolutionState,
     RowStreamResolutionTrigger,
+    SoftTransition,
 )
 
 MAX_STREAM_RESOLUTIONS = 4096
@@ -65,6 +66,23 @@ def transition_stream_resolution(
         delivery = resolution.transition(trigger)
         _touch_locked(run_id, resolution)
         return delivery
+
+
+def transition_soft_provisional(run_id: str) -> SoftTransition:
+    """Record ``run_id``'s row as soft provisional, telling an already-soft row apart.
+
+    One hold of the registry lock reads the state and applies the trigger, so
+    a cancel sealed concurrently is seen either before (SILENCE) or after.
+    """
+    with _lock:
+        resolution = _ensure_locked(run_id)
+        if resolution.state is RowStreamResolutionState.SOFT_PROVISIONAL:
+            return SoftTransition.ALREADY_SOFT
+        delivery = resolution.transition(RowStreamResolutionTrigger.SOFT_PROVISIONAL)
+        _touch_locked(run_id, resolution)
+        if delivery is RowStreamDelivery.DELIVER:
+            return SoftTransition.DELIVER
+        return SoftTransition.SILENCE
 
 
 def _mark_multiplex_closed(run_id: str) -> None:

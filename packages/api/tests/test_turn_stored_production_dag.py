@@ -34,7 +34,7 @@ from api.analytics.military_score_inference.inference_table_stream_registry impo
     reset_inference_table_stream_registry_for_tests,
 )
 from api.analytics.scores.tier_row_run_registry import decide_scores_row_persist
-from api.compute import ComputeOrchestrator, ComputeRequest
+from api.compute import ComputeOrchestrator, ComputeRequest, orchestrator_submission
 from api.compute.pools import ComputeWorkerPool, reset_compute_worker_pool_for_tests
 from api.compute.runtime import get_compute_orchestrator
 from api.compute.scope import ComputeScope
@@ -47,6 +47,8 @@ from api.serialization.backfill_earlier_turns import (
 )
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.streaming.table_stream import stream_drain
+from api.streaming.table_stream.row_stream_resolution import RowStreamResolutionState
+from api.streaming.table_stream.row_stream_resolution_registry import get_stream_resolution
 
 from tests.off_mode_catch_up_helpers import player_ledger
 from tests.scores_exports_helpers import inference_target_player_id
@@ -343,6 +345,67 @@ def test_the_stale_run_is_replaced_and_both_orders_converge(
     assert bound_run_id == registered[-1]
     assert dag.scores_scheduler.row_run_for_player(controller_scope, dag.player_id) is None
     assert dag.fleet.has_final_ledger(GAME_ID, PERSPECTIVE, STREAM_TURN, dag.player_id)
+
+
+@pytest.mark.allows_contained_callback_errors
+def test_a_held_readmit_whose_submit_fails_closes_its_row_with_an_error(dag, monkeypatch):
+    """The held re-admit runs at the outermost root-plan exit; its chain fill raises."""
+    dag.open_stream()
+    dag.hold_the_stream_row_tier_solve()
+    dag.game.store_turns([STREAM_TURN + 2])
+    registered = _record_stream_run_registrations(monkeypatch, STREAM_TURN)
+    waking = threading.Event()
+    woke = threading.Event()
+    at_wake_end: dict[str, object] = {}
+    real_wake = InferenceInvalidationService.wake_for_turn_write
+    real_prepare = orchestrator_submission.prepare_dependency_chain_turns
+
+    def wake(self, write: TurnWrite) -> None:
+        waking.set()
+        try:
+            real_wake(self, write)
+        finally:
+            waking.clear()
+            failed_run_id = registered[-1]
+            at_wake_end["failed_run_id"] = failed_run_id
+            at_wake_end["resolution"] = get_stream_resolution(failed_run_id).state
+            at_wake_end["is_closed"] = stream_drain.is_closed(failed_run_id)
+            woke.set()
+
+    def prepare(ctx, analytic_id, export_scope, **kwargs) -> None:
+        if waking.is_set() and analytic_id == "scores":
+            raise DependencyChainFillError(
+                "turn 5 could not be fetched", reason="turn_fetch_failed", missing_turn=5
+            )
+        real_prepare(ctx, analytic_id, export_scope, **kwargs)
+
+    monkeypatch.setattr(InferenceInvalidationService, "wake_for_turn_write", wake)
+    monkeypatch.setattr(orchestrator_submission, "prepare_dependency_chain_turns", prepare)
+    events_before = len(dag.stream.events)
+
+    ensurer = threading.Thread(
+        target=lambda: dag.orchestrator.ensure_scopes(
+            (dag.request("scores", STREAM_TURN + 2), dag.request("scores", STREAM_TURN)),
+            timeout=WAIT_SECONDS,
+        ),
+        name="ensure",
+        daemon=True,
+    )
+    ensurer.start()
+    assert woke.wait(WAIT_SECONDS)
+    dag.run_until(ensurer)
+
+    failed_run_id = at_wake_end["failed_run_id"]
+    assert at_wake_end["resolution"] is RowStreamResolutionState.SOFT_PROVISIONAL
+    assert at_wake_end["is_closed"] is True
+    assert dag.bound_run_id() == failed_run_id
+    controller_scope = dag.controller.scope
+    dag.end_stream_once_its_row_is_read()
+    first_terminal = dag.stream.terminals_after(events_before)[0]
+    assert first_terminal["type"] == "error"
+    assert first_terminal["runId"] == failed_run_id
+    assert dag.scores_scheduler.row_run_for_player(controller_scope, dag.player_id) is None
+    assert failed_run_id not in dag.scores_scheduler._runs
 
 
 # --- Cases 1 and 3: the evidence mark the held wake sees ---

@@ -18,7 +18,8 @@ from api.analytics.fleet.fleet_table_stream_rows import (
 from api.analytics.fleet.fleet_table_stream_scheduler import FleetTableStreamScheduler
 from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
-from api.streaming.table_stream.connect import AdmissionDispatch
+from api.streaming.table_stream.connect import AdmissionAttempt, AdmissionDispatch
+from api.streaming.table_stream.controller_base import AdmissionInstallMode
 
 
 @dataclass
@@ -64,15 +65,17 @@ class FleetTableStreamConnectPolicy:
     def current_scheduled_rows(self) -> tuple[ScheduledFleetPlayer, ...]:
         return self.controller.current_scheduled_rows()
 
-    def register_scheduled_row(self, player_id: int, scheduled: ScheduledFleetPlayer) -> None:
-        self.controller.register_scheduled_row(player_id, scheduled)
+    def begin_connect_attempt(self, player_id: int) -> AdmissionAttempt | None:
+        return self.controller.begin_connect_attempt(player_id)
 
-    def adopt_admission_scheduled_row(
+    def install_connect_dispatch(
         self,
-        player_id: int,
-        scheduled: ScheduledFleetPlayer,
+        attempt: AdmissionAttempt,
+        dispatch: AdmissionDispatch[ScheduledFleetPlayer],
     ) -> bool:
-        return self.controller.adopt_admission_scheduled_row(player_id, scheduled)
+        return self.controller.install_admission_dispatch(
+            attempt, dispatch, mode=AdmissionInstallMode.CONNECT
+        )
 
     def drain_pending_wire_events(self) -> list[dict[str, object]]:
         return self.controller.drain_pending_wire_events()

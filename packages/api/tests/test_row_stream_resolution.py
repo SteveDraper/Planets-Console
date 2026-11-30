@@ -6,9 +6,12 @@ from api.streaming.table_stream.row_stream_resolution import (
     RowStreamResolution,
     RowStreamResolutionState,
     RowStreamResolutionTrigger,
+    SoftTransition,
 )
 from api.streaming.table_stream.row_stream_resolution_registry import (
+    get_stream_resolution,
     reset_stream_resolution_registry_for_tests,
+    transition_soft_provisional,
     transition_stream_resolution,
 )
 from api.streaming.table_stream.terminal_route import TerminalRoute, route_terminal
@@ -131,3 +134,24 @@ def test_route_terminal_uses_multiplex_closed_not_finished_set() -> None:
         assert route_terminal(RowStreamDelivery.SILENCE, "drain-closed") is TerminalRoute.SILENCE
     finally:
         reset_stream_resolution_registry_for_tests()
+
+
+def test_transition_soft_provisional_delivers_once_then_reports_already_soft() -> None:
+    reset_stream_resolution_registry_for_tests()
+
+    assert transition_soft_provisional("soft-run") is SoftTransition.DELIVER
+    assert transition_soft_provisional("soft-run") is SoftTransition.ALREADY_SOFT
+    resolution = get_stream_resolution("soft-run")
+    assert resolution is not None
+    assert resolution.state is RowStreamResolutionState.SOFT_PROVISIONAL
+
+
+def test_transition_soft_provisional_silences_cancelled_and_hard_terminal_rows() -> None:
+    reset_stream_resolution_registry_for_tests()
+    stream_drain.seal_canceled("cancelled-run")
+    transition_stream_resolution("hard-run", RowStreamResolutionTrigger.DURABLE_COMPLETE)
+
+    assert transition_soft_provisional("cancelled-run") is SoftTransition.SILENCE
+    assert transition_soft_provisional("hard-run") is SoftTransition.SILENCE
+    assert get_stream_resolution("cancelled-run").state is RowStreamResolutionState.CANCELED
+    assert get_stream_resolution("hard-run").state is RowStreamResolutionState.HARD_TERMINAL

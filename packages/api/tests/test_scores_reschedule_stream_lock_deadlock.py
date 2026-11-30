@@ -43,6 +43,7 @@ from api.streaming.table_stream.row_stream_resolution_registry import (
     clear_stream_resolutions,
 )
 
+from tests.scores_row_lifecycle_test_helpers import schedule_row_admission
 from tests.table_stream_lock_helpers import assert_stream_lock_not_held
 
 
@@ -109,14 +110,14 @@ def test_reschedule_row_does_not_hold_stream_lock_across_schedule(
     monkeypatch.setattr(
         controller,
         "resolve_row_admission",
-        lambda _player_id, **_kwargs: ScheduleRowAdmission(),
+        lambda player_id, **_kwargs: schedule_row_admission(sample_turn, player_id),
     )
 
     nest_depth = {"n": 0}
 
     def schedule_that_reenters_reschedule(
         _player_id: int,
-        **_kwargs: object,
+        _admission: ScheduleRowAdmission,
     ) -> ScheduledInferenceRow:
         nest_depth["n"] += 1
         if nest_depth["n"] == 1:

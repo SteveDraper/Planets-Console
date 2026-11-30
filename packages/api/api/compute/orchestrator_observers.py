@@ -248,7 +248,12 @@ class OrchestratorObservers:
         first, then each callback in order, contained. A held callback that
         opens its own block runs that block's held work before the next one,
         so the order is depth-first. On any other ``BaseException`` the held
-        work is dropped.
+        work is dropped: such an exit is process teardown. ``KeyboardInterrupt``
+        is raised only on the main thread, and blocks run on request threadpool
+        threads, the background lane, pool workers and fill threads;
+        ``GeneratorExit`` cannot reach a block, because ``submit`` never yields
+        inside one; and ``asyncio`` cancellation is not injected into worker
+        threads.
         """
         state = self._drain_state
         state.root_plan_blocks += 1

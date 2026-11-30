@@ -36,6 +36,7 @@ Drain-closed is only `RowStreamResolution.multiplex_closed`, written/read throug
 - No parallel finished-set on controllers or adapters.
 - Cancel silence is one operation: `stream_drain.seal_canceled` (FSM `CANCELED` + drain closed).
 - Exactly two justified **immediate or token-observed** seal callers: multiplex (generic token-observed, any analytic) and scores `apply_scores_row_lifecycle(CANCEL)` (immediate). A second seal is a no-op.
+- A failed re-admit closes its row through pending wire, not the session queue: `TableStreamControllerBase.close_failed_readmit` pushes the analytic's error terminal onto `pending_wire_events`, which the multiplex yields before it checks a cancel token, and closes the drain, only while the attempt is still the player's latest and the analytic admits the failure. Scores admits through `transition_soft_provisional`, so the row is `SOFT_PROVISIONAL` and the orphan node's later outcome repaints it: a durable completion upgrades it, and an empty completion repaints the admission wire when admission can paint and otherwise leaves the error. A row already cancelled stays silent. Scores releases the failed run by `DETACH` (§4); fleet by token-only `cancel_player_run` (§7).
 
 ### 3. Persist write / refuse / retire plan (scores)
 
@@ -46,6 +47,7 @@ one lock; pure map in `persist_decision.persist_decision_from_admission`):
 - `allowed` -- may write
 - `should_retire` -- on refuse, retire compact cancel admission after silent no-write
 - `retire_after_write` -- on allow, retire the retained shell after a successful write (`DETACHED` late persist)
+- A superseded cancel (§1: a later `REGISTERED` run at the scope replaced its compact cancel memory) is `ABSENT`: `refuse(should_retire=False)`, no write, and nothing to retire
 
 Admission and shell phase are snapshotted atomically into that decision. Once
 the decision is taken, a later cancel does not revoke it for that persist

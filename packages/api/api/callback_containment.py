@@ -28,6 +28,7 @@ ContainmentLabel = Literal[
     "Turn-stored scores cancel",
     "Turn-stored invalidator",
     "Table stream end",
+    "Table stream admission attempt",
     "Background lane work",
 ]
 

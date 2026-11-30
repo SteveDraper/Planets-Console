@@ -9,6 +9,13 @@ table-stream registry (a compare-and-swap that allocates nothing under its
 lock), then posts the scheduler-side end to the scheduler's off-lock runner,
 whose own thread runs it with no lock held.
 
+Each player's connect admission is an attempt (``begin_connect_attempt``). A
+player a reschedule has already attempted is skipped: the reschedule owns its
+row and has put its wire on pending. A connect attempt a reschedule overtakes
+installs nothing and yields nothing. Both count as admitted, so the multiplex
+starts. Pending wire is yielded before each pre-multiplex drain, as the
+multiplex itself does, so a row's pending paint precedes its queued terminal.
+
 This module sits above ``connect`` because the catalog bootstrap imports the
 analytic registries, and those import the ``table_stream`` package, which
 imports ``connect``.
@@ -28,6 +35,7 @@ from api.streaming.table_stream.connect import (
 from api.streaming.table_stream.multiplex import (
     drain_available_multiplex_events,
     iter_multiplexed_stream_events,
+    yield_pending_wire,
 )
 from api.streaming.table_stream.registry_bootstrap import (
     ensure_table_stream_registries_registered,
@@ -68,22 +76,6 @@ def iter_table_stream_connect_with_scope[ScopeT](
             scheduler.off_lock_runner.post(partial(scheduler.end_table_stream, scope, stream_token))
 
 
-def _scheduled_row_is_current(
-    policy: TableStreamConnectPolicy[ScheduledT, AdmissionT, EventT],
-    player_id: int,
-    scheduled: ScheduledT,
-) -> bool:
-    scheduled_run_id = getattr(getattr(scheduled, "session", None), "run_id", None)
-    if not isinstance(scheduled_run_id, str):
-        return False
-    for row in policy.current_scheduled_rows():
-        if row.player_id != player_id:
-            continue
-        row_run_id = getattr(getattr(row, "session", None), "run_id", None)
-        return row_run_id == scheduled_run_id
-    return False
-
-
 def _iter_admissions_and_multiplex(
     policy: TableStreamConnectPolicy[ScheduledT, AdmissionT, EventT],
     player_ids: tuple[int, ...],
@@ -91,51 +83,14 @@ def _iter_admissions_and_multiplex(
     """Admission loop, immediate yield and multiplex. The caller owns attach and teardown."""
     yield from policy.preamble_events()
 
-    admitted_player_count = 0
-    deferred_submits: list[Callable[[], None]] = []
-    for player_id in player_ids:
-        if not policy.owns_table_stream():
-            return
-
-        admission = policy.resolve_admission(player_id)
-        dispatch = policy.dispatch_admission(player_id, admission)
-        if dispatch.schedule_failed:
-            continue
-
-        scheduled = dispatch.scheduled
-        if scheduled is not None:
-            adopted = policy.adopt_admission_scheduled_row(player_id, scheduled)
-            if not adopted:
-                bound_for_player = any(
-                    row.player_id == player_id for row in policy.current_scheduled_rows()
-                )
-                if not bound_for_player:
-                    # Adopt lost and nothing else is bound for this player. Do not
-                    # count as admitted: that would enter multiplex with zero rows
-                    # (preamble only) while scheduler work continues undrained.
-                    yield from dispatch.wire_events
-                    continue
-
-        admitted_player_count += 1
-        yield from dispatch.wire_events
-
-        if dispatch.defer_submit is not None:
-            deferred_submits.append(dispatch.defer_submit)
-            continue
-
-        if scheduled is not None and _scheduled_row_is_current(policy, player_id, scheduled):
-            yield from drain_available_multiplex_events(
-                policy.current_scheduled_rows(),
-                tag_player_id=True,
-                event_to_wire_events=policy.multiplex_event_to_wire_events,
-                tag_event=policy.tag_event,
-                terminal_types=policy.terminal_types(),
-            )
-
-    for submit in deferred_submits:
-        if not policy.owns_table_stream():
-            return
-        submit()
+    def drain_available() -> Iterator[dict[str, object]]:
+        """Pending wire first, as the multiplex reads it, then the rows' queued events."""
+        yield from yield_pending_wire(
+            policy.drain_pending_wire_events,
+            active_rows=policy.current_scheduled_rows,
+            pending_run_ids=set(),
+            terminal_types=policy.terminal_types(),
+        )
         yield from drain_available_multiplex_events(
             policy.current_scheduled_rows(),
             tag_player_id=True,
@@ -143,6 +98,39 @@ def _iter_admissions_and_multiplex(
             tag_event=policy.tag_event,
             terminal_types=policy.terminal_types(),
         )
+
+    admitted_player_count = 0
+    deferred_submits: list[Callable[[], None]] = []
+    for player_id in player_ids:
+        if not policy.owns_table_stream():
+            return
+
+        attempt = policy.begin_connect_attempt(player_id)
+        if attempt is None:
+            # A reschedule admitted this player first; its row and wire are on the
+            # stream already.
+            admitted_player_count += 1
+            continue
+
+        admission = policy.resolve_admission(player_id)
+        dispatch = policy.dispatch_admission(player_id, admission)
+        if dispatch.schedule_failed:
+            continue
+
+        admitted_player_count += 1
+        if not policy.install_connect_dispatch(attempt, dispatch):
+            # A newer attempt owns the row and delivers its own wire.
+            continue
+        yield from dispatch.wire_events
+
+        if dispatch.defer_submit is not None:
+            deferred_submits.append(dispatch.defer_submit)
+
+    for submit in deferred_submits:
+        if not policy.owns_table_stream():
+            return
+        submit()
+        yield from drain_available()
 
     if admitted_player_count > 0 and policy.owns_table_stream():
         yield from iter_multiplexed_stream_events(

@@ -404,6 +404,8 @@ Inference is fetched **per scoreboard row** at the solver layer. Three wire path
 
 **Global pause:** `POST/DELETE .../scores/inference/global-pause` freezes or resumes all scheduler work for the current scope **while the table stream is connected**. Open streams receive `globalPause` events; held top-K remains visible with paused chrome. The frontend syncs pause-control state from stream `globalPause` events.
 
+**Re-admit failure:** when a row's re-admit raises (a reschedule whose dependency-chain fill cannot fetch a turn, say), the row gets an `error` terminal on pending wire and stays `SOFT_PROVISIONAL`, so the orphan node's later outcome still repaints it ([ADR 0006](adr/0006-table-stream-lifecycle-invariants.md) §2).
+
 **SPA time budget:** none. A row runs until the ladder completes, **inference global pause** freezes it (on an open stream), or the stream is **cancelled** (disable build inference, explicit cancel/recompute, and from #633 a game change that stops an accepted walk -- **not** client disconnect, and **not** a turn or **perspective** change, which detaches). Implicit cancel may emit `complete` with `status: stopped`, `isComplete: true`, and the last held top-K on the wire when applicable. Disconnect does not imply that terminal; reconnect may still show persisted terminals without recalculating.
 
 **#77 batch path (before #71 stream UI):** same merge semantics (section 8.5.4) without wire events; `solutionCount` in the batch payload reflects final held top-K size.

@@ -43,10 +43,17 @@ from api.analytics.scoreboard_evidence import (
 )
 from api.models.game import TurnInfo
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
-from api.streaming.table_stream import stream_drain
 from api.streaming.table_stream.connect import AdmissionDispatch
 from api.streaming.table_stream.controller_base import TableStreamControllerBase
-from api.transport.inference_stream import inference_no_stored_row_event
+from api.streaming.table_stream.row_stream_resolution import SoftTransition
+from api.streaming.table_stream.row_stream_resolution_registry import (
+    transition_soft_provisional,
+)
+from api.transport.inference_stream import (
+    inference_error_event,
+    inference_no_stored_row_event,
+    inference_stream_error_detail,
+)
 
 
 @dataclass(kw_only=True)
@@ -85,16 +92,18 @@ class InferenceTableStreamController(
             query_context=self.query_context,
         )
 
-    def schedule_player_row(self, player_id: int) -> ScheduledInferenceRow | None:
-        """Register this player's RowRun for this stream.
+    def schedule_player_row(
+        self,
+        player_id: int,
+        admission: ScheduleRowAdmission,
+    ) -> ScheduledInferenceRow | None:
+        """Register this player's RowRun for this stream, solving the admission's score row.
 
-        None when the turn has no scoreboard row for the player, or when this
-        stream no longer owns the scope and the run was registered in the
-        background. Connect reports either as ``schedule_failed``.
+        The score and turn come from ``admission``, never from ``self.turn``,
+        which a host-turn reload can replace after admission resolved. None
+        when this stream no longer owns the scope and the run was registered in
+        the background; connect reports that as ``schedule_failed``.
         """
-        score = next((row for row in self.turn.scores if row.ownerid == player_id), None)
-        if score is None:
-            return None
         fleet_resolution = (
             self.resolve_fleet_torp_resolution_for_player(player_id)
             if self.resolve_fleet_torp_resolution_for_player is not None
@@ -102,8 +111,8 @@ class InferenceTableStreamController(
         )
         registered = schedule_inference_row(
             self.scheduler,
-            score=score,
-            turn=self.turn,
+            score=admission.score,
+            turn=admission.turn,
             player_id=player_id,
             game_id=self.game_id,
             perspective=self.perspective,
@@ -124,6 +133,7 @@ class InferenceTableStreamController(
     def _deferred_schedule_dispatch(
         self,
         scheduled: ScheduledInferenceRow,
+        prelude: dict[str, object],
     ) -> AdmissionDispatch[ScheduledInferenceRow]:
         """Paint whether a scoreboard row is stored, and defer the orchestrator accept.
 
@@ -137,24 +147,23 @@ class InferenceTableStreamController(
             self.scheduler.accept_pending_run(run_id)
 
         return AdmissionDispatch(
-            wire_events=(
-                tag_inference_stream_event(
-                    self._schedule_admission_prelude(scheduled.player_id),
-                    player_id=scheduled.player_id,
-                ),
-            ),
+            wire_events=(tag_inference_stream_event(prelude, player_id=scheduled.player_id),),
             scheduled=scheduled,
             defer_submit=defer_submit,
         )
 
-    def _schedule_admission_prelude(self, player_id: int) -> dict[str, object]:
-        """Absent signal when nothing is stored; otherwise the stored row paint."""
+    def _schedule_admission_prelude(
+        self,
+        player_id: int,
+        admission: ScheduleRowAdmission,
+    ) -> dict[str, object]:
+        """Absent signal when nothing is stored at the admission's turn; otherwise its paint."""
         painted = stored_scoreboard_prelude_event(
             persistence=self.persistence,
             query_context=self.query_context,
             game_id=self.game_id,
             perspective=self.perspective,
-            turn=self.turn.settings.turn,
+            turn=admission.turn.settings.turn,
             player_id=player_id,
         )
         if painted is None:
@@ -207,27 +216,37 @@ class InferenceTableStreamController(
                     ),
                 )
             return AdmissionDispatch()
-        scheduled = self.schedule_player_row(player_id)
+        # Fallible reads run before the scheduler registers a run.
+        prelude = self._schedule_admission_prelude(player_id, admission)
+        scheduled = self.schedule_player_row(player_id, admission)
         if scheduled is None:
             return AdmissionDispatch(schedule_failed=True)
-        existing = self.scheduled_rows.get(player_id)
-        if existing is not None and existing.session.run_id != scheduled.session.run_id:
-            # Invalidation rescheduled during enqueue: keep the fresher row. Returning an
-            # empty dispatch would still count as admitted and leave multiplex waiting on
-            # zero rows (globalPause only, scheduler_runs cleared after cancel).
-            self.scheduler.cancel_row_run(scheduled.session.run_id)
-            if not existing.session.cancel_token.is_cancelled():
-                return AdmissionDispatch(scheduled=existing)
-            scheduled = existing
-        if scheduled.session.cancel_token.is_cancelled():
-            # Fleet persist (or other invalidation) cancelled this run before adopt and did
-            # not leave a live replacement in scheduled_rows. Schedule again so connect does
-            # not enter multiplex with only globalPause.
-            replacement = self.schedule_player_row(player_id)
-            if replacement is None or replacement.session.cancel_token.is_cancelled():
-                return AdmissionDispatch(schedule_failed=True)
-            return self._deferred_schedule_dispatch(replacement)
-        return self._deferred_schedule_dispatch(scheduled)
+        return self._deferred_schedule_dispatch(scheduled, prelude)
+
+    def readmit_failure_wire_events(
+        self,
+        player_id: int,
+        error: Exception,
+        installed: ScheduledInferenceRow | None,
+    ) -> tuple[dict[str, object], ...]:
+        return (
+            tag_inference_stream_event(
+                inference_error_event(inference_stream_error_detail(error)),
+                player_id=player_id,
+                run_id=None if installed is None else installed.session.run_id,
+            ),
+        )
+
+    def admit_readmit_failure(self, installed: ScheduledInferenceRow) -> bool:
+        """Record the failed row ``SOFT_PROVISIONAL``, so a later durable outcome repaints it.
+
+        A cancelled or hard-terminal row stays silent. An already-soft row was
+        painted by an orphan's empty completion, so the error is suppressed.
+        """
+        return transition_soft_provisional(installed.session.run_id) is SoftTransition.DELIVER
+
+    def release_attempt_run(self, run_id: str) -> None:
+        self.scheduler.detach_failed_readmit_run(run_id)
 
     def _refresh_host_turn(self) -> None:
         if self.reload_host_turn is not None:
@@ -271,17 +290,6 @@ class InferenceTableStreamController(
             before_collect_cancels=self._refresh_host_turn,
         )
 
-    def adopt_admission_scheduled_row(
-        self,
-        player_id: int,
-        row: ScheduledInferenceRow,
-    ) -> bool:
-        return super().adopt_admission_scheduled_row(
-            player_id,
-            row,
-            cancel_run_id=self.scheduler.cancel_row_run,
-        )
-
     def push_admission_wire_terminal(self, session: InferenceRowStreamSession) -> bool:
         """Push immediate/cached admission wire for an empty peer complete.
 
@@ -299,8 +307,7 @@ class InferenceTableStreamController(
         if not wires:
             return False
         with self.stream_lock:
-            self.pending_wire_events.extend(wires)
-            stream_drain.close(session.run_id)
+            self._push_pending_terminal_locked(wires, close_run_ids=(session.run_id,))
         self.wake_multiplex.set()
         return True
 
@@ -329,8 +336,9 @@ class InferenceTableStreamController(
         """Deliver a domain event to this open multiplex (bound queue or pending wire).
 
         Bound rows enqueue on the session queue for multiplex drain. Unbound rows
-        (missed adopt / unbind) push tagged wire onto ``pending_wire_events`` so the
-        connect loop still yields terminals instead of staying preamble-only.
+        (a run that is not the player's installed row) push tagged wire onto
+        ``pending_wire_events`` so the connect loop still yields terminals instead of
+        staying preamble-only.
         """
         with self.stream_lock:
             scheduled = self.scheduled_rows.get(session.player_id)
@@ -338,22 +346,25 @@ class InferenceTableStreamController(
             if bound:
                 session.event_queue.put(event)
             else:
-                for wire in session_domain_event_to_wire_events(session, event):
-                    self.pending_wire_events.append(
-                        tag_inference_stream_event(
-                            wire,
-                            player_id=session.player_id,
-                            run_id=session.run_id,
-                        )
+                wires = [
+                    tag_inference_stream_event(
+                        wire,
+                        player_id=session.player_id,
+                        run_id=session.run_id,
                     )
-                    if wire.get("type") in _TERMINAL_EVENT_TYPES:
-                        # Finish both the delivering session and the currently scheduled
-                        # run for this player. Unbound terminals used to mark only the
-                        # delivering run_id; multiplex kept waiting on the adopted
-                        # session forever while the UI stayed in-progress.
-                        stream_drain.close(session.run_id)
-                        if scheduled is not None:
-                            stream_drain.close(scheduled.session.run_id)
+                    for wire in session_domain_event_to_wire_events(session, event)
+                ]
+                if any(wire.get("type") in _TERMINAL_EVENT_TYPES for wire in wires):
+                    # An unbound terminal finishes both the delivering session and the
+                    # player's scheduled run, so multiplex stops waiting on that row.
+                    self._push_pending_terminal_locked(
+                        wires,
+                        close_run_ids=(session.run_id,)
+                        if scheduled is None
+                        else (session.run_id, scheduled.session.run_id),
+                    )
+                else:
+                    self.pending_wire_events.extend(wires)
         self.wake_multiplex.set()
 
     def cancel_all_rows_queued(self) -> None:

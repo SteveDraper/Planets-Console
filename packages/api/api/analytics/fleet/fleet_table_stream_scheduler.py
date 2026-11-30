@@ -71,16 +71,6 @@ class _FleetPlayerOrchestratorRun:
     root_scope: ComputeScope
 
 
-@dataclass(frozen=True)
-class _EnqueueAdmissionEarlyReturn:
-    """Early return from ``enqueue_player_run`` admission checks under the lock.
-
-    ``session`` is an existing run to reuse, or ``None`` to reject.
-    """
-
-    session: FleetPlayerStreamSession | None
-
-
 # The thread that ends this scheduler's table streams.
 FLEET_OFF_LOCK_THREAD_NAME = "fleet-off-lock"
 
@@ -136,8 +126,14 @@ class FleetTableStreamScheduler:
         scope: FleetTableStreamScope,
         player_id: int,
     ) -> FleetPlayerStreamSession | None:
+        """Return the newest run for this player, if any.
+
+        Each stream-bound enqueue registers its own run, so two runs for one
+        player coexist until the older one is cancelled. The newest is the last
+        match in registration order.
+        """
         with self._lock:
-            for run in self._runs.values():
+            for run in reversed(self._runs.values()):
                 session = run.session
                 if (
                     session.game_id == scope.game_id
@@ -155,7 +151,7 @@ class FleetTableStreamScheduler:
         fleet_services: FleetComputeServices,
         persistence: FleetSnapshotPersistenceService,
         query_context: AnalyticQueryContext,
-        stream_token: str | None = None,
+        stream_token: str,
     ) -> FleetPlayerStreamSession | None:
         """Admit one fleet player run and register its orchestrator accept.
 
@@ -167,6 +163,13 @@ class FleetTableStreamScheduler:
 
         The caller runs ``accept_pending_run`` after admission. Connect holds
         that accept until every player's paint has been yielded.
+
+        Every admitted enqueue registers a new run for ``session``, even when
+        another run for the same player is registered, and returns ``session``.
+        None means rejected: ``stream_token`` lost the scope.
+        Registration is the last fallible step: the orchestrator callbacks are
+        registered and the ledger is read before the run is registered, so a
+        failure leaves nothing registered.
         """
         host_turn = session.turn
         host_turn_number = host_turn.settings.turn
@@ -175,11 +178,8 @@ class FleetTableStreamScheduler:
         perspective = fleet_services.perspective
 
         with self._lock:
-            early = self._enqueue_admission_early_return_locked(
-                player_id, stream_token=stream_token
-            )
-            if early is not None:
-                return early.session
+            if not self._scope_guard.owns_table_stream_locked(stream_token):
+                return None
 
         # Ledger load deep-copies the fleet document -- never under ``self._lock``.
         before_persisted = persistence.get_ledger(
@@ -197,13 +197,10 @@ class FleetTableStreamScheduler:
             before_persisted=before_persisted,
         )
 
+        self._orchestrator_attachment.ensure_registered()
         with self._lock:
-            early = self._enqueue_admission_early_return_locked(
-                player_id, stream_token=stream_token
-            )
-            if early is not None:
-                return early.session
-            assert stream_token is not None
+            if not self._scope_guard.owns_table_stream_locked(stream_token):
+                return None
             binding = self._binding_for_stream_locked(
                 stream_token,
                 query_context=query_context,
@@ -230,8 +227,6 @@ class FleetTableStreamScheduler:
                 session.run_id,
                 self._player_accept(binding, root_scope, session.run_id),
             )
-
-        self._orchestrator_attachment.ensure_registered()
         return session
 
     def accept_pending_run(self, run_id: str) -> None:
@@ -277,25 +272,6 @@ class FleetTableStreamScheduler:
         )
         session.event_queue.put(fleet_work_accepted_event())
         _wake_multiplex_for_session(session)
-
-    def _enqueue_admission_early_return_locked(
-        self,
-        player_id: int,
-        *,
-        stream_token: str | None,
-    ) -> _EnqueueAdmissionEarlyReturn | None:
-        """Return an early outcome, or ``None`` when admission may proceed.
-
-        ``session`` is the existing run to reuse, or ``None`` to reject.
-        """
-        if stream_token is not None and self._scope_guard.active_table_stream_token != stream_token:
-            return _EnqueueAdmissionEarlyReturn(session=None)
-        for existing in self._runs.values():
-            if existing.session.player_id == player_id:
-                return _EnqueueAdmissionEarlyReturn(session=existing.session)
-        if stream_token is None:
-            return _EnqueueAdmissionEarlyReturn(session=None)
-        return None
 
     def cancel_player_run(self, run_id: str) -> None:
         """Token-only cancel -- no scores-style shell admission or abort_scope.

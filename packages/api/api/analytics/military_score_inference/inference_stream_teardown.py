@@ -126,6 +126,17 @@ class InferenceStreamTeardownMixin:
         if self.detach_inference_stream(scope, stream_token=stream_token):
             self._dispatch_after_pause_cleared()
 
+    def detach_failed_readmit_run(self: InferenceRowScheduler, run_id: str) -> None:
+        """Release a run whose stream re-admit failed, without cancelling its work.
+
+        ``DETACH`` retires a run no ladder stamp names, and keeps a stamped one
+        ``DETACHED`` for its late persist, so an orphan node that ``submit`` left
+        behind can claim the run before or after this. No cancel memory is
+        written and no orchestrator scope is aborted.
+        """
+        with self._lock:
+            self._remove_run_locked(run_id, op=RowLifecycleOp.DETACH)
+
     def cancel_run(self: InferenceRowScheduler, run_id: str) -> None:
         """Cancel one row run and abort its orchestrator scope when no sibling remains.
 

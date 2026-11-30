@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import queue
 import threading
 import time
 
 from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
+from api.analytics.military_score_inference.inference_stream_domain_events import RowComplete
 from api.analytics.military_score_inference.inference_stream_rows import (
     ScheduledInferenceRow,
+    ScheduleRowAdmission,
     schedule_inference_row,
 )
 from api.analytics.military_score_inference.inference_stream_scope import InferenceStreamScope
@@ -18,8 +21,19 @@ from api.analytics.military_score_inference.inference_stream_session import (
 from api.analytics.military_score_inference.inference_table_stream_controller import (
     InferenceTableStreamController,
 )
+from api.models.game import Score, TurnInfo
 
 from tests.scores_exports_helpers import minimal_stream_query_context
+from tests.table_stream_test_helpers import install_scheduled_row
+
+
+def score_for_player(turn: TurnInfo, player_id: int) -> Score:
+    return next(row for row in turn.scores if row.ownerid == player_id)
+
+
+def schedule_row_admission(turn: TurnInfo, player_id: int) -> ScheduleRowAdmission:
+    """The admission ``resolve_row_stream_admission`` gives a row that must solve at ``turn``."""
+    return ScheduleRowAdmission(score=score_for_player(turn, player_id), turn=turn)
 
 
 def _session_for_player(
@@ -29,7 +43,7 @@ def _session_for_player(
     game_id: int = 628580,
     perspective: int = 1,
 ) -> InferenceRowStreamSession:
-    score = next(row for row in sample_turn.scores if row.ownerid == player_id)
+    score = score_for_player(sample_turn, player_id)
     return InferenceRowStreamSession(
         player_id=player_id,
         observation=build_inference_observation(score, sample_turn),
@@ -60,7 +74,7 @@ def schedule_player_row(
     player_id: int,
     stream_token: str,
 ) -> ScheduledInferenceRow:
-    score = next(row for row in sample_turn.scores if row.ownerid == player_id)
+    score = score_for_player(sample_turn, player_id)
     scheduled = schedule_inference_row(
         scheduler,
         score=score,
@@ -104,7 +118,7 @@ def attach_active_table_stream(
             player_id=player_id,
             stream_token=stream_token,
         )
-        controller.register_scheduled_row(player_id, scheduled)
+        install_scheduled_row(controller, player_id, scheduled)
 
     controller.attach()
     return (
@@ -121,6 +135,19 @@ def _wait_until(predicate, *, timeout_seconds: float = 2.0) -> None:
             return
         time.sleep(0.01)
     raise AssertionError("condition not met before timeout")
+
+
+def wait_for_row_complete(session: InferenceRowStreamSession) -> RowComplete:
+    """Read ``session``'s queue until a ``RowComplete`` arrives; return it."""
+    deadline = time.monotonic() + 2.0
+    while time.monotonic() < deadline:
+        try:
+            event = session.event_queue.get(timeout=0.05)
+        except queue.Empty:
+            continue
+        if isinstance(event, RowComplete):
+            return event
+    raise AssertionError(f"run {session.run_id} reached no RowComplete")
 
 
 def _patch_scores_dag_without_fleet_deps(monkeypatch) -> None:

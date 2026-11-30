@@ -48,6 +48,7 @@ from tests.scores_tier_cross_binding_test_helpers import (
     _singleton_orchestrator,
     reset_cross_binding_registries,
 )
+from tests.table_stream_test_helpers import install_scheduled_row
 
 
 @pytest.fixture(autouse=True)
@@ -151,7 +152,8 @@ def test_orphan_empty_node_complete_delivers_terminal_to_open_stream(sample_turn
         game_id=session.game_id,
         perspective=session.perspective,
     )
-    controller.register_scheduled_row(
+    install_scheduled_row(
+        controller,
         session.player_id,
         ScheduledInferenceRow(player_id=session.player_id, session=session),
     )
@@ -229,7 +231,8 @@ def test_late_peer_empty_complete_does_not_clobber_prior_row_complete(sample_tur
         game_id=session.game_id,
         perspective=session.perspective,
     )
-    controller.register_scheduled_row(
+    install_scheduled_row(
+        controller,
         session.player_id,
         ScheduledInferenceRow(player_id=session.player_id, session=session),
     )
@@ -306,7 +309,8 @@ def test_empty_complete_delivers_to_stream_session_not_ensure_session(sample_tur
         game_id=stream_session.game_id,
         perspective=stream_session.perspective,
     )
-    controller.register_scheduled_row(
+    install_scheduled_row(
+        controller,
         stream_session.player_id,
         ScheduledInferenceRow(player_id=stream_session.player_id, session=stream_session),
     )
@@ -369,7 +373,8 @@ def test_stale_scheduler_run_without_registry_still_finishes_stream(sample_turn)
         game_id=session.game_id,
         perspective=session.perspective,
     )
-    controller.register_scheduled_row(
+    install_scheduled_row(
+        controller,
         session.player_id,
         ScheduledInferenceRow(player_id=session.player_id, session=session),
     )
@@ -428,7 +433,8 @@ def test_matching_run_empty_complete_uses_admission_before_row_failed(
         game_id=session.game_id,
         perspective=session.perspective,
     )
-    controller.register_scheduled_row(
+    install_scheduled_row(
+        controller,
         session.player_id,
         ScheduledInferenceRow(player_id=session.player_id, session=session),
     )
@@ -498,7 +504,8 @@ def test_orphan_terminal_reaches_pending_wire_when_finished_without_client_event
         game_id=session.game_id,
         perspective=session.perspective,
     )
-    controller.register_scheduled_row(
+    install_scheduled_row(
+        controller,
         session.player_id,
         ScheduledInferenceRow(player_id=session.player_id, session=session),
     )
@@ -559,7 +566,8 @@ def test_row_complete_upgrades_prior_empty_admission_terminal(sample_turn, monke
         game_id=session.game_id,
         perspective=session.perspective,
     )
-    controller.register_scheduled_row(
+    install_scheduled_row(
+        controller,
         session.player_id,
         ScheduledInferenceRow(player_id=session.player_id, session=session),
     )
@@ -666,7 +674,8 @@ def test_cancelled_table_row_still_receives_durable_complete(sample_turn) -> Non
         game_id=ui_session.game_id,
         perspective=ui_session.perspective,
     )
-    controller.register_scheduled_row(
+    install_scheduled_row(
+        controller,
         ui_session.player_id,
         ScheduledInferenceRow(player_id=ui_session.player_id, session=ui_session),
     )
