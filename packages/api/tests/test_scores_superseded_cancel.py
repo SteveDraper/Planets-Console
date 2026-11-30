@@ -68,6 +68,7 @@ from tests.export_chain_test_fixtures import scores_export_context
 from tests.scores_row_lifecycle_test_helpers import (
     _patch_scores_dag_without_fleet_deps,
     _wait_until,
+    schedule_row_admission,
     stream_scope,
 )
 from tests.table_stream_test_helpers import end_stream_inline
@@ -266,7 +267,9 @@ def _supersede_cancel(
     )
     controller.attach()
 
-    scheduled_a = controller.schedule_player_row(player_id)
+    scheduled_a = controller.schedule_player_row(
+        player_id, schedule_row_admission(sample_turn, player_id)
+    )
     assert scheduled_a is not None
     scheduler.accept_pending_run(scheduled_a.session.run_id)
     controller.register_scheduled_row(player_id, scheduled_a)

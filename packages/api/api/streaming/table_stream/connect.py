@@ -14,6 +14,12 @@ EventT = TypeVar("EventT")
 
 @dataclass(frozen=True)
 class AdmissionDispatch(Generic[ScheduledT]):
+    """One player's admission result: wire to show, and the row it scheduled, if any.
+
+    ``schedule_failed`` means only that this stream lost its scope while
+    scheduling: the stream is ending, so no row is installed or closed for it.
+    """
+
     wire_events: tuple[dict[str, object], ...] = ()
     scheduled: ScheduledT | None = None
     schedule_failed: bool = False

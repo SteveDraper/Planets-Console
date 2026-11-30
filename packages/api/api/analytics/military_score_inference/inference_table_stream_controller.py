@@ -85,16 +85,18 @@ class InferenceTableStreamController(
             query_context=self.query_context,
         )
 
-    def schedule_player_row(self, player_id: int) -> ScheduledInferenceRow | None:
-        """Register this player's RowRun for this stream.
+    def schedule_player_row(
+        self,
+        player_id: int,
+        admission: ScheduleRowAdmission,
+    ) -> ScheduledInferenceRow | None:
+        """Register this player's RowRun for this stream, solving the admission's score row.
 
-        None when the turn has no scoreboard row for the player, or when this
-        stream no longer owns the scope and the run was registered in the
-        background. Connect reports either as ``schedule_failed``.
+        The score and turn come from ``admission``, never from ``self.turn``,
+        which a host-turn reload can replace after admission resolved. None
+        when this stream no longer owns the scope and the run was registered in
+        the background; connect reports that as ``schedule_failed``.
         """
-        score = next((row for row in self.turn.scores if row.ownerid == player_id), None)
-        if score is None:
-            return None
         fleet_resolution = (
             self.resolve_fleet_torp_resolution_for_player(player_id)
             if self.resolve_fleet_torp_resolution_for_player is not None
@@ -102,8 +104,8 @@ class InferenceTableStreamController(
         )
         registered = schedule_inference_row(
             self.scheduler,
-            score=score,
-            turn=self.turn,
+            score=admission.score,
+            turn=admission.turn,
             player_id=player_id,
             game_id=self.game_id,
             perspective=self.perspective,
@@ -124,6 +126,7 @@ class InferenceTableStreamController(
     def _deferred_schedule_dispatch(
         self,
         scheduled: ScheduledInferenceRow,
+        prelude: dict[str, object],
     ) -> AdmissionDispatch[ScheduledInferenceRow]:
         """Paint whether a scoreboard row is stored, and defer the orchestrator accept.
 
@@ -137,24 +140,23 @@ class InferenceTableStreamController(
             self.scheduler.accept_pending_run(run_id)
 
         return AdmissionDispatch(
-            wire_events=(
-                tag_inference_stream_event(
-                    self._schedule_admission_prelude(scheduled.player_id),
-                    player_id=scheduled.player_id,
-                ),
-            ),
+            wire_events=(tag_inference_stream_event(prelude, player_id=scheduled.player_id),),
             scheduled=scheduled,
             defer_submit=defer_submit,
         )
 
-    def _schedule_admission_prelude(self, player_id: int) -> dict[str, object]:
-        """Absent signal when nothing is stored; otherwise the stored row paint."""
+    def _schedule_admission_prelude(
+        self,
+        player_id: int,
+        admission: ScheduleRowAdmission,
+    ) -> dict[str, object]:
+        """Absent signal when nothing is stored at the admission's turn; otherwise its paint."""
         painted = stored_scoreboard_prelude_event(
             persistence=self.persistence,
             query_context=self.query_context,
             game_id=self.game_id,
             perspective=self.perspective,
-            turn=self.turn.settings.turn,
+            turn=admission.turn.settings.turn,
             player_id=player_id,
         )
         if painted is None:
@@ -207,7 +209,9 @@ class InferenceTableStreamController(
                     ),
                 )
             return AdmissionDispatch()
-        scheduled = self.schedule_player_row(player_id)
+        # Fallible reads run before the scheduler registers a run.
+        prelude = self._schedule_admission_prelude(player_id, admission)
+        scheduled = self.schedule_player_row(player_id, admission)
         if scheduled is None:
             return AdmissionDispatch(schedule_failed=True)
         existing = self.scheduled_rows.get(player_id)
@@ -223,11 +227,11 @@ class InferenceTableStreamController(
             # Fleet persist (or other invalidation) cancelled this run before adopt and did
             # not leave a live replacement in scheduled_rows. Schedule again so connect does
             # not enter multiplex with only globalPause.
-            replacement = self.schedule_player_row(player_id)
+            replacement = self.schedule_player_row(player_id, admission)
             if replacement is None or replacement.session.cancel_token.is_cancelled():
                 return AdmissionDispatch(schedule_failed=True)
-            return self._deferred_schedule_dispatch(replacement)
-        return self._deferred_schedule_dispatch(scheduled)
+            return self._deferred_schedule_dispatch(replacement, prelude)
+        return self._deferred_schedule_dispatch(scheduled, prelude)
 
     def _refresh_host_turn(self) -> None:
         if self.reload_host_turn is not None:

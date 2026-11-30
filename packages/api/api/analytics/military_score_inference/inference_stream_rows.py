@@ -14,8 +14,10 @@ from api.analytics.military_score_inference.durable_turn_evidence import (
 )
 from api.analytics.military_score_inference.fleet_torp_overlay import FleetTorpOverlay
 from api.analytics.military_score_inference.inference_admission import (
+    InferenceAdmissionSkip,
     admission_skip_complete_event,
     is_build_inference_available,
+    resolve_inference_admission,
     resolve_inference_admission_skip,
 )
 from api.analytics.military_score_inference.inference_path import (
@@ -138,6 +140,10 @@ class CachedCompleteRowAdmission:
 
 @dataclass(frozen=True)
 class ScheduleRowAdmission:
+    """A row that must solve: the score row admission resolved, at the turn it read."""
+
+    score: Score
+    turn: TurnInfo
     kind: Literal["schedule"] = "schedule"
 
 
@@ -166,14 +172,14 @@ def resolve_row_stream_admission(
     context; the export snapshot does not, so export precedence and the
     ensure probe still read a stored row as terminal.
     """
-    immediate = immediate_row_inference_events(
+    resolved = resolve_inference_admission(
         turn,
         player_id,
         perspective=perspective,
         load_scoreboard_turn=load_scoreboard_turn,
     )
-    if immediate is not None:
-        return ImmediateRowAdmission(events=immediate)
+    if isinstance(resolved, InferenceAdmissionSkip):
+        return ImmediateRowAdmission(events=_admission_skip_events(resolved))
 
     if not force_schedule and persistence is not None:
         cached = persistence.wire_complete_for_row(
@@ -191,7 +197,7 @@ def resolve_row_stream_admission(
         ):
             return CachedCompleteRowAdmission(event=cached)
 
-    return ScheduleRowAdmission()
+    return ScheduleRowAdmission(score=resolved, turn=turn)
 
 
 def tag_inference_stream_event(
@@ -227,6 +233,10 @@ def immediate_row_inference_events(
     )
     if skip is None:
         return None
+    return _admission_skip_events(skip)
+
+
+def _admission_skip_events(skip: InferenceAdmissionSkip) -> tuple[dict[str, object], ...]:
     return (admission_skip_complete_event(skip),)
 
 

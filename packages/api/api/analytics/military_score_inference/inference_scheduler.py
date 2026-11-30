@@ -475,7 +475,14 @@ class InferenceRowScheduler(
         ``cancel_run`` can abort it: that covers no token at all, whatever
         stream is active, and a token that lost the scope to another stream.
         A submit-deferred scheduler returns ``SUBMIT_DEFERRED`` after
-        registering.
+        registering, and neither binds the run nor touches the process
+        orchestrator.
+
+        Registration is the last fallible step of the stream-bound path: the
+        orchestrator callbacks are registered before ``self._lock`` is taken
+        (that takes the orchestrator condition, so never under this lock), and
+        the stream binding is built in the same hold before the run registers.
+        A failure before registration leaves nothing registered.
 
         Ownership also decides the run's claim precedence: an owned run
         registers ``STREAM`` and any other ``BACKGROUND``, which the
@@ -496,11 +503,18 @@ class InferenceRowScheduler(
             register_row_run,
         )
 
+        if not self._defer_orchestrator_submit:
+            self._orchestrator_attachment.ensure_registered()
         with self._lock:
             owning_token = (
                 stream_token
                 if stream_token is not None
                 and self._scope_guard.owns_table_stream_locked(stream_token)
+                else None
+            )
+            binding = (
+                self._binding_for_stream_locked(owning_token, session=session)
+                if owning_token is not None and not self._defer_orchestrator_submit
                 else None
             )
             row_run = new_tier_row_run(session, orchestration=orchestration)
@@ -517,8 +531,7 @@ class InferenceRowScheduler(
             self._runs[session.run_id] = RunOwnership(root_scope, owning_token)
             if self._defer_orchestrator_submit:
                 return TierLadderRegistration.SUBMIT_DEFERRED
-            if owning_token is not None:
-                binding = self._binding_for_stream_locked(owning_token, session=session)
+            if binding is not None:
                 # Accept is separate so connect can paint every player before submit.
                 # Submit stays outside this lock: it drains listeners that re-enter
                 # the scheduler.
@@ -529,7 +542,6 @@ class InferenceRowScheduler(
                 return TierLadderRegistration.STREAM_BOUND
         # No stream submits this run. Remember the scope's node execution so a
         # cancel of this run aborts that node.
-        self._orchestrator_attachment.ensure_registered()
         self._remember_execution_generation_for_scope(root_scope)
         return TierLadderRegistration.BACKGROUND
 

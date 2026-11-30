@@ -66,6 +66,7 @@ from api.services.inference_invalidation_service import InferenceInvalidationSer
 from tests.on_walk_helpers import fleet_persistence
 from tests.scores_exports_helpers import GAME_ID
 from tests.scores_ladder_helpers import ShellLadder, durable_row_complete
+from tests.scores_row_lifecycle_test_helpers import schedule_row_admission
 
 CONTINUE = TierJobContinue()
 ABSENT = PersistDecision.refuse(should_retire=False)
@@ -432,7 +433,9 @@ def _lose_a_connect_admission_to_a_successor_at_the_same_scope(ladder: ShellLadd
         resolve_fleet_torp_resolution_for_player=toggle_back_then_resolve,
         query_context=ladder.ctx,
     )
-    predecessor.schedule_player_row(ladder.player_id)
+    predecessor.schedule_player_row(
+        ladder.player_id, schedule_row_admission(ladder.sample_turn, ladder.player_id)
+    )
 
 
 LATE_BACKGROUND_REGISTRATIONS = {

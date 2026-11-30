@@ -51,6 +51,7 @@ from tests.scores_row_lifecycle_test_helpers import (
     _patch_scores_dag_without_fleet_deps,
     attach_active_table_stream,
     schedule_player_row,
+    schedule_row_admission,
     stream_scope,
 )
 from tests.table_stream_test_helpers import end_stream_inline
@@ -831,8 +832,6 @@ def test_dispatch_admission_keeps_fresher_row_when_invalidation_wins_race(
     If fleet persist reschedules during ``schedule_player_row``, returning an empty
     AdmissionDispatch leaves multiplex with zero rows (globalPause only).
     """
-    from api.analytics.military_score_inference.inference_stream_rows import ScheduleRowAdmission
-
     reset_inference_table_stream_registry_for_tests()
     scheduler = _install_workerless_scheduler(
         monkeypatch, make_inference_scheduler=make_inference_scheduler
@@ -871,10 +870,12 @@ def test_dispatch_admission_keeps_fresher_row_when_invalidation_wins_race(
     monkeypatch.setattr(
         controller,
         "schedule_player_row",
-        lambda _player_id, **_kwargs: stale,
+        lambda _player_id, _admission: stale,
     )
 
-    dispatch = controller.dispatch_admission(player_id, ScheduleRowAdmission())
+    dispatch = controller.dispatch_admission(
+        player_id, schedule_row_admission(sample_turn, player_id)
+    )
     assert dispatch.schedule_failed is False
     assert dispatch.scheduled is not None
     assert dispatch.scheduled.session.run_id == fresher_run_id
@@ -892,8 +893,6 @@ def test_dispatch_admission_reschedules_when_connect_run_cancelled_before_adopt(
     make_inference_scheduler,
 ):
     """If invalidation cancels the connect-enqueued run with no replacement, reschedule."""
-    from api.analytics.military_score_inference.inference_stream_rows import ScheduleRowAdmission
-
     reset_inference_table_stream_registry_for_tests()
     scheduler = _install_workerless_scheduler(
         monkeypatch, make_inference_scheduler=make_inference_scheduler
@@ -931,7 +930,7 @@ def test_dispatch_admission_reschedules_when_connect_run_cancelled_before_adopt(
 
     calls = {"n": 0}
 
-    def schedule_once_cancelled_then_live(_player_id: int, **_kwargs: object):
+    def schedule_once_cancelled_then_live(_player_id: int, _admission: ScheduleRowAdmission):
         calls["n"] += 1
         if calls["n"] == 1:
             return cancelled
@@ -939,7 +938,9 @@ def test_dispatch_admission_reschedules_when_connect_run_cancelled_before_adopt(
 
     monkeypatch.setattr(controller, "schedule_player_row", schedule_once_cancelled_then_live)
 
-    dispatch = controller.dispatch_admission(player_id, ScheduleRowAdmission())
+    dispatch = controller.dispatch_admission(
+        player_id, schedule_row_admission(sample_turn, player_id)
+    )
     assert dispatch.schedule_failed is False
     assert dispatch.scheduled is not None
     assert dispatch.scheduled.session.run_id == replacement.session.run_id
@@ -1132,7 +1133,9 @@ def test_cancel_raced_schedule_does_not_abort_live_sibling_scope(
     assert orchestrator.nodes[scope].state == "running"
     before_generation = orchestrator.execution_generation_for_scope(scope)
 
-    dispatch = controller.dispatch_admission(player_id, ScheduleRowAdmission())
+    dispatch = controller.dispatch_admission(
+        player_id, schedule_row_admission(sample_turn, player_id)
+    )
 
     node = orchestrator.nodes[scope]
     assert node.state == "running"

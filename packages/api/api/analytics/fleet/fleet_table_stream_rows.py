@@ -161,35 +161,24 @@ def schedule_fleet_player_run(
 ) -> ScheduledFleetPlayer | None:
     """Admit one player run and register its orchestrator accept.
 
-    Does not submit. The caller runs ``scheduler.accept_pending_run``.
+    Returns the run this call registered, or None when the enqueue was
+    rejected. Does not submit. The caller runs ``scheduler.accept_pending_run``.
     """
-    session = FleetPlayerStreamSession(
-        player_id=player_id,
-        turn=turn,
-        game_id=game_id,
-        perspective=perspective,
-    )
-
-    scheduler.enqueue_player_run(
-        session,
+    session = scheduler.enqueue_player_run(
+        FleetPlayerStreamSession(
+            player_id=player_id,
+            turn=turn,
+            game_id=game_id,
+            perspective=perspective,
+        ),
         fleet_services=fleet_services,
         persistence=persistence,
         query_context=query_context,
         stream_token=stream_token,
     )
-    if stream_token is not None and not scheduler.owns_table_stream(stream_token):
+    if session is None:
         return None
-    active_session = scheduler.row_run_for_player(
-        FleetTableStreamScope(
-            game_id=game_id,
-            perspective=perspective,
-            turn_number=turn.settings.turn,
-        ),
-        player_id,
-    )
-    if active_session is None:
-        return None
-    return ScheduledFleetPlayer(player_id=player_id, session=active_session)
+    return ScheduledFleetPlayer(player_id=player_id, session=session)
 
 
 def _fleet_multiplex_event_to_wire_events(

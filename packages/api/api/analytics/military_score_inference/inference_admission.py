@@ -56,10 +56,29 @@ def resolve_inference_admission_skip(
     perspective: int,
     load_scoreboard_turn: ScoreboardTurnLoader | None = None,
 ) -> InferenceAdmissionSkip | None:
-    """Return a skip terminal when this row must not submit ``tier_solve``.
+    """Return a skip terminal when this row must not submit ``tier_solve``, else None."""
+    admission = resolve_inference_admission(
+        turn,
+        player_id,
+        perspective=perspective,
+        load_scoreboard_turn=load_scoreboard_turn,
+    )
+    return admission if isinstance(admission, InferenceAdmissionSkip) else None
 
-    Identity and visibility checks run before the scoreboard delta. Stealth Mode
-    is build-inference availability, not a per-row skip.
+
+def resolve_inference_admission(
+    turn: TurnInfo,
+    player_id: int,
+    *,
+    perspective: int,
+    load_scoreboard_turn: ScoreboardTurnLoader | None = None,
+) -> InferenceAdmissionSkip | Score:
+    """Return a skip terminal when this row must not submit ``tier_solve``, else its score row.
+
+    The score row is the one the skip checks read at ``turn``, so a caller
+    that schedules the row solves exactly what admission resolved. Identity and
+    visibility checks run before the scoreboard delta. Stealth Mode is
+    build-inference availability, not a per-row skip.
     """
     score = _scoreboard_row(turn, player_id)
     if score is None:
@@ -94,7 +113,7 @@ def resolve_inference_admission_skip(
     )
     if path == InferencePath.NO_PRIOR_TURN:
         return admission_skip_for_status(STATUS_NO_PRIOR_TURN)
-    return None
+    return score
 
 
 def admission_skip_for_status(status: str) -> InferenceAdmissionSkip:

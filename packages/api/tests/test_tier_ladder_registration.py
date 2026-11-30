@@ -11,7 +11,6 @@ from api.analytics.military_score_inference.inference_scheduler import (
     InferenceRowScheduler,
     TierLadderRegistration,
 )
-from api.analytics.military_score_inference.inference_stream_rows import ScheduleRowAdmission
 from api.analytics.military_score_inference.inference_stream_scope import InferenceStreamScope
 from api.analytics.military_score_inference.inference_table_stream_controller import (
     InferenceTableStreamController,
@@ -22,6 +21,7 @@ from api.analytics.military_score_inference.inference_table_stream_registry impo
 from api.analytics.scores.compute_orchestration import build_scores_tier_solve_job_wire
 from api.analytics.scores.export_snapshot import scores_inference_stream_scope
 from api.analytics.scores.exports import admit_scores_export_work
+from api.analytics.scores.tier_row_run_registry import retained_row_run_ids_for_tests
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute.scope import ComputeScope
 from api.compute.wire import DependencyOutputs
@@ -33,7 +33,7 @@ from tests.scores_exports_helpers import (
     inference_target_player_id,
     minimal_stream_query_context,
 )
-from tests.scores_row_lifecycle_test_helpers import _session_for_player
+from tests.scores_row_lifecycle_test_helpers import _session_for_player, schedule_row_admission
 from tests.submission_open_helpers import explicit_submission_open, live_execution
 
 pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
@@ -81,6 +81,22 @@ def _record_tier_submits(
         lambda _binding, root_scope: submitted.append(root_scope),
     )
     return submitted
+
+
+class _InjectedFailure(RuntimeError):
+    pass
+
+
+def _fail_at(monkeypatch: pytest.MonkeyPatch, owner: object, name: str) -> None:
+    def fail(*_args: object, **_kwargs: object) -> None:
+        raise _InjectedFailure(name)
+
+    monkeypatch.setattr(owner, name, fail)
+
+
+def _assert_nothing_registered(scheduler: InferenceRowScheduler) -> None:
+    assert scheduler._runs == {}
+    assert retained_row_run_ids_for_tests() == frozenset()
 
 
 def _switch_scope_before_enqueue(
@@ -227,7 +243,9 @@ def test_connect_admission_that_loses_the_scope_registers_one_background_run(
         replace(scope, turn_number=scope.turn_number - 1),
     )
 
-    dispatch = controller.dispatch_admission(player_id, ScheduleRowAdmission())
+    dispatch = controller.dispatch_admission(
+        player_id, schedule_row_admission(sample_turn, player_id)
+    )
 
     assert dispatch.schedule_failed
     assert dispatch.scheduled is None
@@ -307,3 +325,79 @@ def test_admit_whose_stream_token_loses_the_scope_still_runs_the_hop(
     )
 
     assert wire["runId"] == run.run_id
+
+
+@pytest.mark.parametrize("is_stream_bound", [True, False], ids=["stream-bound", "background"])
+def test_a_failure_at_ensure_registered_leaves_nothing_registered(sample_turn, is_stream_bound):
+    scheduler = InferenceRowScheduler()
+    token = scheduler.begin_scope(_stream_scope(sample_turn))
+    session = _session_for_player(sample_turn, player_id=sample_turn.scores[1].ownerid)
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        _fail_at(monkeypatch, scheduler._orchestrator_attachment, "ensure_registered")
+        with pytest.raises(_InjectedFailure):
+            scheduler.enqueue_tier_ladder(session, stream_token=token if is_stream_bound else None)
+
+    _assert_nothing_registered(scheduler)
+
+
+def test_a_failure_building_the_stream_binding_leaves_nothing_registered(sample_turn, monkeypatch):
+    scheduler = InferenceRowScheduler()
+    token = scheduler.begin_scope(_stream_scope(sample_turn))
+    session = _session_for_player(sample_turn, player_id=sample_turn.scores[1].ownerid)
+    _fail_at(monkeypatch, scheduler, "_binding_for_stream_locked")
+
+    with pytest.raises(_InjectedFailure):
+        scheduler.enqueue_tier_ladder(session, stream_token=token)
+
+    _assert_nothing_registered(scheduler)
+
+
+@pytest.mark.parametrize("is_stream_bound", [True, False], ids=["stream-bound", "background"])
+def test_a_submit_deferred_enqueue_never_reaches_the_process_orchestrator(
+    sample_turn, monkeypatch, is_stream_bound
+):
+    scheduler = InferenceRowScheduler(defer_orchestrator_submit=True)
+    token = scheduler.begin_scope(_stream_scope(sample_turn))
+    session = _session_for_player(sample_turn, player_id=sample_turn.scores[1].ownerid)
+    _fail_at(monkeypatch, scheduler._orchestrator_attachment, "ensure_registered")
+    _fail_at(monkeypatch, scheduler, "_binding_for_stream_locked")
+
+    registration = scheduler.enqueue_tier_ladder(
+        session, stream_token=token if is_stream_bound else None
+    )
+
+    assert registration is TierLadderRegistration.SUBMIT_DEFERRED
+    assert list(scheduler._runs) == [session.run_id]
+
+
+def test_scheduling_uses_the_admissions_score_and_turn_after_the_host_turn_is_swapped(
+    sample_turn,
+):
+    scheduler = InferenceRowScheduler(defer_orchestrator_submit=True)
+    player_id = inference_target_player_id(sample_turn)
+    scope = _stream_scope(sample_turn)
+    controller = InferenceTableStreamController(
+        scope=scope,
+        stream_token=scheduler.begin_scope(scope),
+        turn=sample_turn,
+        player_ids=(player_id,),
+        scheduler=scheduler,
+        game_id=GAME_ID,
+        perspective=PERSPECTIVE,
+        query_context=minimal_stream_query_context(sample_turn),
+    )
+    admission = schedule_row_admission(sample_turn, player_id)
+    controller.turn = replace(
+        sample_turn,
+        scores=[],
+        settings=replace(sample_turn.settings, turn=sample_turn.settings.turn + 1),
+    )
+
+    dispatch = controller.dispatch_admission(player_id, admission)
+
+    assert not dispatch.schedule_failed
+    assert dispatch.scheduled is not None
+    session = dispatch.scheduled.session
+    assert session.turn is sample_turn
+    assert session.turn_number == sample_turn.settings.turn
