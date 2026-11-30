@@ -208,6 +208,8 @@ def _reset_table_stream_scheduler_singletons(
     post tears down first: test-module and
     requested fixtures are set up after this one, and the orchestrator and
     fleet isolation fixtures are requested here so they tear down after it.
+    The scores row-run leak check is requested here too, so it runs after
+    this reset has cleared the row runs a process scheduler owned.
     The fleet scheduler goes first since its stream ends may reach scores.
     """
     yield
