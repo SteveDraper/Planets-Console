@@ -142,6 +142,37 @@ def test_a_mask_change_waits_for_an_admitted_write(ladder):
     assert changed.is_set()
 
 
+def test_a_persist_blocked_by_a_mask_change_sweep_is_refused(ladder):
+    epoch = SCORES_PERSISTENCE_POLICY.invalidation_generation(ladder.ctx, ladder.scope)
+    rows = resolve_scores_services(ladder.ctx).persistence
+    sweep = rows.delete_player_rows
+    persist_outcomes: list[str] = []
+    # Whether the persist had finished when the sweep let go of it.
+    finished_inside_sweep: list[bool] = []
+
+    def persist() -> None:
+        try:
+            with _claim_epoch_guard(ladder, epoch).admitted():
+                persist_outcomes.append("admitted")
+        except DiscardedWorkRefused:
+            persist_outcomes.append("refused")
+
+    persister = threading.Thread(target=persist)
+
+    def sweep_while_a_persist_waits(game_id: int, player_id: int):
+        persister.start()
+        persister.join(timeout=0.2)
+        finished_inside_sweep.append(not persister.is_alive())
+        return sweep(game_id, player_id)
+
+    with patch.object(rows, "delete_player_rows", side_effect=sweep_while_a_persist_waits):
+        ladder.change_mask()
+    persister.join(timeout=5)
+
+    assert finished_inside_sweep == [False]
+    assert persist_outcomes == ["refused"]
+
+
 def test_a_mask_change_after_the_orchestrators_check_refuses_the_write(ladder):
     ladder.submit()
     result_wire = ladder.execute_tier(durable_row_complete("built from the old mask"))

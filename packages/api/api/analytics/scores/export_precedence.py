@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Literal, assert_never
 
 from api.analytics.military_score_inference.inference_api_payload import (
     FALLBACK_COMPLETE_PERSISTED_STATUSES,
@@ -12,7 +12,6 @@ from api.analytics.military_score_inference.inference_api_payload import (
     STATUS_HORWASP,
     InferenceProductPayload,
 )
-from api.analytics.military_score_inference.row_run import RowRun
 from api.analytics.military_score_inference.solver import (
     STATUS_STOPPED,
     STATUS_TIME_LIMITED,
@@ -23,13 +22,18 @@ from api.analytics.scores.export_wire import (
     product_fields_from_wire_complete,
     search_status_from_wire_complete_event,
     solutions_diagnostics_from_wire_complete_event,
+    solutions_from_current_ladder,
     solutions_from_persisted_row,
-    solutions_from_scheduler_run,
     wire_complete_event_from_terminal_admission,
 )
 from api.analytics.scores.host_turn_export import (
     FunctionalHostTurnPayload,
     resolve_functional_host_turn_payload,
+)
+from api.analytics.scores.scheduler_ladder_view import (
+    CurrentLadder,
+    SchedulerLadderView,
+    StaleLadder,
 )
 from api.models.game import TurnInfo
 from api.models.player import Score
@@ -46,7 +50,6 @@ ScoresExportPrecedenceBranch = Literal[
 ]
 
 _PRIORITY_STOPPED_PERSISTED_STATUSES = frozenset({STATUS_STOPPED, STATUS_TIME_LIMITED})
-_AUTHORITATIVE_PERSISTED_BRANCHES = frozenset({"priority_persisted", "fallback_persisted"})
 
 
 @dataclass(frozen=True)
@@ -134,7 +137,7 @@ def classify_scores_export_branch(
     if snapshot.resolved_terminal_admission() is not None:
         return "terminal_admission"
 
-    if snapshot.scheduler_run is not None:
+    if snapshot.scheduler is not None:
         return "scheduler"
 
     if persisted_row is not None:
@@ -177,12 +180,12 @@ def classify_scores_export_decision(
         )
 
     if branch == "scheduler":
-        scheduler_run = snapshot.scheduler_run
-        assert scheduler_run is not None
+        scheduler = snapshot.scheduler
+        assert scheduler is not None
         return ScoresExportDecision(
             branch,
             _search_status_from_scheduler(
-                scheduler_run,
+                scheduler,
                 globally_paused=snapshot.globally_paused,
             ),
             needs_ensure_work=False,
@@ -320,18 +323,23 @@ def _persisted_row_fallback_search_status(row: PersistedInferenceRow) -> SearchS
 
 
 def _search_status_from_scheduler(
-    scheduler_run: RowRun,
+    scheduler: SchedulerLadderView,
     *,
     globally_paused: bool,
 ) -> SearchStatus:
+    """A paused scheduler is ``paused``; a stale ladder is still being rebuilt (``in_progress``)."""
     if globally_paused:
         return "paused"
-    ladder_state = scheduler_run.ladder.ladder_state
-    if ladder_state.last_status == STATUS_STOPPED:
-        return "stopped"
-    if ladder_state.time_limited:
-        return "stopped"
-    return "in_progress"
+    match scheduler:
+        case StaleLadder():
+            return "in_progress"
+        case CurrentLadder(ladder=ladder):
+            ladder_state = ladder.ladder_state
+            if ladder_state.last_status == STATUS_STOPPED or ladder_state.time_limited:
+                return "stopped"
+            return "in_progress"
+        case _:
+            assert_never(scheduler)
 
 
 def _resolve_scores_export_ladder(
@@ -417,10 +425,16 @@ def _materialize_scores_export_payload(
         )
 
     if branch == "scheduler":
-        scheduler_run = snapshot.scheduler_run
-        assert scheduler_run is not None
-        solutions, diagnostics, solutions_held = solutions_from_scheduler_run(scheduler_run)
-        return ScoresExportPayload(solutions, diagnostics, solutions_held)
+        scheduler = snapshot.scheduler
+        assert scheduler is not None
+        match scheduler:
+            case StaleLadder():
+                return ScoresExportPayload([], None, 0)
+            case CurrentLadder():
+                solutions, diagnostics, solutions_held = solutions_from_current_ladder(scheduler)
+                return ScoresExportPayload(solutions, diagnostics, solutions_held)
+            case _:
+                assert_never(scheduler)
 
     if branch == "fallback_persisted":
         assert persisted_row is not None
@@ -433,12 +447,3 @@ def _materialize_scores_export_payload(
         return _payload_from_functional_host_turn(functional_payload)
 
     return ScoresExportPayload([], None, 0)
-
-
-def is_scores_export_authoritatively_persisted(resolved: ScoresExportResolved) -> bool:
-    """True when a persisted inference row authoritatively completes this scope."""
-    decision = resolved.decision
-    return (
-        decision.branch in _AUTHORITATIVE_PERSISTED_BRANCHES
-        and decision.search_status == "complete"
-    )

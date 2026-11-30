@@ -1,13 +1,16 @@
 """A hull mask change through the Core service while a scores tier step runs.
 
 The mask save goes through ``TurnAnalyticService``, the service the Core
-hull-catalog route calls: it saves the override, drops the row at the route's
-turn and makes a durable bump of the player's evidence on the ladder's
-orchestrator. Whatever the bump does to the running node, no row built from
+hull-catalog route calls: it saves the override, sweeps the player's stored
+rows (the seeded chain's rows included) and makes a durable bump of the
+player's evidence, on the ladder's orchestrator, on each perspective the
+change affects. Whatever the bump does to the running node, no row built from
 the old mask persists, and the step that runs next solves under the new mask.
 
 - With no live row on the step's turn, the bump aborts the node: its step's
-  result is ignored and a new execution rebuilds the ladder.
+  result is ignored and a new execution rebuilds the ladder. The bump runs
+  from the earliest swept turn, so the fleet prerequisites are seeded again
+  before that execution, as their own rebuild would leave them.
 - With a live row there (Backfill earlier turns off), the bump keeps the
   node. The kept step's persist is discarded for an epoch retry, and the retry
   rebuilds the ladder, an accelerated split's segments included.
@@ -17,7 +20,6 @@ the old mask persists, and the step that runs next solves under the new mask.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from dataclasses import dataclass, replace
 
 import pytest
@@ -42,22 +44,18 @@ from api.storage.memory_asset import MemoryAssetBackend
 
 from tests.accelerated_segment_helpers import accelerated_split_orchestration
 from tests.compute_orchestrator_fixtures import BACKGROUND_LANE_WAIT_SECONDS
+from tests.export_chain_test_fixtures import seed_fleet_unwind_through
 from tests.on_walk_helpers import fleet_persistence
 from tests.on_walk_live_helpers import attach_stream
 from tests.scores_exports_helpers import GAME_ID
 from tests.scores_ladder_helpers import ShellLadder, durable_row_complete
-from tests.walk_band_helpers import no_live_streams, open_scores_stream
+from tests.walk_band_helpers import open_scores_stream
 from tests.walk_stop_helpers import assert_aborted
 
-pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
+pytestmark = pytest.mark.usefixtures("no_live_streams", "no_scores_row_runs")
 
 OLD_MASK_SUMMARY = "built from the old mask"
 NEW_MASK_SUMMARY = "built from the new mask"
-
-
-@pytest.fixture(autouse=True)
-def _no_live_streams() -> Iterator[None]:
-    yield from no_live_streams()
 
 
 class _TurnsAt:
@@ -160,6 +158,9 @@ def test_a_core_mask_save_aborts_an_unwatched_step_and_the_next_execution_rebuil
     ladder.complete_tier(old_result)
     assert ladder.persisted_summary() is None
 
+    seed_fleet_unwind_through(
+        ladder.ctx, through_turn=ladder.scope.turn, player_id=ladder.player_id
+    )
     ladder.submit(force_fresh=True)
     assert ladder.orchestrator.nodes[ladder.scope] is not aborted
     _assert_solved_fresh_under_the_new_mask(ladder, _run_next_step(ladder))
@@ -258,12 +259,11 @@ def test_a_core_mask_save_from_another_perspective_discards_the_running_step(lad
         ladder.ctx,
         [ladder.player_id],
     )
-    ladder.submit()
-    running = ladder.orchestrator.nodes[ladder.scope]
-    old_result = ladder.execute_tier(durable_row_complete(OLD_MASK_SUMMARY))
+    old_result = _start_kept_step(ladder)
+    kept = ladder.orchestrator.nodes[ladder.scope]
 
     _save_mask_through_core(ladder, perspective=other_perspective)
 
     assert other_row.rescheduled_player_ids == [ladder.player_id]
-    _assert_kept_and_discarded(ladder, running, old_result)
+    _assert_kept_and_discarded(ladder, kept, old_result)
     _assert_solved_fresh_under_the_new_mask(ladder, _run_next_step(ladder))

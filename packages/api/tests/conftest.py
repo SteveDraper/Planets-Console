@@ -24,6 +24,7 @@ pytest_plugins = [
     "tests.scores_exports_helpers",
     "tests.scores_ladder_helpers",
     "tests.scores_outlier_repro_harness",
+    "tests.walk_band_helpers",
 ]
 
 
@@ -168,9 +169,35 @@ def _isolate_fleet_table_stream_compute_state(
 
 
 @pytest.fixture(autouse=True)
+def _fail_on_leaked_scores_row_runs(_fail_on_contained_callback_errors):
+    """Fail a test that leaves a scores RowRun in the process-wide registry.
+
+    The process scheduler reset (torn down just before this check) clears the
+    runs it owns. A test that registers a RowRun any other way, for example
+    through a local ``InferenceRowScheduler`` or ``register_row_run``, owns its
+    cleanup through the ``no_scores_row_runs`` fixture.
+    """
+    yield
+    from api.analytics.scores.tier_row_run_registry import (
+        reset_tier_row_run_registry_for_tests,
+        retained_row_run_ids_for_tests,
+    )
+
+    leaked = retained_row_run_ids_for_tests()
+    if leaked:
+        reset_tier_row_run_registry_for_tests()
+        pytest.fail(
+            f"scores RowRuns leaked past the test: {sorted(leaked)}; "
+            "request the no_scores_row_runs fixture",
+            pytrace=False,
+        )
+
+
+@pytest.fixture(autouse=True)
 def _reset_table_stream_scheduler_singletons(
     _isolate_compute_orchestrator_singleton,
     _isolate_fleet_table_stream_compute_state,
+    _fail_on_leaked_scores_row_runs,
 ):
     """Reset each process table-stream scheduler the test instantiated.
 
@@ -181,6 +208,8 @@ def _reset_table_stream_scheduler_singletons(
     post tears down first: test-module and
     requested fixtures are set up after this one, and the orchestrator and
     fleet isolation fixtures are requested here so they tear down after it.
+    The scores row-run leak check is requested here too, so it runs after
+    this reset has cleared the row runs a process scheduler owned.
     The fleet scheduler goes first since its stream ends may reach scores.
     """
     yield
@@ -214,7 +243,7 @@ _SLOW_TEST_NAMES = frozenset(
         "test_functional_target_for_host_turn_uses_typed_fields",
         "test_functional_target_residual_maps_to_complete_with_leftover",
         "test_functional_target_time_limited_maps_to_stopped_search_status",
-        "test_get_row_upgrades_legacy_v1_split_row_with_write_back",
+        "test_get_row_upgrades_legacy_v1_split_row_on_each_read_without_write_back",
         "test_get_scores_row_inference_emits_applied_fleet_torp_input_status",
         "test_host2_manifest_runs_tier1_without_coverage_gate",
         "test_host51_manifest_case_coverage_passes_tier1",

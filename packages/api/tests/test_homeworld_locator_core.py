@@ -165,14 +165,12 @@ def _export_services(
 ) -> dict[str, object]:
     """Homeworld services plus on-disk fleet ledgers for fleet-age stamps."""
     shell_turn = turns[max(turns)]
-    fleet_services = replace(
-        build_ephemeral_fleet_compute_services(
-            shell_turn,
-            game_id=services.game_id,
-            perspective=services.perspective,
-            stored_turns=turns,
-        ),
+    fleet_services = build_ephemeral_fleet_compute_services(
+        shell_turn,
         persistence=services.fleet_persistence,
+        game_id=services.game_id,
+        perspective=services.perspective,
+        stored_turns=turns,
     )
     _seed_fleet_final_ledgers(fleet_services, turns=turns)
     return {

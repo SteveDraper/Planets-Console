@@ -13,7 +13,7 @@ next accelerated segment installs a new pairing.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from api.analytics.military_score_inference.hull_catalog_mask import resolve_hull_catalog_mask
 from api.analytics.military_score_inference.inference_stream_orchestration import (
@@ -32,21 +32,33 @@ class TierLadder:
 
     ``orchestration`` is None for a row that solves one segment (no accelerated
     split or backfill).
+
+    ``scores_epoch`` is the scores epoch the ladder's content is computed for:
+    the epoch of the claim whose rebuild seeded it. A hand-over and the move to
+    the next accelerated segment keep it. It is None for a ladder no claim has
+    rebuilt (the placeholder a run registers with).
     """
 
     ladder_state: PolicyLadderState
     orchestration: InferenceStreamOrchestration | None = None
+    scores_epoch: int | None = field(kw_only=True)
+
+    def serves_scores_epoch(self, epoch: int) -> bool:
+        """True when this ladder's content was computed for scores epoch ``epoch``."""
+        return self.scores_epoch == epoch
 
 
 @dataclass(frozen=True, slots=True)
 class LadderRebuild:
-    """What a ladder rebuild seeds from: the player's hull mask user override.
+    """What a ladder rebuild seeds from: the player's hull mask user override, at a scores epoch.
 
-    A claim takes it from the same mask snapshot it forms its epoch from, so the
-    rebuilt ladder solves under the mask that epoch names.
+    A claim forms both from one mask snapshot (``scores_epoch_from``) and stamps
+    its ladder with ``scores_epoch``, so the rebuilt ladder solves under the
+    mask that epoch names and records that epoch.
     """
 
     user_override: frozenset[int] | None
+    scores_epoch: int
 
 
 def rebuild_tier_ladder(
@@ -54,7 +66,7 @@ def rebuild_tier_ladder(
     previous: TierLadder,
     rebuild: LadderRebuild,
 ) -> TierLadder:
-    """A fresh ladder for ``session`` under ``rebuild``'s mask, with no tier or segment solved.
+    """A fresh ladder for ``session`` under ``rebuild``'s mask and epoch, with nothing solved.
 
     Sets ``session.resolved_mask``, which the fresh ladder seeds from. Every
     other seeded input comes from the session, whose fleet fields the wire
@@ -69,4 +81,4 @@ def rebuild_tier_ladder(
         load_counterparty_fleet=previous.ladder_state.load_counterparty_fleet,
     )
     orchestration = None if previous.orchestration is None else previous.orchestration.restarted()
-    return TierLadder(ladder_state, orchestration)
+    return TierLadder(ladder_state, orchestration, scores_epoch=rebuild.scores_epoch)

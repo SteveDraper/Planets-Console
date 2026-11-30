@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterable, Mapping
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -56,18 +57,63 @@ class ExportSeedContext:
     export_services: Mapping[str, object]
 
 
+def memory_fleet_persistence() -> FleetSnapshotPersistenceService:
+    """Fleet ledger persistence over a fresh memory backend."""
+    return FleetSnapshotPersistenceService(MemoryAssetBackend(initial={}))
+
+
+def _no_fleet_term(
+    game_id: int, perspective: int, player_id: int, fleet_turn: int, /
+) -> AbstractContextManager[int]:
+    del game_id, perspective, player_id, fleet_turn
+    return nullcontext(0)
+
+
 def scores_export_context(
-    *, storage: StorageBackend | None = None, **fields: Any
+    *,
+    fleet_persistence: FleetSnapshotPersistenceService | None,
+    storage: StorageBackend | None = None,
+    **fields: Any,
 ) -> ScoresExportContext:
     """A scores export bundle with its own hull mask overrides over ``storage``.
 
     Each call builds a fresh override store (over a fresh memory backend when
     ``storage`` is omitted), so contexts from separate calls never share mask
     revisions. A test that needs shared revisions reuses one context or builds
-    it from a service stack.
+    it from a service stack. A mask change sweeps the bundle's ``persistence``,
+    or row persistence over the same backend when none is given.
+
+    The epoch's fleet term reads ``fleet_persistence``'s turn generations. A
+    test with fleet services passes their persistence; a test with none passes
+    ``None`` and the fleet term is always 0.
     """
     backend = storage if storage is not None else MemoryAssetBackend(initial={})
-    return ScoresExportContext(mask_overrides=HullMaskOverrides(backend), **fields)
+    fleet_term = (
+        fleet_persistence.held_turn_generation if fleet_persistence is not None else _no_fleet_term
+    )
+    stored_rows = fields.get("persistence") or InferenceRowPersistenceService(backend)
+    return ScoresExportContext(
+        mask_overrides=HullMaskOverrides(backend, stored_rows=stored_rows),
+        fleet_term=fleet_term,
+        **fields,
+    )
+
+
+def scheduler_inference_support(
+    scheduler: InferenceRowScheduler, fleet_persistence: FleetSnapshotPersistenceService
+) -> FleetInferenceSupport:
+    """Fleet's scores inference access over ``scheduler`` and a fresh row store.
+
+    The scores epoch's fleet term reads ``fleet_persistence``, which the caller
+    also gives the fleet services it builds.
+    """
+    return FleetInferenceSupport(
+        scores_services=scores_export_context(
+            fleet_persistence=fleet_persistence,
+            persistence=InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
+            scheduler=scheduler,
+        ),
+    )
 
 
 def enable_backfill_earlier_turns(ctx) -> None:
@@ -97,15 +143,15 @@ def export_chain_query_context(
     def load_turn(turn_number: int):
         return turns.get(turn_number)
 
-    scores_services = scores_export_context(persistence=persistence)
-    if scheduler is not None:
-        scores_services = scores_export_context(
-            persistence=persistence,
-            scheduler=scheduler,
-        )
+    fleet_persistence = memory_fleet_persistence()
+    scheduler_field = {} if scheduler is None else {"scheduler": scheduler}
+    scores_services = scores_export_context(
+        fleet_persistence=fleet_persistence, persistence=persistence, **scheduler_field
+    )
 
     fleet_services = build_ephemeral_fleet_compute_services(
         sample_turn,
+        persistence=fleet_persistence,
         game_id=GAME_ID,
         perspective=perspective_id,
         stored_turns=turns,
@@ -237,7 +283,9 @@ def seed_storage_analytics_fixture(
 
     inference_persistence = InferenceRowPersistenceService(storage)
     fleet_persistence = FleetSnapshotPersistenceService(storage)
-    scores_services = scores_export_context(storage=storage, persistence=inference_persistence)
+    scores_services = scores_export_context(
+        fleet_persistence=fleet_persistence, storage=storage, persistence=inference_persistence
+    )
     fleet_services = FleetComputeServices(
         persistence=fleet_persistence,
         game_id=game_id,

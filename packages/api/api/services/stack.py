@@ -74,7 +74,7 @@ def build_analytic_state_services(storage: StorageBackend) -> AnalyticStateServi
     inference_invalidation.bind_scheduler(inference_scheduler)
     return AnalyticStateServices(
         storage=storage,
-        mask_overrides=HullMaskOverrides(storage),
+        mask_overrides=HullMaskOverrides(storage, stored_rows=inference_persistence),
         inference_persistence=inference_persistence,
         inference_invalidation=inference_invalidation,
         inference_scheduler=inference_scheduler,

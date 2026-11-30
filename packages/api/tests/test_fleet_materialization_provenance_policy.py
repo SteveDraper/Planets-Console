@@ -4,15 +4,13 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
+import pytest
 from api.analytics.fleet.held_solutions import FleetInferenceMaterialization, FleetInferenceSupport
 from api.analytics.fleet.materialization_provenance import (
     resolve_fleet_materialization_provenance,
 )
 from api.analytics.fleet.turn_context import FleetTurnContext
-from api.analytics.military_score_inference.inference_scheduler import (
-    InferenceRowScheduler,
-    reset_inference_row_scheduler_for_tests,
-)
+from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 
 from tests.scores_exports_helpers import (
     GAME_ID,
@@ -22,6 +20,8 @@ from tests.scores_exports_helpers import (
     schedule_row_with_ladder,
     scores_export_context,
 )
+
+pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
 
 
 def _turn_context() -> FleetTurnContext:
@@ -63,7 +63,6 @@ def test_prior_leg_follows_caller_ensure_final_boolean():
 
 def test_scheduler_row_run_does_not_close_turn_evidence(sample_turn):
     """In-progress scores RowRun is ensure-satisfied but must not close turnEvidenceAtN."""
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = first_player_id(sample_turn)
     schedule_row_with_ladder(
@@ -72,7 +71,9 @@ def test_scheduler_row_run_does_not_close_turn_evidence(sample_turn):
         player_id,
         merged_solutions=[inference_solution(objective_value=12)],
     )
-    scores_services = scores_export_context(scheduler=scheduler, persistence=None)
+    scores_services = scores_export_context(
+        fleet_persistence=None, scheduler=scheduler, persistence=None
+    )
     turn_number = sample_turn.settings.turn
     perspective_id = perspective(sample_turn)
 

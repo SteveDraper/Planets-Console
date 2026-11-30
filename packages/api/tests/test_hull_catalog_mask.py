@@ -4,6 +4,14 @@ import json
 from pathlib import Path
 
 import pytest
+from api.analytics.export_types import ExportScope
+from api.analytics.fleet.fleet_table_stream_registry import get_fleet_table_stream_registry
+from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
+from api.analytics.fleet.types import (
+    FleetAcquisitionLedger,
+    FleetMaterializationProvenance,
+    PersistedFleetLedger,
+)
 from api.analytics.military_score_inference.hull_catalog_mask import (
     default_enabled_hull_ids_for_player,
     master_hull_ids_for_race,
@@ -11,14 +19,35 @@ from api.analytics.military_score_inference.hull_catalog_mask import (
     standard_settings_adjusted_basehulls,
     swaps_for_enabled_settings,
 )
+from api.analytics.military_score_inference.inference_stream_scope import InferenceStreamScope
+from api.analytics.military_score_inference.inference_table_stream_registry import (
+    get_inference_table_stream_registry,
+)
+from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.scores.compute_orchestration import SCORES_PERSISTENCE_POLICY
 from api.analytics.scores.export_services import resolve_scores_services
+from api.analytics.scores.exports import EXPORT_CATALOG as SCORES_EXPORT_CATALOG
 from api.analytics.scores.hull_mask_overrides import HullMaskOverrides
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute import ComputeScope
+from api.compute.pools import reset_compute_worker_pool_for_tests
+from api.compute.runtime import get_compute_orchestrator
+from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.serialization.turn import turn_info_from_json
+from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.services.stack import build_service_stack
 from api.storage.memory_asset import MemoryAssetBackend
+
+from tests.compute_orchestrator_fixtures import BACKGROUND_LANE_WAIT_SECONDS
+from tests.on_walk_helpers import fleet_persistence
+from tests.on_walk_live_helpers import attach_stream
+from tests.scores_exports_helpers import (
+    cached_inference_row,
+    hull_catalog_mask_branch,
+    inference_solution,
+    override_unlike_the_default_mask,
+    schedule_row_with_ladder,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 P5_TURN6_PATH = REPO_ROOT / ".data" / "games" / "628580" / "5" / "turns" / "6.json"
@@ -104,7 +133,8 @@ def test_user_override_intersects_master(sample_turn):
 
 
 def test_effective_mask_resolves_under_the_current_stored_override(sample_turn):
-    overrides = HullMaskOverrides(MemoryAssetBackend(initial={}))
+    backend = MemoryAssetBackend(initial={})
+    overrides = HullMaskOverrides(backend, stored_rows=InferenceRowPersistenceService(backend))
     game_id = 628580
     player_id = sample_turn.players[0].id
     default = overrides.effective_mask(sample_turn, game_id, player_id)
@@ -180,6 +210,181 @@ def test_a_mask_change_through_the_stack_moves_the_scores_epoch_its_bundles_read
     analytics.put_inference_hull_catalog_mask(game_id, perspective, turn_number, player_id, subset)
 
     assert SCORES_PERSISTENCE_POLICY.invalidation_generation(ctx, scope) == before + 1
+
+
+def test_a_mask_save_and_reset_through_the_stack_delete_the_players_rows_everywhere():
+    backend, game_id, perspective, turn_number, player_id = _fixture_backend_with_turn3()
+    analytics = build_service_stack(backend).analytics
+    rows = InferenceRowPersistenceService(backend)
+    other_player_id = player_id + 1
+    stored = ((perspective, turn_number, player_id), (perspective, turn_number + 2, player_id))
+    stored += (
+        (perspective + 1, turn_number, player_id),
+        (perspective, turn_number, other_player_id),
+    )
+    for row_perspective, host_turn, row_player_id in stored:
+        rows.put_row_without_notify(
+            game_id, row_perspective, host_turn, row_player_id, cached_inference_row()
+        )
+    initial = analytics.get_inference_hull_catalog_mask(
+        game_id, perspective, turn_number, player_id
+    )
+    subset = sorted(entry["hullId"] for entry in initial["masterCatalog"])[:2]
+
+    analytics.put_inference_hull_catalog_mask(game_id, perspective, turn_number, player_id, subset)
+
+    assert rows.get_row(game_id, perspective, turn_number + 2, player_id) is None
+    assert rows.get_row(game_id, perspective + 1, turn_number, player_id) is None
+    assert rows.get_row(game_id, perspective, turn_number, player_id) is None
+    assert rows.get_row(game_id, perspective, turn_number, other_player_id) is not None
+
+    rows.put_row_without_notify(
+        game_id, perspective + 1, turn_number + 5, player_id, cached_inference_row()
+    )
+    analytics.reset_inference_hull_catalog_mask(game_id, perspective, turn_number, player_id)
+
+    assert rows.get_row(game_id, perspective + 1, turn_number + 5, player_id) is None
+    assert rows.get_row(game_id, perspective, turn_number, other_player_id) is not None
+
+
+def _final_fleet_ledger(player_id: int) -> PersistedFleetLedger:
+    return PersistedFleetLedger(
+        ledger=FleetAcquisitionLedger(player_id=player_id, records=[]),
+        provenance=FleetMaterializationProvenance(
+            turn_evidence_at_n=True,
+            prior_ledger_at_n_minus_1=True,
+        ),
+    )
+
+
+@pytest.mark.usefixtures("no_live_streams")
+def test_a_mask_save_bumps_another_perspective_from_its_earliest_swept_turn_and_wakes_it():
+    """Fleet ledgers there stop being final from the earliest swept turn; its open rows wake.
+
+    The ledgers are stored before the rows, since a fleet@(N-1) ledger persist
+    deletes the scores@N row, and the lane is drained so the re-admits those
+    persists post do not reach the streams.
+    """
+    orchestrator = get_compute_orchestrator(
+        worker_pool=reset_compute_worker_pool_for_tests(worker_count=0)
+    )
+    backend, game_id, perspective, turn_number, player_id = _fixture_backend_with_turn3()
+    analytics = build_service_stack(backend).analytics
+    other_perspective = perspective + 1
+    swept_turns = (turn_number + 2, turn_number + 5)
+    fleet = fleet_persistence(analytics.export_query_context(game_id, perspective, turn_number))
+    ledger_turns = (swept_turns[0] - 1, swept_turns[0], swept_turns[1])
+    for ledger_turn in ledger_turns:
+        fleet.put_ledger(
+            game_id, other_perspective, ledger_turn, player_id, _final_fleet_ledger(player_id)
+        )
+    rows = InferenceRowPersistenceService(backend)
+    for host_turn in swept_turns:
+        rows.put_row_without_notify(
+            game_id, other_perspective, host_turn, player_id, cached_inference_row()
+        )
+    assert orchestrator.drain_background_lane(timeout=BACKGROUND_LANE_WAIT_SECONDS)
+    assert all(
+        fleet.has_final_ledger(game_id, other_perspective, ledger_turn, player_id)
+        for ledger_turn in ledger_turns
+    )
+    stream_turn = swept_turns[0] + 1
+    streams = [
+        attach_stream(registry, scope, None, None, [player_id])
+        for registry, scope in (
+            (
+                get_inference_table_stream_registry(),
+                InferenceStreamScope(game_id, other_perspective, stream_turn),
+            ),
+            (
+                get_fleet_table_stream_registry(),
+                FleetTableStreamScope(game_id, other_perspective, stream_turn),
+            ),
+        )
+    ]
+    initial = analytics.get_inference_hull_catalog_mask(
+        game_id, perspective, turn_number, player_id
+    )
+    subset = sorted(entry["hullId"] for entry in initial["masterCatalog"])[:2]
+
+    analytics.put_inference_hull_catalog_mask(game_id, perspective, turn_number, player_id, subset)
+    assert orchestrator.drain_background_lane(timeout=BACKGROUND_LANE_WAIT_SECONDS)
+
+    assert [
+        fleet.has_final_ledger(game_id, other_perspective, ledger_turn, player_id)
+        for ledger_turn in ledger_turns
+    ] == [True, False, False]
+    assert [stream.rescheduled_player_ids for stream in streams] == [[player_id], [player_id]]
+
+
+def _old_mask_solution_row() -> PersistedInferenceRow:
+    return PersistedInferenceRow(
+        status=STATUS_EXACT,
+        summary="old mask",
+        solution_count=1,
+        is_complete=True,
+        solutions=[{"objectiveValue": 40, "actions": [], "shipBuilds": []}],
+    )
+
+
+def _save_a_mask_unlike_the_default(analytics, game_id, perspective, turn, player_id):
+    override = override_unlike_the_default_mask(turn, player_id)
+    analytics.put_inference_hull_catalog_mask(
+        game_id, perspective, turn.settings.turn, player_id, sorted(override)
+    )
+    return override
+
+
+@pytest.mark.usefixtures("no_live_streams", "no_scores_row_runs")
+def test_an_export_read_before_the_next_claim_shows_no_old_ladder_beside_the_new_mask():
+    """The export context read the old ladder before the save; its memo is re-checked."""
+    get_compute_orchestrator(worker_pool=reset_compute_worker_pool_for_tests(worker_count=0))
+    backend, game_id, perspective, turn_number, player_id = _fixture_backend_with_turn3()
+    analytics = build_service_stack(backend).analytics
+    ctx = analytics.export_query_context(game_id, perspective, turn_number)
+    turn = ctx.load_turn(turn_number)
+    schedule_row_with_ladder(
+        resolve_scores_services(ctx).scheduler,
+        turn,
+        player_id,
+        merged_solutions=[inference_solution(objective_value=40)],
+        game_id=game_id,
+    )
+    scope = ExportScope(game_id, perspective, turn_number, player_id)
+    before = SCORES_EXPORT_CATALOG.materialize_export_tree(ctx, scope)
+    assert before["meta"]["solutionsHeld"] == 1
+
+    override = _save_a_mask_unlike_the_default(analytics, game_id, perspective, turn, player_id)
+    after = SCORES_EXPORT_CATALOG.materialize_export_tree(ctx, scope)
+
+    assert after["meta"]["searchStatus"] == "in_progress"
+    assert after["solutions"] == []
+    assert "tierEmissions" not in after
+    assert after["hullCatalogMask"] == hull_catalog_mask_branch(turn, player_id, override)
+
+
+@pytest.mark.usefixtures("no_live_streams")
+def test_a_hatch_read_after_a_mask_save_serves_no_old_mask_row():
+    """The MCP hatch read path: a final old-mask row is swept, so the read needs ensure."""
+    get_compute_orchestrator(worker_pool=reset_compute_worker_pool_for_tests(worker_count=0))
+    backend, game_id, perspective, turn_number, player_id = _fixture_backend_with_turn3()
+    analytics = build_service_stack(backend).analytics
+    InferenceRowPersistenceService(backend).put_row_without_notify(
+        game_id, perspective, turn_number, player_id, _old_mask_solution_row()
+    )
+    ctx = analytics.export_query_context(game_id, perspective, turn_number)
+    paths = ["$.solutions", "$.hullCatalogMask"]
+    before = ctx.hatch_read(SCORES_ANALYTIC_ID, paths, {"player_id": player_id})
+    assert before.status == "ok"
+    assert len(before.paths["$.solutions"].value) == 1
+
+    _save_a_mask_unlike_the_default(
+        analytics, game_id, perspective, ctx.load_turn(turn_number), player_id
+    )
+    after = ctx.hatch_read(SCORES_ANALYTIC_ID, paths, {"player_id": player_id})
+
+    assert after.status == "unavailable"
+    assert after.reason == "needs_ensure"
 
 
 @pytest.mark.skipif(not P5_TURN6_PATH.is_file(), reason="local store only")

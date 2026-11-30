@@ -8,8 +8,6 @@ persist-deferred recovery bound; one whose scores evidence did close finalizes.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-
 import pytest
 from api.analytics.fleet.compute_orchestration import (
     FleetPersistencePolicy,
@@ -33,7 +31,7 @@ from tests.compute_lifecycle_records import record_lifecycle
 from tests.on_walk_helpers import fleet_persistence
 from tests.scores_exports_helpers import ADMIT_EVERY_WRITE
 from tests.scores_ladder_helpers import ShellLadder, durable_row_complete, scripted_tier_job
-from tests.walk_band_helpers import Walk, no_live_streams
+from tests.walk_band_helpers import Walk
 from tests.walk_stop_helpers import (
     begin_pick,
     finish_step,
@@ -43,7 +41,7 @@ from tests.walk_stop_helpers import (
     walk_node,
 )
 
-pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
+pytestmark = pytest.mark.usefixtures("no_live_streams", "no_scores_row_runs")
 
 RECOVERY_EVENT_KINDS = ("persist_deferred", "persist_recovery_exhausted")
 
@@ -53,11 +51,6 @@ NON_DURABLE = TierJobRowComplete(
         summary="not durable",
     )
 )
-
-
-@pytest.fixture(autouse=True)
-def _no_live_streams() -> Iterator[None]:
-    yield from no_live_streams()
 
 
 def test_a_background_node_with_no_stream_fails_on_a_non_durable_terminal(

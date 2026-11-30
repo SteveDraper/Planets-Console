@@ -312,6 +312,7 @@ def test_per_player_prior_turn_materializes_while_other_scores_inference_in_prog
     inference_persistence, inference_materialization = _inference_materialization_for_fleet(
         memory_backend,
         load_turn,
+        persistence,
     )
     invalidation = InferenceInvalidationService(
         inference_persistence,
@@ -385,6 +386,7 @@ def test_per_player_leaf_emits_scores_invalidation_for_player(
     inference_persistence, inference_materialization = _inference_materialization_for_fleet(
         memory_backend,
         load_turn,
+        persistence,
     )
     invalidation = InferenceInvalidationService(
         inference_persistence,
@@ -533,7 +535,9 @@ def test_gap_fill_stream_emits_incremental_ledger_updates_before_complete(
     )
 
     inference_persistence = InferenceRowPersistenceService(memory_backend)
-    scores_services = scores_export_context(persistence=inference_persistence)
+    scores_services = scores_export_context(
+        fleet_persistence=persistence, persistence=inference_persistence
+    )
     for turn_number in (111, 112):
         put_persisted_row(
             inference_persistence,

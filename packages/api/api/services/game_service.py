@@ -22,6 +22,7 @@ from api.serialization.game import game_info_from_json
 from api.services.credential_service import CredentialService
 from api.services.storage_json import require_dict
 from api.storage.base import StorageBackend
+from api.storage.operations import list_segments
 from api.transport.game_info_update import GameInfoUpdateRequest, RefreshGameInfoParams
 from api.transport.sector_display import (
     sector_display_name_from_game_info,
@@ -165,12 +166,8 @@ class GameService:
 
     def list_stored_games(self) -> dict[str, list[dict[str, str]]]:
         """Stored game ids with optional sector titles (cache or stored info)."""
-        try:
-            children = self._storage.list("games")
-        except NotFoundError:
-            return {"games": []}
         games: list[dict[str, str]] = []
-        for child in children:
+        for child in list_segments(self._storage, "games"):
             game_id = str(child)
             entry: dict[str, str] = {"id": game_id}
             sector = self._resolved_sector_title_for_listed_game(game_id)

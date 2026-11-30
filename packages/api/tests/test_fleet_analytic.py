@@ -3,10 +3,12 @@
 import pytest
 from api.analytics import TurnAnalyticsOptions, get_turn_analytic
 from api.analytics.compute_context import invoke_analytic_compute
-from api.analytics.fleet import ANALYTIC_ID, compute_fleet, get_fleet
+from api.analytics.fleet import ANALYTIC_ID, compute_fleet, materialize_fleet
 from api.analytics.fleet.compute_services import build_ephemeral_fleet_compute_services
 from api.analytics.registry import TURN_ANALYTICS
 from api.errors import ValidationError
+
+from tests.export_chain_test_fixtures import memory_fleet_persistence
 
 
 def test_fleet_registered_in_turn_analytics():
@@ -14,7 +16,17 @@ def test_fleet_registered_in_turn_analytics():
 
 
 def test_fleet_compute_returns_players_with_observed_records(sample_turn):
-    data = get_fleet(sample_turn)
+    services = build_ephemeral_fleet_compute_services(
+        sample_turn, persistence=memory_fleet_persistence()
+    )
+    data = invoke_analytic_compute(
+        materialize_fleet,
+        sample_turn,
+        game_id=services.game_id,
+        perspective=services.perspective,
+        load_turn=services.load_turn,
+        export_services={ANALYTIC_ID: services},
+    )
     assert data["analyticId"] == "fleet"
     players = data["players"]
     assert len(players) == 4
@@ -36,7 +48,9 @@ def test_compute_fleet_requires_durable_snapshot(sample_turn, monkeypatch):
         "api.analytics.fleet.chain._materialize_fleet_snapshot_chain",
         fail_chain,
     )
-    services = build_ephemeral_fleet_compute_services(sample_turn)
+    services = build_ephemeral_fleet_compute_services(
+        sample_turn, persistence=memory_fleet_persistence()
+    )
     with pytest.raises(ValidationError, match="fleet roster snapshot is not durable"):
         invoke_analytic_compute(
             compute_fleet,
@@ -52,7 +66,9 @@ def test_registry_dispatches_fleet(sample_turn):
     from api.analytics.fleet.chain import ensure_fleet_baseline
     from api.analytics.fleet.types import FleetMaterializationProvenance, PersistedFleetLedger
 
-    services = build_ephemeral_fleet_compute_services(sample_turn)
+    services = build_ephemeral_fleet_compute_services(
+        sample_turn, persistence=memory_fleet_persistence()
+    )
     baseline = ensure_fleet_baseline(services.game_id, services.perspective, sample_turn)
     for ledger in baseline.players:
         services.persistence.put_ledger(

@@ -27,6 +27,7 @@ from api.analytics.military_score_inference.inference_table_stream_controller im
 from api.streaming.table_stream.connect import AdmissionDispatch
 from api.streaming.table_stream.scoped_connect import iter_table_stream_connect_with_scope
 
+from tests.export_chain_test_fixtures import memory_fleet_persistence
 from tests.fleet_table_stream_test_helpers import query_context_for_fleet_services
 from tests.table_stream_test_helpers import wait_for_stream_ends
 
@@ -237,6 +238,7 @@ def test_fleet_empty_player_ids_releases_scope_for_reconnect(
     scheduler = _install_fleet_scheduler(monkeypatch, make_fleet_table_stream_scheduler)
     services = build_ephemeral_fleet_compute_services(
         sample_turn,
+        persistence=memory_fleet_persistence(),
         game_id=628580,
         perspective=1,
     )
@@ -281,6 +283,7 @@ def test_fleet_schedule_failed_releases_scope_for_reconnect(
     scheduler = _install_fleet_scheduler(monkeypatch, make_fleet_table_stream_scheduler)
     services = build_ephemeral_fleet_compute_services(
         sample_turn,
+        persistence=memory_fleet_persistence(),
         game_id=628580,
         perspective=1,
     )
@@ -340,6 +343,7 @@ def test_fleet_lost_ownership_mid_connect_releases_scope_for_reconnect(
     scheduler = _install_fleet_scheduler(monkeypatch, make_fleet_table_stream_scheduler)
     services = build_ephemeral_fleet_compute_services(
         sample_turn,
+        persistence=memory_fleet_persistence(),
         game_id=628580,
         perspective=1,
     )
@@ -467,6 +471,7 @@ def test_fleet_policy_factory_failure_releases_scope_for_reconnect(
     scheduler = _install_fleet_scheduler(monkeypatch, make_fleet_table_stream_scheduler)
     services = build_ephemeral_fleet_compute_services(
         sample_turn,
+        persistence=memory_fleet_persistence(),
         game_id=628580,
         perspective=1,
     )

@@ -20,7 +20,6 @@ abort listeners; a bump here waits for the lane before it returns.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from functools import partial
 
 import pytest
@@ -57,7 +56,7 @@ from tests.test_scores_row_awaits_walk import (
     put_ensure_final_prior,
     stored_complete_row,
 )
-from tests.walk_band_helpers import SHELL_TURN, Walk, end_shell, no_live_streams
+from tests.walk_band_helpers import SHELL_TURN, Walk, end_shell
 from tests.walk_stop_helpers import (
     assert_aborted,
     begin_pick,
@@ -69,14 +68,9 @@ from tests.walk_stop_helpers import (
     walk_node,
 )
 
-pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
+pytestmark = pytest.mark.usefixtures("no_live_streams", "no_scores_row_runs")
 
 BASELINE_TURN = 3
-
-
-@pytest.fixture(autouse=True)
-def _no_live_streams() -> Iterator[None]:
-    yield from no_live_streams()
 
 
 @pytest.fixture

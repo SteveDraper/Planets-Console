@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import Enum
 from typing import Any
 
 from api.analytics.export_context import AnalyticQueryContext
 from api.analytics.export_types import ExportScope, PathPrefixScopeRule
 from api.analytics.exports.catalog import AnalyticExportCatalog
 from api.analytics.exports.meta_wire import build_export_meta_branch
+from api.analytics.military_score_inference.hull_catalog_mask import resolve_hull_catalog_mask
 from api.analytics.military_score_inference.inference_admission import (
     admission_skip_complete_event,
     is_build_inference_available,
@@ -35,7 +37,6 @@ from api.analytics.scores.export_precedence import (
     ScoresExportResolved,
     closed_horwasp_skip_row,
     horwasp_skip_closes_turn_evidence,
-    is_scores_export_authoritatively_persisted,
     is_scores_export_ensure_satisfied_from_snapshot,
     is_scores_export_in_progress_from_snapshot,
     is_scores_export_turn_evidence_closed_from_snapshot,
@@ -47,12 +48,14 @@ from api.analytics.scores.export_snapshot import (
     ScoresInferenceSnapshot,
     gather_scores_ensure_probe_snapshot,
     gather_scores_inference_snapshot,
+    gather_scores_materialization_probe_snapshot,
     scores_inference_stream_scope,
 )
 from api.analytics.scores.export_wire import wire_complete_event_from_terminal_admission
 from api.analytics.scores.prior_fleet_resolution import resolve_prior_fleet_for_scores
+from api.analytics.scores.scheduler_ladder_view import CurrentLadder, StaleLadder
 from api.analytics.scores_assets import ANALYTIC_ID
-from api.errors import ValidationError
+from api.errors import ConflictError, ValidationError
 from api.models.game import TurnInfo
 from api.models.player import Score
 from api.serialization.inference_row_persistence import (
@@ -116,36 +119,67 @@ def _scores_resolution_context(
     services: ScoresExportContext,
     scope: ExportScope,
     turn: TurnInfo,
+    player_id: int,
 ) -> ScoresExportResolutionContext:
-    assert scope.player_id is not None
-
-    def get_persisted_row(scoreboard_turn: int, player_id: int) -> PersistedInferenceRow | None:
+    def get_persisted_row(scoreboard_turn: int, row_player_id: int) -> PersistedInferenceRow | None:
         if services.persistence is None:
             return None
         return services.persistence.get_row(
             scope.game_id,
             scope.perspective,
             scoreboard_turn,
-            player_id,
+            row_player_id,
         )
 
-    score = next((row for row in turn.scores if row.ownerid == scope.player_id), None)
+    score = next((row for row in turn.scores if row.ownerid == player_id), None)
     return ScoresExportResolutionContext(
         scoreboard_turn=scope.turn,
         turn=turn,
-        player_id=scope.player_id,
+        player_id=player_id,
         load_scoreboard_turn=ctx.load_turn,
         get_persisted_row=get_persisted_row,
         player_score=score,
     )
 
 
+class RevisionUnsettled(Enum):
+    """What ``_scores_resolved`` does when the mask revision keeps moving past its retries.
+
+    ``RAISE`` (request entry points) raises a retryable ``ConflictError``.
+    ``RETURN_LAST`` (orchestration-plane callers) returns the last result: a
+    step's ``generation_at_submit`` is read before its wire build, so the
+    orchestrator discards a step built on a moved revision whatever it returned.
+    """
+
+    RAISE = "raise"
+    RETURN_LAST = "return_last"
+
+
+_REVISION_RETRIES = 3
+
+
+def _scope_player_id(scope: ExportScope) -> int:
+    """The player a scores export resolution is for; a player-less scope is refused."""
+    if scope.player_id is None:
+        raise ValidationError("scores export resolution requires a player_id")
+    return scope.player_id
+
+
 def _scores_resolved(
     ctx: AnalyticQueryContext,
     scope: ExportScope,
     *,
+    player_id: int,
+    over_cap: RevisionUnsettled,
     turn: TurnInfo | None = None,
-) -> tuple[ScoresExportContext, ScoresExportResolved]:
+) -> ScoresExportResolved:
+    """Resolve the scope once its content and its mask snapshot share one mask revision.
+
+    A resolution, memoised or freshly gathered, whose snapshot revision is no
+    longer the published one may pair rows read under one mask with another
+    mask's snapshot, so the scope's cache is dropped and it is resolved again,
+    up to ``_REVISION_RETRIES`` times; then ``over_cap`` decides.
+    """
     services = resolve_scores_services(ctx)
     resolved_turn = turn if turn is not None else ctx.load_turn(scope.turn)
     if resolved_turn is None:
@@ -153,14 +187,26 @@ def _scores_resolved(
 
     def gather() -> ScoresExportResolved:
         snapshot = gather_scores_inference_snapshot(ctx, services, scope, resolved_turn)
-        resolution_context = _scores_resolution_context(ctx, services, scope, resolved_turn)
+        resolution_context = _scores_resolution_context(
+            ctx, services, scope, resolved_turn, player_id
+        )
         return resolve_scores_export(
             snapshot,
             resolution_context=resolution_context,
         )
 
-    resolved = ctx.export_snapshot_for(ANALYTIC_ID, scope, gather)
-    return services, resolved
+    for _attempt in range(1 + _REVISION_RETRIES):
+        resolved = ctx.export_snapshot_for(ANALYTIC_ID, scope, gather)
+        published = services.mask_overrides.revision(scope.game_id, player_id)
+        if resolved.snapshot.mask_snapshot.revision == published:
+            return resolved
+        ctx.invalidate_export_scope_cache(ANALYTIC_ID, scope)
+    if over_cap is RevisionUnsettled.RAISE:
+        raise ConflictError(
+            f"scores export for player {player_id} at turn {scope.turn}: the hull mask "
+            "revision kept moving while the export was resolved; retry"
+        )
+    return resolved
 
 
 def held_scores_for_scope(
@@ -169,24 +215,27 @@ def held_scores_for_scope(
     *,
     turn: TurnInfo | None = None,
 ) -> ScoresExportResolved:
-    """Resolve held inference solutions for one player scope via the scores export pipeline."""
-    _, resolved = _scores_resolved(ctx, scope, turn=turn)
-    return resolved
+    """Resolve held inference solutions for one player scope via the scores export pipeline.
 
-
-def is_scores_export_persisted(ctx: AnalyticQueryContext, scope: ExportScope) -> bool:
-    if scope.player_id is None:
-        return False
-
-    _services, resolved = _scores_resolved(ctx, scope)
-    return is_scores_export_authoritatively_persisted(resolved)
+    Past the revision retries this returns the last result (``RETURN_LAST``) on
+    every caller: fleet output carries no ``hullCatalogMask`` to mismatch, and
+    the fleet worker callers rely on the epoch discard.
+    """
+    return _scores_resolved(
+        ctx,
+        scope,
+        player_id=_scope_player_id(scope),
+        over_cap=RevisionUnsettled.RETURN_LAST,
+        turn=turn,
+    )
 
 
 def _scores_ensure_probe_snapshot_for_scope(
     ctx: AnalyticQueryContext,
     scope: ExportScope,
 ) -> tuple[ScoresInferenceSnapshot, ScoresExportResolutionContext] | None:
-    if scope.player_id is None:
+    player_id = scope.player_id
+    if player_id is None:
         return None
     if scope.turn <= 1:
         # Game-start neutral priors; fleet@0 is not a valid ensure target.
@@ -197,13 +246,8 @@ def _scores_ensure_probe_snapshot_for_scope(
     if turn is None:
         return None
 
-    snapshot = gather_scores_ensure_probe_snapshot(
-        ctx,
-        services,
-        scope,
-        turn,
-    )
-    return snapshot, _scores_resolution_context(ctx, services, scope, turn)
+    snapshot = gather_scores_ensure_probe_snapshot(ctx, services, scope)
+    return snapshot, _scores_resolution_context(ctx, services, scope, turn, player_id)
 
 
 def is_scores_export_ensure_satisfied(ctx: AnalyticQueryContext, scope: ExportScope) -> bool:
@@ -237,7 +281,8 @@ def is_scores_export_turn_evidence_closed(ctx: AnalyticQueryContext, scope: Expo
     cheap terminals must not mark scores ``is_satisfied`` / skip-complete -- that
     unlocked same-turn fleet while fleet still saw open evidence and no disk row.
     """
-    if scope.player_id is None:
+    player_id = scope.player_id
+    if player_id is None:
         return True
     if scope.turn <= 1:
         return True
@@ -249,14 +294,8 @@ def is_scores_export_turn_evidence_closed(ctx: AnalyticQueryContext, scope: Expo
     if not is_build_inference_available(turn):
         return True
 
-    from api.analytics.scores.export_snapshot import gather_scores_materialization_probe_snapshot
-
-    snapshot = gather_scores_materialization_probe_snapshot(
-        services,
-        scope,
-        turn,
-    )
-    resolution_context = _scores_resolution_context(ctx, services, scope, turn)
+    snapshot = gather_scores_materialization_probe_snapshot(services, scope)
+    resolution_context = _scores_resolution_context(ctx, services, scope, turn, player_id)
     return is_scores_export_turn_evidence_closed_from_snapshot(
         snapshot,
         resolution_context=resolution_context,
@@ -281,7 +320,8 @@ def admit_scores_export_work(
     ``overlay_ensure`` may sync-ensure prior fleet only for non-DAG callers; DAG
     materialize/tier wires must pass ``False`` (fleet already on DependencyOutputs).
     """
-    if scope.player_id is None:
+    player_id = scope.player_id
+    if player_id is None:
         return True
     if scope.turn <= 1:
         # Game-start neutral priors; fleet@0 is not a valid ensure target.
@@ -296,8 +336,8 @@ def admit_scores_export_work(
     if persist_missing_admission_skip(ctx, scope):
         return True
 
-    snapshot = gather_scores_ensure_probe_snapshot(ctx, services, scope, turn)
-    resolution_context = _scores_resolution_context(ctx, services, scope, turn)
+    snapshot = gather_scores_ensure_probe_snapshot(ctx, services, scope)
+    resolution_context = _scores_resolution_context(ctx, services, scope, turn, player_id)
     if is_scores_export_ensure_satisfied_from_snapshot(
         snapshot,
         resolution_context=resolution_context,
@@ -314,12 +354,18 @@ def admit_scores_export_work(
     )
     if not mutated:
         return is_scores_export_ensure_satisfied_from_snapshot(
-            gather_scores_ensure_probe_snapshot(ctx, services, scope, turn),
+            gather_scores_ensure_probe_snapshot(ctx, services, scope),
             resolution_context=resolution_context,
         )
 
     ctx.invalidate_export_scope_cache(ANALYTIC_ID, scope)
-    _, resolved = _scores_resolved(ctx, scope, turn=turn)
+    resolved = _scores_resolved(
+        ctx,
+        scope,
+        player_id=player_id,
+        over_cap=RevisionUnsettled.RETURN_LAST,
+        turn=turn,
+    )
     return resolved.decision.is_ensure_satisfied
 
 
@@ -552,10 +598,14 @@ def build_scores_export_materialized_tree(
     resolved: ScoresExportResolved,
     scope: ExportScope,
     *,
-    services: ScoresExportContext,
+    player_id: int,
     turn: TurnInfo,
 ) -> dict[str, Any]:
-    """Materialize the full scores export value tree for one resolved snapshot."""
+    """Materialize the full scores export value tree for one resolved snapshot.
+
+    ``hullCatalogMask`` is resolved from the snapshot's own mask snapshot, the
+    one its scores epoch (and so its scheduler ladder view) was formed from.
+    """
     payload = resolved.payload
     tree: dict[str, Any] = {
         "meta": build_export_meta_branch(
@@ -582,12 +632,12 @@ def build_scores_export_materialized_tree(
     if tier_emissions is not None:
         tree["tierEmissions"] = tier_emissions
 
-    if scope.player_id is not None:
-        resolved_mask = services.mask_overrides.effective_mask(turn, scope.game_id, scope.player_id)
-        tree["hullCatalogMask"] = _hull_catalog_mask_branch(
-            resolved_mask.effective_enabled_hull_ids
-        )
-
+    resolved_mask = resolve_hull_catalog_mask(
+        turn,
+        player_id,
+        user_enabled_hull_ids=resolved.snapshot.mask_snapshot.user_override,
+    )
+    tree["hullCatalogMask"] = _hull_catalog_mask_branch(resolved_mask.effective_enabled_hull_ids)
     return tree
 
 
@@ -604,10 +654,11 @@ def _tier_emissions_from_resolved(
         wire_event = wire_complete_event_from_terminal_admission(terminal)
         return tier_emissions_from_wire_complete(wire_event)
 
-    scheduler_run = resolved.snapshot.scheduler_run
-    if scheduler_run is None:
-        return None
-    step_diagnostics = scheduler_run.ladder.ladder_state.step_diagnostics
+    match resolved.snapshot.scheduler:
+        case CurrentLadder(ladder=ladder):
+            step_diagnostics = ladder.ladder_state.step_diagnostics
+        case StaleLadder() | None:
+            return None
     if not step_diagnostics:
         return None
     emissions = compact_tier_emissions_from_step_diagnostics(step_diagnostics)
@@ -615,15 +666,26 @@ def _tier_emissions_from_resolved(
 
 
 def materialize_scores_export_tree(ctx: AnalyticQueryContext, scope: ExportScope) -> dict[str, Any]:
+    """The catalog's materialize: a 409 when the mask revision will not settle."""
+    return _materialize_scores_export_tree(ctx, scope, over_cap=RevisionUnsettled.RAISE)
+
+
+def _materialize_scores_export_tree(
+    ctx: AnalyticQueryContext,
+    scope: ExportScope,
+    *,
+    over_cap: RevisionUnsettled,
+) -> dict[str, Any]:
+    player_id = _scope_player_id(scope)
     turn = ctx.load_turn(scope.turn)
     if turn is None:
         raise ValidationError(f"Turn {scope.turn} is not stored")
 
-    services, resolved = _scores_resolved(ctx, scope, turn=turn)
+    resolved = _scores_resolved(ctx, scope, player_id=player_id, over_cap=over_cap, turn=turn)
     return build_scores_export_materialized_tree(
         resolved,
         scope,
-        services=services,
+        player_id=player_id,
         turn=turn,
     )
 
@@ -637,7 +699,6 @@ EXPORT_CATALOG = AnalyticExportCatalog(
     ensure_dependencies_for=off_mode_ensure_dependencies,
     ensure_export=ensure_scores_export,
     materialize_export_tree=materialize_scores_export_tree,
-    is_persisted=is_scores_export_persisted,
     is_ensure_satisfied=is_scores_export_ensure_satisfied,
     is_in_progress=is_scores_export_in_progress,
     backfill_rewalks_satisfied_scope=True,

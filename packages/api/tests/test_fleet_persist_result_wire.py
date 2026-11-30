@@ -36,9 +36,11 @@ from api.analytics.options import TurnAnalyticsOptions
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute.scope import ComputeScope
 from api.compute.wire import DependencyOutputs
-from api.services.inference_row_persistence_service import InferenceRowPersistenceService
-from api.storage.memory_asset import MemoryAssetBackend
 
+from tests.export_chain_test_fixtures import (
+    memory_fleet_persistence,
+    scheduler_inference_support,
+)
 from tests.fleet_fixtures import ledger_for_player
 from tests.scores_exports_helpers import (
     inference_solution,
@@ -89,15 +91,6 @@ def _phase1_persisted_with_placeholders(turn, *, player_id: int, game_perspectiv
         provenance=FleetMaterializationProvenance(
             turn_evidence_at_n=True,
             prior_ledger_at_n_minus_1=True,
-        ),
-    )
-
-
-def _inference_support(scheduler: InferenceRowScheduler) -> FleetInferenceSupport:
-    return FleetInferenceSupport(
-        scores_services=scores_export_context(
-            persistence=InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
-            scheduler=scheduler,
         ),
     )
 
@@ -166,7 +159,8 @@ def test_persist_writes_refined_option_sets_onto_result_wire(sample_turn):
             ),
         ],
     )
-    inference = _inference_support(scheduler)
+    fleet_persistence = memory_fleet_persistence()
+    inference = scheduler_inference_support(scheduler, fleet_persistence)
     _close_scores_turn_evidence(
         inference,
         turn,
@@ -196,6 +190,7 @@ def test_persist_writes_refined_option_sets_onto_result_wire(sample_turn):
     )
     fleet_services = build_ephemeral_fleet_compute_services(
         turn,
+        persistence=fleet_persistence,
         game_id=628580,
         perspective=game_perspective,
         stored_turns={turn.settings.turn: turn},
@@ -207,7 +202,7 @@ def test_persist_writes_refined_option_sets_onto_result_wire(sample_turn):
         load_turn=fleet_services.load_turn,
         export_services={
             _FLEET_ANALYTIC_ID: fleet_services,
-            SCORES_ANALYTIC_ID: scores_export_context(),
+            SCORES_ANALYTIC_ID: scores_export_context(fleet_persistence=fleet_persistence),
         },
         game_id=fleet_services.game_id,
         perspective=fleet_services.perspective,
@@ -276,7 +271,8 @@ def test_persist_publishes_non_zero_evidence_generation_on_result_wire(sample_tu
             ),
         ],
     )
-    inference = _inference_support(scheduler)
+    fleet_persistence = memory_fleet_persistence()
+    inference = scheduler_inference_support(scheduler, fleet_persistence)
     _close_scores_turn_evidence(
         inference,
         turn,
@@ -306,6 +302,7 @@ def test_persist_publishes_non_zero_evidence_generation_on_result_wire(sample_tu
     )
     fleet_services = build_ephemeral_fleet_compute_services(
         turn,
+        persistence=fleet_persistence,
         game_id=628580,
         perspective=game_perspective,
         stored_turns={turn.settings.turn: turn},
@@ -328,7 +325,7 @@ def test_persist_publishes_non_zero_evidence_generation_on_result_wire(sample_tu
         load_turn=fleet_services.load_turn,
         export_services={
             _FLEET_ANALYTIC_ID: fleet_services,
-            SCORES_ANALYTIC_ID: scores_export_context(),
+            SCORES_ANALYTIC_ID: scores_export_context(fleet_persistence=fleet_persistence),
         },
         game_id=fleet_services.game_id,
         perspective=fleet_services.perspective,
@@ -400,7 +397,8 @@ def test_observation_persist_keeps_option_sets_from_the_stored_prior(sample_turn
         player_id,
         merged_solutions=[],
     )
-    inference = _inference_support(scheduler)
+    fleet_persistence = memory_fleet_persistence()
+    inference = scheduler_inference_support(scheduler, fleet_persistence)
     _close_scores_turn_evidence(
         inference,
         turn_n,
@@ -424,6 +422,7 @@ def test_observation_persist_keeps_option_sets_from_the_stored_prior(sample_turn
     _close_scores_turn_evidence(inference, turn_n1, player_id, game_perspective=game_perspective)
     fleet_services = build_ephemeral_fleet_compute_services(
         turn_n1,
+        persistence=fleet_persistence,
         game_id=628580,
         perspective=game_perspective,
         stored_turns={5: turn_n, 6: turn_n1},
@@ -435,7 +434,7 @@ def test_observation_persist_keeps_option_sets_from_the_stored_prior(sample_turn
         load_turn=fleet_services.load_turn,
         export_services={
             _FLEET_ANALYTIC_ID: fleet_services,
-            SCORES_ANALYTIC_ID: scores_export_context(),
+            SCORES_ANALYTIC_ID: scores_export_context(fleet_persistence=fleet_persistence),
         },
         game_id=fleet_services.game_id,
         perspective=fleet_services.perspective,
@@ -497,12 +496,16 @@ def test_empty_prior_dependency_wire_falls_back_to_persistence(sample_turn):
     turn_n, player_id = _turn_with_warship_delta(sample_turn, shipchange=1, turn_number=5)
     turn_n1, _ = _turn_with_warship_delta(sample_turn, shipchange=0, turn_number=6)
     game_perspective = perspective(turn_n)
+    fleet_persistence = memory_fleet_persistence()
     fleet_services = build_ephemeral_fleet_compute_services(
         turn_n1,
+        persistence=fleet_persistence,
         game_id=628580,
         perspective=game_perspective,
         stored_turns={5: turn_n, 6: turn_n1},
-        inference=_inference_support(InferenceRowScheduler(worker_count=0)),
+        inference=scheduler_inference_support(
+            InferenceRowScheduler(worker_count=0), fleet_persistence
+        ),
     )
     ctx = make_analytic_query_context(
         turn_n1,
@@ -510,7 +513,7 @@ def test_empty_prior_dependency_wire_falls_back_to_persistence(sample_turn):
         load_turn=fleet_services.load_turn,
         export_services={
             _FLEET_ANALYTIC_ID: fleet_services,
-            SCORES_ANALYTIC_ID: scores_export_context(),
+            SCORES_ANALYTIC_ID: scores_export_context(fleet_persistence=fleet_persistence),
         },
         game_id=fleet_services.game_id,
         perspective=fleet_services.perspective,
@@ -576,12 +579,16 @@ def test_persist_refuses_when_scores_turn_evidence_open(sample_turn):
     reset_inference_row_scheduler_for_tests()
     turn, player_id = _turn_with_warship_delta(sample_turn, shipchange=2, turn_number=8)
     game_perspective = perspective(turn)
+    fleet_persistence = memory_fleet_persistence()
     fleet_services = build_ephemeral_fleet_compute_services(
         turn,
+        persistence=fleet_persistence,
         game_id=628580,
         perspective=game_perspective,
         stored_turns={turn.settings.turn: turn},
-        inference=_inference_support(InferenceRowScheduler(worker_count=0)),
+        inference=scheduler_inference_support(
+            InferenceRowScheduler(worker_count=0), fleet_persistence
+        ),
     )
     ctx = make_analytic_query_context(
         turn,
@@ -589,7 +596,7 @@ def test_persist_refuses_when_scores_turn_evidence_open(sample_turn):
         load_turn=fleet_services.load_turn,
         export_services={
             _FLEET_ANALYTIC_ID: fleet_services,
-            SCORES_ANALYTIC_ID: scores_export_context(),
+            SCORES_ANALYTIC_ID: scores_export_context(fleet_persistence=fleet_persistence),
         },
         game_id=fleet_services.game_id,
         perspective=fleet_services.perspective,

@@ -154,7 +154,9 @@ def _walk_session(
     session.query_context = replace(
         session.query_context,
         export_services={
-            SCORES_ANALYTIC_ID: scores_export_context(scheduler=scheduler, persistence=scores_rows)
+            SCORES_ANALYTIC_ID: scores_export_context(
+                fleet_persistence=None, scheduler=scheduler, persistence=scores_rows
+            )
         },
     )
     return session

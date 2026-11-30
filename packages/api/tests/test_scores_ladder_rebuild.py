@@ -15,11 +15,8 @@ import pytest
 from api.analytics.military_score_inference.inference_row_runner import TierJobContinue
 from api.analytics.military_score_inference.tier_ladder import LadderRebuild
 from api.analytics.scores import tier_row_run_registry
-from api.analytics.scores.compute_orchestration import (
-    fleet_term,
-    run_scores_tier_solve,
-    scores_epoch,
-)
+from api.analytics.scores.compute_orchestration import run_scores_tier_solve
+from api.analytics.scores.epoch import scores_epoch_from
 from api.analytics.scores.export_services import resolve_scores_services
 from api.analytics.scores.tier_row_run_registry import get_row_run, take_pending_rebuild
 
@@ -27,7 +24,7 @@ from tests.scores_ladder_helpers import durable_row_complete
 
 pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
 
-LEFTOVER = LadderRebuild(user_override=frozenset({99}))
+LEFTOVER = LadderRebuild(user_override=frozenset({99}), scores_epoch=99)
 
 
 def _mask_overrides(ladder):
@@ -60,10 +57,11 @@ def test_a_hand_over_moves_the_holders_ladder_and_its_pending_rebuild(ladder):
     holder.pending_rebuild = LEFTOVER
     held_ladder = holder.ladder
 
-    ladder.build_wire()
+    wire = ladder.build_wire()
 
     winner = get_row_run(winner_id)
     assert winner.ladder is held_ladder
+    assert winner.ladder.scores_epoch == wire["claimEpoch"]
     assert winner.pending_rebuild is LEFTOVER
 
 
@@ -78,7 +76,9 @@ def test_an_indexed_background_winner_with_no_serving_stamp_gets_a_rebuild(ladde
 
     winner = get_row_run(background.run_id)
     assert wire["runId"] == background.run_id
-    assert winner.pending_rebuild == LadderRebuild(user_override=ladder.changed_override)
+    assert winner.pending_rebuild == LadderRebuild(
+        user_override=ladder.changed_override, scores_epoch=wire["claimEpoch"]
+    )
 
 
 def test_a_new_execution_at_the_same_epoch_rebuilds_the_streams_own_ladder(ladder):
@@ -87,9 +87,9 @@ def test_a_new_execution_at_the_same_epoch_rebuilds_the_streams_own_ladder(ladde
     run = get_row_run(ladder.session.run_id)
     assert run.pending_rebuild is None
 
-    ladder.build_wire(generation_offset=1)
+    wire = ladder.build_wire(generation_offset=1)
 
-    assert run.pending_rebuild == LadderRebuild(user_override=None)
+    assert run.pending_rebuild == LadderRebuild(user_override=None, scores_epoch=wire["claimEpoch"])
 
 
 def test_a_mask_change_rebuilds_a_registered_runs_own_stamped_ladder_in_the_same_execution(
@@ -134,10 +134,7 @@ def test_a_stale_detached_run_is_replaced_by_an_admitted_run_with_a_rebuild(ladd
 def test_the_claim_epoch_comes_from_the_snapshot_read_before_it(ladder):
     ladder.submit()
     overrides = _mask_overrides(ladder)
-    epoch_at_snapshot = scores_epoch(
-        fleet_term(ladder.ctx, ladder.scope),
-        overrides.revision(ladder.ctx.game_id, ladder.player_id),
-    )
+    epoch_at_snapshot, _ = scores_epoch_from(resolve_scores_services(ladder.ctx), ladder.scope)
     snapshot = overrides.snapshot
 
     def snapshot_then_change(game_id, player_id):
@@ -149,7 +146,9 @@ def test_the_claim_epoch_comes_from_the_snapshot_read_before_it(ladder):
         wire = ladder.build_wire()
 
     assert wire["claimEpoch"] == epoch_at_snapshot
-    assert get_row_run(wire["runId"]).pending_rebuild == LadderRebuild(user_override=None)
+    assert get_row_run(wire["runId"]).pending_rebuild == LadderRebuild(
+        user_override=None, scores_epoch=epoch_at_snapshot
+    )
 
 
 # --- Taking and applying a pending rebuild ---
@@ -187,14 +186,16 @@ def test_a_pending_rebuild_is_applied_before_the_tier_job_runs(ladder):
     run = get_row_run(ladder.session.run_id)
     old_ladder = run.ladder
     old_ladder.ladder_state.next_step_index = 2
-    run.pending_rebuild = LadderRebuild(user_override=frozenset({ladder.player_id}))
+    run.pending_rebuild = LadderRebuild(user_override=frozenset({ladder.player_id}), scores_epoch=7)
     seen: list = []
 
     with _tier_job_spy(seen):
-        run_scores_tier_solve({"runId": run.run_id, "claimEpoch": 0})
+        run_scores_tier_solve({"runId": run.run_id, "claimEpoch": 7})
 
     ((ladder_seen, mask_seen, pending_seen),) = seen
     assert ladder_seen is not old_ladder
+    assert old_ladder.scores_epoch is None
+    assert ladder_seen.scores_epoch == 7
     assert ladder_seen.ladder_state.next_step_index == 0
     assert ladder_seen.ladder_state.resolved_mask is mask_seen
     assert mask_seen.has_user_override is True
@@ -203,7 +204,7 @@ def test_a_pending_rebuild_is_applied_before_the_tier_job_runs(ladder):
 
 def test_a_rebuild_replaces_a_write_back_made_by_an_older_step_holding_the_lock(ladder):
     run = get_row_run(ladder.session.run_id)
-    run.pending_rebuild = LadderRebuild(user_override=None)
+    run.pending_rebuild = LadderRebuild(user_override=None, scores_epoch=0)
     older_steps_ladder = run.ladder
     seen: list = []
 

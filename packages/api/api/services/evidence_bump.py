@@ -87,21 +87,28 @@ def claim_player_open_roots(
     )
 
 
-def player_live_walk_rows(
-    game_id: int,
-    perspective: int,
-    player_id: int,
-) -> tuple[LiveWalkShell, ...]:
-    """The player's live fleet and scoreboard rows in one game and perspective.
+def player_game_live_walk_rows(game_id: int, player_id: int) -> tuple[LiveWalkShell, ...]:
+    """The player's live fleet and scoreboard rows in one game, on every perspective.
 
     One registry scan of published snapshots; it takes no lock.
     """
     return tuple(
         row
         for row in live_walk_shells()
-        if row.key.game_id == game_id
-        and row.key.perspective == perspective
-        and row.key.player_id == player_id
+        if row.key.game_id == game_id and row.key.player_id == player_id
+    )
+
+
+def player_live_walk_rows(
+    game_id: int,
+    perspective: int,
+    player_id: int,
+) -> tuple[LiveWalkShell, ...]:
+    """The player's live fleet and scoreboard rows in one game and perspective."""
+    return tuple(
+        row
+        for row in player_game_live_walk_rows(game_id, player_id)
+        if row.key.perspective == perspective
     )
 
 

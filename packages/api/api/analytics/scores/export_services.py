@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
+from typing import Protocol
 
 from api.analytics.export_context import AnalyticQueryContext, export_service_for
 from api.analytics.military_score_inference.inference_scheduler import (
@@ -24,16 +26,31 @@ def _default_stream_token_resolver(scope: InferenceStreamScope) -> str | None:
     return controller.stream_token if controller is not None else None
 
 
+class ScoresFleetTermReader(Protocol):
+    """Holds one fleet turn's turn-scoped generation current for a block.
+
+    Production passes fleet's ``held_turn_generation``, so its caller contract
+    applies. Which fleet turn a scores scope reads is decided by the caller.
+    """
+
+    def __call__(
+        self, game_id: int, perspective: int, player_id: int, fleet_turn: int, /
+    ) -> AbstractContextManager[int]: ...
+
+
 @dataclass(frozen=True)
 class ScoresExportContext:
     """Inference services used by scores export ensure and materialization.
 
-    ``mask_overrides`` is the service stack's one hull mask override store. Its
-    revision is part of the scores epoch, so every bundle built by a stack
-    carries that same instance.
+    ``mask_overrides`` is the service stack's one hull mask override store and
+    ``fleet_term`` reads the stack's fleet ledger generations. They are the two
+    terms of the scores epoch, so every bundle a stack builds carries the same
+    instances, and every epoch reader (wire build, persist guard, orchestrator,
+    exports and fleet's held read) forms the epoch from this bundle alone.
     """
 
     mask_overrides: HullMaskOverrides = field(kw_only=True)
+    fleet_term: ScoresFleetTermReader = field(kw_only=True)
     scheduler: InferenceRowScheduler = field(default_factory=get_inference_row_scheduler)
     resolve_stream_token: Callable[[InferenceStreamScope], str | None] = field(
         default_factory=lambda: _default_stream_token_resolver

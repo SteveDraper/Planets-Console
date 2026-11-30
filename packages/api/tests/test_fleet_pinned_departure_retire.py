@@ -134,7 +134,9 @@ def _apply_fleet(
         turn,
         inference_materialization=FleetInferenceMaterialization(
             inference=FleetInferenceSupport(
-                scores_services=scores_export_context(persistence=persistence),
+                scores_services=scores_export_context(
+                    fleet_persistence=None, persistence=persistence
+                ),
             ),
             load_turn=lambda _turn_number: turn,
         ),

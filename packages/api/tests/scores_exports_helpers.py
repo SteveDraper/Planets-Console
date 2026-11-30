@@ -14,8 +14,13 @@ from api.analytics.export_context import (
     make_analytic_query_context,
 )
 from api.analytics.export_types import ExportScope
+from api.analytics.military_score_inference.hull_catalog_mask import resolve_hull_catalog_mask
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
-from api.analytics.military_score_inference.inference_stream_rows import schedule_inference_row
+from api.analytics.military_score_inference.inference_stream_rows import (
+    ImmediateRowAdmission,
+    RowStreamAdmission,
+    schedule_inference_row,
+)
 from api.analytics.military_score_inference.inference_stream_scope import InferenceStreamScope
 from api.analytics.military_score_inference.models import (
     InferenceSolution,
@@ -23,9 +28,13 @@ from api.analytics.military_score_inference.models import (
     InferenceSolutionShipBuild,
 )
 from api.analytics.military_score_inference.policy_ladder_state import PolicyLadderState
+from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.options import TurnAnalyticsOptions
 from api.analytics.scores.export_precedence import ScoresExportResolutionContext
+from api.analytics.scores.export_snapshot import ScoresInferenceSnapshot
 from api.analytics.scores.exports import EXPORT_CATALOG
+from api.analytics.scores.hull_mask_overrides import HullMaskSnapshot
+from api.analytics.scores.scheduler_ladder_view import SchedulerLadderView
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
@@ -35,6 +44,10 @@ from tests.export_chain_test_fixtures import scores_export_context
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
 GAME_ID = 628580
+
+# The scores epoch of every scope in a fresh export context: no hull mask
+# change and no fleet@(N-1) bump.
+FRESH_SCORES_EPOCH = 0
 
 
 class AdmitEveryWrite:
@@ -110,6 +123,26 @@ def minimal_scores_export_resolution_context(
     )
 
 
+def scores_inference_snapshot(
+    *,
+    persisted_row: PersistedInferenceRow | None = None,
+    stream_admission: RowStreamAdmission | None = None,
+    ensure_sync_admission: ImmediateRowAdmission | None = None,
+    scheduler: SchedulerLadderView | None = None,
+    globally_paused: bool = False,
+) -> ScoresInferenceSnapshot:
+    """A snapshot as gathered in a fresh export context (mask revision 0, no override)."""
+    return ScoresInferenceSnapshot(
+        persisted_row=persisted_row,
+        stream_admission=stream_admission,
+        ensure_sync_admission=ensure_sync_admission,
+        scheduler=scheduler,
+        globally_paused=globally_paused,
+        mask_snapshot=HullMaskSnapshot(revision=0, user_override=None),
+        scores_epoch=FRESH_SCORES_EPOCH,
+    )
+
+
 def stream_scope_for_turn(
     sample_turn,
     *,
@@ -138,12 +171,10 @@ def scores_query_context(
     def load_turn(turn_number: int):
         return turns.get(turn_number)
 
-    scores_services = scores_export_context(persistence=persistence)
-    if scheduler is not None:
-        scores_services = scores_export_context(
-            persistence=persistence,
-            scheduler=scheduler,
-        )
+    scheduler_field = {} if scheduler is None else {"scheduler": scheduler}
+    scores_services = scores_export_context(
+        fleet_persistence=None, persistence=persistence, **scheduler_field
+    )
 
     return make_analytic_query_context(
         sample_turn,
@@ -174,7 +205,7 @@ def minimal_stream_query_context(
         TurnAnalyticsOptions(),
         game_id=game_id,
         perspective=perspective,
-        export_services={SCORES_ANALYTIC_ID: scores_export_context()},
+        export_services={SCORES_ANALYTIC_ID: scores_export_context(fleet_persistence=None)},
         read_backfill_earlier_turns=backfill_earlier_turns_disabled,
     )
 
@@ -308,6 +339,7 @@ def schedule_row_with_ladder(
     time_limited: bool = False,
     ladder_complete: bool = False,
     game_id: int = GAME_ID,
+    scores_epoch: int | None = FRESH_SCORES_EPOCH,
 ) -> InferenceStreamScope:
     score = next(row for row in sample_turn.scores if row.ownerid == player_id)
     schedule_inference_row(
@@ -331,8 +363,20 @@ def schedule_row_with_ladder(
             time_limited=time_limited,
             ladder_complete=ladder_complete,
         ),
+        scores_epoch=scores_epoch,
     )
     return stream_scope
+
+
+def cached_inference_row(summary: str = "cached") -> PersistedInferenceRow:
+    """A complete exact scores row with no solutions, as a stored row in tests."""
+    return PersistedInferenceRow(
+        status=STATUS_EXACT,
+        summary=summary,
+        solution_count=0,
+        is_complete=True,
+        solutions=[],
+    )
 
 
 def put_persisted_row(
@@ -395,3 +439,19 @@ def materialize_scores_tree(ctx, player_id: int, *, turn: int | None = None):
         player_id=player_id,
     )
     return EXPORT_CATALOG.materialize_export_tree(ctx, scope), scope
+
+
+def hull_catalog_mask_branch(turn, player_id: int, override) -> dict[str, list[int]]:
+    """The export's ``hullCatalogMask`` branch for ``player_id`` under ``override``."""
+    resolved = resolve_hull_catalog_mask(turn, player_id, user_enabled_hull_ids=override)
+    return {"enabledHullIds": sorted(resolved.effective_enabled_hull_ids)}
+
+
+def override_unlike_the_default_mask(turn, player_id: int) -> frozenset[int]:
+    """An override whose effective mask differs from the player's default mask."""
+    default = resolve_hull_catalog_mask(turn, player_id, user_enabled_hull_ids=None)
+    override = frozenset({min(default.effective_enabled_hull_ids)})
+    assert hull_catalog_mask_branch(turn, player_id, override) != hull_catalog_mask_branch(
+        turn, player_id, None
+    )
+    return override

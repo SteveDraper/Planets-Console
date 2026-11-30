@@ -21,13 +21,14 @@ def query_context_for_fleet_services(
 
     Does not invent a login-backed ``ensure_turn``. Production admit receives
     the factory ctx from ``TurnAnalyticService``. Services with no inference
-    materialization get a scores bundle on a fresh memory backend.
+    materialization get a scores bundle on a fresh memory backend, whose
+    epoch's fleet term reads the fleet services' persistence.
     """
     export_services: dict[str, object] = {ANALYTIC_ID: fleet_services}
     if fleet_services.inference_materialization is not None:
         scores_services = fleet_services.inference_materialization.inference.scores_services
     else:
-        scores_services = scores_export_context()
+        scores_services = scores_export_context(fleet_persistence=fleet_services.persistence)
     export_services[SCORES_ANALYTIC_ID] = scores_services
     return make_analytic_query_context(
         host_turn,

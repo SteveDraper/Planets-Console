@@ -18,8 +18,8 @@ from api.analytics.military_score_inference.inference_stream_rows import (
     RowStreamAdmission,
 )
 from api.analytics.military_score_inference.models import InferenceObservation, InferenceSolution
-from api.analytics.military_score_inference.row_run import RowRun
 from api.analytics.military_score_inference.solver import STATUS_STOPPED
+from api.analytics.scores.scheduler_ladder_view import CurrentLadder
 from api.serialization.inference_row_persistence import (
     PersistedInferenceRow,
     wire_complete_from_persisted_row,
@@ -148,9 +148,9 @@ def solutions_from_persisted_row(
     )
 
 
-def _diagnostics_from_scheduler_ladder(scheduler_run: RowRun) -> dict[str, object] | None:
-    """Build scores row inference diagnostics wire from live scheduler ladder state."""
-    ladder_state = scheduler_run.ladder.ladder_state
+def _diagnostics_from_scheduler_ladder(current: CurrentLadder) -> dict[str, object] | None:
+    """Build scores row inference diagnostics wire from a current scheduler ladder."""
+    ladder_state = current.ladder.ladder_state
     if (
         not ladder_state.last_diagnostics
         and ladder_state.catalog is None
@@ -159,7 +159,7 @@ def _diagnostics_from_scheduler_ladder(scheduler_run: RowRun) -> dict[str, objec
     ):
         return None
 
-    session = scheduler_run.session
+    session = current.run.session
     solver_diagnostics: dict[str, object] = {
         "status": ladder_state.last_status,
         **ladder_state.last_diagnostics,
@@ -183,18 +183,18 @@ def _diagnostics_from_scheduler_ladder(scheduler_run: RowRun) -> dict[str, objec
     )
 
 
-def solutions_from_scheduler_run(
-    scheduler_run: RowRun,
+def solutions_from_current_ladder(
+    current: CurrentLadder,
 ) -> tuple[list[dict[str, object]], dict[str, object] | None, int]:
-    """Serialize solutions from live scheduler ladder state when present."""
-    ladder_state = scheduler_run.ladder.ladder_state
+    """Serialize held solutions and diagnostics from a current scheduler ladder."""
+    ladder_state = current.ladder.ladder_state
     merged = ladder_state.merged_solutions
     return (
         solutions_from_domain(
             merged,
-            observation=scheduler_run.session.observation,
+            observation=current.run.session.observation,
             catalog=ladder_state.catalog,
         ),
-        _diagnostics_from_scheduler_ladder(scheduler_run),
+        _diagnostics_from_scheduler_ladder(current),
         len(merged),
     )

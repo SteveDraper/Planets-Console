@@ -51,19 +51,14 @@ from tests.fleet_exports_helpers import host_turn_at
 from tests.on_walk_helpers import fleet_persistence, shell_scope
 from tests.on_walk_live_helpers import LiveStream
 from tests.scores_exports_helpers import inference_target_player_id
-from tests.walk_band_helpers import SHELL_TURN, Shell, end_shell, no_live_streams, open_shell
+from tests.walk_band_helpers import SHELL_TURN, Shell, end_shell, open_shell
 
-pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
+pytestmark = pytest.mark.usefixtures("no_live_streams", "no_scores_row_runs")
 
 LANE = BACKGROUND_LANE_THREAD_NAME
 BUMP_TURN = SHELL_TURN - 1
 MISSING_TURN = BUMP_TURN
 _INVALIDATION_MODULE = "api.services.inference_invalidation_service"
-
-
-@pytest.fixture(autouse=True)
-def _no_live_streams() -> Iterator[None]:
-    yield from no_live_streams()
 
 
 @pytest.fixture
@@ -110,8 +105,9 @@ class _BumpedShell:
         )
 
     def bump_on_hull_mask_change(self) -> None:
+        deleted = self.rows.delete_player_rows(self.ctx.game_id, self.player_id)
         self.invalidation.on_hull_mask_changed(
-            self.ctx.game_id, self.ctx.perspective, BUMP_TURN, self.player_id
+            self.ctx.game_id, self.ctx.perspective, BUMP_TURN, self.player_id, deleted=deleted
         )
 
     def bump_in_a_scores_persist_drain(self, orchestrator: ComputeOrchestrator) -> None:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from api.analytics.military_score_inference.hull_catalog_mask import (
     ResolvedHullCatalogMask,
     hull_names_by_id,
@@ -9,7 +11,16 @@ from api.analytics.military_score_inference.hull_catalog_mask import (
 )
 from api.analytics.scores.hull_mask_overrides import HullMaskOverrides
 from api.errors import ValidationError
+from api.services.player_scores_row_sweep import PlayerRowsDeleted
 from api.services.turn_load_service import TurnLoadService
+
+
+@dataclass(frozen=True, slots=True)
+class HullMaskChange:
+    """A saved or reset mask: the player's mask payload after it, and the rows its sweep deleted."""
+
+    payload: dict[str, object]
+    deleted: PlayerRowsDeleted
 
 
 class InferenceHullCatalogService:
@@ -76,15 +87,18 @@ class InferenceHullCatalogService:
         turn_number: int,
         player_id: int,
         enabled_hull_ids: list[int],
-    ) -> dict[str, object]:
+    ) -> HullMaskChange:
         turn = self._turns.get_turn_info(game_id, perspective, turn_number)
         resolved = resolve_hull_catalog_mask(turn, player_id, user_enabled_hull_ids=None)
         master = resolved.master_hull_ids
         invalid = [hull_id for hull_id in enabled_hull_ids if hull_id not in master]
         if invalid:
             raise ValidationError(f"hull ids not in race master catalog: {sorted(invalid)}")
-        self._mask_overrides.change(game_id, player_id, frozenset(enabled_hull_ids))
-        return self.hull_catalog_mask_payload(game_id, perspective, turn_number, player_id)
+        deleted = self._mask_overrides.change(game_id, player_id, frozenset(enabled_hull_ids))
+        return HullMaskChange(
+            payload=self.hull_catalog_mask_payload(game_id, perspective, turn_number, player_id),
+            deleted=deleted,
+        )
 
     def reset_user_mask(
         self,
@@ -92,6 +106,9 @@ class InferenceHullCatalogService:
         perspective: int,
         turn_number: int,
         player_id: int,
-    ) -> dict[str, object]:
-        self._mask_overrides.change(game_id, player_id, None)
-        return self.hull_catalog_mask_payload(game_id, perspective, turn_number, player_id)
+    ) -> HullMaskChange:
+        deleted = self._mask_overrides.change(game_id, player_id, None)
+        return HullMaskChange(
+            payload=self.hull_catalog_mask_payload(game_id, perspective, turn_number, player_id),
+            deleted=deleted,
+        )

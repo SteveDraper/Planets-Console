@@ -17,15 +17,27 @@ revisions. The instance is dropped with its stack by ``clear_backend_cache``.
 Revisions are in memory only: they guard in-memory ladders, which a restart
 drops too.
 
+Each key's revision and override are published together as one frozen
+:class:`HullMaskSnapshot`, replaced by a single dict assignment.
+
+A change deletes the player's stored scores rows through the
+:class:`PlayerScoresRowSweep` it is built with (production passes the stack's
+``InferenceRowPersistenceService``), inside the key hold and before the
+mask-file write, so no row built under the old mask survives the change.
+
 Locks: each key has its own lock, held by :meth:`HullMaskOverrides.change`
-across the storage write and the increment, and by
+across the row sweep, the storage write and the publish, and by
 :meth:`HullMaskOverrides.hold` for callers that must not interleave with a
-change. :meth:`HullMaskOverrides.revision` takes no lock, so the
-orchestrator, which reads epochs under its own lock, never waits on a key
-lock. The scores persist guard (``ClaimEpochPersistGuard``) takes fleet
-persistence's generation lock under a key lock and holds both across a scores
-row write; nothing takes a key lock while holding the orchestrator's lock or
-fleet's generation lock.
+change. No reader waits on a key lock: :meth:`HullMaskOverrides.snapshot`
+reads the published snapshot, and a key's first read loads from storage and
+publishes with ``setdefault``, returning whatever is published, so a late
+first load never replaces a change and the revision never moves backwards.
+:meth:`HullMaskOverrides.revision` never loads, so the orchestrator, which
+reads epochs under its own lock, does no storage reads there. The scores
+persist guard (``ClaimEpochPersistGuard``) takes fleet persistence's
+generation lock under a key lock and holds both across a scores row write;
+nothing takes a key lock while holding the orchestrator's lock or fleet's
+generation lock.
 """
 
 from __future__ import annotations
@@ -47,7 +59,9 @@ from api.serialization.inference_hull_catalog import (
     inference_hull_catalog_mask_override_from_json,
     inference_hull_catalog_mask_override_to_json,
 )
+from api.services.player_scores_row_sweep import PlayerRowsDeleted, PlayerScoresRowSweep
 from api.storage.base import StorageBackend
+from api.storage.operations import delete_if_present
 
 _INFERENCE_HULL_CATALOG_MASKS_KEY = "inference_hull_catalog_masks"
 
@@ -65,13 +79,13 @@ class HullMaskSnapshot:
 class HullMaskOverrides:
     """Stored hull catalog mask overrides with a revision per (game, player)."""
 
-    def __init__(self, storage: StorageBackend) -> None:
+    def __init__(self, storage: StorageBackend, *, stored_rows: PlayerScoresRowSweep) -> None:
         self._storage = storage
+        self._stored_rows = stored_rows
         self._locks_guard = threading.Lock()
         self._locks: dict[_MaskKey, threading.RLock] = {}
-        self._revisions: dict[_MaskKey, int] = {}
-        # Loaded on first snapshot; absent means not yet read from storage.
-        self._overrides: dict[_MaskKey, frozenset[int] | None] = {}
+        # Absent means the key has not been read or changed in this process.
+        self._snapshots: dict[_MaskKey, HullMaskSnapshot] = {}
 
     def mask_store_key(self, game_id: int, player_id: int) -> str:
         return (
@@ -80,17 +94,18 @@ class HullMaskOverrides:
         )
 
     def revision(self, game_id: int, player_id: int) -> int:
-        """The key's revision, 0 when it never changed in this process. Takes no lock."""
-        return self._revisions.get((game_id, player_id), 0)
+        """The published revision, 0 when the key never changed in this process. Never loads."""
+        published = self._snapshots.get((game_id, player_id))
+        return 0 if published is None else published.revision
 
     def snapshot(self, game_id: int, player_id: int) -> HullMaskSnapshot:
-        """The key's revision and user override, read in one hold of its lock."""
+        """The key's published snapshot, loaded and published on first read. Takes no lock."""
         key = (game_id, player_id)
-        with self._lock_for(key):
-            return HullMaskSnapshot(
-                revision=self._revisions.get(key, 0),
-                user_override=self._override_locked(key),
-            )
+        published = self._snapshots.get(key)
+        if published is not None:
+            return published
+        loaded = HullMaskSnapshot(revision=0, user_override=self._load_override(game_id, player_id))
+        return self._snapshots.setdefault(key, loaded)
 
     def effective_mask(
         self, turn: TurnInfo, game_id: int, player_id: int
@@ -99,16 +114,22 @@ class HullMaskOverrides:
         user_override = self.snapshot(game_id, player_id).user_override
         return resolve_hull_catalog_mask(turn, player_id, user_enabled_hull_ids=user_override)
 
-    def change(self, game_id: int, player_id: int, override: frozenset[int] | None) -> None:
-        """Store ``override`` (None deletes it) and increment the revision, in one hold."""
+    def change(
+        self, game_id: int, player_id: int, override: frozenset[int] | None
+    ) -> PlayerRowsDeleted:
+        """Store ``override`` (None deletes it) and publish it at the next revision, in one hold.
+
+        The player's stored scores rows were built under the old mask, so the
+        hold first deletes them at every turn and perspective, then writes the
+        mask file, then publishes. A failed write leaves the rows deleted and
+        the old snapshot published. Returns what the sweep deleted.
+        """
         key = (game_id, player_id)
         with self._lock_for(key):
+            deleted = self._stored_rows.delete_player_rows(game_id, player_id)
             store_key = self.mask_store_key(game_id, player_id)
             if override is None:
-                try:
-                    self._storage.delete(store_key)
-                except NotFoundError:
-                    pass
+                delete_if_present(self._storage, store_key)
             else:
                 self._storage.put(
                     store_key,
@@ -116,8 +137,10 @@ class HullMaskOverrides:
                         InferenceHullCatalogMaskOverride(enabled_hull_ids=sorted(override))
                     ),
                 )
-            self._overrides[key] = override
-            self._revisions[key] = self._revisions.get(key, 0) + 1
+            self._snapshots[key] = HullMaskSnapshot(
+                revision=self.revision(game_id, player_id) + 1, user_override=override
+            )
+        return deleted
 
     @contextmanager
     def hold(self, game_id: int, player_id: int) -> Iterator[None]:
@@ -132,12 +155,6 @@ class HullMaskOverrides:
                 lock = threading.RLock()
                 self._locks[key] = lock
             return lock
-
-    def _override_locked(self, key: _MaskKey) -> frozenset[int] | None:
-        """The cached override, loading it from storage first. Caller holds the key's lock."""
-        if key not in self._overrides:
-            self._overrides[key] = self._load_override(*key)
-        return self._overrides[key]
 
     def _load_override(self, game_id: int, player_id: int) -> frozenset[int] | None:
         try:

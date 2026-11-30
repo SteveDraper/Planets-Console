@@ -19,10 +19,7 @@ from api.analytics.military_score_inference.inference_api_payload import (
     STATUS_SOLVER_ERROR,
     product_payload_fields,
 )
-from api.analytics.military_score_inference.inference_scheduler import (
-    InferenceRowScheduler,
-    reset_inference_row_scheduler_for_tests,
-)
+from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 from api.analytics.military_score_inference.inference_stream_rows import (
     CachedCompleteRowAdmission,
     ImmediateRowAdmission,
@@ -40,6 +37,7 @@ from api.analytics.military_score_inference.uncharacterized_roster import (
 )
 from api.analytics.scores.export_precedence import resolve_scores_export
 from api.analytics.scores.export_snapshot import ScoresInferenceSnapshot
+from api.analytics.scores.scheduler_ladder_view import CurrentLadder
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 
 from tests.scores_exports_helpers import (
@@ -48,9 +46,12 @@ from tests.scores_exports_helpers import (
     minimal_scores_export_resolution_context,
     schedule_row_with_ladder,
     scores_export_context,
+    scores_inference_snapshot,
     ship_build_wire,
     stream_scope_for_turn,
 )
+
+pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
 
 
 def test_complete_search_statuses_are_persistable_union_fallback_complete():
@@ -84,7 +85,7 @@ def test_fallback_persisted_terminal_statuses_resolve_complete_without_live_stat
     persisted_status: str,
     sample_turn,
 ):
-    snapshot = ScoresInferenceSnapshot(
+    snapshot = scores_inference_snapshot(
         persisted_row=PersistedInferenceRow(
             status=persisted_status,
             summary=persisted_status,
@@ -92,10 +93,6 @@ def test_fallback_persisted_terminal_statuses_resolve_complete_without_live_stat
             is_complete=True,
             solutions=[],
         ),
-        stream_admission=None,
-        ensure_sync_admission=None,
-        scheduler_run=None,
-        globally_paused=False,
     )
     resolved = resolve_scores_export(
         snapshot,
@@ -110,7 +107,7 @@ def test_fallback_persisted_terminal_statuses_resolve_complete_without_live_stat
 def test_persisted_time_limited_is_priority_stopped_and_closes_turn_evidence(sample_turn):
     """TIME_LIMITED on disk matches host-turn stopped semantics and closes evidence."""
     assert is_durable_turn_evidence_row_status(STATUS_TIME_LIMITED)
-    snapshot = ScoresInferenceSnapshot(
+    snapshot = scores_inference_snapshot(
         persisted_row=PersistedInferenceRow(
             status=STATUS_TIME_LIMITED,
             summary="time limited",
@@ -118,10 +115,6 @@ def test_persisted_time_limited_is_priority_stopped_and_closes_turn_evidence(sam
             is_complete=False,
             solutions=[],
         ),
-        stream_admission=None,
-        ensure_sync_admission=None,
-        scheduler_run=None,
-        globally_paused=False,
     )
     resolved = resolve_scores_export(
         snapshot,
@@ -133,7 +126,6 @@ def test_persisted_time_limited_is_priority_stopped_and_closes_turn_evidence(sam
 
 
 def test_active_scheduler_overrides_fallback_persisted_terminal_status(sample_turn):
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = first_player_id(sample_turn)
     schedule_row_with_ladder(
@@ -145,7 +137,7 @@ def test_active_scheduler_overrides_fallback_persisted_terminal_status(sample_tu
     run = scheduler.row_run_for_player(stream_scope_for_turn(sample_turn), player_id)
     assert run is not None
 
-    snapshot = ScoresInferenceSnapshot(
+    snapshot = scores_inference_snapshot(
         persisted_row=PersistedInferenceRow(
             status=STATUS_PLAYER_NOT_FOUND,
             summary="player missing from scoreboard",
@@ -153,10 +145,7 @@ def test_active_scheduler_overrides_fallback_persisted_terminal_status(sample_tu
             is_complete=True,
             solutions=[],
         ),
-        stream_admission=None,
-        ensure_sync_admission=None,
-        scheduler_run=run,
-        globally_paused=False,
+        scheduler=CurrentLadder(run, run.ladder),
     )
     resolved = resolve_scores_export(
         snapshot,
@@ -168,7 +157,6 @@ def test_active_scheduler_overrides_fallback_persisted_terminal_status(sample_tu
 
 
 def test_scheduler_branch_search_status_in_progress(sample_turn):
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = first_player_id(sample_turn)
     schedule_row_with_ladder(
@@ -180,12 +168,8 @@ def test_scheduler_branch_search_status_in_progress(sample_turn):
     run = scheduler.row_run_for_player(stream_scope_for_turn(sample_turn), player_id)
     assert run is not None
 
-    snapshot = ScoresInferenceSnapshot(
-        persisted_row=None,
-        stream_admission=None,
-        ensure_sync_admission=None,
-        scheduler_run=run,
-        globally_paused=False,
+    snapshot = scores_inference_snapshot(
+        scheduler=CurrentLadder(run, run.ladder),
     )
     resolved = resolve_scores_export(
         snapshot,
@@ -196,7 +180,6 @@ def test_scheduler_branch_search_status_in_progress(sample_turn):
 
 
 def test_decision_search_status_available_without_payload_materialization(sample_turn):
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = first_player_id(sample_turn)
     schedule_row_with_ladder(
@@ -208,12 +191,8 @@ def test_decision_search_status_available_without_payload_materialization(sample
     run = scheduler.row_run_for_player(stream_scope_for_turn(sample_turn), player_id)
     assert run is not None
 
-    snapshot = ScoresInferenceSnapshot(
-        persisted_row=None,
-        stream_admission=None,
-        ensure_sync_admission=None,
-        scheduler_run=run,
-        globally_paused=False,
+    snapshot = scores_inference_snapshot(
+        scheduler=CurrentLadder(run, run.ladder),
     )
     assert (
         resolve_scores_export(
@@ -247,12 +226,8 @@ def test_cached_complete_admission_resolves_payload_from_event(sample_turn):
         ],
         "diagnostics": {"source": "cached_admission"},
     }
-    snapshot = ScoresInferenceSnapshot(
-        persisted_row=None,
+    snapshot = scores_inference_snapshot(
         stream_admission=CachedCompleteRowAdmission(event=wire_event),
-        ensure_sync_admission=None,
-        scheduler_run=None,
-        globally_paused=False,
     )
     resolved = resolve_scores_export(
         snapshot,
@@ -275,12 +250,8 @@ def test_stopped_terminal_admission_resolves_stopped_search_status(sample_turn):
         "solutions": [],
         "diagnostics": {"turn": 110},
     }
-    snapshot = ScoresInferenceSnapshot(
-        persisted_row=None,
+    snapshot = scores_inference_snapshot(
         stream_admission=CachedCompleteRowAdmission(event=wire_event),
-        ensure_sync_admission=None,
-        scheduler_run=None,
-        globally_paused=False,
     )
     resolved = resolve_scores_export(
         snapshot,
@@ -308,12 +279,9 @@ def test_ensure_sync_admission_overrides_stream_admission_for_terminal_resolutio
         "solutions": [],
         "diagnostics": {"source": "ensure_sync"},
     }
-    snapshot = ScoresInferenceSnapshot(
-        persisted_row=None,
+    snapshot = scores_inference_snapshot(
         stream_admission=CachedCompleteRowAdmission(event=stream_event),
         ensure_sync_admission=ImmediateRowAdmission(events=(ensure_sync_event,)),
-        scheduler_run=None,
-        globally_paused=False,
     )
     resolved = resolve_scores_export(
         snapshot,
@@ -335,7 +303,7 @@ def test_ensure_sync_admission_overrides_stream_admission_for_terminal_resolutio
     ),
     [
         (
-            ScoresInferenceSnapshot(
+            scores_inference_snapshot(
                 persisted_row=PersistedInferenceRow(
                     status=STATUS_EXACT,
                     summary="exact",
@@ -343,10 +311,6 @@ def test_ensure_sync_admission_overrides_stream_admission_for_terminal_resolutio
                     is_complete=True,
                     solutions=[],
                 ),
-                stream_admission=None,
-                ensure_sync_admission=None,
-                scheduler_run=None,
-                globally_paused=False,
             ),
             "priority_persisted",
             True,
@@ -355,8 +319,7 @@ def test_ensure_sync_admission_overrides_stream_admission_for_terminal_resolutio
             True,
         ),
         (
-            ScoresInferenceSnapshot(
-                persisted_row=None,
+            scores_inference_snapshot(
                 stream_admission=CachedCompleteRowAdmission(
                     event={
                         "type": "complete",
@@ -367,9 +330,6 @@ def test_ensure_sync_admission_overrides_stream_admission_for_terminal_resolutio
                         "solutions": [],
                     }
                 ),
-                ensure_sync_admission=None,
-                scheduler_run=None,
-                globally_paused=False,
             ),
             "terminal_admission",
             True,
@@ -378,13 +338,7 @@ def test_ensure_sync_admission_overrides_stream_admission_for_terminal_resolutio
             True,
         ),
         (
-            ScoresInferenceSnapshot(
-                persisted_row=None,
-                stream_admission=None,
-                ensure_sync_admission=None,
-                scheduler_run=None,
-                globally_paused=False,
-            ),
+            scores_inference_snapshot(),
             "empty",
             False,
             True,
@@ -392,7 +346,7 @@ def test_ensure_sync_admission_overrides_stream_admission_for_terminal_resolutio
             False,
         ),
         (
-            ScoresInferenceSnapshot(
+            scores_inference_snapshot(
                 persisted_row=PersistedInferenceRow(
                     status=STATUS_PLAYER_NOT_FOUND,
                     summary="player missing",
@@ -400,10 +354,6 @@ def test_ensure_sync_admission_overrides_stream_admission_for_terminal_resolutio
                     is_complete=True,
                     solutions=[],
                 ),
-                stream_admission=None,
-                ensure_sync_admission=None,
-                scheduler_run=None,
-                globally_paused=False,
             ),
             "fallback_persisted",
             True,
@@ -441,7 +391,6 @@ def test_ensure_satisfied_tracks_precedence_branch(
 
 
 def test_scheduler_branch_ensure_satisfied_without_complete(sample_turn):
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = first_player_id(sample_turn)
     schedule_row_with_ladder(
@@ -453,12 +402,8 @@ def test_scheduler_branch_ensure_satisfied_without_complete(sample_turn):
     run = scheduler.row_run_for_player(stream_scope_for_turn(sample_turn), player_id)
     assert run is not None
 
-    snapshot = ScoresInferenceSnapshot(
-        persisted_row=None,
-        stream_admission=None,
-        ensure_sync_admission=None,
-        scheduler_run=run,
-        globally_paused=False,
+    snapshot = scores_inference_snapshot(
+        scheduler=CurrentLadder(run, run.ladder),
     )
     resolved = resolve_scores_export(
         snapshot,
@@ -473,7 +418,6 @@ def test_scheduler_branch_ensure_satisfied_without_complete(sample_turn):
 
 
 def test_scheduler_branch_surfaces_ladder_diagnostics_from_snapshot(sample_turn):
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = first_player_id(sample_turn)
     schedule_row_with_ladder(
@@ -487,12 +431,8 @@ def test_scheduler_branch_surfaces_ladder_diagnostics_from_snapshot(sample_turn)
     assert run.ladder.ladder_state is not None
     run.ladder.ladder_state.last_diagnostics = {"source": "scheduler_ladder"}
 
-    snapshot = ScoresInferenceSnapshot(
-        persisted_row=None,
-        stream_admission=None,
-        ensure_sync_admission=None,
-        scheduler_run=run,
-        globally_paused=False,
+    snapshot = scores_inference_snapshot(
+        scheduler=CurrentLadder(run, run.ladder),
     )
     payload = resolve_scores_export(
         snapshot,
@@ -539,7 +479,9 @@ def _held_scores_for_turn_two_from_turn_three_row(
         turn_two,
         TurnAnalyticsOptions(),
         load_turn=load_turn,
-        export_services={"scores": scores_export_context(persistence=persistence)},
+        export_services={
+            "scores": scores_export_context(fleet_persistence=None, persistence=persistence)
+        },
         game_id=turn_two.game.id,
         perspective=turn_two.player.id,
     )
@@ -641,7 +583,7 @@ def test_resolve_scores_export_resolves_functional_payload_once(monkeypatch, sam
         counting_resolve,
     )
 
-    snapshot = ScoresInferenceSnapshot(
+    snapshot = scores_inference_snapshot(
         persisted_row=PersistedInferenceRow(
             status=STATUS_EXACT,
             summary="exact",
@@ -649,10 +591,6 @@ def test_resolve_scores_export_resolves_functional_payload_once(monkeypatch, sam
             is_complete=True,
             solutions=[],
         ),
-        stream_admission=None,
-        ensure_sync_admission=None,
-        scheduler_run=None,
-        globally_paused=False,
     )
     context = minimal_scores_export_resolution_context(
         sample_turn,

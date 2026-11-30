@@ -34,7 +34,7 @@ TURNS = (1, 2, 7)
 
 
 def _scores_only_context(sample_turn):
-    services = scores_export_context()
+    services = scores_export_context(fleet_persistence=None)
     ctx = make_analytic_query_context(
         sample_turn,
         TurnAnalyticsOptions(),
@@ -105,7 +105,9 @@ def test_a_reopen_after_a_mask_change_does_not_inherit_the_old_ladder(ladder):
     assert wire["runId"] == winner_id
     assert winner.ladder.ladder_state is fresh_ladder
     assert fresh_ladder.next_step_index == 0
-    assert winner.pending_rebuild == LadderRebuild(user_override=ladder.changed_override)
+    assert winner.pending_rebuild == LadderRebuild(
+        user_override=ladder.changed_override, scores_epoch=wire["claimEpoch"]
+    )
 
     seen: list = []
     with scripted_tier_job(

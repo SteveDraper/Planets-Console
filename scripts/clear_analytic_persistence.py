@@ -37,6 +37,10 @@ import typer  # noqa: E402
 from api.analytics.fleet.constants import ANALYTIC_ID as FLEET_ANALYTIC_ID  # noqa: E402
 from api.analytics.fleet.constants import FLEET_EVIDENCE_MARK_SEGMENT  # noqa: E402
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService  # noqa: E402
+from api.analytics.persistence_paths import (  # noqa: E402
+    game_storage_prefix,
+    perspective_turns_prefix,
+)
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID  # noqa: E402
 from api.config import get_config  # noqa: E402
 from api.errors import NotFoundError  # noqa: E402
@@ -44,6 +48,11 @@ from api.services.inference_row_persistence_service import (  # noqa: E402
     InferenceRowPersistenceService,
 )
 from api.storage.base import StorageBackend  # noqa: E402
+from api.storage.operations import (  # noqa: E402
+    delete_if_present,
+    list_int_segments,
+    list_segments,
+)
 from api.storage_factory import (  # noqa: E402
     document_cache_caps_from_config,
     open_file_storage,
@@ -110,21 +119,6 @@ def _includes_analytic(analytic_ids: frozenset[str] | None, analytic_id: str) ->
     return analytic_ids is None or analytic_id in analytic_ids
 
 
-def _list_segments(storage: StorageBackend, prefix: str) -> list[str]:
-    try:
-        return list(storage.list(prefix))
-    except NotFoundError:
-        return []
-
-
-def _list_int_segments(storage: StorageBackend, prefix: str) -> list[int]:
-    values: list[int] = []
-    for segment in _list_segments(storage, prefix):
-        if segment.isdigit():
-            values.append(int(segment))
-    return sorted(values)
-
-
 def _resolve_perspectives(
     storage: StorageBackend,
     game_id: int,
@@ -132,49 +126,28 @@ def _resolve_perspectives(
 ) -> list[int]:
     if perspective is not None:
         return [perspective]
-    return _list_int_segments(storage, f"games/{game_id}")
+    return list_int_segments(storage, game_storage_prefix(game_id))
 
 
-def _delete_document(
+def _is_present(storage: StorageBackend, key: str) -> bool:
+    try:
+        storage.get(key)
+    except NotFoundError:
+        return False
+    return True
+
+
+def _delete_key(
     storage: StorageBackend,
     key: str,
     *,
     dry_run: bool,
-    result: ClearAnalyticPersistenceResult,
+    deleted: list[str],
 ) -> None:
-    if dry_run:
-        try:
-            storage.get(key)
-        except NotFoundError:
-            return
-        result.deleted_documents.append(key)
-        return
-    try:
-        storage.delete(key)
-    except NotFoundError:
-        return
-    result.deleted_documents.append(key)
-
-
-def _delete_player_entry(
-    storage: StorageBackend,
-    key: str,
-    *,
-    dry_run: bool,
-    result: ClearAnalyticPersistenceResult,
-) -> None:
-    if dry_run:
-        try:
-            storage.get(key)
-        except NotFoundError:
-            return
-        result.deleted_player_entries.append(key)
-        return
-    try:
-        storage.delete(key)
-    except NotFoundError:
-        return
-    result.deleted_player_entries.append(key)
+    """Delete ``key`` (only check it exists on a dry run); record it in ``deleted`` when present."""
+    is_deleted = _is_present(storage, key) if dry_run else delete_if_present(storage, key)
+    if is_deleted:
+        deleted.append(key)
 
 
 def _clear_fleet_turn(
@@ -189,14 +162,12 @@ def _clear_fleet_turn(
     """Delete per-player fleet ledger files at one turn."""
     fleet = FleetSnapshotPersistenceService(storage)
     prefix = fleet.ledger_prefix(game_id, perspective, turn_number)
-    for segment in _list_segments(storage, prefix):
-        if not segment.isdigit():
-            continue
-        _delete_document(
+    for player_id in list_int_segments(storage, prefix):
+        _delete_key(
             storage,
-            fleet.ledger_key(game_id, perspective, turn_number, int(segment)),
+            fleet.ledger_key(game_id, perspective, turn_number, player_id),
             dry_run=dry_run,
-            result=result,
+            deleted=result.deleted_documents,
         )
 
 
@@ -209,14 +180,12 @@ def _clear_fleet_evidence_marks(
     result: ClearAnalyticPersistenceResult,
 ) -> None:
     prefix = f"games/{game_id}/{perspective}/analytics/{FLEET_EVIDENCE_MARK_SEGMENT}"
-    for segment in _list_segments(storage, prefix):
-        if not segment.isdigit():
-            continue
-        _delete_document(
+    for player_id in list_int_segments(storage, prefix):
+        _delete_key(
             storage,
-            f"{prefix}/{segment}",
+            f"{prefix}/{player_id}",
             dry_run=dry_run,
-            result=result,
+            deleted=result.deleted_documents,
         )
 
 
@@ -229,10 +198,10 @@ def _clear_turn_analytics_for_all_players(
     dry_run: bool,
     result: ClearAnalyticPersistenceResult,
 ) -> None:
-    turns_prefix = f"games/{game_id}/{perspective}/turns"
-    for turn_number in _list_int_segments(storage, turns_prefix):
+    turns_prefix = perspective_turns_prefix(game_id, perspective)
+    for turn_number in list_int_segments(storage, turns_prefix):
         analytics_prefix = f"{turns_prefix}/{turn_number}/analytics"
-        for analytic_id in sorted(_list_segments(storage, analytics_prefix)):
+        for analytic_id in sorted(list_segments(storage, analytics_prefix)):
             if not _includes_analytic(analytic_ids, analytic_id):
                 continue
             if analytic_id == FLEET_ANALYTIC_ID:
@@ -255,11 +224,11 @@ def _clear_turn_analytics_for_all_players(
                     result=result,
                 )
                 continue
-            _delete_document(
+            _delete_key(
                 storage,
                 f"{analytics_prefix}/{analytic_id}",
                 dry_run=dry_run,
-                result=result,
+                deleted=result.deleted_documents,
             )
 
 
@@ -278,17 +247,17 @@ def _clear_scores_turn(
     """
     scores = InferenceRowPersistenceService(storage)
     for row_key in scores.row_keys_for_host_turn(game_id, perspective, turn_number):
-        _delete_document(
+        _delete_key(
             storage,
             row_key,
             dry_run=dry_run,
-            result=result,
+            deleted=result.deleted_documents,
         )
-    _delete_document(
+    _delete_key(
         storage,
         scores.host_turn_document_key(game_id, perspective, turn_number),
         dry_run=dry_run,
-        result=result,
+        deleted=result.deleted_documents,
     )
 
 
@@ -302,25 +271,18 @@ def _clear_scores_player_rows(
     dry_run: bool,
     result: ClearAnalyticPersistenceResult,
 ) -> None:
-    turns_prefix = f"games/{game_id}/{perspective}/turns"
-    for turn_number in _list_int_segments(storage, turns_prefix):
-        document_key = scores.host_turn_document_key(game_id, perspective, turn_number)
-        row_key = scores.row_store_key(game_id, perspective, turn_number, player_id)
+    for turn_number, row_key in scores.player_row_keys(game_id, perspective, player_id).items():
+        result.deleted_player_entries.append(row_key)
         if dry_run:
-            try:
-                storage.get(row_key)
-            except NotFoundError:
-                continue
-            result.deleted_player_entries.append(row_key)
-            continue
-        try:
-            storage.get(row_key)
-        except NotFoundError:
             continue
         scores.delete_row(game_id, perspective, turn_number, player_id)
-        result.deleted_player_entries.append(row_key)
         if not scores.row_keys_for_host_turn(game_id, perspective, turn_number):
-            _delete_document(storage, document_key, dry_run=False, result=result)
+            _delete_key(
+                storage,
+                scores.host_turn_document_key(game_id, perspective, turn_number),
+                dry_run=False,
+                deleted=result.deleted_documents,
+            )
 
 
 def _turns_with_analytic(
@@ -330,11 +292,11 @@ def _turns_with_analytic(
     perspective: int,
     analytic_id: str,
 ) -> list[int]:
-    turns_prefix = f"games/{game_id}/{perspective}/turns"
+    turns_prefix = perspective_turns_prefix(game_id, perspective)
     turns: list[int] = []
-    for turn_number in _list_int_segments(storage, turns_prefix):
+    for turn_number in list_int_segments(storage, turns_prefix):
         analytics_prefix = f"{turns_prefix}/{turn_number}/analytics"
-        if analytic_id in _list_segments(storage, analytics_prefix):
+        if analytic_id in list_segments(storage, analytics_prefix):
             turns.append(turn_number)
     return turns
 
@@ -377,14 +339,14 @@ def _clear_perspective_analytics(
     result: ClearAnalyticPersistenceResult,
 ) -> None:
     prefix = f"games/{game_id}/{perspective}/analytics"
-    for analytic_id in sorted(_list_segments(storage, prefix)):
+    for analytic_id in sorted(list_segments(storage, prefix)):
         if not _includes_analytic(analytic_ids, analytic_id):
             continue
-        _delete_document(
+        _delete_key(
             storage,
             f"{prefix}/{analytic_id}",
             dry_run=dry_run,
-            result=result,
+            deleted=result.deleted_documents,
         )
 
 
@@ -399,33 +361,33 @@ def _clear_hull_catalog_masks(
     scores_document = f"games/{game_id}/analytics/{SCORES_ANALYTIC_ID}"
     masks_prefix = f"{scores_document}/{_HULL_MASKS_KEY}"
     if player_id is not None:
-        _delete_player_entry(
+        _delete_key(
             storage,
             f"{masks_prefix}/{player_id}",
             dry_run=dry_run,
-            result=result,
+            deleted=result.deleted_player_entries,
         )
         return
-    player_keys = _list_int_segments(storage, masks_prefix)
+    player_keys = list_int_segments(storage, masks_prefix)
     if not player_keys:
-        _delete_document(
+        _delete_key(
             storage,
             scores_document,
             dry_run=dry_run,
-            result=result,
+            deleted=result.deleted_documents,
         )
         return
     for mask_player_id in player_keys:
-        _delete_player_entry(
+        _delete_key(
             storage,
             f"{masks_prefix}/{mask_player_id}",
             dry_run=dry_run,
-            result=result,
+            deleted=result.deleted_player_entries,
         )
     if dry_run:
         return
-    if not _list_segments(storage, masks_prefix):
-        _delete_document(storage, scores_document, dry_run=False, result=result)
+    if not list_segments(storage, masks_prefix):
+        _delete_key(storage, scores_document, dry_run=False, deleted=result.deleted_documents)
 
 
 def _clear_game_global_non_player_analytics(
@@ -437,17 +399,17 @@ def _clear_game_global_non_player_analytics(
     result: ClearAnalyticPersistenceResult,
 ) -> None:
     prefix = f"games/{game_id}/analytics"
-    for analytic_id in sorted(_list_segments(storage, prefix)):
+    for analytic_id in sorted(list_segments(storage, prefix)):
         if analytic_id == SCORES_ANALYTIC_ID:
             # Hull masks are handled separately as player-keyed entries.
             continue
         if not _includes_analytic(analytic_ids, analytic_id):
             continue
-        _delete_document(
+        _delete_key(
             storage,
             f"{prefix}/{analytic_id}",
             dry_run=dry_run,
-            result=result,
+            deleted=result.deleted_documents,
         )
 
 

@@ -18,6 +18,7 @@ from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
 from api.analytics.fleet.persistence import _ledger_write_listeners
 from api.compute.scope import ComputeScope
 
+from tests.export_chain_test_fixtures import memory_fleet_persistence
 from tests.fleet_table_stream_test_helpers import query_context_for_fleet_services
 from tests.table_stream_test_helpers import connect_idle_stream, holding_off_lock_runner
 
@@ -109,7 +110,10 @@ def test_a_closed_streams_end_cancels_a_run_admitted_before_the_end_runs(
     )
     scope = _stream_scope()
     services = build_ephemeral_fleet_compute_services(
-        sample_turn, game_id=GAME_ID, perspective=PERSPECTIVE
+        sample_turn,
+        persistence=memory_fleet_persistence(),
+        game_id=GAME_ID,
+        perspective=PERSPECTIVE,
     )
     idle = connect_idle_stream(scheduler, scope)
     rescheduled = FleetPlayerStreamSession(

@@ -18,6 +18,7 @@ import threading
 from collections.abc import Iterator
 from dataclasses import dataclass, fields, replace
 
+import pytest
 from api.analytics.export_context import AnalyticQueryContext
 from api.analytics.fleet.compute_services import turn_chain_through
 from api.analytics.fleet.constants import ANALYTIC_ID as FLEET_ANALYTIC_ID
@@ -66,8 +67,9 @@ SHELL_TURN = 6
 WALK_TURNS = (3, 4, 5, 6)
 
 
+@pytest.fixture
 def no_live_streams() -> Iterator[None]:
-    """Fixture body: no fleet or scoreboard stream is open before or after the test."""
+    """No fleet or scoreboard stream is open before or after the test."""
     reset_fleet_table_stream_registry_for_tests()
     reset_inference_table_stream_registry_for_tests()
     yield

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-
 import pytest
 from api.analytics.fleet.constants import ANALYTIC_ID as FLEET_ANALYTIC_ID
 from api.analytics.fleet.fleet_table_stream_registry import get_fleet_table_stream_registry
@@ -36,7 +34,6 @@ from api.services.evidence_bump import (
 )
 
 from tests.on_walk_live_helpers import attach_stream
-from tests.walk_band_helpers import no_live_streams
 
 GAME_ID = 1
 PERSPECTIVE = 1
@@ -44,9 +41,7 @@ PLAYER_ID = 7
 OTHER_PLAYER_ID = 8
 
 
-@pytest.fixture(autouse=True)
-def _no_live_streams() -> Iterator[None]:
-    yield from no_live_streams()
+pytestmark = pytest.mark.usefixtures("no_live_streams")
 
 
 def _scope(turn: int, analytic_id: str = FLEET_ANALYTIC_ID, player_id: int = PLAYER_ID):

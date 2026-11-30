@@ -108,7 +108,11 @@ def _ingest_with_persist_placeholders(
         ensure_fleet_baseline(628580, 1, turn),
         turn,
         inference_materialization=_inference_materialization(
-            FleetInferenceSupport(scores_services=scores_export_context(persistence=persistence)),
+            FleetInferenceSupport(
+                scores_services=scores_export_context(
+                    fleet_persistence=None, persistence=persistence
+                )
+            ),
             turn,
         ),
     )

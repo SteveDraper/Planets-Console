@@ -8,10 +8,7 @@ from api.analytics.export_types import EnsureDependency
 from api.analytics.military_score_inference.inference_api_payload import (
     INFERENCE_ADMISSION_SKIP_STATUSES,
 )
-from api.analytics.military_score_inference.inference_scheduler import (
-    InferenceRowScheduler,
-    reset_inference_row_scheduler_for_tests,
-)
+from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 from api.analytics.military_score_inference.solver import (
     STATUS_EXACT,
     STATUS_MINE_SCORE_RESIDUAL,
@@ -36,6 +33,8 @@ from tests.scores_exports_helpers import (
     ship_build_wire,
     stream_scope_for_turn,
 )
+
+pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
 
 
 def test_export_registry_includes_non_empty_scores_catalog():
@@ -230,7 +229,6 @@ def test_first_turn_materializes_complete_without_ensure(sample_turn):
 
 
 def test_scheduler_branch_surfaces_ladder_diagnostics_via_query(sample_turn):
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = inference_target_player_id(sample_turn)
     schedule_row_with_ladder(

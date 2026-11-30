@@ -5,15 +5,13 @@ from __future__ import annotations
 from dataclasses import replace
 from unittest.mock import patch
 
+import pytest
 from api.analytics.export_dependency_walk import walk_dependency_tree
 from api.analytics.export_types import EnsureDependency, ExportScope
 from api.analytics.fleet.compute_services import turn_chain_through
 from api.analytics.fleet.exports import EXPORT_CATALOG
 from api.analytics.fleet.injected_services import resolve_fleet_services
-from api.analytics.military_score_inference.inference_scheduler import (
-    InferenceRowScheduler,
-    reset_inference_row_scheduler_for_tests,
-)
+from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.scores.exports import EXPORT_CATALOG as SCORES_EXPORT_CATALOG
 from api.serialization.inference_row_persistence import PersistedInferenceRow
@@ -35,6 +33,8 @@ from tests.scores_exports_helpers import (
     schedule_row_with_ladder,
     ship_build_wire,
 )
+
+pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
 
 
 def test_export_registry_includes_non_empty_fleet_catalog():
@@ -181,7 +181,6 @@ def test_materialized_tree_includes_meta_host_turn(sample_turn):
 
 
 def test_materialized_tree_surfaces_not_started_scores_status(sample_turn):
-    reset_inference_row_scheduler_for_tests()
     player_id = first_player_id(sample_turn)
     turn_one = replace(
         sample_turn,
@@ -232,7 +231,6 @@ def test_materialized_tree_surfaces_complete_scores_status(sample_turn, persiste
 
 
 def test_materialized_tree_surfaces_in_progress_scores_status(sample_turn, persistence):
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = inference_target_player_id(sample_turn)
     turn_number = 8
@@ -255,7 +253,6 @@ def test_materialized_tree_surfaces_in_progress_scores_status(sample_turn, persi
 
 
 def test_materialized_tree_omits_placeholders_while_search_is_incomplete(sample_turn, persistence):
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
 
     player_id = inference_target_player_id(sample_turn)

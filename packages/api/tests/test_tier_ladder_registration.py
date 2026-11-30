@@ -10,7 +10,6 @@ from api.analytics.export_types import ExportScope
 from api.analytics.military_score_inference.inference_scheduler import (
     InferenceRowScheduler,
     TierLadderRegistration,
-    reset_inference_row_scheduler_for_tests,
 )
 from api.analytics.military_score_inference.inference_stream_rows import ScheduleRowAdmission
 from api.analytics.military_score_inference.inference_stream_scope import InferenceStreamScope
@@ -37,12 +36,13 @@ from tests.scores_exports_helpers import (
 from tests.scores_row_lifecycle_test_helpers import _session_for_player
 from tests.submission_open_helpers import explicit_submission_open, live_execution
 
+pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
+
 PERSPECTIVE = 1
 
 
 @pytest.fixture(autouse=True)
 def _clean_registries() -> Iterator[None]:
-    reset_inference_row_scheduler_for_tests()
     reset_inference_table_stream_registry_for_tests()
     yield
     reset_inference_table_stream_registry_for_tests()

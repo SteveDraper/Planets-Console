@@ -26,6 +26,7 @@ from api.errors import (
 )
 from api.planets_nu import PlanetsNuClient
 from api.storage.base import StorageBackend
+from api.storage.operations import delete_if_present
 
 logger = logging.getLogger(__name__)
 
@@ -168,11 +169,7 @@ class CredentialService:
 
     def drop(self, username: str) -> None:
         """Delete stored account API key material for ``username`` (no-op if missing)."""
-        path = self._api_key_path(username)
-        try:
-            self._storage.delete(path)
-        except NotFoundError:
-            return
+        delete_if_present(self._storage, self._api_key_path(username))
 
     def invalidate(self, username: str) -> None:
         """Account API key invalidation: same durable outcome as drop for the key field."""

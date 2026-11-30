@@ -92,7 +92,9 @@ def _context_with_mark(storage, turn, *, player_id: int, mark: int, persistence)
                 perspective=1,
                 load_turn=lambda turn_number: turn if turn_number == turn.settings.turn else None,
             ),
-            "scores": scores_export_context(persistence=persistence),
+            "scores": scores_export_context(
+                fleet_persistence=fleet_persistence, persistence=persistence
+            ),
         },
     )
 
@@ -261,7 +263,7 @@ def test_both_write_paths_call_the_persist_stamp(
         on_walk=False,
     )
     _persist_immediate_row_admission(
-        scores_export_context(persistence=persistence),
+        scores_export_context(fleet_persistence=fleet_persistence, persistence=persistence),
         ExportScope(game_id=GAME_ID, perspective=1, turn=turn, player_id=immediate_player),
         ImmediateRowAdmission(events=(_dead_complete(),)),
         query_context=context,

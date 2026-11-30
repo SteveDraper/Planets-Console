@@ -188,6 +188,7 @@ def test_materialize_chain_does_not_invoke_on_snapshot_persisted(
     inference_persistence, inference_materialization = _inference_materialization_for_fleet(
         memory_backend,
         load_turn,
+        persistence,
     )
     _seed_scores_rows_for_all_players(inference_persistence, turn_111)
 
@@ -245,6 +246,7 @@ def test_leaf_materialize_notifies_immediately_on_each_final_persist(
     inference_persistence, inference_materialization = _inference_materialization_for_fleet(
         memory_backend,
         load_turn,
+        persistence,
     )
     _seed_scores_rows_for_all_players(inference_persistence, turn_111)
 
@@ -292,6 +294,7 @@ def test_leaf_final_persist_invalidates_scores_at_next_turn(
     inference_persistence, inference_materialization = _inference_materialization_for_fleet(
         memory_backend,
         load_turn,
+        persistence,
     )
     invalidation = InferenceInvalidationService(
         inference_persistence,
@@ -331,7 +334,9 @@ def test_fleet_ledger_persisted_invalidates_scores_row_for_player_only(
 ):
     from api.analytics.turn_roster import iter_turn_players
 
-    inference_persistence, _ = _inference_materialization_for_fleet(memory_backend, load_turn)
+    inference_persistence, _ = _inference_materialization_for_fleet(
+        memory_backend, load_turn, persistence
+    )
     turn_112 = load_turn(112)
     assert turn_112 is not None
     players = list(iter_turn_players(turn_112))
@@ -817,6 +822,7 @@ def test_orchestrator_fleet_persist_notifies_scores_invalidation(
     inference_persistence, inference_materialization = _inference_materialization_for_fleet(
         memory_backend,
         load_turn,
+        persistence,
     )
     turn_112 = load_turn(112)
     assert turn_112 is not None

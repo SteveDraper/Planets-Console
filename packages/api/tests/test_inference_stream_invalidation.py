@@ -203,6 +203,17 @@ def _observation_for_player(
     return None
 
 
+def _change_mask(
+    invalidation: InferenceInvalidationService,
+    persistence: InferenceRowPersistenceService,
+    host_turn: int,
+    player_id: int,
+) -> None:
+    """Sweep the player's rows and bump at ``host_turn``, as a hull mask save does."""
+    deleted = persistence.delete_player_rows(628580, player_id)
+    invalidation.on_hull_mask_changed(628580, 1, host_turn, player_id, deleted=deleted)
+
+
 def test_mask_change_reschedules_in_flight_row_while_table_stream_active_case_3(
     sample_turn,
     monkeypatch,
@@ -225,12 +236,7 @@ def test_mask_change_reschedules_in_flight_row_while_table_stream_active_case_3(
     before = _run_ids_for_players(scheduler, player_ids)
     assert set(before) == set(player_ids)
 
-    invalidation.on_hull_mask_changed(
-        628580,
-        1,
-        sample_turn.settings.turn,
-        target_player_id,
-    )
+    _change_mask(invalidation, persistence, sample_turn.settings.turn, target_player_id)
 
     after = _run_ids_for_players(scheduler, player_ids)
     assert after[target_player_id] != before[target_player_id]
@@ -270,12 +276,7 @@ def test_mask_change_reschedules_completed_row_while_table_stream_active_case_4(
     before_other_run_id = scheduled_rows[other_player_id].session.run_id
     before_target_run_id = completed_row.session.run_id
 
-    invalidation.on_hull_mask_changed(
-        628580,
-        1,
-        sample_turn.settings.turn,
-        target_player_id,
-    )
+    _change_mask(invalidation, persistence, sample_turn.settings.turn, target_player_id)
 
     assert scheduled_rows[other_player_id].session.run_id == before_other_run_id
     assert scheduled_rows[target_player_id].session.run_id != before_target_run_id
@@ -465,7 +466,7 @@ def test_mask_change_integration_via_table_stream_generator_case_3(
 
     target_player_id, other_player_id = player_ids
     before = _run_ids_for_players(scheduler, player_ids)
-    invalidation.on_hull_mask_changed(628580, 1, turn_number, target_player_id)
+    _change_mask(invalidation, persistence, turn_number, target_player_id)
 
     _wait_until(
         lambda: (
@@ -549,7 +550,7 @@ def test_all_cached_replay_keeps_stream_open_for_mask_invalidation_case_4_integr
     assert controller_for_scope(scope) is not None
 
     target_player_id, other_player_id = player_ids
-    invalidation.on_hull_mask_changed(628580, 1, turn_number, target_player_id)
+    _change_mask(invalidation, persistence, turn_number, target_player_id)
 
     _wait_until(lambda: target_player_id in _run_ids_for_players(scheduler, player_ids))
     assert other_player_id not in _run_ids_for_players(scheduler, (other_player_id,))

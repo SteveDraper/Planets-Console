@@ -7,10 +7,7 @@ from unittest.mock import patch
 
 import pytest
 from api.analytics.export_types import ExportScope
-from api.analytics.military_score_inference.inference_scheduler import (
-    InferenceRowScheduler,
-    reset_inference_row_scheduler_for_tests,
-)
+from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 from api.analytics.military_score_inference.inference_stream_rows import schedule_inference_row
 from api.analytics.military_score_inference.inference_table_stream_registry import (
     reset_inference_table_stream_registry_for_tests,
@@ -35,6 +32,8 @@ from tests.scores_exports_helpers import (
     scores_query_context,
     stream_scope_for_turn,
 )
+
+pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
 
 
 @pytest.fixture(autouse=True)
@@ -86,7 +85,7 @@ def _assert_probe_does_not_compute(monkeypatch):
     )
     monkeypatch.setattr(
         export_precedence,
-        "solutions_from_scheduler_run",
+        "solutions_from_current_ladder",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(
             AssertionError("probe must not materialize scheduler solutions")
         ),
@@ -109,7 +108,6 @@ def test_probe_counts_prior_turn_missing_without_computing(sample_turn, persiste
 
 def test_probe_counts_current_turn_missing_without_computing(sample_turn, persistence, monkeypatch):
     """Probe must count current-turn scheduler attachment without scheduling or materializing."""
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = inference_target_player_id(sample_turn)
     stream_scope = stream_scope_for_turn(sample_turn)
@@ -133,7 +131,6 @@ def test_probe_counts_current_turn_missing_without_computing(sample_turn, persis
 
 def test_ensure_invalidates_materialized_tree_cache(sample_turn, persistence):
     """Materialized tree cached before ensure must not survive scheduler mutation."""
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = inference_target_player_id(sample_turn)
     ctx = scores_query_context(sample_turn, persistence=persistence, scheduler=scheduler)
@@ -186,7 +183,6 @@ def test_probe_reports_prior_turn_work_without_running_ensure(sample_turn, persi
 
 def test_probe_reports_current_turn_work_without_scheduling(sample_turn, persistence):
     """Probe must count missing current-turn work without attaching the scheduler."""
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = inference_target_player_id(sample_turn)
     stream_scope = stream_scope_for_turn(sample_turn)
@@ -211,7 +207,6 @@ def test_probe_reports_current_turn_work_without_scheduling(sample_turn, persist
 
 def test_ensure_prior_turn_schedules_inference_row_without_sync_solve(sample_turn, persistence):
     """Historical ensure admits via schedule; never sync CP-SAT or a row write."""
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     ctx, scope, player_id, _, _ = prior_turn_ensure_context(
         sample_turn,
@@ -243,7 +238,6 @@ def test_ensure_prior_turn_schedules_inference_row_without_sync_solve(sample_tur
 
 
 def test_ensure_prior_turn_scheduler_passes_fleet_torp_input_status(sample_turn, persistence):
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     ctx, scope, player_id, _, _ = prior_turn_ensure_context(
         sample_turn,
@@ -269,7 +263,6 @@ def test_ensure_prior_turn_scheduler_passes_fleet_torp_input_status(sample_turn,
 
 
 def test_ensure_prior_turn_no_schedule_when_already_persisted(sample_turn, persistence):
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     ctx, scope, player_id, _, _ = prior_turn_ensure_context(
         sample_turn,
@@ -308,7 +301,6 @@ def test_ensure_prior_turn_no_schedule_when_already_persisted(sample_turn, persi
 
 def test_probe_after_prior_turn_admit_omits_missing_step(sample_turn, persistence):
     """After historical admit schedules a RowRun, probe treats ensure as satisfied."""
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     ctx, scope, player_id, _, _ = prior_turn_ensure_context(
         sample_turn,
@@ -326,8 +318,6 @@ def test_probe_after_prior_turn_admit_omits_missing_step(sample_turn, persistenc
         is True
     )
     assert persistence.get_row(GAME_ID, perspective(sample_turn), 110, player_id) is None
-    assert EXPORT_CATALOG.is_persisted is not None
-    assert EXPORT_CATALOG.is_persisted(ctx, scope) is False
     assert EXPORT_CATALOG.is_ensure_satisfied is not None
     assert EXPORT_CATALOG.is_ensure_satisfied(ctx, scope) is True
 
@@ -343,7 +333,6 @@ def test_ensure_player_not_found_records_ephemeral_without_schedule(sample_turn,
     Ensure also persists disk evidence so materialization probe / fleet turn evidence
     can close without ensure-ephemeral.
     """
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     missing_player_id = 9_999_999
     ctx, scope, _, _, _ = prior_turn_ensure_context(
@@ -388,7 +377,6 @@ def test_ensure_no_prior_turn_records_ephemeral_without_schedule(sample_turn, pe
 
     Ensure persists ``no_prior_turn`` so materialization-aligned turn evidence closes.
     """
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     assert sample_turn.settings.acceleratedturns == 3
 
@@ -443,7 +431,6 @@ def test_ensure_cheap_terminal_persist_does_not_notify_row_persisted(
     ``on_row_persisted`` bumps fleet generation mid gap-fill; that aborted sync
     fleet table/map with FleetGapFillEpochInvalidated (HTTP 409).
     """
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     assert sample_turn.settings.acceleratedturns == 3
 
@@ -483,7 +470,6 @@ def test_ensure_cheap_terminal_persist_does_not_notify_row_persisted(
 
 
 def test_ensure_schedules_inference_row_on_current_turn(sample_turn, persistence):
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = inference_target_player_id(sample_turn)
     stream_scope = stream_scope_for_turn(sample_turn)
@@ -512,7 +498,6 @@ def test_ensure_current_turn_scheduler_passes_fleet_torp_input_status(
     sample_turn,
     persistence,
 ):
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = inference_target_player_id(sample_turn)
     ctx = export_chain_query_context(
@@ -546,7 +531,6 @@ def test_ensure_current_turn_scheduler_passes_fleet_torp_input_status(
 
 
 def test_ensure_no_op_when_row_already_scheduled(sample_turn, persistence):
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = inference_target_player_id(sample_turn)
     stream_scope = stream_scope_for_turn(sample_turn)
@@ -578,7 +562,6 @@ def test_ensure_no_op_when_row_already_scheduled(sample_turn, persistence):
 
 
 def test_ensure_no_op_when_row_persisted_stopped(sample_turn, persistence):
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = inference_target_player_id(sample_turn)
     stream_scope = stream_scope_for_turn(sample_turn)
@@ -680,7 +663,6 @@ def test_probe_reports_scores_depends_on_fleet_prior_turn(sample_turn, persisten
 
 
 def test_ensure_no_op_when_row_persisted(sample_turn, persistence):
-    reset_inference_row_scheduler_for_tests()
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = inference_target_player_id(sample_turn)
     stream_scope = stream_scope_for_turn(sample_turn)

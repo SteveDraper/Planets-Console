@@ -17,13 +17,13 @@ from api.analytics.scores.compute_orchestration import (
     SCORES_COMPUTE_PROFILE,
     SCORES_MATERIALIZE,
     SCORES_PERSISTENCE_POLICY,
-    SCORES_SCOPE_KEY_SPEC,
     SCORES_TIER_SOLVE,
     build_scores_materialize_job_wire,
     build_scores_tier_solve_job_wire,
     run_scores_materialize,
     run_scores_tier_solve,
 )
+from api.analytics.scores.epoch import SCORES_SCOPE_KEY_SPEC
 from api.analytics.scores.inference import get_scores_row_inference as get_scores_row_inference
 from api.analytics.scores_assets import ANALYTIC_ID
 from api.analytics.turn_roster import players_by_id as turn_players_by_id

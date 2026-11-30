@@ -90,7 +90,9 @@ def test_a_same_scope_preempt_leaves_the_row_registered_to_persist(
             sample_turn,
             TurnAnalyticsOptions(),
             export_services={
-                SCORES_ANALYTIC_ID: scores_export_context(persistence=persistence),
+                SCORES_ANALYTIC_ID: scores_export_context(
+                    fleet_persistence=None, persistence=persistence
+                ),
             },
             game_id=sample_turn.game.id,
             perspective=sample_turn.player.id,
@@ -252,7 +254,9 @@ def test_stream_disconnect_detaches_without_cancel_and_allows_persist(sample_tur
             sample_turn,
             TurnAnalyticsOptions(),
             export_services={
-                SCORES_ANALYTIC_ID: scores_export_context(persistence=persistence),
+                SCORES_ANALYTIC_ID: scores_export_context(
+                    fleet_persistence=None, persistence=persistence
+                ),
             },
             game_id=sample_turn.game.id,
             perspective=sample_turn.player.id,
@@ -313,7 +317,9 @@ def test_unknown_run_id_without_rowrun_or_resolution_refuses_persist(sample_turn
         sample_turn,
         TurnAnalyticsOptions(),
         export_services={
-            SCORES_ANALYTIC_ID: scores_export_context(persistence=persistence),
+            SCORES_ANALYTIC_ID: scores_export_context(
+                fleet_persistence=None, persistence=persistence
+            ),
         },
         game_id=sample_turn.game.id,
         perspective=sample_turn.player.id,
