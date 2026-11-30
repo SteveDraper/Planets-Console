@@ -62,6 +62,7 @@ def _controller_shell(controller_type):
     controller.stream_token = "work-accepted"
     controller.player_ids = ()
     controller.scheduled_rows = {}
+    controller.admission_attempts = {}
     controller.pending_wire_events = []
     controller.stream_lock = threading.Lock()
     controller.wake_multiplex = threading.Event()

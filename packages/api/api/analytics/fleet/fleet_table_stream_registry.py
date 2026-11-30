@@ -39,7 +39,11 @@ def wake_fleet_table_stream_multiplex(scope: FleetTableStreamScope) -> None:
 
 
 def reschedule_fleet_table_player(scope: FleetTableStreamScope, player_id: int) -> bool:
-    """Cancel and reschedule one player on the open fleet table stream for ``scope``."""
+    """Cancel and reschedule one player on the open fleet table stream for ``scope``.
+
+    False when no stream is open or it lost its scope; a failed re-admit closes
+    the row with an error and counts as handled.
+    """
     controller = controller_for_scope(scope)
     if controller is None:
         return False

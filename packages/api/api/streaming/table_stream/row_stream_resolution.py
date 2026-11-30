@@ -37,6 +37,21 @@ class RowStreamDelivery(StrEnum):
     SILENCE = "silence"
 
 
+class SoftTransition(StrEnum):
+    """The outcome of recording a row as soft provisional.
+
+    ALREADY_SOFT is told apart from SILENCE because the FSM silences a repeated
+    soft signal and a cancelled or hard-terminal row alike.
+    """
+
+    # The row was open and is now soft provisional: show the soft terminal.
+    DELIVER = "deliver"
+    # The row was already soft provisional; nothing changed.
+    ALREADY_SOFT = "already_soft"
+    # The row was cancelled or hard-terminal; nothing changed.
+    SILENCE = "silence"
+
+
 @dataclass
 class RowStreamResolution:
     """Reduce stream terminal events into one explicit per-row lifecycle.

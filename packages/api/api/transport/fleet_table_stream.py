@@ -109,7 +109,8 @@ def iter_fleet_table_ndjson_lines(iterator: Iterator[FleetTableStreamItem]) -> I
         yield json.dumps(item) + "\n"
 
 
-def _fleet_table_stream_error_detail(exc: BaseException) -> str:
+def fleet_table_stream_error_detail(exc: BaseException) -> str:
+    """A fleet stream failure's client detail: a package error's message, else a generic one."""
     if isinstance(exc, PlanetsConsoleError):
         return str(exc) or _FLEET_TABLE_STREAM_UNEXPECTED_ERROR_DETAIL
     return _FLEET_TABLE_STREAM_UNEXPECTED_ERROR_DETAIL
@@ -124,4 +125,4 @@ def stream_fleet_table_ndjson(
     except Exception as exc:
         if not isinstance(exc, PlanetsConsoleError):
             logger.exception("Fleet table NDJSON stream failed")
-        yield json.dumps(fleet_error_event(_fleet_table_stream_error_detail(exc))) + "\n"
+        yield json.dumps(fleet_error_event(fleet_table_stream_error_detail(exc))) + "\n"

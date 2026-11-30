@@ -25,7 +25,11 @@ from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.models.game import TurnInfo
 from api.streaming.table_stream.connect import AdmissionDispatch
 from api.streaming.table_stream.controller_base import TableStreamControllerBase
-from api.transport.fleet_table_stream import fleet_error_event, fleet_work_accepted_event
+from api.transport.fleet_table_stream import (
+    fleet_error_event,
+    fleet_table_stream_error_detail,
+    fleet_work_accepted_event,
+)
 
 
 @dataclass(kw_only=True)
@@ -102,6 +106,27 @@ class FleetTableStreamController(
             scheduled=scheduled,
             defer_submit=defer_submit,
         )
+
+    def readmit_failure_wire_events(
+        self,
+        player_id: int,
+        error: Exception,
+        installed: ScheduledFleetPlayer | None,
+    ) -> tuple[dict[str, object], ...]:
+        """The error terminal; it names no run, since the base closes the installed drain."""
+        return (
+            tag_fleet_table_stream_event(
+                fleet_error_event(fleet_table_stream_error_detail(error)),
+                player_id=player_id,
+            ),
+        )
+
+    def admit_readmit_failure(self, installed: ScheduledFleetPlayer) -> bool:
+        """False when the run's token is cancelled: fleet's cancel record is the token."""
+        return not installed.session.cancel_token.is_cancelled()
+
+    def release_failed_readmit_run(self, run_id: str) -> None:
+        self.scheduler.cancel_player_run(run_id)
 
     def _active_run_id_for_player(self, player_id: int) -> str | None:
         active = self.scheduler.row_run_for_player(self.scope, player_id)

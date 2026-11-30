@@ -43,10 +43,17 @@ from api.analytics.scoreboard_evidence import (
 )
 from api.models.game import TurnInfo
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
-from api.streaming.table_stream import stream_drain
 from api.streaming.table_stream.connect import AdmissionDispatch
 from api.streaming.table_stream.controller_base import TableStreamControllerBase
-from api.transport.inference_stream import inference_no_stored_row_event
+from api.streaming.table_stream.row_stream_resolution import SoftTransition
+from api.streaming.table_stream.row_stream_resolution_registry import (
+    transition_soft_provisional,
+)
+from api.transport.inference_stream import (
+    inference_error_event,
+    inference_no_stored_row_event,
+    inference_stream_error_detail,
+)
 
 
 @dataclass(kw_only=True)
@@ -233,6 +240,31 @@ class InferenceTableStreamController(
             return self._deferred_schedule_dispatch(replacement, prelude)
         return self._deferred_schedule_dispatch(scheduled, prelude)
 
+    def readmit_failure_wire_events(
+        self,
+        player_id: int,
+        error: Exception,
+        installed: ScheduledInferenceRow | None,
+    ) -> tuple[dict[str, object], ...]:
+        return (
+            tag_inference_stream_event(
+                inference_error_event(inference_stream_error_detail(error)),
+                player_id=player_id,
+                run_id=None if installed is None else installed.session.run_id,
+            ),
+        )
+
+    def admit_readmit_failure(self, installed: ScheduledInferenceRow) -> bool:
+        """Record the failed row ``SOFT_PROVISIONAL``, so a later durable outcome repaints it.
+
+        A cancelled or hard-terminal row stays silent. An already-soft row was
+        painted by an orphan's empty completion, so the error is suppressed.
+        """
+        return transition_soft_provisional(installed.session.run_id) is SoftTransition.DELIVER
+
+    def release_failed_readmit_run(self, run_id: str) -> None:
+        self.scheduler.detach_failed_readmit_run(run_id)
+
     def _refresh_host_turn(self) -> None:
         if self.reload_host_turn is not None:
             self.turn = self.reload_host_turn()
@@ -303,8 +335,7 @@ class InferenceTableStreamController(
         if not wires:
             return False
         with self.stream_lock:
-            self.pending_wire_events.extend(wires)
-            stream_drain.close(session.run_id)
+            self._push_pending_terminal_locked(wires, close_run_ids=(session.run_id,))
         self.wake_multiplex.set()
         return True
 
@@ -342,22 +373,25 @@ class InferenceTableStreamController(
             if bound:
                 session.event_queue.put(event)
             else:
-                for wire in session_domain_event_to_wire_events(session, event):
-                    self.pending_wire_events.append(
-                        tag_inference_stream_event(
-                            wire,
-                            player_id=session.player_id,
-                            run_id=session.run_id,
-                        )
+                wires = [
+                    tag_inference_stream_event(
+                        wire,
+                        player_id=session.player_id,
+                        run_id=session.run_id,
                     )
-                    if wire.get("type") in _TERMINAL_EVENT_TYPES:
-                        # Finish both the delivering session and the currently scheduled
-                        # run for this player. Unbound terminals used to mark only the
-                        # delivering run_id; multiplex kept waiting on the adopted
-                        # session forever while the UI stayed in-progress.
-                        stream_drain.close(session.run_id)
-                        if scheduled is not None:
-                            stream_drain.close(scheduled.session.run_id)
+                    for wire in session_domain_event_to_wire_events(session, event)
+                ]
+                if any(wire.get("type") in _TERMINAL_EVENT_TYPES for wire in wires):
+                    # An unbound terminal finishes both the delivering session and the
+                    # player's scheduled run, so multiplex stops waiting on that row.
+                    self._push_pending_terminal_locked(
+                        wires,
+                        close_run_ids=(session.run_id,)
+                        if scheduled is None
+                        else (session.run_id, scheduled.session.run_id),
+                    )
+                else:
+                    self.pending_wire_events.extend(wires)
         self.wake_multiplex.set()
 
     def cancel_all_rows_queued(self) -> None:
