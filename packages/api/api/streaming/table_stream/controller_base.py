@@ -187,7 +187,7 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
         """
         raise NotImplementedError
 
-    def release_failed_readmit_run(self, run_id: str) -> None:
+    def release_attempt_run(self, run_id: str) -> None:
         """Drop a run its attempt no longer wants: stale, failed or rolled back.
 
         Called outside ``stream_lock``.
@@ -396,7 +396,7 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
         run_id: str | None,
     ) -> bool:
         """Run one step of ``attempt`` contained; on failure close the row. Returns success."""
-        error = run_contained(step, "Table stream re-admit")
+        error = run_contained(step, "Table stream admission attempt")
         if error is None:
             return True
         self.close_failed_readmit(attempt, error, run_id)
@@ -404,7 +404,7 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
 
     def _release_contained(self, run_id: str) -> None:
         """Release ``run_id``; a failure is logged, since the row's outcome is already decided."""
-        run_contained(partial(self.release_failed_readmit_run, run_id), "Table stream re-admit")
+        run_contained(partial(self.release_attempt_run, run_id), "Table stream admission attempt")
 
     def _push_pending_terminal_locked(
         self,

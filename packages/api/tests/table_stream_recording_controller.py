@@ -119,7 +119,7 @@ class RecordingController(TableStreamControllerBase[PlayerRow, Admission]):
     def admit_readmit_failure(self, installed: PlayerRow) -> bool:
         return not installed.session.cancel_token.is_cancelled()
 
-    def release_failed_readmit_run(self, run_id: str) -> None:
+    def release_attempt_run(self, run_id: str) -> None:
         self.released.append(run_id)
         if run_id in self.registered:
             self.registered.remove(run_id)

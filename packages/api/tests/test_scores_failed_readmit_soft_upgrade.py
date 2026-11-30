@@ -156,13 +156,13 @@ def _fail_readmit(
         query_context=minimal_stream_query_context(sample_turn),
     )
     controller.attach()
-    real_release = controller.release_failed_readmit_run
+    real_release = controller.release_attempt_run
 
     def release(run_id: str) -> None:
         before_release()
         real_release(run_id)
 
-    monkeypatch.setattr(controller, "release_failed_readmit_run", release)
+    monkeypatch.setattr(controller, "release_attempt_run", release)
     _raise_as_the_next_scores_root_plan_closes(monkeypatch)
 
     assert controller.reschedule_player(player_id) is True

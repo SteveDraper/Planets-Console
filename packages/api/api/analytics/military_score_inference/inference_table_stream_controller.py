@@ -245,7 +245,7 @@ class InferenceTableStreamController(
         """
         return transition_soft_provisional(installed.session.run_id) is SoftTransition.DELIVER
 
-    def release_failed_readmit_run(self, run_id: str) -> None:
+    def release_attempt_run(self, run_id: str) -> None:
         self.scheduler.detach_failed_readmit_run(run_id)
 
     def _refresh_host_turn(self) -> None:

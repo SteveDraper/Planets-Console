@@ -110,7 +110,7 @@ class FleetTableStreamController(
         """False when the run's token is cancelled: fleet's cancel record is the token."""
         return not installed.session.cancel_token.is_cancelled()
 
-    def release_failed_readmit_run(self, run_id: str) -> None:
+    def release_attempt_run(self, run_id: str) -> None:
         self.scheduler.cancel_player_run(run_id)
 
     def _active_run_id_for_player(self, player_id: int) -> str | None:
