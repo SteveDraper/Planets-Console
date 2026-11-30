@@ -68,9 +68,8 @@ class _FleetStreamOrchestratorBinding:
 class _FleetPlayerOrchestratorRun:
     """One admitted player run and the stream binding it was admitted under.
 
-    The run is the one holder of its binding and root scope: its accept submits
-    with them, and the scope-outcome listener reloads storage through the
-    binding's query context, so neither reads the scheduler's stream bindings.
+    Its accept and the scope-outcome listener read the binding and root scope
+    from the run, never from the scheduler's stream bindings.
     """
 
     session: FleetPlayerStreamSession
