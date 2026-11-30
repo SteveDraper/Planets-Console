@@ -49,9 +49,6 @@ class FleetTableStreamController(
     persistence: FleetSnapshotPersistenceService
     query_context: AnalyticQueryContext
 
-    def current_scheduled_players(self) -> tuple[ScheduledFleetPlayer, ...]:
-        return self.current_scheduled_rows()
-
     def _tagged_events(
         self,
         events: tuple[dict[str, object], ...],

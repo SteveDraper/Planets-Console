@@ -27,9 +27,11 @@ from api.streaming.table_stream.row_stream_resolution import (
     RowStreamDelivery,
     RowStreamResolutionState,
     RowStreamResolutionTrigger,
+    SoftTransition,
 )
 from api.streaming.table_stream.row_stream_resolution_registry import (
     get_stream_resolution,
+    transition_soft_provisional,
     transition_stream_resolution,
 )
 from api.streaming.table_stream.terminal_route import TerminalRoute, route_terminal
@@ -147,17 +149,23 @@ class InferenceStreamResolutionMixin:
         scope: ComputeScope,
         session: InferenceRowStreamSession,
     ) -> bool:
-        """Claim soft-provisional, then the admission wire, else fail the row."""
+        """Record the row soft provisional and paint it with its admission wire.
+
+        An open row that admission cannot paint fails. An already-soft row (a
+        failed re-admit's error, or an earlier empty completion) is repainted
+        when admission can paint it and otherwise left as it is, so a later
+        durable outcome can still upgrade it. A cancelled or hard-terminal row
+        stays silent. Returns True when this call delivered a terminal.
+        """
         with self._lock:
-            delivery = self._transition_stream_resolution_locked(
-                session.run_id,
-                RowStreamResolutionTrigger.SOFT_PROVISIONAL,
-            )
-        if delivery is RowStreamDelivery.SILENCE:
+            transition = transition_soft_provisional(session.run_id)
+        if transition is SoftTransition.SILENCE:
             return False
         controller = self._controller_for_compute_scope(scope)
         if controller is not None and controller.push_admission_wire_terminal(session):
             return True
+        if transition is SoftTransition.ALREADY_SOFT:
+            return False
         with self._lock:
             delivery = self._transition_stream_resolution_locked(
                 session.run_id,
