@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import Iterator
 
 import pytest
 from api.analytics.export_types import ExportScope
@@ -53,12 +52,8 @@ from tests.off_mode_catch_up_helpers import (
     write_evidence_mark,
 )
 from tests.on_walk_live_helpers import LiveStream, attach_stream
-from tests.walk_band_helpers import no_live_streams
 
-
-@pytest.fixture(autouse=True)
-def _no_live_streams() -> Iterator[None]:
-    yield from no_live_streams()
+pytestmark = pytest.mark.usefixtures("no_live_streams")
 
 
 def _close_live_streams() -> None:

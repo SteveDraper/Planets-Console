@@ -63,7 +63,6 @@ from tests.walk_band_helpers import (
     BaselineWalk,
     Walk,
     end_shell,
-    no_live_streams,
     start_walk_held_at_the_baseline_persist,
 )
 from tests.walk_stop_helpers import (
@@ -80,12 +79,7 @@ from tests.walk_stop_helpers import (
     walk_node,
 )
 
-pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
-
-
-@pytest.fixture(autouse=True)
-def _no_live_streams() -> Iterator[None]:
-    yield from no_live_streams()
+pytestmark = pytest.mark.usefixtures("no_live_streams", "no_scores_row_runs")
 
 
 @pytest.fixture

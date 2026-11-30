@@ -24,7 +24,7 @@ from api.analytics.military_score_inference.inference_table_stream_registry impo
 from api.analytics.off_mode import MarkPersist, off_mode_mark_persist
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.analytics.walk_row_reschedule import reschedule_walk_rows
-from api.analytics.walk_shell_watch import LiveWalkShell, live_walk_shells
+from api.analytics.walk_shell_watch import LiveWalkShell
 from api.callback_containment import FailureCollector
 from api.compute.in_flight_settle import PlayerWork
 from api.compute.orchestrator import ComputeOrchestrator
@@ -38,6 +38,7 @@ from api.services.evidence_bump import (
     LiveRowWake,
     WakeTarget,
     claim_player_open_roots,
+    player_game_live_walk_rows,
     player_live_walk_rows,
     resolve_durable_scores_evidence,
 )
@@ -54,19 +55,17 @@ def mask_change_bumps(
     deleted: PlayerRowsDeleted,
     live_rows: Iterable[LiveWalkShell],
     *,
-    game_id: int,
-    player_id: int,
     request_perspective: int,
     request_turn: int,
 ) -> dict[int, int]:
     """The perspectives a hull mask change bumps, each with the turn to bump from.
 
     A perspective is affected when the sweep deleted the player's rows there,
-    when the player has a live scoreboard row there in this game, or when it
-    is the request perspective (at ``request_turn``). Its bump turn is the
-    earliest of its affected turns. Live fleet rows do not count: a fleet
-    ledger below the earliest swept turn never read a swept row.
-    Perspectives ascend.
+    when ``live_rows`` (the player's live rows in this game) hold a
+    scoreboard row there, or when it is the request perspective (at
+    ``request_turn``). Its bump turn is the earliest of its affected turns.
+    Live fleet rows do not count: a fleet ledger below the earliest swept turn
+    never read a swept row. Perspectives ascend.
     """
     affected = [(request_perspective, request_turn)]
     affected.extend(
@@ -77,9 +76,7 @@ def mask_change_bumps(
     affected.extend(
         (row.key.perspective, row.key.turn)
         for row in live_rows
-        if row.key.game_id == game_id
-        and row.key.player_id == player_id
-        and row.stream.analytic_id == SCORES_ANALYTIC_ID
+        if row.stream.analytic_id == SCORES_ANALYTIC_ID
     )
     earliest: dict[int, int] = {}
     for perspective, turn in affected:
@@ -464,7 +461,8 @@ class InferenceInvalidationService:
         """Bump the player's fleet evidence on every perspective the change affects.
 
         The change's sweep already deleted the player's stored scores rows;
-        ``deleted`` names them. One lock-free ``live_walk_shells()`` scan and
+        ``deleted`` names them. One lock-free scan of the player's live rows in
+        this game (:func:`player_game_live_walk_rows`) and
         :func:`mask_change_bumps` choose the perspectives and their turns: those
         with swept rows or live scoreboard rows of the player, and the request
         perspective at ``host_turn``. Each gets one durable bump
@@ -478,9 +476,7 @@ class InferenceInvalidationService:
         """
         bumps = mask_change_bumps(
             deleted,
-            live_walk_shells(),
-            game_id=game_id,
-            player_id=player_id,
+            player_game_live_walk_rows(game_id, player_id),
             request_perspective=perspective,
             request_turn=host_turn,
         )

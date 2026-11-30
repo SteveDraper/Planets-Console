@@ -8,7 +8,6 @@ Every test runs once for a turn switch and once for a perspective switch.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from dataclasses import dataclass
 
 import pytest
@@ -35,7 +34,6 @@ from tests.walk_band_helpers import (
     assert_walk_stamped_the_ensure_baseline_without_bumping,
     end_shell,
     finish_walk,
-    no_live_streams,
     open_shell,
     start_walk_held_at_the_baseline_persist,
 )
@@ -65,12 +63,7 @@ SWITCHES = {
 switches = pytest.mark.parametrize("switch", SWITCHES.values(), ids=SWITCHES.keys())
 
 
-pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
-
-
-@pytest.fixture(autouse=True)
-def _no_live_streams() -> Iterator[None]:
-    yield from no_live_streams()
+pytestmark = pytest.mark.usefixtures("no_live_streams", "no_scores_row_runs")
 
 
 @pytest.fixture

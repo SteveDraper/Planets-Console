@@ -36,7 +36,7 @@ from tests.compute_pool_test_helpers import QUEUED_ONLY_STEP_WORK
 from tests.off_mode_catch_up_helpers import context_at_turn, store_generation, write_evidence_mark
 from tests.on_walk_helpers import fleet_persistence
 from tests.scores_exports_helpers import first_player_id
-from tests.walk_band_helpers import SHELL_TURN, WALK_TURNS, Walk, end_shell, no_live_streams
+from tests.walk_band_helpers import SHELL_TURN, WALK_TURNS, Walk, end_shell
 from tests.walk_stop_helpers import (
     assert_aborted,
     assert_dropped_by_the_start_gate,
@@ -54,10 +54,10 @@ BASELINE_TURN = 3
 
 
 @pytest.fixture(autouse=True)
-def _diagnostics_enabled() -> Iterator[None]:
+def _diagnostics_enabled(no_live_streams) -> Iterator[None]:
     reset_compute_diagnostics_for_tests()
     set_config(ApiConfig(storage_backend="ephemeral", compute_diagnostics=True))
-    yield from no_live_streams()
+    yield
     reset_compute_diagnostics_for_tests()
     set_config(ApiConfig(storage_backend="ephemeral", compute_diagnostics=False))
 

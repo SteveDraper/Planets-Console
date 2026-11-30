@@ -171,13 +171,10 @@ def scores_query_context(
     def load_turn(turn_number: int):
         return turns.get(turn_number)
 
-    scores_services = scores_export_context(fleet_persistence=None, persistence=persistence)
-    if scheduler is not None:
-        scores_services = scores_export_context(
-            fleet_persistence=None,
-            persistence=persistence,
-            scheduler=scheduler,
-        )
+    scheduler_field = {} if scheduler is None else {"scheduler": scheduler}
+    scores_services = scores_export_context(
+        fleet_persistence=None, persistence=persistence, **scheduler_field
+    )
 
     return make_analytic_query_context(
         sample_turn,

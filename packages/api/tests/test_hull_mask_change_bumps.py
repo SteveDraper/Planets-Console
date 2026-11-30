@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-
 import pytest
 from api.analytics.fleet.fleet_table_stream_registry import get_fleet_table_stream_registry
 from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
@@ -11,7 +9,7 @@ from api.analytics.military_score_inference.inference_stream_scope import Infere
 from api.analytics.military_score_inference.inference_table_stream_registry import (
     get_inference_table_stream_registry,
 )
-from api.analytics.walk_shell_watch import live_walk_shells
+from api.services.evidence_bump import player_game_live_walk_rows
 from api.services.inference_invalidation_service import (
     InferenceInvalidationService,
     mask_change_bumps,
@@ -21,7 +19,6 @@ from api.services.player_scores_row_sweep import PlayerRowsDeleted
 from api.storage.memory_asset import MemoryAssetBackend
 
 from tests.on_walk_live_helpers import attach_stream
-from tests.walk_band_helpers import no_live_streams
 
 GAME_ID = 10
 PLAYER_ID = 4
@@ -29,9 +26,7 @@ OTHER_PLAYER_ID = 5
 NOTHING_SWEPT = PlayerRowsDeleted(turns_by_perspective={})
 
 
-@pytest.fixture(autouse=True)
-def _no_live_streams() -> Iterator[None]:
-    yield from no_live_streams()
+pytestmark = pytest.mark.usefixtures("no_live_streams")
 
 
 def _open_scores_stream(game_id: int, perspective: int, turn: int, player_ids: list[int]) -> None:
@@ -57,9 +52,7 @@ def _open_fleet_stream(perspective: int, turn: int) -> None:
 def _bumps(deleted: PlayerRowsDeleted, *, request_perspective: int = 1, request_turn: int = 9):
     return mask_change_bumps(
         deleted,
-        live_walk_shells(),
-        game_id=GAME_ID,
-        player_id=PLAYER_ID,
+        player_game_live_walk_rows(GAME_ID, PLAYER_ID),
         request_perspective=request_perspective,
         request_turn=request_turn,
     )

@@ -24,6 +24,7 @@ pytest_plugins = [
     "tests.scores_exports_helpers",
     "tests.scores_ladder_helpers",
     "tests.scores_outlier_repro_harness",
+    "tests.walk_band_helpers",
 ]
 
 

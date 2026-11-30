@@ -48,7 +48,6 @@ from tests.scores_exports_helpers import (
     override_unlike_the_default_mask,
     schedule_row_with_ladder,
 )
-from tests.walk_band_helpers import no_live_streams
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 P5_TURN6_PATH = REPO_ROOT / ".data" / "games" / "628580" / "5" / "turns" / "6.json"
@@ -258,12 +257,7 @@ def _final_fleet_ledger(player_id: int) -> PersistedFleetLedger:
     )
 
 
-@pytest.fixture
-def _no_live_streams():
-    yield from no_live_streams()
-
-
-@pytest.mark.usefixtures("_no_live_streams")
+@pytest.mark.usefixtures("no_live_streams")
 def test_a_mask_save_bumps_another_perspective_from_its_earliest_swept_turn_and_wakes_it():
     """Fleet ledgers there stop being final from the earliest swept turn; its open rows wake.
 
@@ -341,7 +335,7 @@ def _save_a_mask_unlike_the_default(analytics, game_id, perspective, turn, playe
     return override
 
 
-@pytest.mark.usefixtures("_no_live_streams")
+@pytest.mark.usefixtures("no_live_streams", "no_scores_row_runs")
 def test_an_export_read_before_the_next_claim_shows_no_old_ladder_beside_the_new_mask():
     """The export context read the old ladder before the save; its memo is re-checked."""
     get_compute_orchestrator(worker_pool=reset_compute_worker_pool_for_tests(worker_count=0))
@@ -369,7 +363,7 @@ def test_an_export_read_before_the_next_claim_shows_no_old_ladder_beside_the_new
     assert after["hullCatalogMask"] == hull_catalog_mask_branch(turn, player_id, override)
 
 
-@pytest.mark.usefixtures("_no_live_streams")
+@pytest.mark.usefixtures("no_live_streams")
 def test_a_hatch_read_after_a_mask_save_serves_no_old_mask_row():
     """The MCP hatch read path: a final old-mask row is swept, so the read needs ensure."""
     get_compute_orchestrator(worker_pool=reset_compute_worker_pool_for_tests(worker_count=0))

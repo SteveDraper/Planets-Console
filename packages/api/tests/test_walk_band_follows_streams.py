@@ -53,14 +53,10 @@ from tests.walk_band_helpers import (
     assert_walk_stamped_the_ensure_baseline_without_bumping,
     end_shell,
     finish_walk,
-    no_live_streams,
     start_walk_held_at_the_baseline_persist,
 )
 
-
-@pytest.fixture(autouse=True)
-def _no_live_streams() -> Iterator[None]:
-    yield from no_live_streams()
+pytestmark = pytest.mark.usefixtures("no_live_streams")
 
 
 @pytest.fixture

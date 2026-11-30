@@ -20,7 +20,6 @@ the old mask persists, and the step that runs next solves under the new mask.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from dataclasses import dataclass, replace
 
 import pytest
@@ -50,18 +49,13 @@ from tests.on_walk_helpers import fleet_persistence
 from tests.on_walk_live_helpers import attach_stream
 from tests.scores_exports_helpers import GAME_ID
 from tests.scores_ladder_helpers import ShellLadder, durable_row_complete
-from tests.walk_band_helpers import no_live_streams, open_scores_stream
+from tests.walk_band_helpers import open_scores_stream
 from tests.walk_stop_helpers import assert_aborted
 
-pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
+pytestmark = pytest.mark.usefixtures("no_live_streams", "no_scores_row_runs")
 
 OLD_MASK_SUMMARY = "built from the old mask"
 NEW_MASK_SUMMARY = "built from the new mask"
-
-
-@pytest.fixture(autouse=True)
-def _no_live_streams() -> Iterator[None]:
-    yield from no_live_streams()
 
 
 class _TurnsAt:

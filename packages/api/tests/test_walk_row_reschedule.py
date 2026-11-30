@@ -6,8 +6,6 @@ runs, which may be well after the scan that found it.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-
 import pytest
 from api.analytics.fleet.constants import ANALYTIC_ID as FLEET_ANALYTIC_ID
 from api.analytics.fleet.fleet_table_stream_registry import (
@@ -28,16 +26,13 @@ from api.compute.scope import ComputeScope
 from api.exceptions import DiscardedWorkRefused
 
 from tests.on_walk_live_helpers import attach_stream
-from tests.walk_band_helpers import no_live_streams
 
 GAME_ID = 10
 PERSPECTIVE = 2
 STREAM_TURN = 8
 
 
-@pytest.fixture(autouse=True)
-def _no_live_streams() -> Iterator[None]:
-    yield from no_live_streams()
+pytestmark = pytest.mark.usefixtures("no_live_streams")
 
 
 def _row_scope(analytic_id: str, player_id: int, *, turn: int = STREAM_TURN) -> ComputeScope:
