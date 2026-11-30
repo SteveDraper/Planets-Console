@@ -12,13 +12,9 @@ from types import SimpleNamespace
 
 import pytest
 from api.analytics.fleet.constants import ANALYTIC_ID
-from api.analytics.fleet.fleet_table_player_run import (
-    FleetLedgerWireProgressTracker,
-    FleetPlayerStreamSession,
-)
+from api.analytics.fleet.fleet_table_player_run import FleetPlayerStreamSession
 from api.analytics.fleet.fleet_table_stream_scheduler import (
     FleetTableStreamScheduler,
-    _FleetPlayerOrchestratorRun,
     get_fleet_table_stream_scheduler,
 )
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
@@ -30,6 +26,8 @@ from api.analytics.fleet.types import (
 from api.compute.scope import ComputeScope
 from api.storage.base import JSONValue
 from api.storage.memory_asset import MemoryAssetBackend
+
+from tests.fleet_table_stream_test_helpers import fleet_orchestrator_run
 
 
 def _drain(session: FleetPlayerStreamSession) -> list[dict[str, object]]:
@@ -62,13 +60,8 @@ def _install_run(
         perspective=1,
     )
     scheduler = get_fleet_table_stream_scheduler()
-    scheduler._runs[session.run_id] = _FleetPlayerOrchestratorRun(
-        session=session,
-        host_turn_number=host_turn_number,
-        progress_tracker=FleetLedgerWireProgressTracker(
-            host_turn=turn,  # type: ignore[arg-type]
-        ),
-        root_scope=_scope(host_turn_number, player_id),
+    scheduler._runs[session.run_id] = fleet_orchestrator_run(
+        session, root_scope=_scope(host_turn_number, player_id)
     )
     return session
 
@@ -214,14 +207,7 @@ def test_collected_scheduler_drops_its_ledger_write_listener() -> None:
         perspective=1,
     )
     scheduler = FleetTableStreamScheduler()
-    scheduler._runs[session.run_id] = _FleetPlayerOrchestratorRun(
-        session=session,
-        host_turn_number=112,
-        progress_tracker=FleetLedgerWireProgressTracker(
-            host_turn=turn,  # type: ignore[arg-type]
-        ),
-        root_scope=_scope(112),
-    )
+    scheduler._runs[session.run_id] = fleet_orchestrator_run(session, root_scope=_scope(112))
     del scheduler
     gc.collect()
 

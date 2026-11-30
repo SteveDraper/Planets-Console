@@ -1,12 +1,21 @@
-"""Query contexts for fleet table-stream tests built from existing fleet services."""
+"""Query contexts and scheduler runs for fleet table-stream tests."""
 
 from __future__ import annotations
 
 from api.analytics.export_context import AnalyticQueryContext, make_analytic_query_context
 from api.analytics.fleet import ANALYTIC_ID
 from api.analytics.fleet.compute_services import FleetComputeServices
+from api.analytics.fleet.fleet_table_player_run import (
+    FleetLedgerWireProgressTracker,
+    FleetPlayerStreamSession,
+)
+from api.analytics.fleet.fleet_table_stream_scheduler import (
+    _FleetPlayerOrchestratorRun,
+    _FleetStreamOrchestratorBinding,
+)
 from api.analytics.options import TurnAnalyticsOptions
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
+from api.compute.scope import ComputeScope
 from api.models.game import TurnInfo
 
 from tests.export_chain_test_fixtures import scores_export_context
@@ -38,4 +47,49 @@ def query_context_for_fleet_services(
         game_id=fleet_services.game_id,
         perspective=fleet_services.perspective,
         read_backfill_earlier_turns=fleet_services.persistence.backfill_earlier_turns_enabled,
+    )
+
+
+# For runs that never submit and never reach the scope-outcome listener's
+# complete branch; any use fails loudly.
+_UNREAD_STREAM_BINDING = _FleetStreamOrchestratorBinding(
+    orchestrator=None,  # type: ignore[arg-type]
+    query_context=None,  # type: ignore[arg-type]
+)
+
+
+def listener_stream_binding(
+    fleet_services: FleetComputeServices,
+    *,
+    host_turn: TurnInfo,
+) -> _FleetStreamOrchestratorBinding:
+    """A binding for a run the scope-outcome listener completes; the run never submits."""
+    return _FleetStreamOrchestratorBinding(
+        orchestrator=None,  # type: ignore[arg-type]
+        query_context=query_context_for_fleet_services(fleet_services, host_turn=host_turn),
+    )
+
+
+def fleet_orchestrator_run(
+    session: FleetPlayerStreamSession,
+    *,
+    root_scope: ComputeScope,
+    progress_tracker: FleetLedgerWireProgressTracker | None = None,
+    binding: _FleetStreamOrchestratorBinding = _UNREAD_STREAM_BINDING,
+) -> _FleetPlayerOrchestratorRun:
+    """Build a scheduler run for ``session`` at its host turn.
+
+    Without ``progress_tracker`` the run gets a fresh tracker for the session's
+    host turn.
+    """
+    return _FleetPlayerOrchestratorRun(
+        session=session,
+        host_turn_number=session.turn.settings.turn,
+        progress_tracker=(
+            progress_tracker
+            if progress_tracker is not None
+            else FleetLedgerWireProgressTracker(host_turn=session.turn)
+        ),
+        root_scope=root_scope,
+        binding=binding,
     )

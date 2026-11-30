@@ -15,14 +15,10 @@ from dataclasses import dataclass
 
 import pytest
 from api.analytics.fleet.constants import ANALYTIC_ID as FLEET_ANALYTIC_ID
-from api.analytics.fleet.fleet_table_player_run import (
-    FleetLedgerWireProgressTracker,
-    FleetPlayerStreamSession,
-)
+from api.analytics.fleet.fleet_table_player_run import FleetPlayerStreamSession
 from api.analytics.fleet.fleet_table_stream_scheduler import (
     FLEET_OFF_LOCK_THREAD_NAME,
     FleetTableStreamScheduler,
-    _FleetPlayerOrchestratorRun,
 )
 from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
 from api.analytics.military_score_inference.inference_scheduler import (
@@ -39,6 +35,7 @@ from api.compute.scope import ComputeScope
 from api.streaming.table_stream.registry import TableStreamRegistry
 from api.streaming.table_stream.stream_scheduler import TableStreamScheduler
 
+from tests.fleet_table_stream_test_helpers import fleet_orchestrator_run
 from tests.scores_exports_helpers import GAME_ID, perspective
 from tests.scores_ladder_helpers import ladder_session
 from tests.table_stream_test_helpers import IdleConnectPolicy, connect_idle_stream
@@ -306,10 +303,8 @@ def fleet(make_fleet_table_stream_scheduler):
 def _install_fleet_run(scheduler: FleetTableStreamScheduler) -> FleetPlayerStreamSession:
     turn = type("Turn", (), {"settings": type("Settings", (), {"turn": 111})()})()
     session = FleetPlayerStreamSession(player_id=3, turn=turn, game_id=GAME_ID, perspective=1)
-    scheduler._runs[session.run_id] = _FleetPlayerOrchestratorRun(
-        session=session,
-        host_turn_number=111,
-        progress_tracker=FleetLedgerWireProgressTracker(host_turn=turn),
+    scheduler._runs[session.run_id] = fleet_orchestrator_run(
+        session,
         root_scope=ComputeScope(
             analytic_id=FLEET_ANALYTIC_ID, game_id=GAME_ID, perspective=1, turn=110, player_id=3
         ),

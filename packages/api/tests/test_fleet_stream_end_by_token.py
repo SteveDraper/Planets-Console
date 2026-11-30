@@ -6,20 +6,17 @@ from types import SimpleNamespace
 
 from api.analytics.fleet.compute_services import build_ephemeral_fleet_compute_services
 from api.analytics.fleet.constants import ANALYTIC_ID as FLEET_ANALYTIC_ID
-from api.analytics.fleet.fleet_table_player_run import (
-    FleetLedgerWireProgressTracker,
-    FleetPlayerStreamSession,
-)
-from api.analytics.fleet.fleet_table_stream_scheduler import (
-    FleetTableStreamScheduler,
-    _FleetPlayerOrchestratorRun,
-)
+from api.analytics.fleet.fleet_table_player_run import FleetPlayerStreamSession
+from api.analytics.fleet.fleet_table_stream_scheduler import FleetTableStreamScheduler
 from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
 from api.analytics.fleet.persistence import _ledger_write_listeners
 from api.compute.scope import ComputeScope
 
 from tests.export_chain_test_fixtures import memory_fleet_persistence
-from tests.fleet_table_stream_test_helpers import query_context_for_fleet_services
+from tests.fleet_table_stream_test_helpers import (
+    fleet_orchestrator_run,
+    query_context_for_fleet_services,
+)
 from tests.table_stream_test_helpers import connect_idle_stream, holding_off_lock_runner
 
 GAME_ID = 628580
@@ -41,10 +38,8 @@ def _install_run(
         game_id=GAME_ID,
         perspective=PERSPECTIVE,
     )
-    scheduler._runs[session.run_id] = _FleetPlayerOrchestratorRun(
-        session=session,
-        host_turn_number=TURN,
-        progress_tracker=FleetLedgerWireProgressTracker(host_turn=turn),  # type: ignore[arg-type]
+    scheduler._runs[session.run_id] = fleet_orchestrator_run(
+        session,
         root_scope=ComputeScope(
             analytic_id=FLEET_ANALYTIC_ID,
             game_id=GAME_ID,
