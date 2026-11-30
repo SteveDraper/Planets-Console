@@ -37,6 +37,10 @@ import typer  # noqa: E402
 from api.analytics.fleet.constants import ANALYTIC_ID as FLEET_ANALYTIC_ID  # noqa: E402
 from api.analytics.fleet.constants import FLEET_EVIDENCE_MARK_SEGMENT  # noqa: E402
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService  # noqa: E402
+from api.analytics.persistence_paths import (  # noqa: E402
+    game_storage_prefix,
+    perspective_turns_prefix,
+)
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID  # noqa: E402
 from api.config import get_config  # noqa: E402
 from api.errors import NotFoundError  # noqa: E402
@@ -122,7 +126,7 @@ def _resolve_perspectives(
 ) -> list[int]:
     if perspective is not None:
         return [perspective]
-    return list_int_segments(storage, f"games/{game_id}")
+    return list_int_segments(storage, game_storage_prefix(game_id))
 
 
 def _is_present(storage: StorageBackend, key: str) -> bool:
@@ -194,7 +198,7 @@ def _clear_turn_analytics_for_all_players(
     dry_run: bool,
     result: ClearAnalyticPersistenceResult,
 ) -> None:
-    turns_prefix = f"games/{game_id}/{perspective}/turns"
+    turns_prefix = perspective_turns_prefix(game_id, perspective)
     for turn_number in list_int_segments(storage, turns_prefix):
         analytics_prefix = f"{turns_prefix}/{turn_number}/analytics"
         for analytic_id in sorted(list_segments(storage, analytics_prefix)):
@@ -288,7 +292,7 @@ def _turns_with_analytic(
     perspective: int,
     analytic_id: str,
 ) -> list[int]:
-    turns_prefix = f"games/{game_id}/{perspective}/turns"
+    turns_prefix = perspective_turns_prefix(game_id, perspective)
     turns: list[int] = []
     for turn_number in list_int_segments(storage, turns_prefix):
         analytics_prefix = f"{turns_prefix}/{turn_number}/analytics"

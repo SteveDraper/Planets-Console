@@ -33,6 +33,10 @@ from api.analytics.fleet.types import (
     PersistedFleetLedger,
     StampCurrentEvidenceMark,
 )
+from api.analytics.persistence_paths import (
+    perspective_turns_prefix,
+    turn_scoped_analytic_document_key,
+)
 from api.errors import DiscardedWorkRefused, ValidationError
 from api.serialization.backfill_earlier_turns import read_backfill_earlier_turns
 from api.storage.base import StorageBackend
@@ -198,7 +202,7 @@ class FleetSnapshotPersistenceService:
     @staticmethod
     def ledger_prefix(game_id: int, perspective: int, turn_number: int) -> str:
         """Directory prefix of per-player ledger documents for one turn."""
-        return f"games/{game_id}/{perspective}/turns/{turn_number}/analytics/{ANALYTIC_ID}"
+        return turn_scoped_analytic_document_key(game_id, perspective, turn_number, ANALYTIC_ID)
 
     @staticmethod
     def ledger_key(
@@ -207,9 +211,12 @@ class FleetSnapshotPersistenceService:
         turn_number: int,
         player_id: int,
     ) -> str:
-        return (
-            f"games/{game_id}/{perspective}/turns/{turn_number}/analytics/{ANALYTIC_ID}/{player_id}"
+        ledger_prefix = FleetSnapshotPersistenceService.ledger_prefix(
+            game_id,
+            perspective,
+            turn_number,
         )
+        return f"{ledger_prefix}/{player_id}"
 
     @staticmethod
     def evidence_mark_key(game_id: int, perspective: int, player_id: int) -> str:
@@ -836,4 +843,4 @@ class FleetSnapshotPersistenceService:
                 yield stored_turn
 
     def _stored_turn_numbers(self, game_id: int, perspective: int) -> list[int]:
-        return list_int_segments(self._storage, f"games/{game_id}/{perspective}/turns")
+        return list_int_segments(self._storage, perspective_turns_prefix(game_id, perspective))

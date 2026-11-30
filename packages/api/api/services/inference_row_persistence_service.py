@@ -10,6 +10,11 @@ from api.analytics.military_score_inference.durable_turn_evidence import (
     is_durable_turn_evidence_row_status,
 )
 from api.analytics.military_score_inference.inference_stream_domain_events import RowComplete
+from api.analytics.persistence_paths import (
+    game_storage_prefix,
+    perspective_turns_prefix,
+    turn_scoped_analytic_document_key,
+)
 from api.analytics.scoreboard_evidence import stamp_scoreboard_row_for_context
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.errors import NotFoundError, ValidationError
@@ -67,7 +72,12 @@ class InferenceRowPersistenceService:
 
     @staticmethod
     def host_turn_document_key(game_id: int, perspective: int, host_turn: int) -> str:
-        return f"games/{game_id}/{perspective}/turns/{host_turn}/analytics/{SCORES_ANALYTIC_ID}"
+        return turn_scoped_analytic_document_key(
+            game_id,
+            perspective,
+            host_turn,
+            SCORES_ANALYTIC_ID,
+        )
 
     @staticmethod
     def row_store_key(game_id: int, perspective: int, host_turn: int, player_id: int) -> str:
@@ -156,7 +166,10 @@ class InferenceRowPersistenceService:
     def player_row_keys(self, game_id: int, perspective: int, player_id: int) -> dict[int, str]:
         """Store keys of the player's stored rows on ``perspective``, by host turn, ascending."""
         keys: dict[int, str] = {}
-        for host_turn in list_int_segments(self._storage, f"games/{game_id}/{perspective}/turns"):
+        for host_turn in list_int_segments(
+            self._storage,
+            perspective_turns_prefix(game_id, perspective),
+        ):
             row_key = self.row_store_key(game_id, perspective, host_turn, player_id)
             if row_key in self.row_keys_for_host_turn(game_id, perspective, host_turn):
                 keys[host_turn] = row_key
@@ -168,7 +181,7 @@ class InferenceRowPersistenceService:
         Host-turn documents and other players' rows are left alone.
         """
         turns_by_perspective: dict[int, tuple[int, ...]] = {}
-        for perspective in list_int_segments(self._storage, f"games/{game_id}"):
+        for perspective in list_int_segments(self._storage, game_storage_prefix(game_id)):
             deleted = tuple(
                 host_turn
                 for host_turn, row_key in self.player_row_keys(

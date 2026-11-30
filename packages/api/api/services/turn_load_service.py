@@ -5,6 +5,7 @@ from typing import Protocol
 
 from dacite.exceptions import DaciteError, MissingValueError
 
+from api.analytics.persistence_paths import game_storage_prefix, perspective_turns_prefix
 from api.errors import (
     LoginCredentialsRequiredError,
     NotFoundError,
@@ -141,7 +142,7 @@ class TurnLoadService:
 
     @staticmethod
     def turn_store_key(game_id: int, perspective: int, turn_number: int) -> str:
-        return f"games/{game_id}/{perspective}/turns/{turn_number}"
+        return f"{perspective_turns_prefix(game_id, perspective)}/{turn_number}"
 
     def is_turn_stored(self, game_id: int, perspective: int, turn_number: int) -> bool:
         try:
@@ -237,12 +238,12 @@ class TurnLoadService:
 
     def list_stored_turn_perspectives(self, game_id: int, turn_number: int) -> list[int]:
         """Return sorted perspective slots (0 or 1-based) with turn data already in storage."""
-        game_prefix = f"games/{game_id}"
         turn_label = str(turn_number)
         return [
             perspective
-            for perspective in list_int_segments(self._storage, game_prefix)
-            if turn_label in list_segments(self._storage, f"{game_prefix}/{perspective}/turns")
+            for perspective in list_int_segments(self._storage, game_storage_prefix(game_id))
+            if turn_label
+            in list_segments(self._storage, perspective_turns_prefix(game_id, perspective))
         ]
 
     def _load_turn_info_from_storage(
@@ -406,7 +407,7 @@ class TurnLoadService:
         return [
             turn_number
             for turn_number in list_int_segments(
-                self._storage, f"games/{game_id}/{perspective}/turns"
+                self._storage, perspective_turns_prefix(game_id, perspective)
             )
             if turn_number >= 1
         ]

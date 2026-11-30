@@ -30,6 +30,7 @@ from api.analytics.homeworld_locator.types import (
 from api.analytics.persistence_paths import (
     game_global_analytic_document_key,
     perspective_analytic_document_key,
+    perspective_turns_prefix,
     turn_scoped_analytic_document_key,
 )
 from api.errors import NotFoundError, ValidationError
@@ -325,7 +326,7 @@ class HomeworldLocatorPersistenceService:
             return self._invalidation_generation.get((game_id, perspective), 0)
 
     def _stored_turn_numbers(self, game_id: int, perspective: int) -> list[int]:
-        return list_int_segments(self._storage, f"games/{game_id}/{perspective}/turns")
+        return list_int_segments(self._storage, perspective_turns_prefix(game_id, perspective))
 
     def _has_evidence_aggregate_in_range(
         self,
