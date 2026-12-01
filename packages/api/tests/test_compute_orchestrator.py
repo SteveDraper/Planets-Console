@@ -994,7 +994,7 @@ def test_wake_fleet_scope_replaces_complete_node(sample_turn):
     assert handle.state == "complete"
     assert len(persistence.persist_calls) == 1
 
-    assert wake_fleet_scope(shared_scope, orchestrator=orchestrator) is True
+    wake_fleet_scope(shared_scope, orchestrator=orchestrator)
     assert len(persistence.persist_calls) == 2
     assert orchestrator.nodes[shared_scope].state == "complete"
 
@@ -1006,7 +1006,7 @@ def test_wake_fleet_scope_noops_when_node_absent(sample_turn):
     orchestrator = ComputeOrchestrator(compute_registry=_diamond_compute_registry())
     shared_scope = make_compute_scope(SHARED_ID, export_scope)
 
-    assert wake_fleet_scope(shared_scope, orchestrator=orchestrator) is False
+    wake_fleet_scope(shared_scope, orchestrator=orchestrator)
     assert shared_scope not in orchestrator.nodes
 
 

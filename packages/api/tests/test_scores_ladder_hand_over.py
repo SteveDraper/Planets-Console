@@ -64,7 +64,7 @@ from api.exceptions import ScoresTierOutcomeError
 from api.services.inference_invalidation_service import InferenceInvalidationService
 
 from tests.on_walk_helpers import fleet_persistence
-from tests.scores_exports_helpers import GAME_ID
+from tests.scores_exports_helpers import GAME_ID, LIVE_STEP
 from tests.scores_ladder_helpers import ShellLadder, durable_row_complete
 from tests.scores_row_lifecycle_test_helpers import schedule_row_admission
 from tests.table_stream_test_helpers import install_scheduled_row
@@ -405,6 +405,7 @@ def _admit_while_a_stream_registers_during_fleet_io(ladder: ShellLadder) -> None
         assert exports.admit_scores_export_work(
             ladder.ctx,
             export_scope,
+            step=LIVE_STEP,
             backfill_earlier_turns=ladder.ctx.backfill_earlier_turns_enabled(),
         )
 
@@ -586,15 +587,9 @@ def test_forget_runs_drops_only_the_retired_runs_scheduler_entries(ladder):
     scheduler._runs[retired_id] = RunOwnership(ladder.scope, None)
     scheduler._execution_generation_by_run_id[retired_id] = 3
     scheduler._execution_generation_by_run_id[winner.run_id] = 3
-    accepted: list[str] = []
-    scheduler._pending_accepts.register(retired_id, lambda: accepted.append(retired_id))
-    scheduler._pending_accepts.register(winner.run_id, lambda: accepted.append(winner.run_id))
     scheduler.forget_runs((retired_id,))
 
     assert retired_id not in scheduler._runs
     assert retired_id not in scheduler._execution_generation_by_run_id
     assert scheduler._runs[winner.run_id].root_scope == ladder.scope
     assert scheduler._execution_generation_by_run_id[winner.run_id] == 3
-    scheduler.accept_pending_run(retired_id)
-    scheduler.accept_pending_run(winner.run_id)
-    assert accepted == [winner.run_id]

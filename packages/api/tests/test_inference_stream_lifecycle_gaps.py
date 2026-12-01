@@ -29,7 +29,6 @@ from api.analytics.military_score_inference.inference_stream_rows import (
     ScheduledInferenceRow,
     iter_multiplexed_inference_events,
     iter_scores_table_inference_events,
-    schedule_inference_row,
 )
 from api.analytics.military_score_inference.inference_stream_scope import InferenceStreamScope
 from api.analytics.military_score_inference.inference_stream_session import (
@@ -47,7 +46,7 @@ from api.compute.scope import ComputeScope
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.memory_asset import MemoryAssetBackend
 
-from tests.scores_exports_helpers import ADMIT_EVERY_WRITE
+from tests.scores_exports_helpers import ADMIT_EVERY_WRITE, schedule_connect_row
 from tests.table_stream_test_helpers import end_stream_inline
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
@@ -456,7 +455,7 @@ def test_persisted_row_replays_on_new_stream_without_scheduler_work(
 
     scope = InferenceStreamScope(game_id=628580, perspective=1, turn_number=turn_number)
     stream_token = scheduler.begin_scope(scope)
-    scheduled = schedule_inference_row(
+    scheduled, _registration = schedule_connect_row(
         scheduler,
         score=sample_turn.scores[0],
         turn=sample_turn,
@@ -464,7 +463,7 @@ def test_persisted_row_replays_on_new_stream_without_scheduler_work(
         game_id=628580,
         perspective=1,
         stream_token=stream_token,
-    ).row
+    )
     _complete_row_via_scheduler(
         scheduler,
         scheduled.session,

@@ -17,7 +17,10 @@ Each player's submits run on that player's own background thread, off the
 thread that turned the setting on and off the orchestrator listener that saw
 the blocker finish. A submit may fetch missing earlier turns from Planets.nu
 before it plans the walk, so one player's slow fetch does not hold another
-player's submit, the settings write, or the listener. A shell whose submit
+player's submit, the settings write, or the listener. These threads hold a
+turn-fetch permit for each whole submit (``permit_turn_fetch``), so they fill
+their own chains, and re-admits held until a submit's root plans close fill
+there too. A shell whose submit
 raises is logged and skipped, so one player's failure does not stop the
 others. A stream with no query context is skipped quietly. The setting
 stays stored: a stream attached while the setting is on submits its own
@@ -263,13 +266,14 @@ def _submit_shells(orchestrator: ComputeOrchestrator, shells: list[_LiveShell]) 
         if not ctx.backfill_earlier_turns_enabled():
             continue
         try:
-            orchestrator.submit(
-                ComputeRequest(
-                    scope=shell.compute_scope,
-                    force_fresh=True,
-                    ctx=ctx,
+            with orchestrator.permit_turn_fetch():
+                orchestrator.submit(
+                    ComputeRequest(
+                        scope=shell.compute_scope,
+                        force_fresh=True,
+                        ctx=ctx,
+                    )
                 )
-            )
         except Exception:
             scope = shell.compute_scope
             logger.exception(

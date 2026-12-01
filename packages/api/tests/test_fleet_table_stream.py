@@ -515,6 +515,7 @@ def test_cancel_before_accept_does_not_submit(
     sample_turn, monkeypatch, make_fleet_table_stream_scheduler
 ):
     from api.analytics.fleet.fleet_table_player_run import FleetPlayerStreamSession
+    from api.analytics.fleet.fleet_table_stream_scheduler import FleetPlayerRegistration
 
     reset_fleet_table_stream_scheduler_for_tests()
     scheduler = make_fleet_table_stream_scheduler()
@@ -539,33 +540,34 @@ def test_cancel_before_accept_does_not_submit(
     monkeypatch.setattr(scheduler, "_submit_accepted_player_run", record_submit)
     query_context = query_context_for_fleet_services(services, host_turn=sample_turn)
 
-    def open_run() -> FleetPlayerStreamSession:
+    def open_run() -> FleetPlayerRegistration:
         session = FleetPlayerStreamSession(
             player_id=player_id,
             turn=sample_turn,
             game_id=628580,
             perspective=1,
         )
-        admitted = scheduler.enqueue_player_run(
+        registration = scheduler.enqueue_player_run(
             session,
             fleet_services=services,
             persistence=services.persistence,
             query_context=query_context,
             stream_token=stream_token,
         )
-        assert admitted is session
-        return session
+        assert registration is not None
+        assert registration.session is session
+        return registration
 
     try:
         cancelled = open_run()
         assert submitted == []
-        scheduler.cancel_player_run(cancelled.run_id)
-        scheduler.accept_pending_run(cancelled.run_id)
+        scheduler.cancel_player_run(cancelled.session.run_id)
+        cancelled.admission_submit.accept()
         assert submitted == []
 
         live = open_run()
-        scheduler.accept_pending_run(live.run_id)
-        assert submitted == [live.run_id]
+        live.admission_submit.accept()
+        assert submitted == [live.session.run_id]
     finally:
         scheduler.end_table_stream(scope, stream_token)
 

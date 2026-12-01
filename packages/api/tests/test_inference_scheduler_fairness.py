@@ -18,7 +18,7 @@ from api.analytics.military_score_inference.policy_ladder_state import PolicyLad
 from api.analytics.military_score_inference.tier_policy import resolve_tier_policies
 from api.analytics.scores.tier_row_run_registry import get_row_run
 
-from tests.scores_exports_helpers import minimal_stream_query_context
+from tests.scores_exports_helpers import accept_stream_bound, minimal_stream_query_context
 from tests.scores_row_lifecycle_test_helpers import _patch_scores_dag_without_fleet_deps
 
 
@@ -99,11 +99,11 @@ def test_tier_one_jobs_run_before_continuations_from_other_rows(
     session_b = _session_for_player(sample_turn, player_id=player_ids[1])
 
     scheduler.pause_globally(scope)
-    scheduler.enqueue_tier_ladder(session_a, stream_token=stream_token)
-    scheduler.enqueue_tier_ladder(session_b, stream_token=stream_token)
+    registration_a = scheduler.enqueue_tier_ladder(session_a, stream_token=stream_token)
+    registration_b = scheduler.enqueue_tier_ladder(session_b, stream_token=stream_token)
     # Paused runs are accepted like any other; the pause gate holds their tier_solve.
-    scheduler.accept_pending_run(session_a.run_id)
-    scheduler.accept_pending_run(session_b.run_id)
+    accept_stream_bound(registration_a)
+    accept_stream_bound(registration_b)
     scheduler.resume_globally(scope)
 
     deadline = time.monotonic() + 2.0
@@ -174,11 +174,11 @@ def test_continuation_jobs_round_robin_across_rows(
     session_a = _session_for_player(sample_turn, player_id=player_ids[0])
     session_b = _session_for_player(sample_turn, player_id=player_ids[1])
     scheduler.pause_globally(scope)
-    scheduler.enqueue_tier_ladder(session_a, stream_token=stream_token)
-    scheduler.enqueue_tier_ladder(session_b, stream_token=stream_token)
+    registration_a = scheduler.enqueue_tier_ladder(session_a, stream_token=stream_token)
+    registration_b = scheduler.enqueue_tier_ladder(session_b, stream_token=stream_token)
     # Paused runs are accepted like any other; the pause gate holds their tier_solve.
-    scheduler.accept_pending_run(session_a.run_id)
-    scheduler.accept_pending_run(session_b.run_id)
+    accept_stream_bound(registration_a)
+    accept_stream_bound(registration_b)
     run_a = get_row_run(session_a.run_id)
     run_b = get_row_run(session_b.run_id)
     assert run_a is not None and run_b is not None

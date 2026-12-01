@@ -821,7 +821,7 @@ Follow-on to #87. Per-axis fleet ceiling = max catalog `techlevel` over mass-thr
 
 #### 8.8.5 Production wiring, stream warm, and input-status UX (#133, #158)
 
-**Resolver:** `resolve_prior_turn_fleet_torp_overlay` loads `fleet@(host_turn - 1)` with `ensure=False` on the inference table stream (read persisted snapshot only; no blocking export ensure on that path). Batch inference and scores export ensure may still materialize fleet@(N−1) synchronously via ensure dependencies.
+**Resolver:** `resolve_prior_turn_fleet_torp_overlay` loads `fleet@(host_turn - 1)` from the persisted snapshot only by default (inference table stream, scores wire builds); no blocking export ensure runs on those paths. The single-row inference endpoint passes `ensure=True` and blocks on the prior fleet export ensure. Scores export ensure materializes fleet@(N−1) through its ensure dependencies on the DAG.
 
 **Background warm:** on table-stream connect, `schedule_background_prior_turn_fleet_warm` kicks off non-blocking gap-fill for `fleet@(host_turn - 1)` when that snapshot is missing. Warm routes through the same `get_or_materialize_fleet_snapshot` entry point as other callers; see [design-fleet-analytic.md](design-fleet-analytic.md) section 5.1 for concurrent gap-fill behavior and Phase 1/2 mitigation.
 

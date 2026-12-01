@@ -6,7 +6,6 @@ import pytest
 from api.analytics.export_context import make_analytic_query_context
 from api.analytics.export_types import ExportScope
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
-from api.analytics.military_score_inference.inference_stream_rows import schedule_inference_row
 from api.analytics.military_score_inference.models import InferenceSolutionAction
 from api.analytics.military_score_inference.solver import STATUS_EXACT, STATUS_STOPPED
 from api.analytics.options import TurnAnalyticsOptions
@@ -22,6 +21,7 @@ from tests.scores_exports_helpers import (
     materialize_scores_tree,
     perspective,
     put_persisted_row,
+    schedule_connect_row,
     schedule_row_with_ladder,
     scores_query_context,
     ship_build_domain,
@@ -210,7 +210,7 @@ def test_in_progress_on_a_fresh_ladder(sample_turn):
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = inference_target_player_id(sample_turn)
     score = next(row for row in sample_turn.scores if row.ownerid == player_id)
-    schedule_inference_row(
+    schedule_connect_row(
         scheduler,
         score=score,
         turn=sample_turn,

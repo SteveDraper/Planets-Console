@@ -21,6 +21,7 @@ from api.analytics.military_score_inference.inference_row_runner import (
     TierJobRowComplete,
     run_inference_tier_job,
 )
+from api.analytics.military_score_inference.inference_scheduler import StepAdmission
 from api.analytics.military_score_inference.inference_stream_domain_events import RowComplete
 from api.analytics.military_score_inference.prior_turn_fleet_torp_overlay import (
     PriorTurnFleetTorpResolution,
@@ -106,9 +107,15 @@ def build_scores_materialize_job_wire(
     dependency_outputs: DependencyOutputs,
     ctx: AnalyticQueryContext,
     submission_open: SubmissionOpen,
+    execution_generation: int,
+    is_execution_live: Callable[[], bool],
     **_kwargs: object,
 ) -> dict[str, Any]:
-    """Materialize scores export tree on the orchestration plane."""
+    """Materialize scores export tree on the orchestration plane.
+
+    The row this node admits is registered for this execution to run; nothing
+    is submitted.
+    """
     from api.analytics.scores.exports import (
         RevisionUnsettled,
         _materialize_scores_export_tree,
@@ -121,7 +128,7 @@ def build_scores_materialize_job_wire(
     admit_scores_export_work(
         ctx,
         export_scope,
-        overlay_ensure=False,
+        step=StepAdmission(execution_generation, is_execution_live),
         backfill_earlier_turns=submission_open.backfill_earlier_turns,
     )
     tree = _materialize_scores_export_tree(
@@ -206,7 +213,7 @@ def build_scores_tier_solve_job_wire(
         ensure_satisfied = admit_scores_export_work(
             ctx,
             export_scope,
-            overlay_ensure=False,
+            step=StepAdmission(execution_generation, is_execution_live),
             backfill_earlier_turns=backfill_earlier_turns,
         )
         claim = claim_ladder()
@@ -241,7 +248,6 @@ def build_scores_tier_solve_job_wire(
             player_id=export_scope.player_id,
             turn=turn,
             dependency_outputs=dependency_outputs,
-            overlay_ensure=False,
             backfill_earlier_turns=backfill_earlier_turns,
         )
     _apply_fleet_resolution_to_row_run(run, fleet_resolution)

@@ -65,7 +65,7 @@ class FleetTableStreamController(
             return AdmissionDispatch(
                 wire_events=self._tagged_events(admission.events, player_id),
             )
-        scheduled = schedule_fleet_player_run(
+        registration = schedule_fleet_player_run(
             self.scheduler,
             turn=self.turn,
             player_id=player_id,
@@ -76,20 +76,15 @@ class FleetTableStreamController(
             stream_token=self.stream_token,
             query_context=self.query_context,
         )
-        if scheduled is None:
+        if registration is None:
             return AdmissionDispatch(schedule_failed=True)
         prelude: tuple[dict[str, object], ...] = ()
         if isinstance(admission, RosterThenScheduleAdmission):
             prelude = self._tagged_events(admission.events, player_id)
-        run_id = scheduled.session.run_id
-
-        def defer_submit() -> None:
-            self.scheduler.accept_pending_run(run_id)
-
         return AdmissionDispatch(
             wire_events=prelude,
-            scheduled=scheduled,
-            defer_submit=defer_submit,
+            scheduled=ScheduledFleetPlayer(player_id=player_id, session=registration.session),
+            admission_submit=registration.admission_submit,
         )
 
     def readmit_failure_wire_events(

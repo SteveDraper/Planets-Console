@@ -59,12 +59,19 @@ def fill_missing_dependency_chain_turns(
     scope: ExportScope,
     *,
     ensure_turn: Callable[[int], TurnInfo | None] | None,
+    before_fetch: Callable[[], None],
 ) -> DependencyChainTurnFill:
     """Auto-fetch each missing turn below ``scope.turn`` via ``ensure_turn``.
 
     When a login-backed ``ensure_turn`` hook is present, fetch every hole from
     Planets.nu into storage so the ensure walk can continue. Stops at the first
     fetch failure.
+
+    ``before_fetch`` is called once, after the holes are worked out and before
+    the first ``ensure_turn``, and only when there are holes and a hook to
+    fetch them. Whatever it raises propagates with nothing fetched: the
+    orchestrator passes its turn-fetch permission check there, which raises
+    ``ChainFillDeferredError`` on a thread that may not fetch.
 
     The fill bounds turn-fetch nesting:
 
@@ -94,6 +101,7 @@ def fill_missing_dependency_chain_turns(
             auto_fetch_unavailable=True,
         )
 
+    before_fetch()
     fetched: list[int] = []
     for turn_number in missing:
         if ensure_turn(turn_number) is None or ctx.load_turn(turn_number) is None:
@@ -184,6 +192,7 @@ def prepare_dependency_chain_turns(
     *,
     force_root: bool = False,
     backfill_earlier_turns: bool,
+    before_fetch: Callable[[], None],
 ) -> None:
     """Fill missing turns on the ensure chain, or raise ``DependencyChainFillError``.
 
@@ -193,6 +202,13 @@ def prepare_dependency_chain_turns(
     fetches holes from Planets.nu into storage. Callers that plan a compute DAG
     must invoke this **before** ``plan_compute_dag`` and **outside** the
     orchestrator lock.
+
+    This is the only place compute decides whether a submit must fetch: nothing
+    checks ahead of it. ``before_fetch`` runs once before the first fetch
+    (:func:`fill_missing_dependency_chain_turns`); the orchestrator passes
+    ``require_turn_fetch_permit``, so a fill that must fetch on a thread that
+    may not raises ``ChainFillDeferredError`` having fetched and stored
+    nothing.
     """
     unavailable = ctx.dependency_walk_unavailable(
         analytic_id,
@@ -207,6 +223,7 @@ def prepare_dependency_chain_turns(
             ctx,
             scope,
             ensure_turn=ctx.ensure_turn,
+            before_fetch=before_fetch,
         )
         if fill.still_missing is not None:
             raise _fill_error(fill)

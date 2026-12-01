@@ -210,7 +210,6 @@ def test_prior_fleet_torp_overlay_not_applicable_at_first_reliable_turn(sample_t
         player_id=first_player_id(sample_turn),
         load_turn=lambda n: turn3 if n == 3 else None,
         export_services=None,
-        ensure=False,
     )
     assert resolution.input_status == "not_applicable"
     assert resolution.overlay is None

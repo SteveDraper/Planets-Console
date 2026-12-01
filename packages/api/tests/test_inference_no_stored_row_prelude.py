@@ -71,12 +71,6 @@ def test_schedule_admission_yields_no_stored_row_before_deferred_submit(
 ) -> None:
     reset_inference_table_stream_registry_for_tests()
     scheduler = _install_workerless_scheduler(monkeypatch, make_inference_scheduler)
-    submitted: list[str] = []
-
-    def _record_submit(run_id: str) -> None:
-        submitted.append(run_id)
-
-    monkeypatch.setattr(scheduler, "accept_pending_run", _record_submit)
 
     player_id = sample_turn.scores[0].ownerid
     scope = InferenceStreamScope(
@@ -99,29 +93,26 @@ def test_schedule_admission_yields_no_stored_row_before_deferred_submit(
     scheduled = controller.dispatch_admission(
         player_id, schedule_row_admission(sample_turn, player_id)
     )
-    assert submitted == []
-    assert scheduled.defer_submit is not None
+    # A workerless scheduler defers every submit, so the run's dispatch carries none.
+    assert scheduled.admission_submit is None
     assert scheduled.schedule_failed is False
     assert [event["type"] for event in scheduled.wire_events] == ["no_stored_row"]
     assert scheduled.wire_events[0]["playerId"] == player_id
 
-    row = scheduled.scheduled
-    assert row is not None
-    scheduled.defer_submit()
-    assert submitted == [row.session.run_id]
+    assert scheduled.scheduled is not None
 
     immediate = controller.dispatch_admission(
         player_id,
         ImmediateRowAdmission(events=({"type": "complete", "status": "dead"},)),
     )
-    assert immediate.defer_submit is None
+    assert immediate.admission_submit is None
     assert all(event.get("type") != "no_stored_row" for event in immediate.wire_events)
 
     cached = controller.dispatch_admission(
         player_id,
         CachedCompleteRowAdmission(event={"type": "complete", "status": "exact"}),
     )
-    assert cached.defer_submit is None
+    assert cached.admission_submit is None
     assert all(event.get("type") != "no_stored_row" for event in cached.wire_events)
 
     empty_cached = controller.dispatch_admission(
@@ -193,12 +184,6 @@ def test_force_schedule_while_a_row_is_stored_paints_that_row_and_keeps_the_run(
 ) -> None:
     reset_inference_table_stream_registry_for_tests()
     scheduler = _install_workerless_scheduler(monkeypatch, make_inference_scheduler)
-    submitted: list[str] = []
-    monkeypatch.setattr(
-        scheduler,
-        "accept_pending_run",
-        lambda run_id: submitted.append(run_id),
-    )
 
     player_ids = _schedulable_player_ids(sample_turn)
     assert len(player_ids) >= 2
@@ -259,7 +244,7 @@ def test_force_schedule_while_a_row_is_stored_paints_that_row_and_keeps_the_run(
     skip_admission = controller.resolve_row_admission(skip_player, force_schedule=True)
     assert isinstance(skip_admission, ScheduleRowAdmission)
     skip_dispatch = controller.dispatch_admission(skip_player, skip_admission)
-    assert skip_dispatch.defer_submit is not None
+    assert skip_dispatch.admission_submit is None
     assert skip_dispatch.scheduled is not None
     assert [event["type"] for event in skip_dispatch.wire_events] == ["stored_row"]
     skip_event = skip_dispatch.wire_events[0]
@@ -271,16 +256,14 @@ def test_force_schedule_while_a_row_is_stored_paints_that_row_and_keeps_the_run(
     assert skip_event["evidenceGeneration"] == 0
     assert skip_event["evidenceMark"] == 4
     assert "displayStatus" not in skip_event
-    skip_dispatch.defer_submit()
     skip_run_id = skip_dispatch.scheduled.session.run_id
-    assert submitted == [skip_run_id]
     assert stream_drain.is_closed(skip_run_id) is False
 
     success_dispatch = controller.dispatch_admission(
         success_player,
         controller.resolve_row_admission(success_player, force_schedule=True),
     )
-    assert success_dispatch.defer_submit is not None
+    assert success_dispatch.admission_submit is None
     assert success_dispatch.scheduled is not None
     success_event = success_dispatch.wire_events[0]
     assert success_event["type"] == "stored_row"
@@ -291,9 +274,7 @@ def test_force_schedule_while_a_row_is_stored_paints_that_row_and_keeps_the_run(
     assert success_event["isComplete"] is True
     assert success_event["evidenceGeneration"] == 0
     assert success_event["evidenceMark"] == 4
-    success_dispatch.defer_submit()
     success_run_id = success_dispatch.scheduled.session.run_id
-    assert success_run_id in submitted
     assert stream_drain.is_closed(success_run_id) is False
 
     end_stream_inline(scheduler, controller.scope, controller.stream_token)

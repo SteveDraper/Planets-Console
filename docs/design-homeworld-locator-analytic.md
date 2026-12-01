@@ -97,7 +97,7 @@ Signals are grouped by when they apply. The engine combines them into **homeworl
 
 ### 4.1 Homeworld inference baseline (prefer turn 1)
 
-**Source:** earliest stored **TurnInfo** for shell **perspective**; **auto-ensure turn 1** when credentials allow. If only later turns exist, use earliest with **baseline degraded** (cautious definite matching; warn in UI).
+**Source:** earliest stored **TurnInfo** for shell **perspective**; the baseline reads stored turns only and never fetches. If only later turns exist, use earliest with **baseline degraded** (cautious definite matching; warn in UI), and recompute from turn 1 once turn 1 is stored.
 
 **Do not** re-run baseline heuristics against the shell's currently selected turn alone -- population, climate, and ownership drift over time.
 

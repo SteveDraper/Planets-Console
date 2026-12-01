@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, fields, replace
 from enum import Enum
@@ -17,6 +17,7 @@ from api.compute.errors import (
     UnresolvedSubmissionOpenError,
 )
 from api.compute.orchestration_bundle import OrchestrationBundle
+from api.compute.orchestrator_background_lane import log_deferred_submit_failure
 from api.compute.orchestrator_state import (
     ComputeHandle,
     ComputeNodeRun,
@@ -167,11 +168,14 @@ def prepare_compute_request_dependency_chain(
     *,
     ctx: AnalyticQueryContext | None = None,
     backfill_earlier_turns: bool,
+    before_fetch: Callable[[], None],
 ) -> None:
     """Fetch missing ENSURE_DEPENDENCIES turns before DAG plan (no orchestrator lock).
 
     Prefer the orchestrator's cache-spliced ``ctx`` so chain-fill walks share the
     process-wide turn cache with later ``plan_compute_dag`` / prefetch.
+    ``before_fetch`` runs once before the fill's first fetch
+    (``prepare_dependency_chain_turns``).
     """
     bundle = request.resolved_bundle()
     if bundle is None:
@@ -183,6 +187,7 @@ def prepare_compute_request_dependency_chain(
         compute_scope_to_export_scope(request.scope),
         force_root=force_root_for_entry_step(request.step_kind),
         backfill_earlier_turns=backfill_earlier_turns,
+        before_fetch=before_fetch,
     )
 
 
@@ -209,15 +214,36 @@ class OrchestratorSubmissionMixin:
 
         Raises :class:`NestedRootPlanSubmitError`, planning nothing, when this
         thread already has a root-plan block of this orchestrator open.
+
+        Raises :class:`ChainFillDeferredError`, registering nothing, when the
+        chain fill must fetch Planets.nu turns on a thread that may not
+        (``run_in_background_lane`` states where one may). A non-waiting
+        caller submits through ``run_deferring_turn_fetch``.
         """
         self._observers.reject_submit_in_root_plan("submit")
-        resolved = resolve_submission_open(request)
+        return self._submit_resolved(
+            resolve_submission_open(request), prepare=self._prepare_root_planned_request
+        )
+
+    def _submit_resolved(
+        self: ComputeOrchestrator,
+        resolved: ResolvedComputeRequest,
+        *,
+        prepare: Callable[[ResolvedComputeRequest, RootPlan], ResolvedComputeRequest],
+    ) -> ComputeHandle:
+        """Plan and register ``resolved`` as a cache-hit submit, preparing it with ``prepare``.
+
+        The caller has already rejected a submit inside an open root plan and
+        resolved the submission open. ``prepare`` is
+        :meth:`_prepare_root_planned_request`, or
+        :meth:`_prepare_permitting_fetch` for a blocking ensure.
+        """
         try:
             with (
                 self._observers.root_plan_block(),
                 self._open_root_plan(resolved) as root_plan,
             ):
-                planned_request = self._prepare_root_planned_request(resolved, root_plan)
+                planned_request = prepare(resolved, root_plan)
                 with self._condition:
                     handle = self._submit_locked(
                         planned_request, root_plan, TerminalRootReuse.CACHE_HIT
@@ -278,7 +304,9 @@ class OrchestratorSubmissionMixin:
     ) -> ResolvedComputeRequest:
         """Return ``request`` carrying ``root_plan``'s open, with its chain turns filled.
 
-        Runs while ``root_plan`` is open and outside the orchestrator lock.
+        Runs while ``root_plan`` is open and outside the orchestrator lock. A
+        fill that must fetch on a thread that may not raises
+        ``ChainFillDeferredError`` (``require_turn_fetch_permit``).
         """
         planned_request = replace(request, submission_open=root_plan.submission_open)
         bundle = planned_request.resolved_bundle()
@@ -287,8 +315,22 @@ class OrchestratorSubmissionMixin:
                 planned_request,
                 ctx=self._ctx_for_bundle(bundle),
                 backfill_earlier_turns=planned_request.submission_open.backfill_earlier_turns,
+                before_fetch=self._observers.require_turn_fetch_permit,
             )
         return planned_request
+
+    def _prepare_permitting_fetch(
+        self: ComputeOrchestrator,
+        request: ResolvedComputeRequest,
+        root_plan: RootPlan,
+    ) -> ResolvedComputeRequest:
+        """:meth:`_prepare_root_planned_request` under a turn-fetch permit, for a blocking ensure.
+
+        The permit covers the prepare only, so work the root-plan block holds
+        until it exits still defers its fetches to the lane.
+        """
+        with self._observers.permit_turn_fetch():
+            return self._prepare_root_planned_request(request, root_plan)
 
     def _submit_locked(
         self: ComputeOrchestrator,
@@ -496,6 +538,8 @@ class OrchestratorSubmissionMixin:
     def _submit_dependencies(
         self: ComputeOrchestrator,
         requests: Sequence[ComputeRequest],
+        *,
+        on_deferred_failure: Callable[[ComputeRequest, Exception], None],
     ) -> None:
         """Submit, in order, the dependency submits one node execution queued post-lock.
 
@@ -503,13 +547,30 @@ class OrchestratorSubmissionMixin:
         refused because the execution ended, the rest would be refused too, so
         they are not submitted. A refusal is the requester's end, not a failure,
         and is the one ``ComputeRequesterEndedError`` handling for every
-        dependency submit. Any other error propagates to the caller.
+        dependency submit.
+
+        The submits run from a cursor through ``run_deferring_turn_fetch``.
+        When one's chain fill may not fetch here, the lane resumes at that
+        request, so none before it is submitted twice; a refusal there stops
+        the rest as it does here. A failure on the lane goes to
+        ``on_deferred_failure`` with the request whose submit raised. Any
+        other error here propagates to the caller.
         """
-        try:
-            for request in requests:
-                self.submit(request)
-        except ComputeRequesterEndedError:
-            return
+        cursor = 0
+
+        def submit_from_cursor() -> None:
+            nonlocal cursor
+            try:
+                while cursor < len(requests):
+                    self.submit(requests[cursor])
+                    cursor += 1
+            except ComputeRequesterEndedError:
+                return
+
+        def report_failed_request(error: Exception) -> None:
+            on_deferred_failure(requests[cursor], error)
+
+        self.run_deferring_turn_fetch(submit_from_cursor, on_deferred_failure=report_failed_request)
 
     def _submit_recovery_dependency(
         self: ComputeOrchestrator,
@@ -526,10 +587,16 @@ class OrchestratorSubmissionMixin:
         handled as for every dependency submit (:meth:`_submit_dependencies`).
         Any other error settles ``node`` by
         :meth:`_settle_failed_recovery_submit` and is re-raised, so the
-        post-lock drain logs it.
+        post-lock drain logs it. A submit deferred to the lane settles the same
+        way there, then logs.
         """
+
+        def settle_then_log(failed_request: ComputeRequest, error: Exception) -> None:
+            self._settle_failed_recovery_submit(node, generation, deferral, error)
+            log_deferred_submit_failure(failed_request, error)
+
         try:
-            self._submit_dependencies((request,))
+            self._submit_dependencies((request,), on_deferred_failure=settle_then_log)
         except Exception as error:
             self._settle_failed_recovery_submit(node, generation, deferral, error)
             raise
@@ -630,7 +697,11 @@ class OrchestratorSubmissionMixin:
             )
             for scope, (bundle, submission_open) in to_recreate.items()
         )
-        self._observers.schedule_post_lock(lambda: self._submit_dependencies(recreate_requests))
+        self._observers.schedule_post_lock(
+            lambda: self._submit_dependencies(
+                recreate_requests, on_deferred_failure=log_deferred_submit_failure
+            )
+        )
 
     def _attach_to_existing(
         self: ComputeOrchestrator,

@@ -253,7 +253,7 @@ def resolve_prior_turn_fleet_torp_overlay(
     load_turn: Callable[[int], TurnInfo | None],
     query_context: AnalyticQueryContext | None = None,
     export_services: Mapping[str, object] | None = None,
-    ensure: bool = True,
+    ensure: bool = False,
 ) -> PriorTurnFleetTorpResolution:
     """Load belief-set torp overlay from fleet export at host turn minus one.
 
@@ -262,8 +262,8 @@ def resolve_prior_turn_fleet_torp_overlay(
     ``effective_fleet_torp_overlay``. When applied, also returns
     ``max_tech_by_axis`` for early tech-gate admission (#227).
 
-    When ``ensure`` is false, reads only persisted fleet snapshots and does not
-    run export ensure (for inference table-stream scheduling).
+    By default reads only persisted fleet snapshots. ``ensure=True`` first runs
+    the prior fleet export ensure, blocking the calling thread until it settles.
     """
     host_turn = turn.settings.turn
     prior_turn = host_turn - 1
@@ -310,6 +310,9 @@ def schedule_background_prior_turn_fleet_warm(
     """Kick off non-blocking per-player materialization of fleet@(host_turn - 1).
 
     Submits with the caller ctx so login-backed ``ensure_turn`` is not dropped.
+    Each player's submit runs through ``submit_deferring_turn_fetch``, so a chain
+    fill that must fetch turns runs on the background lane, where a failure is
+    logged.
     """
     turn = query_context.load_turn(query_context.ambient_turn)
     if turn is None:
@@ -347,7 +350,7 @@ def schedule_background_prior_turn_fleet_warm(
 
     orchestrator = get_compute_orchestrator()
     for player_id in players_needing_warm:
-        orchestrator.submit(
+        orchestrator.submit_deferring_turn_fetch(
             ComputeRequest(
                 scope=ComputeScope(
                     analytic_id=FLEET_ANALYTIC_ID,

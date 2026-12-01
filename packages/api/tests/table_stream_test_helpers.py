@@ -175,6 +175,11 @@ class IdleConnectPolicy:
     ) -> bool:
         raise AssertionError("an idle stream admits no player")
 
+    def run_admission_submit(
+        self, attempt: AdmissionAttempt, dispatch: AdmissionDispatch[object]
+    ) -> None:
+        raise AssertionError("an idle stream admits no player")
+
     def drain_pending_wire_events(self) -> list[dict[str, object]]:
         return []
 

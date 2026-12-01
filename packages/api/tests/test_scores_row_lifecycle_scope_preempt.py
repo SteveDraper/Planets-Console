@@ -15,7 +15,6 @@ from dataclasses import replace
 import pytest
 from api.analytics.military_score_inference.inference_scheduler import (
     InferenceRowScheduler,
-    TierLadderRegistration,
     reset_inference_row_scheduler_for_tests,
 )
 from api.analytics.military_score_inference.inference_stream_scope import (
@@ -24,6 +23,10 @@ from api.analytics.military_score_inference.inference_stream_scope import (
 )
 from api.analytics.military_score_inference.inference_stream_session import (
     InferenceRowStreamSession,
+)
+from api.analytics.military_score_inference.tier_ladder_registration import (
+    BackgroundRegistration,
+    StreamBoundRegistration,
 )
 from api.analytics.scores.compute_orchestration import SCORES_TIER_SOLVE
 from api.analytics.scores.persist_decision import PersistDecision
@@ -39,7 +42,7 @@ from api.services.inference_row_persistence_service import InferenceRowPersisten
 from api.storage.memory_asset import MemoryAssetBackend
 from api.streaming.table_stream.row_run_admission import RowRunPhase
 
-from tests.scores_exports_helpers import scores_export_context
+from tests.scores_exports_helpers import accept_stream_bound, scores_export_context
 from tests.scores_row_lifecycle_test_helpers import (
     _patch_scores_dag_without_fleet_deps,
     _session_for_player,
@@ -71,7 +74,7 @@ def _first_claim(
     scheduler: InferenceRowScheduler, sample_turn, session: InferenceRowStreamSession
 ) -> None:
     """A background run is registered before any stream claims a scope."""
-    assert scheduler.enqueue_tier_ladder(session) is TierLadderRegistration.BACKGROUND
+    assert isinstance(scheduler.enqueue_tier_ladder(session), BackgroundRegistration)
     scheduler.begin_scope(_stream_scope(sample_turn, turn_offset=1))
 
 
@@ -81,7 +84,7 @@ def _claim_after_a_stream_row(turn_offset: int) -> Callable[..., None]:
     ) -> None:
         token = scheduler.begin_scope(_stream_scope(sample_turn))
         registration = scheduler.enqueue_tier_ladder(session, stream_token=token)
-        assert registration is TierLadderRegistration.STREAM_BOUND
+        assert isinstance(registration, StreamBoundRegistration)
         scheduler.begin_scope(_stream_scope(sample_turn, turn_offset=turn_offset))
 
     return claim
@@ -115,15 +118,13 @@ def test_begin_scope_clears_pause_and_bindings_and_runs_one_release_pass(
     scope = _stream_scope(sample_turn)
     token = scheduler.begin_scope(scope)
     bound = _player_session(sample_turn, 0)
-    assert (
-        scheduler.enqueue_tier_ladder(bound, stream_token=token)
-        is TierLadderRegistration.STREAM_BOUND
+    assert isinstance(
+        scheduler.enqueue_tier_ladder(bound, stream_token=token), StreamBoundRegistration
     )
     scheduler.pause_globally(scope)
     paused_bound = _player_session(sample_turn, 1)
-    assert (
-        scheduler.enqueue_tier_ladder(paused_bound, stream_token=token)
-        is TierLadderRegistration.STREAM_BOUND
+    assert isinstance(
+        scheduler.enqueue_tier_ladder(paused_bound, stream_token=token), StreamBoundRegistration
     )
     assert list(scheduler._stream_bindings) == [token]
     orchestrator = get_compute_orchestrator()
@@ -205,25 +206,17 @@ def test_rows_accepted_behind_pause_dispatch_when_a_switch_clears_pause(
     token = scheduler.begin_scope(scope)
     rescheduled = _walk_session(sample_turn, scheduler, scores_rows, 0)
     rescheduled_node = scores_root_scope_for_session(rescheduled)
-    assert (
-        scheduler.enqueue_tier_ladder(rescheduled, stream_token=token)
-        is TierLadderRegistration.STREAM_BOUND
-    )
-    scheduler.accept_pending_run(rescheduled.run_id)
+    accept_stream_bound(scheduler.enqueue_tier_ladder(rescheduled, stream_token=token))
     assert walk_orchestrator.nodes[rescheduled_node].state == "running"
     scheduler.pause_globally(scope)
     # A reschedule cancels the row, aborting its node, and registers a replacement.
-    scheduler.cancel_row_run(rescheduled.run_id)
+    scheduler.cancel_run(rescheduled.run_id)
     assert walk_orchestrator.nodes[rescheduled_node].is_terminal
     replacement = _walk_session(sample_turn, scheduler, scores_rows, 0)
     admitted = _walk_session(sample_turn, scheduler, scores_rows, 1)
     admitted_node = scores_root_scope_for_session(admitted)
     for paused_row in (replacement, admitted):
-        assert (
-            scheduler.enqueue_tier_ladder(paused_row, stream_token=token)
-            is TierLadderRegistration.STREAM_BOUND
-        )
-        scheduler.accept_pending_run(paused_row.run_id)
+        accept_stream_bound(scheduler.enqueue_tier_ladder(paused_row, stream_token=token))
     assert walk_orchestrator.nodes[rescheduled_node].state == "ready"
     assert walk_orchestrator.nodes[admitted_node].state == "ready"
 

@@ -139,6 +139,39 @@ def test_one_failing_player_is_logged_and_the_others_still_submit(sample_turn, c
     assert _error_records_for(caplog, ctx.game_id, failing)
 
 
+def test_an_on_walk_submit_may_fetch_turns_on_its_own_thread(sample_turn, caplog):
+    host, ctx = context_at_turn(sample_turn, 10)
+    enable_backfill_earlier_turns(ctx)
+    player_id = roster_player_ids(host)[0]
+    stream = attach_stream(
+        get_fleet_table_stream_registry(),
+        FleetTableStreamScope(ctx.game_id, ctx.perspective, 10),
+        host,
+        ctx,
+        [player_id],
+    )
+    orchestrator = ComputeOrchestrator(compute_registry={})
+    fetch_threads: list[str] = []
+
+    def submit(_request) -> None:
+        # A chain fill with holes asks for the permission before its first fetch.
+        orchestrator.observers.require_turn_fetch_permit()
+        fetch_threads.append(threading.current_thread().name)
+
+    orchestrator.submit = submit
+    try:
+        with caplog.at_level(logging.ERROR):
+            wait_for_submits(
+                submit_on_walks_for_live_streams(ctx.game_id, orchestrator=orchestrator)
+            )
+    finally:
+        reset_fleet_table_stream_registry_for_tests()
+
+    assert fetch_threads == [f"on-walk-submit-{ctx.game_id}-{ctx.perspective}-{player_id}"]
+    assert stream.accepted_events(player_id) == [_WORK_ACCEPTED]
+    assert [record for record in caplog.records if record.levelno >= logging.ERROR] == []
+
+
 def test_a_slow_player_holds_neither_the_caller_nor_another_player(sample_turn):
     host, ctx = context_at_turn(sample_turn, 10)
     enable_backfill_earlier_turns(ctx)

@@ -16,13 +16,16 @@ Safe choreography (see ``reschedule_one`` / ``reschedule_all`` /
    resolve admission and ``dispatch_admission`` (schedule).
 3. Under lock again: ``install_admission_dispatch`` installs only while the
    attempt is still the player's latest. Outside the lock, a stale attempt
-   releases its own run; a current one runs ``defer_submit``.
+   releases its own run; a current one runs its admission submit
+   (``run_admission_submit``), on the caller or, when its chain fill must
+   fetch turns the caller may not, on the orchestrator's background lane.
 
 Each player's re-admit (steps 2 and 3) runs contained. When a step raises,
-``close_failed_readmit`` takes the lock and, only while the attempt is still
-the latest and the analytic admits the failure, pushes the analytic's error
-terminal onto ``pending_wire_events`` and closes the installed run's drain.
-The attempt's run is released outside the lock.
+or an admission submit fails on the lane, ``close_failed_readmit`` takes the
+lock and, only while the attempt is still the latest and the analytic admits
+the failure, pushes the analytic's error terminal onto ``pending_wire_events``
+and closes the installed run's drain. The attempt's run is released outside
+the lock.
 """
 
 from __future__ import annotations
@@ -81,7 +84,7 @@ class AdmissionInstallMode(StrEnum):
 
     # Install the row only; connect yields the wires and holds the submit itself.
     CONNECT = "connect"
-    # Install the row, push the wires to pending and run ``defer_submit``.
+    # Install the row, push the wires to pending and run its admission submit.
     REDISPATCH = "redispatch"
 
 
@@ -206,7 +209,7 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
         Installing never starts an attempt, so an attempt's own install never
         makes it stale. A stale attempt installs and pushes nothing, runs no
         submit and releases the run it dispatched. ``REDISPATCH`` also pushes
-        the wires to pending and runs ``defer_submit`` outside the lock.
+        the wires to pending and runs ``run_admission_submit`` outside the lock.
         """
         with self.stream_lock:
             is_current = self._is_latest_attempt_locked(attempt)
@@ -221,16 +224,42 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
             return False
         if mode is AdmissionInstallMode.REDISPATCH:
             self.wake_multiplex.set()
-            if dispatch.defer_submit is not None:
-                dispatch.defer_submit()
+            self.run_admission_submit(attempt, dispatch)
         return True
+
+    def run_admission_submit(
+        self,
+        attempt: AdmissionAttempt,
+        dispatch: AdmissionDispatch[ScheduledT],
+    ) -> None:
+        """Run ``dispatch``'s admission submit for ``attempt``'s row; nothing when it has none.
+
+        The accept runs through its orchestrator's ``run_deferring_turn_fetch``.
+        On the caller its failure propagates: a re-admit's install step closes
+        the row (``_run_readmit_step``), and connect raises to the stream. When
+        its chain fill may not fetch on the caller, the accept runs again on the
+        background lane, and a failure there closes the row through
+        ``close_failed_readmit`` (ADR 0006 §2), for connect and re-admit alike.
+        The accept submits only while its run is still registered, so a row
+        cancelled, detached or ended before it runs, here or on the lane,
+        submits nothing.
+        """
+        admission_submit = dispatch.admission_submit
+        if admission_submit is None:
+            return
+        admission_submit.orchestrator.run_deferring_turn_fetch(
+            admission_submit.accept,
+            on_deferred_failure=partial(
+                self.close_failed_readmit, attempt, run_id=admission_submit.run_id
+            ),
+        )
 
     def close_failed_readmit(
         self,
         attempt: AdmissionAttempt,
         error: Exception,
         run_id: str | None,
-    ) -> bool:
+    ) -> None:
         """Close a failed attempt's row with its error; release the run it dispatched.
 
         Under ``stream_lock`` the row is closed only while ``attempt`` is still
@@ -238,7 +267,7 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
         failure. Closing pushes the error terminal onto pending wire and closes
         the installed run's drain. ``run_id`` is the run the attempt dispatched,
         or None when it failed before dispatching one; it is released outside
-        the lock whether or not the row was closed. Returns whether it was.
+        the lock whether or not the row was closed.
         """
         is_closed = False
         with self.stream_lock:
@@ -256,7 +285,6 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
             self.wake_multiplex.set()
         if run_id is not None:
             self._release_contained(run_id)
-        return is_closed
 
     def reschedule_one(
         self,

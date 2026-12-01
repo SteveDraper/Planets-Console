@@ -417,7 +417,6 @@ def test_fleet_persist_at_prior_turn_invalidates_scores_stream_rows(
             player_id=player_id,
             load_turn=ctx.load_turn,
             export_services=ctx.export_services,
-            ensure=False,
         )
 
     stream = iter_scores_table_inference_events(
@@ -510,7 +509,6 @@ def test_background_warm_eventually_applies_fleet_overlay(
         player_id=player_id,
         load_turn=ctx.load_turn,
         export_services=ctx.export_services,
-        ensure=False,
     )
     assert pending.input_status == "pending"
     assert pending.overlay is None
@@ -529,7 +527,6 @@ def test_background_warm_eventually_applies_fleet_overlay(
         player_id=player_id,
         load_turn=ctx.load_turn,
         export_services=ctx.export_services,
-        ensure=False,
     )
     assert applied.input_status == "applied"
     assert applied.overlay is not None
@@ -586,7 +583,6 @@ def test_stream_recompute_reschedules_after_fleet_overlay_lands(
             player_id=resolved_player_id,
             load_turn=ctx.load_turn,
             export_services=ctx.export_services,
-            ensure=False,
         )
 
     stream = iter_scores_table_inference_events(
@@ -688,7 +684,6 @@ def test_stream_recompute_reschedules_after_fleet_overlay_lands(
             player_id=player_id,
             load_turn=ctx.load_turn,
             export_services=ctx.export_services,
-            ensure=False,
         )
         assert applied.input_status == "applied"
         assert applied.overlay is not None
@@ -726,7 +721,6 @@ def test_inference_overlay_changes_diagnostics_vs_empty_overlay(
         player_id=player_id,
         load_turn=ctx.load_turn,
         export_services=ctx.export_services,
-        ensure=False,
     )
     assert fleet_resolution.overlay is not None
 
@@ -803,7 +797,6 @@ def test_get_scores_row_inference_emits_applied_fleet_torp_input_status(
             player_id=player_id,
             load_turn=ctx.load_turn,
             export_services=ctx.export_services,
-            ensure=False,
         ).overlay,
         fleet_torp_input_status="applied",
     )

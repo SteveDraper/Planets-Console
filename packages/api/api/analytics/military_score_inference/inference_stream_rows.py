@@ -25,13 +25,13 @@ from api.analytics.military_score_inference.inference_path import (
 )
 from api.analytics.military_score_inference.inference_scheduler import (
     InferenceRowScheduler,
-    TierLadderRegistration,
     get_inference_row_scheduler,
 )
 from api.analytics.military_score_inference.inference_stream_domain_events import (
     InferenceStreamDomainEvent,
 )
 from api.analytics.military_score_inference.inference_stream_orchestration import (
+    InferenceStreamOrchestration,
     create_inference_stream_orchestration,
 )
 from api.analytics.military_score_inference.inference_stream_scope import InferenceStreamScope
@@ -119,11 +119,11 @@ class ScheduledInferenceRow:
 
 
 @dataclass(frozen=True)
-class RegisteredInferenceRow:
-    """A row whose RowRun ``schedule_inference_row`` registered, and how it was registered."""
+class InferenceRowPlan:
+    """One inference row's session and ladder orchestration, built before its RowRun registers."""
 
-    row: ScheduledInferenceRow
-    registration: TierLadderRegistration
+    session: InferenceRowStreamSession
+    orchestration: InferenceStreamOrchestration
 
 
 @dataclass(frozen=True)
@@ -240,8 +240,7 @@ def _admission_skip_events(skip: InferenceAdmissionSkip) -> tuple[dict[str, obje
     return (admission_skip_complete_event(skip),)
 
 
-def schedule_inference_row(
-    scheduler: InferenceRowScheduler,
+def build_inference_row_plan(
     *,
     score: Score,
     turn: TurnInfo,
@@ -254,20 +253,19 @@ def schedule_inference_row(
     prior_fleet_max_tech_by_axis: dict[str, int] | None = None,
     prior_fleet_records: tuple[FleetShipRecord, ...] = (),
     export_services: Mapping[str, object] | None = None,
-    stream_token: str | None = None,
     query_context: AnalyticQueryContext | None = None,
     persistence: InferenceRowPersistenceService | None = None,
-) -> RegisteredInferenceRow:
-    """Build one inference row session and register its RowRun.
+) -> InferenceRowPlan:
+    """Build one inference row's session and ladder orchestration; register nothing.
 
     The session carries no hull mask: the RowRun's first ladder claim gives it
     a pending rebuild from the claim's mask snapshot, and the tier step that
-    applies it sets ``session.resolved_mask``. The ladder registered here is a
-    placeholder that rebuild replaces.
+    applies it sets ``session.resolved_mask``. The orchestration is a
+    placeholder ladder that rebuild replaces.
 
-    ``enqueue_tier_ladder`` decides stream ownership and the result carries
-    that decision. Nothing is submitted here: for a ``STREAM_BOUND`` row the
-    caller runs ``scheduler.accept_pending_run``.
+    The caller registers the plan: a table-stream connect through
+    ``enqueue_tier_ladder``, an admit made from inside a node's own step
+    through ``enqueue_step_tier_ladder``.
     """
     observation = build_inference_observation(
         score,
@@ -303,15 +301,7 @@ def schedule_inference_row(
         segments=_segments,
         load_scoreboard_turn=load_scoreboard_turn,
     )
-    registration = scheduler.enqueue_tier_ladder(
-        session,
-        orchestration=orchestration,
-        stream_token=stream_token,
-    )
-    return RegisteredInferenceRow(
-        row=ScheduledInferenceRow(player_id=player_id, session=session),
-        registration=registration,
-    )
+    return InferenceRowPlan(session=session, orchestration=orchestration)
 
 
 def _inference_multiplex_event_to_wire_events(

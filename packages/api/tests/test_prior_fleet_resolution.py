@@ -62,7 +62,6 @@ def test_generation_stale_provenance_final_ledger_is_not_applied(sample_turn, pe
         turn_number=HOST_TURN,
         player_id=player_id,
         turn=host_turn,
-        overlay_ensure=False,
         backfill_earlier_turns=ctx.backfill_earlier_turns_enabled(),
     )
 
@@ -127,7 +126,6 @@ def test_missing_fleet_services_does_not_treat_provenance_final_as_ensure_final(
         player_id=player_id,
         turn=host_turn,
         dependency_outputs=outputs,
-        overlay_ensure=False,
         backfill_earlier_turns=ctx.backfill_earlier_turns_enabled(),
     )
 

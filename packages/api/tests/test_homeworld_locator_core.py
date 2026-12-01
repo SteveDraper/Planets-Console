@@ -485,7 +485,7 @@ def test_baseline_degraded_when_turn_one_missing(persistence, sample_turn) -> No
     turns = {111: late}
     services = _services(persistence, turns)
     ctx = _baseline_ctx(services, turns, shell_turn=late)
-    turn_info, baseline_turn, degraded = resolve_baseline_turn(ctx)
+    turn_info, baseline_turn, degraded = resolve_baseline_turn(services)
     assert turn_info is late
     assert baseline_turn == 111
     assert degraded is True
@@ -495,24 +495,38 @@ def test_baseline_degraded_when_turn_one_missing(persistence, sample_turn) -> No
     assert result.game_state.baseline_turn == 111
 
 
-def test_baseline_auto_ensure_turn_one(persistence, sample_turn) -> None:
+def test_baseline_reads_stored_turns_only(persistence, sample_turn) -> None:
+    """A missing turn 1 degrades the baseline; the ensure_turn hook is never called.
+
+    Once turn 1 is stored, the degraded baseline needs a recompute that uses it.
+    """
     late = replace(sample_turn, settings=replace(sample_turn.settings, turn=111))
     turn_one = replace(sample_turn, settings=replace(sample_turn.settings, turn=1))
     ensure_calls: list[int] = []
 
     def ensure_turn(turn_number: int) -> TurnInfo | None:
         ensure_calls.append(turn_number)
-        return turn_one if turn_number == 1 else None
+        return turn_one
 
     turns = {111: late}
     services = _services(persistence, turns)
-    result = ensure_homeworld_baseline(
-        _baseline_ctx(services, turns, shell_turn=late, ensure_turn=ensure_turn),
-        shell_turn=late,
-    )
-    assert ensure_calls == [1]
-    assert result.game_state.baseline_turn == 1
-    assert result.game_state.baseline_degraded is False
+    ctx = _baseline_ctx(services, turns, shell_turn=late, ensure_turn=ensure_turn)
+    turn_info, baseline_turn, degraded = resolve_baseline_turn(services)
+    assert (turn_info, baseline_turn, degraded) == (late, 111, True)
+
+    first = ensure_homeworld_baseline(ctx, shell_turn=late)
+    assert first.game_state.baseline_turn == 111
+    assert first.game_state.baseline_degraded is True
+    assert ensure_calls == []
+
+    turns[1] = turn_one
+    fingerprint = homeworld_settings_fingerprint(late.settings)
+    assert needs_baseline_recompute(services, settings_fingerprint=fingerprint) is True
+    second = ensure_homeworld_baseline(ctx, shell_turn=late)
+    assert second.recomputed is True
+    assert second.game_state.baseline_turn == 1
+    assert second.game_state.baseline_degraded is False
+    assert ensure_calls == []
 
 
 def test_turn_analytic_service_wires_ensure_turn_when_username_set(

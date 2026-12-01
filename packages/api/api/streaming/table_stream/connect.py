@@ -5,7 +5,10 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from typing import Generic, Protocol, TypeVar
+from typing import TYPE_CHECKING, Generic, Protocol, TypeVar
+
+if TYPE_CHECKING:
+    from api.compute.orchestrator import ComputeOrchestrator
 
 ScheduledT = TypeVar("ScheduledT")
 AdmissionT = TypeVar("AdmissionT")
@@ -25,6 +28,21 @@ class AdmissionAttempt:
 
 
 @dataclass(frozen=True)
+class AdmissionSubmit:
+    """A registered run's id, its orchestrator accept, and the orchestrator it submits on.
+
+    Scheduling returns it with the registration; it is never stored on the
+    scheduled row. ``accept`` submits the run only while the run is still in
+    its scheduler's run map, so an accept that runs after a cancel, detach or
+    stream end submits nothing. ``run_id`` is the run a failed accept releases.
+    """
+
+    run_id: str
+    accept: Callable[[], None]
+    orchestrator: ComputeOrchestrator
+
+
+@dataclass(frozen=True)
 class AdmissionDispatch(Generic[ScheduledT]):
     """One player's admission result: wire to show, and the row it scheduled, if any.
 
@@ -35,9 +53,11 @@ class AdmissionDispatch(Generic[ScheduledT]):
     wire_events: tuple[dict[str, object], ...] = ()
     scheduled: ScheduledT | None = None
     schedule_failed: bool = False
-    # Runs after this player's paint is yielded, and after every player's paint
-    # when connect defers it. Orchestrator accept can block on a missing turn.
-    defer_submit: Callable[[], None] | None = None
+    # Run through ``run_admission_submit`` after this player's paint is yielded;
+    # connect runs it after every player's paint. It submits on the caller, or on
+    # the background lane when its chain fill must fetch turns. None when nothing
+    # is submitted: a cached-complete admission, or a submit-deferred registration.
+    admission_submit: AdmissionSubmit | None = None
 
 
 class TableStreamConnectPolicy(Protocol[ScheduledT, AdmissionT, EventT]):
@@ -77,6 +97,14 @@ class TableStreamConnectPolicy(Protocol[ScheduledT, AdmissionT, EventT]):
         A stale attempt releases the run it dispatched. Connect yields the
         wires and holds the submit itself.
         """
+        ...
+
+    def run_admission_submit(
+        self,
+        attempt: AdmissionAttempt,
+        dispatch: AdmissionDispatch[ScheduledT],
+    ) -> None:
+        """Run ``dispatch``'s admission submit, if it has one, for ``attempt``'s row."""
         ...
 
     def drain_pending_wire_events(self) -> list[dict[str, object]]: ...

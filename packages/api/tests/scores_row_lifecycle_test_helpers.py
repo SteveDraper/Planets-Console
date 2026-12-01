@@ -12,7 +12,6 @@ from api.analytics.military_score_inference.inference_stream_domain_events impor
 from api.analytics.military_score_inference.inference_stream_rows import (
     ScheduledInferenceRow,
     ScheduleRowAdmission,
-    schedule_inference_row,
 )
 from api.analytics.military_score_inference.inference_stream_scope import InferenceStreamScope
 from api.analytics.military_score_inference.inference_stream_session import (
@@ -21,9 +20,15 @@ from api.analytics.military_score_inference.inference_stream_session import (
 from api.analytics.military_score_inference.inference_table_stream_controller import (
     InferenceTableStreamController,
 )
+from api.analytics.military_score_inference.tier_ladder_registration import (
+    StreamBoundRegistration,
+)
 from api.models.game import Score, TurnInfo
 
-from tests.scores_exports_helpers import minimal_stream_query_context
+from tests.scores_exports_helpers import (
+    minimal_stream_query_context,
+    schedule_connect_row,
+)
 from tests.table_stream_test_helpers import install_scheduled_row
 
 
@@ -75,7 +80,7 @@ def schedule_player_row(
     stream_token: str,
 ) -> ScheduledInferenceRow:
     score = score_for_player(sample_turn, player_id)
-    scheduled = schedule_inference_row(
+    plan, registration = schedule_connect_row(
         scheduler,
         score=score,
         turn=sample_turn,
@@ -84,9 +89,11 @@ def schedule_player_row(
         perspective=1,
         stream_token=stream_token,
         query_context=minimal_stream_query_context(sample_turn),
-    ).row
-    scheduler.accept_pending_run(scheduled.session.run_id)
-    return scheduled
+    )
+    # A submit-deferred scheduler's registration has no submit to run.
+    if isinstance(registration, StreamBoundRegistration):
+        registration.admission_submit.accept()
+    return ScheduledInferenceRow(player_id=player_id, session=plan.session)
 
 
 def attach_active_table_stream(

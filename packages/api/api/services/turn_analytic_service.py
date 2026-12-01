@@ -342,6 +342,7 @@ class TurnAnalyticService:
             player_id=player_id,
             load_turn=load_scoreboard_turn,
             export_services=export_services,
+            ensure=True,
         )
         return get_scores_row_inference(
             turn,
@@ -399,7 +400,6 @@ class TurnAnalyticService:
                 player_id=player_id,
                 load_turn=load_turn,
                 export_services=export_services,
-                ensure=False,
             )
 
         def reload_host_turn() -> TurnInfo:

@@ -49,6 +49,9 @@ if TYPE_CHECKING:
 ROW_SCOPE_KEY = ScopeKeySpec(axes=("perspective", "turn", "player_id"))
 
 BACKGROUND_LANE_WAIT_SECONDS = 2.0
+# How long a test waits for a lane item that fills a chain from a fake Planets.nu;
+# longer than the 5 s lane drain and teardown defaults.
+LANE_FILL_WAIT_SECONDS = 20.0
 
 
 @pytest.fixture
@@ -71,6 +74,15 @@ def close_background_lane_at_teardown() -> Iterator[
     yield close_at_teardown
     for orchestrator in orchestrators:
         orchestrator.close_background_lane(timeout=BACKGROUND_LANE_WAIT_SECONDS)
+
+
+def run_in_a_post_lock_drain(
+    orchestrator: ComputeOrchestrator, callback: Callable[[], None]
+) -> None:
+    """Run ``callback`` as a post-lock callback of a drain on this thread, as a worker's does."""
+    with orchestrator.observers.condition:
+        orchestrator.observers.schedule_post_lock(callback)
+    orchestrator.drain_post_lock_callbacks()
 
 
 HoldBackgroundLane = Callable[[ComputeOrchestrator], threading.Event]

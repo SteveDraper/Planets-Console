@@ -386,7 +386,6 @@ def test_scores_resolve_prior_skips_disk_when_dependency_outputs_has_final_prior
             player_id=player_id,
             turn=sample_turn,
             dependency_outputs=outputs,
-            overlay_ensure=False,
             backfill_earlier_turns=False,
         )
 

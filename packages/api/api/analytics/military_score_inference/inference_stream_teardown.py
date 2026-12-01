@@ -148,11 +148,17 @@ class InferenceStreamTeardownMixin:
         ``force_fresh`` submit cannot attach to a still-running node with a
         missing RowRun.
 
-        A duplicate schedule force_fresh-attaches to the survivor's running node
-        and caches that same execution generation, then ``cancel_run`` drops the
-        duplicate. Aborting that generation fails the shared DAG node the survivor
-        still needs. Skip abort while another live run still maps to the scope.
-        The last remaining cancel still aborts.
+        Two runs can hold one execution generation. A duplicate connect schedule
+        force_fresh-attaches to the survivor's running node and caches that
+        node's generation. An in-step admit submits nothing and records the
+        admitting node's generation for its new run, so it shares that
+        generation with any other run at the scope that the node serves.
+        Aborting a shared generation fails the DAG node the other run still
+        needs, so abort is skipped while another live run still maps to the
+        scope. The last remaining cancel still aborts.
+
+        The run leaves ``_runs`` here, so its stream accept, if not yet run,
+        submits nothing.
 
         The abort reaches the scope-outcome listener, which cancels the run the
         scope's ladder stamp names for that execution. When that was this run,
@@ -283,9 +289,9 @@ class InferenceStreamTeardownMixin:
 
         Lifecycle (shell + admission + drain/token) is owned by
         :func:`api.analytics.scores.row_lifecycle.apply_scores_row_lifecycle`.
-        This method owns only the scheduler plane: the run maps and the run's
-        pending accept, which every op drops, so a run that leaves the
-        scheduler is never submitted afterwards.
+        This method owns only the scheduler plane: the run maps, which every op
+        pops, so a run that leaves the scheduler is never submitted afterwards
+        (a stream accept submits only while its run is in ``_runs``).
 
         ``CANCEL`` applies lifecycle *before* map drop so late persist still
         DENYs. ``DETACH`` / ``RETIRE`` apply after map drop. Full invalidate
@@ -298,7 +304,6 @@ class InferenceStreamTeardownMixin:
         if op is RowLifecycleOp.CANCEL:
             # Admission + seal + token before dropping scheduler maps.
             apply_scores_row_lifecycle(op, run_id)
-        self._pending_accepts.discard(run_id)
 
         self._runs.pop(run_id, None)
         self._execution_generation_by_run_id.pop(run_id, None)

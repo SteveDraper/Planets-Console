@@ -6,10 +6,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 from api.analytics.export_context import AnalyticQueryContext
-from api.analytics.military_score_inference.inference_scheduler import (
-    InferenceRowScheduler,
-    TierLadderRegistration,
-)
+from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 from api.analytics.military_score_inference.inference_stream_domain_events import (
     InferenceStreamDomainEvent,
     WorkAccepted,
@@ -21,8 +18,8 @@ from api.analytics.military_score_inference.inference_stream_rows import (
     RowStreamAdmission,
     ScheduledInferenceRow,
     ScheduleRowAdmission,
+    build_inference_row_plan,
     resolve_row_stream_admission,
-    schedule_inference_row,
     session_domain_event_to_wire_events,
     tag_inference_stream_event,
 )
@@ -37,13 +34,19 @@ from api.analytics.military_score_inference.inference_table_stream_registry impo
 from api.analytics.military_score_inference.prior_turn_fleet_torp_overlay import (
     PriorTurnFleetTorpResolution,
 )
+from api.analytics.military_score_inference.tier_ladder_registration import (
+    BackgroundRegistration,
+    StreamBoundRegistration,
+    SubmitDeferredRegistration,
+    TierLadderRegistration,
+)
 from api.analytics.scoreboard_evidence import (
     annotate_scoreboard_paint,
     stored_scoreboard_prelude_event,
 )
 from api.models.game import TurnInfo
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
-from api.streaming.table_stream.connect import AdmissionDispatch
+from api.streaming.table_stream.connect import AdmissionDispatch, AdmissionSubmit
 from api.streaming.table_stream.controller_base import TableStreamControllerBase
 from api.streaming.table_stream.row_stream_resolution import SoftTransition
 from api.streaming.table_stream.row_stream_resolution_registry import (
@@ -54,6 +57,14 @@ from api.transport.inference_stream import (
     inference_no_stored_row_event,
     inference_stream_error_detail,
 )
+
+
+@dataclass(frozen=True)
+class RegisteredInferenceRow:
+    """The row a connect-path schedule registered, and how the scheduler registered it."""
+
+    row: ScheduledInferenceRow
+    registration: TierLadderRegistration
 
 
 @dataclass(kw_only=True)
@@ -96,21 +107,20 @@ class InferenceTableStreamController(
         self,
         player_id: int,
         admission: ScheduleRowAdmission,
-    ) -> ScheduledInferenceRow | None:
+    ) -> RegisteredInferenceRow:
         """Register this player's RowRun for this stream, solving the admission's score row.
 
         The score and turn come from ``admission``, never from ``self.turn``,
-        which a host-turn reload can replace after admission resolved. None
-        when this stream no longer owns the scope and the run was registered in
-        the background; connect reports that as ``schedule_failed``.
+        which a host-turn reload can replace after admission resolved. A run
+        registered in the background means this stream no longer owns the
+        scope; ``dispatch_admission`` reports that as ``schedule_failed``.
         """
         fleet_resolution = (
             self.resolve_fleet_torp_resolution_for_player(player_id)
             if self.resolve_fleet_torp_resolution_for_player is not None
             else PriorTurnFleetTorpResolution(overlay=None, input_status="unavailable")
         )
-        registered = schedule_inference_row(
-            self.scheduler,
+        plan = build_inference_row_plan(
             score=admission.score,
             turn=admission.turn,
             player_id=player_id,
@@ -122,34 +132,35 @@ class InferenceTableStreamController(
             prior_fleet_max_tech_by_axis=fleet_resolution.prior_fleet_max_tech_for_admission(),
             prior_fleet_records=fleet_resolution.records,
             export_services=self.export_services,
-            stream_token=self.stream_token,
             query_context=self.query_context,
             persistence=self.persistence,
         )
-        if registered.registration is TierLadderRegistration.BACKGROUND:
-            return None
-        return registered.row
+        registration = self.scheduler.enqueue_tier_ladder(
+            plan.session,
+            orchestration=plan.orchestration,
+            stream_token=self.stream_token,
+        )
+        return RegisteredInferenceRow(
+            row=ScheduledInferenceRow(player_id=player_id, session=plan.session),
+            registration=registration,
+        )
 
     def _deferred_schedule_dispatch(
         self,
         scheduled: ScheduledInferenceRow,
         prelude: dict[str, object],
+        admission_submit: AdmissionSubmit | None,
     ) -> AdmissionDispatch[ScheduledInferenceRow]:
         """Paint whether a scoreboard row is stored, and defer the orchestrator accept.
 
-        Connect yields ``wire_events`` before ``defer_submit``. No stored row is
-        the absent signal. A stored row is a non-terminal paint, then the run
-        stays open through accept.
+        Connect yields ``wire_events`` before it runs ``admission_submit``. No
+        stored row is the absent signal. A stored row is a non-terminal paint,
+        then the run stays open through accept.
         """
-        run_id = scheduled.session.run_id
-
-        def defer_submit() -> None:
-            self.scheduler.accept_pending_run(run_id)
-
         return AdmissionDispatch(
             wire_events=(tag_inference_stream_event(prelude, player_id=scheduled.player_id),),
             scheduled=scheduled,
-            defer_submit=defer_submit,
+            admission_submit=admission_submit,
         )
 
     def _schedule_admission_prelude(
@@ -188,7 +199,7 @@ class InferenceTableStreamController(
     def cancel_player_row(self, player_id: int) -> None:
         row = self.scheduled_rows.get(player_id)
         if row is not None:
-            self.scheduler.cancel_row_run(row.session.run_id)
+            self.scheduler.cancel_run(row.session.run_id)
 
     def dispatch_admission(
         self,
@@ -218,10 +229,14 @@ class InferenceTableStreamController(
             return AdmissionDispatch()
         # Fallible reads run before the scheduler registers a run.
         prelude = self._schedule_admission_prelude(player_id, admission)
-        scheduled = self.schedule_player_row(player_id, admission)
-        if scheduled is None:
-            return AdmissionDispatch(schedule_failed=True)
-        return self._deferred_schedule_dispatch(scheduled, prelude)
+        registered = self.schedule_player_row(player_id, admission)
+        match registered.registration:
+            case BackgroundRegistration():
+                return AdmissionDispatch(schedule_failed=True)
+            case SubmitDeferredRegistration():
+                return self._deferred_schedule_dispatch(registered.row, prelude, None)
+            case StreamBoundRegistration(admission_submit=admission_submit):
+                return self._deferred_schedule_dispatch(registered.row, prelude, admission_submit)
 
     def readmit_failure_wire_events(
         self,
@@ -280,7 +295,7 @@ class InferenceTableStreamController(
         def cancel_run_id(run_id: str) -> None:
             nonlocal cancelled
             cancelled = True
-            self.scheduler.cancel_row_run(run_id)
+            self.scheduler.cancel_run(run_id)
 
         return self.reschedule_one(
             player_id,
@@ -379,7 +394,7 @@ class InferenceTableStreamController(
     def reschedule_all_rows(self, *, force_schedule: bool = False) -> bool:
         """Cancel and re-admit every row; schedule/submit outside ``stream_lock``."""
         return self.reschedule_all(
-            cancel_run_id=self.scheduler.cancel_row_run,
+            cancel_run_id=self.scheduler.cancel_run,
             resolve_admission=lambda player_id: self.resolve_row_admission(
                 player_id,
                 force_schedule=force_schedule,

@@ -26,7 +26,6 @@ from api.analytics.export_context import (
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 from api.analytics.military_score_inference.inference_stream_rows import (
     ScheduledInferenceRow,
-    schedule_inference_row,
 )
 from api.analytics.military_score_inference.inference_stream_scope import (
     scores_root_scope_for_session,
@@ -61,6 +60,7 @@ from api.storage.memory_asset import MemoryAssetBackend
 from api.streaming.table_stream.row_run_admission import RowLifecycleOp
 
 from tests.export_chain_test_fixtures import scores_export_context
+from tests.scores_exports_helpers import accept_stream_bound, schedule_connect_row
 from tests.scores_held_worker_helpers import (
     WorkerGate,
     hold_first_ladder_claim,
@@ -234,25 +234,24 @@ def _supersede_cancel(
     )
     controller.attach()
 
-    scheduled_a = controller.schedule_player_row(
+    registered_a = controller.schedule_player_row(
         player_id, schedule_row_admission(sample_turn, player_id)
     )
-    assert scheduled_a is not None
-    scheduler.accept_pending_run(scheduled_a.session.run_id)
+    accept_stream_bound(registered_a.registration)
+    scheduled_a = registered_a.row
     install_scheduled_row(controller, player_id, scheduled_a)
     _wait_until(gate.held.is_set)
 
-    sibling_c = schedule_inference_row(
+    sibling_c = schedule_connect_row(
         scheduler,
         score=next(row for row in sample_turn.scores if row.ownerid == player_id),
         turn=sample_turn,
         player_id=player_id,
         game_id=GAME_ID,
         perspective=PERSPECTIVE,
-        stream_token=None,
         query_context=query_context,
         persistence=persistence,
-    ).row.session
+    )[0].session
 
     assert controller.reschedule_player(player_id) is True
     scheduled_b: ScheduledInferenceRow = controller.scheduled_rows[player_id]

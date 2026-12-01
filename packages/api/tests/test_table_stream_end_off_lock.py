@@ -167,7 +167,6 @@ def _scores_locks(
     return {
         "scheduler lock": lambda: scheduler._lock,
         "row-run registry lock": lambda: tier_row_run_registry._lock,
-        "pending accepts lock": lambda: scheduler._pending_accepts._lock,
         "session event queue mutex": lambda: background_session.event_queue.mutex,
         "orchestrator condition": lambda: get_compute_orchestrator()._condition,
     }
@@ -187,7 +186,6 @@ def _global_pause_events(session) -> list[bool]:
     [
         "scheduler lock",
         "row-run registry lock",
-        "pending accepts lock",
         "session event queue mutex",
         "orchestrator condition",
     ],
@@ -312,9 +310,7 @@ def _install_fleet_run(scheduler: FleetTableStreamScheduler) -> FleetPlayerStrea
     return session
 
 
-@pytest.mark.parametrize(
-    "lock_name", ["scheduler lock", "pending accepts lock", "cancel token lock"]
-)
+@pytest.mark.parametrize("lock_name", ["scheduler lock", "cancel token lock"])
 @pytest.mark.parametrize("ending", sorted(ENDINGS))
 def test_a_fleet_stream_ends_while_its_thread_holds_a_teardown_lock(
     fleet, monkeypatch, lock_name, ending
@@ -332,7 +328,6 @@ def test_a_fleet_stream_ends_while_its_thread_holds_a_teardown_lock(
     session = _install_fleet_run(scheduler)
     locks = {
         "scheduler lock": lambda: scheduler._lock,
-        "pending accepts lock": lambda: scheduler._pending_accepts._lock,
         "cancel token lock": lambda: session.cancel_token._cancelled._cond,
     }
     end = ENDINGS[ending](stream)

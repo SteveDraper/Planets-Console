@@ -383,17 +383,17 @@ def test_a_release_with_only_pool_work_submits_it_before_returning_and_posts_not
     assert lane_posts == []
 
 
-def test_a_released_homeworld_baseline_fetches_turn_one_on_the_lane(
+def test_a_released_homeworld_baseline_reads_stored_turns_only(
     sample_turn, close_background_lane_at_teardown
 ):
     late = replace(sample_turn, settings=replace(sample_turn.settings, turn=111))
     turn_one = replace(sample_turn, settings=replace(sample_turn.settings, turn=1))
     turns = {111: late}
-    fetch_threads: list[str] = []
+    fetched_turns: list[int] = []
 
     def ensure_turn(turn_number: int):
-        fetch_threads.append(threading.current_thread().name)
-        return turn_one if turn_number == 1 else None
+        fetched_turns.append(turn_number)
+        return turn_one
 
     services = build_ephemeral_homeworld_services(
         persistence=HomeworldLocatorPersistenceService(MemoryAssetBackend(initial={})),
@@ -430,7 +430,10 @@ def test_a_released_homeworld_baseline_fetches_turn_one_on_the_lane(
     orchestrator.release_ready_work()
 
     assert orchestrator.drain_background_lane(timeout=BACKGROUND_LANE_WAIT_SECONDS)
-    assert fetch_threads == [LANE]
+    assert fetched_turns == []
+    stored_state = services.persistence.get_game_state(services.game_id)
+    assert stored_state is not None
+    assert (stored_state.baseline_turn, stored_state.baseline_degraded) == (111, True)
     # The baseline finished and the chain went on to refine, which needs evidence
     # this fixture does not store.
     assert orchestrator.nodes[scope].profile_step_index == 1

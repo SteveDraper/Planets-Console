@@ -6,11 +6,11 @@ The window test ends the stream through its connect and off-lock runner.
 from __future__ import annotations
 
 import pytest
-from api.analytics.military_score_inference.inference_scheduler import (
-    InferenceRowScheduler,
-    TierLadderRegistration,
-)
+from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 from api.analytics.military_score_inference.inference_stream_scope import InferenceStreamScope
+from api.analytics.military_score_inference.tier_ladder_registration import (
+    SubmitDeferredRegistration,
+)
 from api.analytics.scores.tier_row_run_registry import get_row_run
 
 from tests.scores_exports_helpers import GAME_ID, perspective
@@ -37,9 +37,8 @@ def test_a_deferred_submit_streams_detach_drops_the_rows_it_owns(sample_turn) ->
     scope = _scope(sample_turn)
     token = scheduler.begin_scope(scope)
     session = ladder_session(sample_turn, _player_ids(sample_turn)[0])
-    assert (
-        scheduler.enqueue_tier_ladder(session, stream_token=token)
-        is TierLadderRegistration.SUBMIT_DEFERRED
+    assert isinstance(
+        scheduler.enqueue_tier_ladder(session, stream_token=token), SubmitDeferredRegistration
     )
 
     scheduler.detach_inference_stream(scope, stream_token=token)

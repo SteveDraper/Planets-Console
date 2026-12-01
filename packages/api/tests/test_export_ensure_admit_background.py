@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import pytest
 from api.analytics.export_types import ExportScope, ExportScopeOverrides
@@ -57,10 +57,7 @@ def test_admit_at_background_submits_background_and_does_not_wait(monkeypatch):
         "_registered_compute_scope",
         _capture_registered,
     )
-    handle = MagicMock()
-    handle.wait.side_effect = AssertionError("admit must not wait")
     orchestrator = MagicMock()
-    orchestrator.submit.return_value = handle
 
     with patch(
         "api.compute.runtime.get_compute_orchestrator",
@@ -71,11 +68,12 @@ def test_admit_at_background_submits_background_and_does_not_wait(monkeypatch):
     assert outcome == "accepted"
     ctx.resolve_scope.assert_called_once_with(overrides)
     assert captured_scope == [scope]
-    request = orchestrator.submit.call_args.args[0]
+    request = orchestrator.submit_deferring_turn_fetch.call_args.args[0]
     assert request.priority_band == "background"
     assert request.force_fresh is False
     assert request.scope is compute_scope
-    handle.wait.assert_not_called()
+    # The non-waiting submit is the admit's only orchestrator call: no blocking ensure or wait.
+    assert orchestrator.method_calls == [call.submit_deferring_turn_fetch(request)]
 
 
 def test_admit_at_background_missing_compute_registry_raises(monkeypatch):

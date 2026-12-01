@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
+from collections.abc import Callable
 
 import pytest
 from api.analytics.fleet.compute_services import build_ephemeral_fleet_compute_services
@@ -49,6 +50,11 @@ class _AdmitOnlyOrchestrator:
             scope=request.scope, dependency_scopes=(), submission_open=SubmissionOpen()
         )
         return ComputeHandle(scope=request.scope, _node=node, _observers=_STAND_IN_OBSERVERS)
+
+    def run_deferring_turn_fetch(
+        self, attempt: Callable[[], None], *, on_deferred_failure: Callable[[Exception], None]
+    ) -> None:
+        attempt()
 
 
 def _install_admit_only_scheduler(

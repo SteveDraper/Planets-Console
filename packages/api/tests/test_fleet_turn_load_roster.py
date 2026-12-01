@@ -8,7 +8,6 @@ from api.analytics.fleet.compute_services import build_ephemeral_fleet_compute_s
 from api.analytics.fleet.fleet_table_player_run import (
     FleetLedgerWireProgressTracker,
     FleetPlayerStreamSession,
-    ScheduledFleetPlayer,
 )
 from api.analytics.fleet.fleet_table_stream_rows import (
     CachedCompletePlayerAdmission,
@@ -33,7 +32,10 @@ from api.analytics.fleet.types import (
 )
 
 from tests.export_chain_test_fixtures import memory_fleet_persistence
-from tests.fleet_table_stream_test_helpers import query_context_for_fleet_services
+from tests.fleet_table_stream_test_helpers import (
+    query_context_for_fleet_services,
+    registration_submitting_nothing,
+)
 
 
 def _living_ships(turn, player_id: int):
@@ -247,7 +249,7 @@ def test_stream_yields_stored_ledger_without_running_the_chain(
             game_id=kwargs["game_id"],
             perspective=kwargs["perspective"],
         )
-        return ScheduledFleetPlayer(player_id=kwargs["player_id"], session=session)
+        return registration_submitting_nothing(session)
 
     monkeypatch.setattr(
         "api.analytics.fleet.fleet_table_stream_controller.schedule_fleet_player_run",

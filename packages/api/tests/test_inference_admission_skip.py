@@ -54,7 +54,12 @@ from api.models.enums import PlayerStatus
 from api.models.player import Relation
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 
-from tests.scores_exports_helpers import ADMIT_EVERY_WRITE, GAME_ID, scores_query_context
+from tests.scores_exports_helpers import (
+    ADMIT_EVERY_WRITE,
+    GAME_ID,
+    LIVE_STEP,
+    scores_query_context,
+)
 
 
 def _non_viewpoint_score(turn):
@@ -361,12 +366,15 @@ def test_stealth_ensure_does_not_schedule(
         player_id=target.ownerid,
     )
     with patch(
-        "api.analytics.scores.exports.schedule_inference_row",
+        "api.analytics.scores.exports.build_inference_row_plan",
         side_effect=AssertionError("stealth must not schedule tier_solve"),
     ):
         assert (
             admit_scores_export_work(
-                ctx, scope, backfill_earlier_turns=ctx.backfill_earlier_turns_enabled()
+                ctx,
+                scope,
+                step=LIVE_STEP,
+                backfill_earlier_turns=ctx.backfill_earlier_turns_enabled(),
             )
             is True
         )
@@ -405,12 +413,15 @@ def test_admit_scores_export_persists_skip_immediate_admission(
         player_id=owner_id,
     )
     with patch(
-        "api.analytics.scores.exports.schedule_inference_row",
+        "api.analytics.scores.exports.build_inference_row_plan",
         side_effect=AssertionError("skip ImmediateRowAdmission must not schedule tier_solve"),
     ):
         assert (
             admit_scores_export_work(
-                ctx, scope, backfill_earlier_turns=ctx.backfill_earlier_turns_enabled()
+                ctx,
+                scope,
+                step=LIVE_STEP,
+                backfill_earlier_turns=ctx.backfill_earlier_turns_enabled(),
             )
             is True
         )

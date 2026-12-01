@@ -111,6 +111,7 @@ class Fetch:
     nesting: int
     stack_depth: int
     thread: int
+    thread_name: str
 
 
 @dataclass
@@ -130,6 +131,7 @@ class FakePlanetsNu:
                 nesting=1 + self.hook_frames.active,
                 stack_depth=stack_depth(),
                 thread=threading.get_ident(),
+                thread_name=threading.current_thread().name,
             )
         )
         if turn in self.failing_turns:

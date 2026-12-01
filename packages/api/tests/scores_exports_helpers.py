@@ -15,11 +15,15 @@ from api.analytics.export_context import (
 )
 from api.analytics.export_types import ExportScope
 from api.analytics.military_score_inference.hull_catalog_mask import resolve_hull_catalog_mask
-from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
+from api.analytics.military_score_inference.inference_scheduler import (
+    InferenceRowScheduler,
+    StepAdmission,
+)
 from api.analytics.military_score_inference.inference_stream_rows import (
     ImmediateRowAdmission,
+    InferenceRowPlan,
     RowStreamAdmission,
-    schedule_inference_row,
+    build_inference_row_plan,
 )
 from api.analytics.military_score_inference.inference_stream_scope import InferenceStreamScope
 from api.analytics.military_score_inference.models import (
@@ -29,6 +33,10 @@ from api.analytics.military_score_inference.models import (
 )
 from api.analytics.military_score_inference.policy_ladder_state import PolicyLadderState
 from api.analytics.military_score_inference.solver import STATUS_EXACT
+from api.analytics.military_score_inference.tier_ladder_registration import (
+    StreamBoundRegistration,
+    TierLadderRegistration,
+)
 from api.analytics.options import TurnAnalyticsOptions
 from api.analytics.scores.export_precedence import ScoresExportResolutionContext
 from api.analytics.scores.export_snapshot import ScoresInferenceSnapshot
@@ -41,6 +49,7 @@ from api.services.inference_row_persistence_service import InferenceRowPersisten
 from api.storage.memory_asset import MemoryAssetBackend
 
 from tests.export_chain_test_fixtures import scores_export_context
+from tests.submission_open_helpers import live_execution
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
 GAME_ID = 628580
@@ -59,6 +68,33 @@ class AdmitEveryWrite:
 
 
 ADMIT_EVERY_WRITE = AdmitEveryWrite()
+
+# The step a direct ``admit_scores_export_work`` call admits from: execution 1, always live.
+LIVE_STEP = StepAdmission(execution_generation=1, is_execution_live=live_execution)
+
+
+def schedule_connect_row(
+    scheduler: InferenceRowScheduler,
+    *,
+    stream_token: str | None = None,
+    **plan_fields: object,
+) -> tuple[InferenceRowPlan, TierLadderRegistration]:
+    """Register a row as a table-stream connect does: plan, then ``enqueue_tier_ladder``.
+
+    ``plan_fields`` are ``build_inference_row_plan``'s arguments. Nothing is
+    accepted: a stream-bound caller runs ``accept_stream_bound`` itself.
+    """
+    plan = build_inference_row_plan(**plan_fields)
+    registration = scheduler.enqueue_tier_ladder(
+        plan.session, orchestration=plan.orchestration, stream_token=stream_token
+    )
+    return plan, registration
+
+
+def accept_stream_bound(registration: TierLadderRegistration) -> None:
+    """Run a stream-bound registration's accept on the caller, as a stream's admission does."""
+    assert isinstance(registration, StreamBoundRegistration)
+    registration.admission_submit.accept()
 
 
 @pytest.fixture
@@ -342,7 +378,7 @@ def schedule_row_with_ladder(
     scores_epoch: int | None = FRESH_SCORES_EPOCH,
 ) -> InferenceStreamScope:
     score = next(row for row in sample_turn.scores if row.ownerid == player_id)
-    schedule_inference_row(
+    schedule_connect_row(
         scheduler,
         score=score,
         turn=sample_turn,

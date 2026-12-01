@@ -12,7 +12,6 @@ from api.analytics.fleet import fleet_table_stream_rows
 from api.analytics.fleet.compute_services import build_ephemeral_fleet_compute_services
 from api.analytics.fleet.fleet_table_player_run import (
     FleetPlayerStreamSession,
-    ScheduledFleetPlayer,
 )
 from api.analytics.fleet.fleet_table_stream_controller import FleetTableStreamController
 from api.analytics.fleet.fleet_table_stream_registry import (
@@ -24,7 +23,10 @@ from api.analytics.fleet.fleet_table_stream_rows import (
     iter_fleet_table_stream_events,
     schedule_fleet_player_run,
 )
-from api.analytics.fleet.fleet_table_stream_scheduler import FleetTableStreamScheduler
+from api.analytics.fleet.fleet_table_stream_scheduler import (
+    FleetPlayerRegistration,
+    FleetTableStreamScheduler,
+)
 from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
 from api.analytics.fleet.injected_services import FleetComputeServices
 from api.compute.pools import reset_compute_worker_pool_for_tests
@@ -61,7 +63,7 @@ class _OpenFleetStream:
             perspective=PERSPECTIVE,
         )
 
-    def enqueue(self, session: FleetPlayerStreamSession) -> FleetPlayerStreamSession | None:
+    def enqueue(self, session: FleetPlayerStreamSession) -> FleetPlayerRegistration | None:
         return self.scheduler.enqueue_player_run(
             session,
             fleet_services=self.services,
@@ -70,7 +72,7 @@ class _OpenFleetStream:
             stream_token=self.stream_token,
         )
 
-    def schedule(self) -> ScheduledFleetPlayer | None:
+    def schedule(self) -> FleetPlayerRegistration | None:
         return schedule_fleet_player_run(
             self.scheduler,
             turn=self.turn,
@@ -149,8 +151,8 @@ def test_each_stream_bound_enqueue_registers_its_own_run(stream):
     first = stream.new_session()
     second = stream.new_session()
 
-    assert stream.enqueue(first) is first
-    assert stream.enqueue(second) is second
+    assert stream.enqueue(first).session is first
+    assert stream.enqueue(second).session is second
 
     assert list(stream.scheduler._runs) == [first.run_id, second.run_id]
     assert stream.scheduler.row_run_for_player(stream.scope, stream.player_id) is second

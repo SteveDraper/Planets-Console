@@ -3,6 +3,7 @@
 from api.streaming.table_stream import stream_drain
 from api.streaming.table_stream.connect import (
     AdmissionDispatch,
+    AdmissionSubmit,
     TableStreamConnectPolicy,
 )
 from api.streaming.table_stream.multiplex import (
@@ -31,6 +32,7 @@ from api.streaming.table_stream.terminal_route import TerminalRoute, route_termi
 
 __all__ = [
     "AdmissionDispatch",
+    "AdmissionSubmit",
     "PersistAdmission",
     "RowLifecycleOp",
     "RowRunPhase",

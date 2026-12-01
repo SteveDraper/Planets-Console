@@ -88,7 +88,6 @@ def resolve_prior_fleet_for_scores(
     player_id: int,
     turn: TurnInfo,
     dependency_outputs: DependencyOutputs | None = None,
-    overlay_ensure: bool = False,
     backfill_earlier_turns: bool,
 ) -> PriorTurnFleetTorpResolution:
     """Resolve prior-turn fleet torp overlay for scores wire build and ensure admit.
@@ -190,5 +189,4 @@ def resolve_prior_fleet_for_scores(
         player_id=player_id,
         load_turn=ctx.load_turn,
         query_context=ctx,
-        ensure=overlay_ensure,
     )
