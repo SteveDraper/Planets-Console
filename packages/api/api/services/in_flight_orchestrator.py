@@ -1,13 +1,17 @@
 """The orchestrator surface services use for in-flight work, after-root-plans and lane work.
 
-Services read, settle and drain in-flight work through it, hand it work
-that must wait until no root plan is open on their thread, and hand it work
-that must run on the orchestrator's background lane.
+Services read, settle and drain in-flight work through it, query one scope's
+node view, hand it work that must wait until no root plan is open on their
+thread, and hand it work that must run on the orchestrator's background lane.
 
 ``ComputeOrchestrator`` satisfies :class:`InFlightOrchestrator` structurally.
 When this process has not created an orchestrator, :func:`in_flight_orchestrator`
-returns a stand-in that has no in-flight work, so a caller never starts the
-worker pool just to find nothing there.
+returns a stand-in that has no in-flight work and no nodes, so a caller never
+starts the worker pool just to find nothing there.
+
+:class:`ResolvingScopeNodeViews` gives analytic services, which can be built
+before the orchestrator exists and outlive that moment on a node's bundle,
+node views that resolve the orchestrator on every query.
 """
 
 from __future__ import annotations
@@ -21,9 +25,10 @@ from api.compute.orchestrator import ComputeOrchestrator, OpenTurnRoot
 from api.compute.orchestrator_background_lane import BACKGROUND_LANE_LABEL
 from api.compute.runtime import peek_compute_orchestrator
 from api.compute.scope import ComputeScope
+from api.compute.scope_node_view import ScopeNodeView, ScopeNodeViews
 
 
-class InFlightOrchestrator(Protocol):
+class InFlightOrchestrator(ScopeNodeViews, Protocol):
     """The orchestrator queries, settle, drain, after-root-plans and lane runs that services use.
 
     The absent-process stand-in subclasses it, so its signatures are checked
@@ -59,7 +64,8 @@ class _AbsentProcessOrchestrator(InFlightOrchestrator):
     """Stand-in when this process has not created an orchestrator.
 
     There is then no in-flight work. Creating the real orchestrator would
-    start a worker pool, so root queries are empty, a settle stops nothing
+    start a worker pool, so root queries are empty, no scope has a node view,
+    a settle stops nothing
     but still runs its ``then``, and a drain does nothing. No root plan can
     be open without an orchestrator, so after-root-plans work runs at once,
     contained. Lane work runs at once too, contained: with no orchestrator
@@ -77,6 +83,9 @@ class _AbsentProcessOrchestrator(InFlightOrchestrator):
         analytic_ids: frozenset[str],
     ) -> tuple[OpenTurnRoot, ...]:
         return ()
+
+    def peek_scope_view(self, scope: ComputeScope) -> ScopeNodeView | None:
+        return None
 
     def settle_in_flight_work(
         self,
@@ -111,6 +120,21 @@ def in_flight_orchestrator(
     if orchestrator is None:
         return _ABSENT_PROCESS_ORCHESTRATOR
     return orchestrator
+
+
+class ResolvingScopeNodeViews(ScopeNodeViews):
+    """Node views from whatever orchestrator ``resolve`` returns at query time.
+
+    Resolving on every query, not once, lets a holder built before this
+    process creates its orchestrator see that orchestrator's nodes later.
+    With no orchestrator, every scope has no node view.
+    """
+
+    def __init__(self, resolve: OrchestratorResolver) -> None:
+        self._resolve = resolve
+
+    def peek_scope_view(self, scope: ComputeScope) -> ScopeNodeView | None:
+        return in_flight_orchestrator(self._resolve()).peek_scope_view(scope)
 
 
 def process_in_flight_orchestrator() -> InFlightOrchestrator:

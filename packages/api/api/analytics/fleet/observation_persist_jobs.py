@@ -16,6 +16,7 @@ from api.analytics.fleet.injected_services import FleetComputeServices
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.fleet.serialization import persisted_fleet_ledger_from_json
 from api.analytics.options import TurnAnalyticsOptions
+from api.compute.scope_node_view import ScopeNodeViews
 from api.serialization.turn import turn_info_from_json
 from api.storage.base import JSONValue, StorageBackend
 from api.storage.file_json_jobs import (
@@ -59,6 +60,7 @@ class ObservationPersistTiming:
 def time_observation_persist_jobs(
     storage: StorageBackend,
     *,
+    scope_views: ScopeNodeViews,
     document: dict[str, JSONValue] | None = None,
 ) -> ObservationPersistTiming:
     """Run observation_leg then persist against a synthetic fleet document.
@@ -67,8 +69,8 @@ def time_observation_persist_jobs(
     ledger for player 1. That prior is stored at the previous turn so
     observation persist can load it. The observation job does not carry a
     ledger. Times ``run_fleet_observation_leg`` then
-    ``FleetPersistencePolicy.persist``. Does not use the OS console data
-    directory.
+    ``FleetPersistencePolicy.persist``. ``scope_views`` answers the persist's
+    orchestrator node queries. Does not use the OS console data directory.
     """
     payload = document if document is not None else synthetic_large_fleet_document()
     encoded = json.dumps(payload, separators=(",", ":")).encode("utf-8")
@@ -120,6 +122,7 @@ def time_observation_persist_jobs(
                 game_id=PROBE_GAME_ID,
                 perspective=PROBE_PERSPECTIVE,
                 load_turn=load_turn,
+                scope_views=scope_views,
             )
         },
         storage=storage,

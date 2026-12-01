@@ -134,7 +134,7 @@ def build_service_stack(storage: StorageBackend) -> ServiceStack:
     )
     load_all = LoadAllTurnsService(credentials, games, turns)
     concepts = TurnConceptService(turns)
-    analytics = TurnAnalyticService(turns, analytic_state)
+    analytics = TurnAnalyticService(turns, analytic_state, orchestrator=peek_compute_orchestrator)
     return ServiceStack(
         games=games,
         turns=turns,

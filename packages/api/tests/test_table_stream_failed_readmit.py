@@ -45,6 +45,7 @@ from api.streaming.table_stream.row_stream_resolution_registry import get_stream
 
 from tests.compute_orchestrator_fixtures import LANE_FILL_WAIT_SECONDS
 from tests.fleet_table_stream_test_helpers import query_context_for_fleet_services
+from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 from tests.scores_row_lifecycle_test_helpers import (
     _patch_scores_dag_without_fleet_deps,
     attach_active_table_stream,
@@ -307,7 +308,11 @@ def fleet_controller(
     scheduler = make_fleet_table_stream_scheduler()
     persistence = FleetSnapshotPersistenceService(MemoryAssetBackend(initial={}))
     fleet_services = build_ephemeral_fleet_compute_services(
-        sample_turn, persistence=persistence, game_id=628580, perspective=1
+        sample_turn,
+        persistence=persistence,
+        game_id=628580,
+        perspective=1,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     scope = FleetTableStreamScope(
         game_id=628580, perspective=1, turn_number=sample_turn.settings.turn

@@ -9,12 +9,14 @@ from api.storage.file_json_jobs import (
 )
 
 from tests.file_storage_helpers import DEFAULT_DOCUMENT_CACHE_CAPS
+from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 
 
 def test_time_observation_persist_jobs_reports_keys_and_small_document_walls(tmp_path):
     document = synthetic_large_fleet_document(min_bytes=8_000, min_nodes=400)
     timing = time_observation_persist_jobs(
         open_probe_file_backend(tmp_path / "observation-persist", DEFAULT_DOCUMENT_CACHE_CAPS),
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
         document=document,
     )
     assert timing.encoded_bytes >= 8_000

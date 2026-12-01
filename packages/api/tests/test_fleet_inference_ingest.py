@@ -42,6 +42,7 @@ from api.transport.inference_stream_wire import inference_api_payload_to_wire_co
 from tests.export_chain_test_fixtures import memory_fleet_persistence
 from tests.fleet_fixtures import ledger_for_player, single_ship_turn
 from tests.inference_corpus.fixtures import load_turn_fixture
+from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 from tests.scores_exports_helpers import (
     inference_solution,
     inference_target_player_id,
@@ -1088,6 +1089,7 @@ def test_ephemeral_compute_services_refine_from_scheduler(sample_turn):
         persistence=fleet_persistence,
         perspective=perspective(turn),
         inference=FleetInferenceSupport(scores_services=scores_services),
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     payload = invoke_analytic_compute(
         materialize_fleet,

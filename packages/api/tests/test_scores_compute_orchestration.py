@@ -84,6 +84,7 @@ from tests.export_chain_test_fixtures import (
 )
 from tests.fleet_chain_test_turns import HOST_TURN
 from tests.fleet_exports_helpers import host_turn_at
+from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 from tests.scores_exports_helpers import (
     LIVE_STEP,
     minimal_stream_query_context,
@@ -1471,6 +1472,7 @@ def test_stream_query_context_plans_prior_turn_fleet_dependency(
         perspective=1,
         stored_turns=turns,
         inference=FleetInferenceSupport(scores_services=scores_services),
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
     def ensure_turn(turn_number: int):

@@ -29,6 +29,7 @@ from api.transport.fleet_table_stream import (
 
 from tests.export_chain_test_fixtures import memory_fleet_persistence
 from tests.fleet_table_stream_test_helpers import query_context_for_fleet_services
+from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 from tests.table_stream_test_helpers import end_stream_inline
 
 # Handles from a stand-in orchestrator still need an observers surface to wait on.
@@ -102,6 +103,7 @@ def test_fleet_connect_multiplexes_progress_across_players_before_complete(
         persistence=memory_fleet_persistence(),
         game_id=628580,
         perspective=1,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     scope = FleetTableStreamScope(
         game_id=628580,

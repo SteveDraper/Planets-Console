@@ -38,6 +38,7 @@ from tests.fleet_table_stream_test_helpers import (
     query_context_for_fleet_services,
     registration_submitting_nothing,
 )
+from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 from tests.scores_exports_helpers import scores_export_context
 from tests.table_stream_lock_helpers import assert_lock_not_held, assert_stream_lock_not_held
 from tests.table_stream_test_helpers import end_stream_inline
@@ -212,6 +213,7 @@ def test_all_cached_replay_keeps_stream_open_for_evidence_invalidation_integrati
             inference=FleetInferenceSupport(scores_services=scores_services),
             load_turn=load_turn,
         ),
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     fleet_persistence = services.persistence
     invalidation = InferenceInvalidationService(
@@ -387,6 +389,7 @@ def test_evidence_invalidation_reschedules_player_on_open_stream_integration(
             inference=FleetInferenceSupport(scores_services=scores_services),
             load_turn=load_turn,
         ),
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     fleet_persistence = services.persistence
     invalidation = InferenceInvalidationService(
@@ -552,6 +555,7 @@ def test_scores_evidence_invalidation_rematerializes_orchestrator_completed_flee
             inference=FleetInferenceSupport(scores_services=scores_services),
             load_turn=load_turn,
         ),
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     fleet_persistence = services.persistence
     invalidation = InferenceInvalidationService(
@@ -677,6 +681,7 @@ def test_reschedule_player_does_not_deadlock_when_schedule_reenters_invalidation
         persistence=persistence,
         game_id=628580,
         perspective=1,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     player_id = sample_turn.scores[0].ownerid
     scope = _stream_scope(sample_turn)
@@ -789,6 +794,7 @@ def test_enqueue_player_run_does_not_hold_scheduler_lock_across_get_ledger(
         persistence=persistence,
         game_id=628580,
         perspective=1,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     player_id = sample_turn.scores[0].ownerid
     scope = _stream_scope(sample_turn)

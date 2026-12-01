@@ -56,6 +56,7 @@ from api.analytics.persistence_paths import (
     turn_scoped_analytic_document_key,
 )
 from api.analytics.turn_roster import iter_turn_players, race_id_by_owner_slot
+from api.compute.runtime import peek_compute_orchestrator
 from api.concepts.homeworld_layout import (
     HW_DISTRIBUTION_CIRCULAR,
     INACTIVE_REASON_NO_HOMEWORLD,
@@ -73,6 +74,7 @@ from api.services.turn_analytic_service import TurnAnalyticService
 from api.storage.memory_asset import MemoryAssetBackend
 
 from tests.file_storage_helpers import open_file_storage_backend
+from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
 
@@ -171,6 +173,7 @@ def _export_services(
         game_id=services.game_id,
         perspective=services.perspective,
         stored_turns=turns,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     _seed_fleet_final_ledgers(fleet_services, turns=turns)
     return {
@@ -560,6 +563,7 @@ def test_turn_analytic_service_wires_ensure_turn_when_username_set(
     svc = TurnAnalyticService(
         _Turns(),  # type: ignore[arg-type]
         build_analytic_state_services(persistence._storage),
+        orchestrator=peek_compute_orchestrator,
         planets_client_factory=_FakePlanets.from_config,
     )
 

@@ -46,6 +46,7 @@ from tests.file_backend_io_accounting import (
     seed_file_store_tree,
 )
 from tests.file_storage_helpers import open_file_storage_backend
+from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 from tests.scores_exports_helpers import first_player_id
 from tests.submission_open_helpers import explicit_submission_open
 
@@ -93,6 +94,7 @@ def _fleet_ctx(sample_turn, persistence: FleetSnapshotPersistenceService):
         game_id=GAME_ID,
         perspective=PERSPECTIVE,
         load_turn=load_turn,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     return make_analytic_query_context(
         sample_turn,

@@ -26,6 +26,7 @@ from api.services.inference_invalidation_service import InferenceInvalidationSer
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.memory_asset import MemoryAssetBackend
 
+from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 from tests.test_fleet_persistence import (
     _inference_materialization_for_fleet,
     _put_provenance_final_snapshot,
@@ -38,7 +39,7 @@ API_ROOT = Path(__file__).resolve().parent.parent / "api"
 
 def _fake_orchestrator_with_nodes(nodes: dict) -> object:
     """Minimal orchestrator stub that implements adapter peek APIs over ``nodes``."""
-    from api.compute.orchestrator import ScopeNodeView
+    from api.compute.scope_node_view import ScopeNodeView
 
     class FakeOrchestrator:
         def __init__(self) -> None:
@@ -53,6 +54,7 @@ def _fake_orchestrator_with_nodes(nodes: dict) -> object:
                 step_index=node.step_index,
                 dependency_scopes=frozenset(node.dependency_scopes),
                 result_wire=node.result_wire,
+                submission_open=node.submission_open,
             )
 
     return FakeOrchestrator()
@@ -873,6 +875,7 @@ def test_orchestrator_fleet_persist_notifies_scores_invalidation(
                 perspective=1,
                 load_turn=load_turn,
                 inference_materialization=inference_materialization,
+                scope_views=PROCESS_SCOPE_NODE_VIEWS,
             ),
         },
     )

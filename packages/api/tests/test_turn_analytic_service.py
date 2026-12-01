@@ -4,6 +4,11 @@ import json
 from pathlib import Path
 
 import pytest
+from api.compute.orchestrator import ComputeOrchestrator
+from api.compute.runtime import peek_compute_orchestrator
+from api.compute.scope import ComputeScope
+from api.compute.scope_node_view import ScopeNodeView
+from api.compute.submission_open import SubmissionOpen
 from api.errors import NotFoundError
 from api.services.stack import build_analytic_state_services, build_service_stack
 from api.services.turn_analytic_service import TurnAnalyticService
@@ -229,6 +234,7 @@ class TestTurnAnalytics:
         svc = TurnAnalyticService(
             _FetchingTurns(turns),  # type: ignore[arg-type]
             build_analytic_state_services(storage),
+            orchestrator=peek_compute_orchestrator,
             planets_client_factory=_FakePlanets.from_config,
         )
         _turn, ctx = svc._build_analytic_query_context(628580, 1, 3, username="captain")
@@ -278,6 +284,7 @@ class TestTurnAnalytics:
         svc = TurnAnalyticService(
             _StoredTurns(turns),  # type: ignore[arg-type]
             build_analytic_state_services(MemoryAssetBackend(initial={})),
+            orchestrator=peek_compute_orchestrator,
         )
         player_id = next(iter_turn_players(sample_turn)).id
 
@@ -287,6 +294,38 @@ class TestTurnAnalytics:
             ExportScope(game_id=628580, perspective=1, turn=110, player_id=player_id)
         ]
         assert captured["fleet_torp_input_status"] == "pending"
+
+    def test_fleet_services_resolve_the_orchestrator_at_query_time(self):
+        """Fleet services see the orchestrator the resolver returns when queried, not when built."""
+        scope = ComputeScope(
+            analytic_id="fleet", game_id=628580, perspective=1, turn=3, player_id=2
+        )
+        view = ScopeNodeView(
+            state="running",
+            step_index=0,
+            dependency_scopes=frozenset(),
+            result_wire=None,
+            submission_open=SubmissionOpen(on_walk=True),
+        )
+
+        class _OneNodeOrchestrator:
+            def peek_scope_view(self, peeked: ComputeScope) -> ScopeNodeView | None:
+                return view if peeked == scope else None
+
+        process_orchestrator: list[ComputeOrchestrator] = []
+        svc = TurnAnalyticService(
+            _StoredTurns({}),  # type: ignore[arg-type]
+            build_analytic_state_services(MemoryAssetBackend(initial={})),
+            orchestrator=lambda: process_orchestrator[0] if process_orchestrator else None,
+        )
+        fleet_services = svc._fleet_compute_services(
+            628580, 1, scores_services=svc._scores_export_context()
+        )
+
+        assert fleet_services.scope_views.peek_scope_view(scope) is None
+
+        process_orchestrator.append(_OneNodeOrchestrator())  # type: ignore[arg-type]
+        assert fleet_services.scope_views.peek_scope_view(scope) is view
 
     def test_export_query_context_wires_hatch_read_without_table_compute(self, analytics_service):
         ctx = analytics_service.export_query_context(628580, 1, 111)

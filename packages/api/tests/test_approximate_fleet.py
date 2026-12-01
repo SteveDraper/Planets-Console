@@ -47,6 +47,7 @@ from api.models.enums import PlayerStatus
 from tests.export_chain_test_fixtures import memory_fleet_persistence
 from tests.fleet_fixtures import single_ship_turn
 from tests.fleet_table_stream_test_helpers import fleet_orchestrator_run
+from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 from tests.submission_open_helpers import explicit_submission_open
 
 _FLEET = "fleet"
@@ -157,6 +158,7 @@ def _bind(turn, *stored: object):
         game_id=turn.game.id,
         perspective=turn.player.id,
         stored_turns=turns,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     ctx = make_analytic_query_context(
         turn,

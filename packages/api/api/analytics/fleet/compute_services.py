@@ -11,6 +11,7 @@ from api.analytics.fleet.injected_services import (
     resolve_fleet_services,
 )
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
+from api.compute.scope_node_view import ScopeNodeViews
 from api.models.game import TurnInfo
 
 
@@ -30,6 +31,7 @@ def build_ephemeral_fleet_compute_services(
     turn: TurnInfo,
     *,
     persistence: FleetSnapshotPersistenceService,
+    scope_views: ScopeNodeViews,
     game_id: int | None = None,
     perspective: int = 1,
     stored_turns: dict[int, TurnInfo] | None = None,
@@ -56,6 +58,7 @@ def build_ephemeral_fleet_compute_services(
         game_id=game_id if game_id is not None else turn.game.id,
         perspective=perspective,
         load_turn=load_turn,
+        scope_views=scope_views,
         inference_materialization=inference_materialization,
     )
 

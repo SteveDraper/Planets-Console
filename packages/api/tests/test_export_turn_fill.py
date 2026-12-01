@@ -19,6 +19,7 @@ from tests.fixtures.export_framework.harness import (
     first_player_id,
     make_fixture_query_context,
 )
+from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 
 
 def _fetch_permitted() -> None:
@@ -178,6 +179,7 @@ def _fleet_prepare_context(turns: dict[int, TurnInfo]):
         stored_turns=turns,
         game_id=shell.game.id,
         perspective=shell.player.id,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     ctx = make_analytic_query_context(
         shell,

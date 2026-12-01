@@ -43,6 +43,7 @@ from tests.export_chain_test_fixtures import (
     memory_fleet_persistence,
 )
 from tests.fixtures.export_framework.harness import build_stored_turn_chain
+from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 from tests.scores_exports_helpers import scores_export_context
 from tests.submission_open_helpers import explicit_submission_open
 
@@ -103,6 +104,7 @@ def test_fleet_observation_job_wire_omits_turn(sample_turn) -> None:
         game_id=628580,
         perspective=1,
         stored_turns=stored_turns,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     ctx = make_analytic_query_context(
         stored_turns[2],
@@ -146,6 +148,7 @@ def test_observation_job_wire_does_not_embed_the_stored_prior(sample_turn) -> No
         game_id=628580,
         perspective=1,
         stored_turns=stored_turns,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     ctx = make_analytic_query_context(
         stored_turns[2],
@@ -297,6 +300,7 @@ def test_orchestrator_dag_plan_and_wire_build_share_turn_cache(sample_turn) -> N
         game_id=628580,
         perspective=1,
         stored_turns=stored_turns,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     load_calls: list[int] = []
 
@@ -377,6 +381,7 @@ def test_pool_fleet_observation_leg_does_not_fill_worker_turn_cache(sample_turn)
         perspective=1,
         stored_turns=stored_turns,
         inference=FleetInferenceSupport(scores_services=scores_services),
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     # Final fleet@1 satisfies the prior-turn DAG edge so only fleet@2 hits the pool
     # (turn-1 roots are no longer elided from the walk). The on-walk prepares an

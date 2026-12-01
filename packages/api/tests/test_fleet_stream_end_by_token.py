@@ -17,6 +17,7 @@ from tests.fleet_table_stream_test_helpers import (
     fleet_orchestrator_run,
     query_context_for_fleet_services,
 )
+from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 from tests.table_stream_test_helpers import connect_idle_stream, holding_off_lock_runner
 
 GAME_ID = 628580
@@ -109,6 +110,7 @@ def test_a_closed_streams_end_cancels_a_run_admitted_before_the_end_runs(
         persistence=memory_fleet_persistence(),
         game_id=GAME_ID,
         perspective=PERSPECTIVE,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     idle = connect_idle_stream(scheduler, scope)
     rescheduled = FleetPlayerStreamSession(

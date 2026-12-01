@@ -92,6 +92,7 @@ def _save_mask_through_core(ladder: ShellLadder, *, perspective: int) -> None:
             fleet_persistence=fleet,
             homeworld_persistence=HomeworldLocatorPersistenceService(storage),
         ),
+        orchestrator=lambda: ladder.orchestrator,
     )
     analytics.put_inference_hull_catalog_mask(
         GAME_ID, perspective, ladder.scope.turn, ladder.player_id, sorted(ladder.changed_override)

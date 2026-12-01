@@ -9,6 +9,7 @@ from api.analytics.registry import TURN_ANALYTICS
 from api.errors import ValidationError
 
 from tests.export_chain_test_fixtures import memory_fleet_persistence
+from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 
 
 def test_fleet_registered_in_turn_analytics():
@@ -17,7 +18,9 @@ def test_fleet_registered_in_turn_analytics():
 
 def test_fleet_compute_returns_players_with_observed_records(sample_turn):
     services = build_ephemeral_fleet_compute_services(
-        sample_turn, persistence=memory_fleet_persistence()
+        sample_turn,
+        persistence=memory_fleet_persistence(),
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     data = invoke_analytic_compute(
         materialize_fleet,
@@ -49,7 +52,9 @@ def test_compute_fleet_requires_durable_snapshot(sample_turn, monkeypatch):
         fail_chain,
     )
     services = build_ephemeral_fleet_compute_services(
-        sample_turn, persistence=memory_fleet_persistence()
+        sample_turn,
+        persistence=memory_fleet_persistence(),
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     with pytest.raises(ValidationError, match="fleet roster snapshot is not durable"):
         invoke_analytic_compute(
@@ -67,7 +72,9 @@ def test_registry_dispatches_fleet(sample_turn):
     from api.analytics.fleet.types import FleetMaterializationProvenance, PersistedFleetLedger
 
     services = build_ephemeral_fleet_compute_services(
-        sample_turn, persistence=memory_fleet_persistence()
+        sample_turn,
+        persistence=memory_fleet_persistence(),
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     baseline = ensure_fleet_baseline(services.game_id, services.perspective, sample_turn)
     for ledger in baseline.players:

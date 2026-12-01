@@ -34,6 +34,7 @@ from tests.export_chain_test_fixtures import (
 )
 from tests.fleet_chain_test_turns import HOST_TURN
 from tests.fleet_exports_helpers import host_turn_at
+from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 from tests.submission_open_helpers import explicit_submission_open, live_execution
 
 # Handles from a stand-in orchestrator still need an observers surface to wait on.
@@ -232,6 +233,7 @@ def test_resolve_prior_turn_overlay_uses_storage_viewpoint_not_rst_player(sample
         host_turn,
         persistence=memory_fleet_persistence(),
         stored_turns=stored_turns,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     assert host_turn.player.id != fleet_services.perspective
     prior_turn = HOST_TURN - 1
@@ -421,6 +423,7 @@ def test_background_warm_skips_players_with_final_ledger(
         host_turn,
         persistence=memory_fleet_persistence(),
         stored_turns=stored_turns,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     prior_turn = HOST_TURN - 1
     prior_turn_info = fleet_services.load_turn(prior_turn)
@@ -475,6 +478,7 @@ def test_background_warm_submits_orchestrator_background_requests(
         host_turn,
         persistence=memory_fleet_persistence(),
         stored_turns=stored_turns,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
     submitted: list[object] = []

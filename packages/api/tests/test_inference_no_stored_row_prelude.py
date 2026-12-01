@@ -31,6 +31,7 @@ from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.streaming.table_stream import stream_drain
 from api.transport.inference_stream import inference_no_stored_row_event
 
+from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 from tests.scores_exports_helpers import (
     GAME_ID,
     minimal_stream_query_context,
@@ -167,6 +168,7 @@ def _context_with_marks(
                 load_turn=lambda turn_number: (
                     sample_turn if turn_number == sample_turn.settings.turn else None
                 ),
+                scope_views=PROCESS_SCOPE_NODE_VIEWS,
             ),
             "scores": scores_export_context(
                 fleet_persistence=fleet_persistence, persistence=persistence

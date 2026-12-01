@@ -36,6 +36,7 @@ from tests.fleet_player_scoped_gap_fill_helpers import (
     seed_provenance_snapshot,
     two_players_from_turn,
 )
+from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 from tests.scores_exports_helpers import scores_export_context
 from tests.test_fleet_persistence import (
     _inference_materialization_for_fleet,
@@ -451,6 +452,7 @@ def test_compute_fleet_fan_out_materializes_all_players_explicitly(persistence, 
         perspective=1,
         load_turn=load_turn,
         inference_materialization=None,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
     chain_calls = 0
@@ -567,6 +569,7 @@ def test_gap_fill_stream_emits_incremental_ledger_updates_before_complete(
             inference=FleetInferenceSupport(scores_services=scores_services),
             load_turn=load_turn,
         ),
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
     events = _events_for_players(

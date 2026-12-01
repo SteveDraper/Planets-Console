@@ -44,6 +44,8 @@ from api.services.turn_load_service import TurnLoadService
 from api.storage.base import StorageBackend
 from api.storage.memory_asset import MemoryAssetBackend
 
+from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
+
 GAME_ID = 628580
 
 
@@ -156,6 +158,7 @@ def export_chain_query_context(
         perspective=perspective_id,
         stored_turns=turns,
         inference=FleetInferenceSupport(scores_services=scores_services),
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
     ctx = make_analytic_query_context(
@@ -295,6 +298,7 @@ def seed_storage_analytics_fixture(
             inference=FleetInferenceSupport(scores_services=scores_services),
             load_turn=load_turn,
         ),
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     if seed_player_ids is None:
         ambient_turn = turns.get_turn_info(game_id, perspective, host_turn)

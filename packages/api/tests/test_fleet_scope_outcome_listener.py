@@ -12,6 +12,7 @@ from api.compute.orchestrator_observers import ScopeLifecycleSnapshot
 
 from tests.export_chain_test_fixtures import memory_fleet_persistence
 from tests.fleet_table_stream_test_helpers import query_context_for_fleet_services
+from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 
 SCOPE_CHANGE_JOIN_SECONDS = 5.0
 
@@ -27,7 +28,11 @@ def test_an_empty_complete_reloads_while_a_scope_change_drops_the_stream_state(
     """
     scheduler = make_fleet_table_stream_scheduler()
     services = build_ephemeral_fleet_compute_services(
-        sample_turn, persistence=memory_fleet_persistence(), game_id=628580, perspective=1
+        sample_turn,
+        persistence=memory_fleet_persistence(),
+        game_id=628580,
+        perspective=1,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     stream_scope = FleetTableStreamScope(
         game_id=628580, perspective=1, turn_number=sample_turn.settings.turn
