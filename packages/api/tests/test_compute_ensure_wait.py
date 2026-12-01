@@ -290,11 +290,11 @@ def test_ensure_scope_rebuilds_hollow_terminal_without_force_fresh(sample_turn):
 
 
 def test_ensure_scope_rebuilds_hollow_dependency_terminals(sample_turn):
-    """Hollow complete deps must rebuild with the ensure root after durable wipe.
+    """Terminal dependency nodes rebuild with the ensure root after a durable wipe.
 
-    Root-only hollow eviction left planned dependency scopes ``complete`` in the
-    DAG; ``_register_planned_node`` skipped them and the root ran against empty
-    durable state. Drop unsatisfied terminals for every planned scope.
+    A planned dependency scope whose node is ``complete`` but whose durable
+    result is gone gets a fresh node that runs, so the root never runs against
+    empty durable state.
     """
     from api.compute.wire import StepResult
 

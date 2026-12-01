@@ -13,7 +13,7 @@ lane busy until the test releases it or ends.
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -26,6 +26,7 @@ from api.analytics.registration import TurnAnalyticRegistration
 from api.compute import (
     AnalyticComputeProfile,
     ComputeOrchestrator,
+    ComputeRequest,
     ComputeScope,
     ComputeStepSpec,
     ScopeKeySpec,
@@ -128,6 +129,40 @@ class StubPersistencePolicy:
 
     def invalidation_generation(self, _ctx, _scope) -> int:
         return 0
+
+
+class SatisfiedAtPolicy(StubPersistencePolicy):
+    """A persistence policy satisfied for the scopes in ``satisfied_scopes`` only.
+
+    ``satisfied_scopes`` is a set the test may change between submissions. A
+    satisfied scope's short-circuit wire is ``satisfied_wire``.
+    """
+
+    def __init__(self, *satisfied_scopes: ComputeScope, satisfied_wire: object = None) -> None:
+        self.satisfied_scopes = set(satisfied_scopes)
+        self.satisfied_wire = satisfied_wire
+
+    def is_satisfied(self, _ctx, scope) -> bool:
+        return scope in self.satisfied_scopes
+
+    def satisfied_result_wire(self, _ctx, scope) -> object:
+        return self.satisfied_wire if scope in self.satisfied_scopes else None
+
+
+def submit_while_dispatch_held(
+    orchestrator: ComputeOrchestrator,
+    ctx: AnalyticQueryContext,
+    scopes: Iterable[ComputeScope],
+) -> None:
+    """Submit ``scopes`` while a dispatch gate holds every node, then lift the gate.
+
+    No pass runs while the gate is up, so each submitted node is left ready
+    (or waiting on its dependencies) for the next dispatch pass.
+    """
+    release = orchestrator.observers.register_dispatch_gate(lambda _node: False)
+    for scope in scopes:
+        orchestrator.submit(ComputeRequest(ctx=ctx, scope=scope))
+    release()
 
 
 class RecordingPersistencePolicy:

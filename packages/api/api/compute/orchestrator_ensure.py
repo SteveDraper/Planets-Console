@@ -47,8 +47,9 @@ class OrchestratorEnsureMixin:
         wipe / invalidate), ensure submits with ``TerminalRootReuse.REPLACE_TERMINAL``,
         so ``force_fresh=False`` plans fresh work that replaces it instead of
         attaching to a stale ``complete`` or re-raising a stale failure.
-        ``_decide_root_registration`` also replaces hollow terminals on planned
-        dependency scopes (same wipe class). Explicit
+        ``_decide_root_registration`` also replaces every terminal node on a
+        planned dependency scope; its fresh node's dispatch decides
+        satisfaction. Explicit
         ``force_fresh=True`` remains the wipe / reschedule wake path; ensure does
         not silently set it.
 
@@ -67,7 +68,7 @@ class OrchestratorEnsureMixin:
         """Bring many scopes to terminal quality, submitting all before waiting.
 
         Same per-request semantics as :meth:`ensure_scope` (satisfaction
-        short-circuit, hollow-terminal drop). The returned tuple is aligned to
+        short-circuit, terminal replacement). The returned tuple is aligned to
         ``requests``: ``handles[i]`` is the terminal handle for ``requests[i]``.
         Batch table/map callers fan out to N player scopes and must not wait on
         the first before submitting the rest -- that would serialize cross-player
