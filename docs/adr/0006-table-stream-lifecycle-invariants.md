@@ -118,6 +118,7 @@ Fleet does **not** adopt scores shell/admission machinery.
 - `cancel_player_run` is **token-only** (cancel session token + drop scheduler map).
 - Drain silence uses the generic multiplex token-observed `seal_canceled` path.
 - No `abort_scope` on fleet cancel; reschedule submits with `force_fresh=True`.
+- Fleet reschedule passes no run lookup: it cancels only the installed row's run, and a run from an overtaken attempt is released by that attempt's own install.
 - The fleet scope-outcome listener paints no error for an intentional abort of any node on a row's chain (§4); the settle that ended it reschedules the row.
 
 Copying scores `PersistAdmission` / retained shells into fleet to “unify cancel” is out of scope unless a future ADR revises this asymmetry.

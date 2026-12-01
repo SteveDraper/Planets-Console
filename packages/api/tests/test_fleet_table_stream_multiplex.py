@@ -8,6 +8,7 @@ from collections.abc import Callable
 
 import pytest
 from api.analytics.fleet.compute_services import build_ephemeral_fleet_compute_services
+from api.analytics.fleet.fleet_table_player_run import FleetPlayerStreamSession
 from api.analytics.fleet.fleet_table_stream_registry import (
     controller_for_scope,
     reset_fleet_table_stream_registry_for_tests,
@@ -131,22 +132,23 @@ def test_fleet_connect_multiplexes_progress_across_players_before_complete(
     thread = threading.Thread(target=_collect, daemon=True)
     thread.start()
 
-    def _both_players_scheduled() -> bool:
-        return all(
-            scheduler.row_run_for_player(scope, player_id) is not None for player_id in player_ids
-        )
+    def _scheduled_sessions_by_player() -> dict[int, FleetPlayerStreamSession]:
+        controller = controller_for_scope(scope)
+        if controller is None:
+            return {}
+        return {row.player_id: row.session for row in controller.current_scheduled_rows()}
 
     deadline = time.monotonic() + 2.0
     while time.monotonic() < deadline:
-        if _both_players_scheduled():
+        sessions = _scheduled_sessions_by_player()
+        if set(sessions) == set(player_ids):
             break
         time.sleep(0.01)
     else:
         raise AssertionError("both players were not admitted before timeout")
 
-    session_a = scheduler.row_run_for_player(scope, player_a)
-    session_b = scheduler.row_run_for_player(scope, player_b)
-    assert session_a is not None and session_b is not None
+    session_a = sessions[player_a]
+    session_b = sessions[player_b]
 
     empty_ledger: dict[str, object] = {"ships": []}
     session_b.event_queue.put(

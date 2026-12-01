@@ -128,14 +128,26 @@ def connect(
         stream.close()
 
 
-def test_a_connect_install_overtaken_by_a_reschedule_installs_nothing(connect):
+@pytest.mark.parametrize(
+    ("reschedule", "is_cancelled_up_front"),
+    [
+        (RecordingController.reschedule_player, True),
+        (RecordingController.reschedule_player_without_run_lookup, False),
+    ],
+    ids=["run-lookup", "no-run-lookup"],
+)
+def test_a_connect_install_overtaken_by_a_reschedule_installs_nothing(
+    connect,
+    reschedule: Callable[[RecordingController, int], bool],
+    is_cancelled_up_front: bool,
+):
     controller = RecordingController(stream_token="token", player_ids=(1,))
     policy = _RecordingConnectPolicy(controller)
     connect_run_ids: list[str] = []
 
     def reschedule_over_connect() -> None:
         connect_run_ids.append(controller.active_run_id(1))
-        assert controller.reschedule_player(1)
+        assert reschedule(controller, 1)
         _queue_terminal(controller, 1)
 
     policy.after_dispatch[1] = reschedule_over_connect
@@ -149,7 +161,7 @@ def test_a_connect_install_overtaken_by_a_reschedule_installs_nothing(connect):
         {"type": "prelude", "playerId": 1},
         _complete(1, replacement_run_id),
     ]
-    assert controller.cancelled == [connect_run_id]
+    assert controller.cancelled == ([connect_run_id] if is_cancelled_up_front else [])
     assert controller.released == [connect_run_id]
     assert controller.submitted == [replacement_run_id]
     assert controller.live_run_ids() == {replacement_run_id}

@@ -148,7 +148,6 @@ def test_a_failure_before_registration_leaves_no_run(stream, monkeypatch, inject
         stream.enqueue(session)
 
     assert stream.scheduler._runs == {}
-    assert stream.scheduler.row_run_for_player(stream.scope, stream.player_id) is None
 
 
 def test_each_stream_bound_enqueue_registers_its_own_run(stream):
@@ -159,7 +158,6 @@ def test_each_stream_bound_enqueue_registers_its_own_run(stream):
     assert stream.enqueue(second).session is second
 
     assert list(stream.scheduler._runs) == [first.run_id, second.run_id]
-    assert stream.scheduler.row_run_for_player(stream.scope, stream.player_id) is second
 
 
 def test_schedule_returns_its_own_run_when_a_reschedule_lands_before_it_returns(
@@ -235,6 +233,92 @@ def test_a_lost_scope_dispatch_is_schedule_failed_with_no_wire(stream, controlle
     assert dispatch.wire_events == ()
     assert dispatch.scheduled is None
     assert stream.scheduler._runs == {}
+
+
+def _record_submits(monkeypatch: pytest.MonkeyPatch, stream: _OpenFleetStream) -> list[str]:
+    """Record the run id of each accepted run instead of submitting it."""
+    submitted: list[str] = []
+
+    def record(run) -> None:
+        submitted.append(run.session.run_id)
+
+    monkeypatch.setattr(stream.scheduler, "_submit_accepted_player_run", record)
+    return submitted
+
+
+def _scheduled_session(controller: FleetTableStreamController) -> FleetPlayerStreamSession:
+    [row] = controller.current_scheduled_rows()
+    return row.session
+
+
+def test_an_attempt_that_registers_after_a_newer_attempt_installs_is_released(
+    stream, controller, monkeypatch
+):
+    _always_schedule(monkeypatch)
+    submitted = _record_submits(monkeypatch, stream)
+    enqueue = stream.scheduler.enqueue_player_run
+    sessions: list[FleetPlayerStreamSession] = []
+
+    def record_enqueue(session, **kwargs):
+        sessions.append(session)
+        return enqueue(session, **kwargs)
+
+    monkeypatch.setattr(stream.scheduler, "enqueue_player_run", record_enqueue)
+    get_ledger = stream.services.persistence.get_ledger
+    is_newer_attempt_done = False
+
+    def reschedule_in_the_unlocked_gap(*args, **kwargs):
+        nonlocal is_newer_attempt_done
+        if not is_newer_attempt_done:
+            is_newer_attempt_done = True
+            assert controller.reschedule_player(stream.player_id)
+        return get_ledger(*args, **kwargs)
+
+    monkeypatch.setattr(stream.services.persistence, "get_ledger", reschedule_in_the_unlocked_gap)
+
+    assert controller.reschedule_player(stream.player_id)
+
+    overtaken, newer = sessions
+    assert _scheduled_session(controller) is newer
+    assert list(stream.scheduler._runs) == [newer.run_id]
+    assert overtaken.cancel_token.is_cancelled()
+    assert submitted == [newer.run_id]
+
+
+def test_a_reschedule_during_an_attempt_in_flight_leaves_its_run_to_its_install(
+    stream, controller, monkeypatch
+):
+    _always_schedule(monkeypatch)
+    submitted = _record_submits(monkeypatch, stream)
+    lifecycle: list[tuple[str, str]] = []
+    enqueue = stream.scheduler.enqueue_player_run
+    cancel = stream.scheduler.cancel_player_run
+
+    def enqueue_then_reschedule_once(session, **kwargs):
+        registration = enqueue(session, **kwargs)
+        lifecycle.append(("registered", session.run_id))
+        if len(lifecycle) == 1:
+            assert controller.reschedule_player(stream.player_id)
+        return registration
+
+    def record_cancel(run_id: str) -> None:
+        lifecycle.append(("cancelled", run_id))
+        cancel(run_id)
+
+    monkeypatch.setattr(stream.scheduler, "enqueue_player_run", enqueue_then_reschedule_once)
+    monkeypatch.setattr(stream.scheduler, "cancel_player_run", record_cancel)
+
+    assert controller.reschedule_player(stream.player_id)
+
+    in_flight_run_id = lifecycle[0][1]
+    newer = _scheduled_session(controller)
+    assert lifecycle == [
+        ("registered", in_flight_run_id),
+        ("registered", newer.run_id),
+        ("cancelled", in_flight_run_id),
+    ]
+    assert list(stream.scheduler._runs) == [newer.run_id]
+    assert submitted == [newer.run_id]
 
 
 def test_reschedules_return_false_and_show_nothing_when_the_scope_is_lost(

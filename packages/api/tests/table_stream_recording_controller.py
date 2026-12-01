@@ -133,7 +133,11 @@ class RecordingController(TableStreamControllerBase[PlayerRow, Admission]):
             raise RescheduleStepFailed(f"release of {run_id} failed")
 
     def active_run_id(self, player_id: int) -> str | None:
-        """The player's newest live run, as the scheduler's row-run lookup finds it."""
+        """The player's newest registered run, as a registry scope-holder lookup finds it.
+
+        Models a lookup that can return a run no attempt of this controller
+        owns, such as a background run that holds the scope.
+        """
         for run_id in reversed(self.registered):
             if run_id.startswith(f"run:{player_id}:"):
                 return run_id
@@ -145,6 +149,11 @@ class RecordingController(TableStreamControllerBase[PlayerRow, Admission]):
             cancel_run_id=self.cancel_run,
             resolve_admission=self.resolve,
             active_run_id_for_player=self.active_run_id,
+        )
+
+    def reschedule_player_without_run_lookup(self, player_id: int) -> bool:
+        return self.reschedule_one(
+            player_id, cancel_run_id=self.cancel_run, resolve_admission=self.resolve
         )
 
     def reschedule_every_player(self) -> bool:
