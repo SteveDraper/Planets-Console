@@ -375,11 +375,12 @@ class OrchestratorSubmissionMixin:
         caller has decided to replace it. A planned dependency scope with a
         terminal node (``complete`` or ``failed``) gets a fresh node; one with a
         non-terminal node is joined. Satisfaction is not read here: the walk
-        plans a dependency only when its durable result needs work, so a
-        terminal node there holds a stale result or none. The fresh node's
-        dispatch decides satisfaction (``_maybe_short_circuit_satisfied``), so a
-        scope whose durable result holds by then completes from it without
-        running.
+        plans a dependency only when its durable result needs work or, on a
+        Backfill re-walk, when its own dependencies do. Either way the terminal
+        node there holds a stale result or none, or the fresh node completes
+        from durable storage without running: its dispatch decides
+        satisfaction (``_maybe_short_circuit_satisfied``) after its
+        dependencies finish.
         """
         bundle = self._require_bundle(request)
         root_scope = request.scope

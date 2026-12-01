@@ -1,9 +1,9 @@
 """Which nodes a fresh root replaces at the scopes its plan reaches.
 
-A planned dependency scope that already holds a terminal node, `complete`
-or `failed`, gets a fresh node. Satisfaction is decided at dispatch: a
+A planned dependency scope that already holds a terminal node, ``complete``
+or ``failed``, gets a fresh node. Satisfaction is decided at dispatch: a
 fresh node whose durable result holds completes from the policy's
-`satisfied_result_wire` without running, so a dependent always snapshots a
+``satisfied_result_wire`` without running, so a dependent always snapshots a
 real dependency output.
 """
 
@@ -78,7 +78,7 @@ def test_a_satisfied_synthetic_complete_dependency_is_replaced_and_feeds_its_dur
     """A wireless synthetic root later planned as a dependency completes from disk.
 
     A root whose export is already ensured plans nothing and registers a
-    synthetic `complete` node with no result wire. Once the walk finds that
+    synthetic ``complete`` node with no result wire. Once the walk finds that
     export gone, a dependent plans the scope again. The policy still reads
     satisfied (a durable write landed after the walk), so the fresh node
     short-circuits with the policy's wire instead of running.
@@ -119,15 +119,16 @@ def _abort_shared(orchestrator, ctx, shared) -> None:
 @pytest.mark.parametrize(
     "fail_shared",
     [_fail_shared_by_its_step, _abort_shared],
-    ids=["step-failure-cascades-on-main", "abort-stalls-on-main"],
+    ids=["step-failure", "abort"],
 )
 def test_a_satisfied_failed_dependency_is_replaced_and_its_dependent_completes(
     sample_turn, fail_shared
 ):
     """A failed terminal at a planned dependency scope is rebuilt, not reused.
 
-    Kept, a step failure would cascade into the dependent, and an abort
-    (which does not cascade) would leave it waiting for good.
+    A failed node never feeds a dependent: a step failure cascades to it and
+    an abort leaves it waiting. The fresh node completes from durable storage
+    at dispatch, so the dependent runs on the satisfied wire.
     """
     _export_scope, shared, dependent = _scopes(sample_turn)
     policy = SatisfiedAtPolicy(satisfied_wire=SATISFIED_WIRE)
