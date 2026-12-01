@@ -61,10 +61,17 @@ class FleetTableStreamController(
         player_id: int,
         admission: PlayerStreamAdmission,
     ) -> AdmissionDispatch[ScheduledFleetPlayer]:
+        """Dispatch ``admission``; a scheduled one registers its run last.
+
+        Registration is the last fallible step, so a failure leaves no run.
+        """
         if isinstance(admission, CachedCompletePlayerAdmission):
             return AdmissionDispatch(
                 wire_events=self._tagged_events(admission.events, player_id),
             )
+        prelude: tuple[dict[str, object], ...] = ()
+        if isinstance(admission, RosterThenScheduleAdmission):
+            prelude = self._tagged_events(admission.events, player_id)
         registration = schedule_fleet_player_run(
             self.scheduler,
             turn=self.turn,
@@ -78,9 +85,6 @@ class FleetTableStreamController(
         )
         if registration is None:
             return AdmissionDispatch(schedule_failed=True)
-        prelude: tuple[dict[str, object], ...] = ()
-        if isinstance(admission, RosterThenScheduleAdmission):
-            prelude = self._tagged_events(admission.events, player_id)
         return AdmissionDispatch(
             wire_events=prelude,
             scheduled=ScheduledFleetPlayer(player_id=player_id, session=registration.session),
@@ -108,12 +112,6 @@ class FleetTableStreamController(
     def release_attempt_run(self, run_id: str) -> None:
         self.scheduler.cancel_player_run(run_id)
 
-    def _active_run_id_for_player(self, player_id: int) -> str | None:
-        active = self.scheduler.row_run_for_player(self.scope, player_id)
-        if active is None:
-            return None
-        return active.session.run_id
-
     def _resolve_player_admission(
         self,
         player_id: int,
@@ -133,6 +131,10 @@ class FleetTableStreamController(
     def reschedule_player(self, player_id: int) -> bool:
         """Cancel and re-admit one player without holding ``stream_lock`` across schedule.
 
+        Only the installed row's run is cancelled up front. Every fleet run
+        belongs to an attempt, so a run from an overtaken attempt is released
+        by that attempt's own install.
+
         ``dispatch_admission`` may ``orchestrator.submit``, and scores persist can
         re-enter ``reschedule_player`` via invalidation. Holding ``stream_lock``
         across that path self-deadlocks (non-reentrant ``Lock``).
@@ -141,7 +143,6 @@ class FleetTableStreamController(
             player_id,
             cancel_run_id=self.scheduler.cancel_player_run,
             resolve_admission=self._resolve_player_admission,
-            active_run_id_for_player=self._active_run_id_for_player,
         )
 
     def reschedule_all_players(self, *, force_schedule: bool = False) -> bool:

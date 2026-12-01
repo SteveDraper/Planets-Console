@@ -99,10 +99,12 @@ class FleetTableStreamScheduler:
     serialization. The connect path multiplexes all admitted player queues so
     progress events from any player reach the SPA as compute completes.
 
-    A run is live exactly while it is in ``_runs``, and its accept submits only
-    then. Every exit pops ``_runs`` through ``cancel_player_run`` (cancel and a
-    released attempt) or ``_drop_active_stream_state_locked`` (preempt, scope
-    change, owner end and shutdown).
+    A run is registered (its accept may submit) exactly while it is in
+    ``_runs``. Which registered run is a player's live run is the
+    controller's to say, through its latest installed attempt. Every exit pops
+    ``_runs`` through ``cancel_player_run`` (cancel and a released attempt)
+    or ``_drop_active_stream_state_locked`` (preempt, scope change, owner end
+    and shutdown).
     """
 
     def __init__(self) -> None:
@@ -141,29 +143,6 @@ class FleetTableStreamScheduler:
     def active_scope_matches(self, scope: FleetTableStreamScope) -> bool:
         with self._lock:
             return self._scope_guard.active_scope_matches_locked(scope)
-
-    def row_run_for_player(
-        self,
-        scope: FleetTableStreamScope,
-        player_id: int,
-    ) -> FleetPlayerStreamSession | None:
-        """Return the newest run for this player, if any.
-
-        Each stream-bound enqueue registers its own run, so two runs for one
-        player coexist until the older one is cancelled. The newest is the last
-        match in registration order.
-        """
-        with self._lock:
-            for run in reversed(self._runs.values()):
-                session = run.session
-                if (
-                    session.game_id == scope.game_id
-                    and session.perspective == scope.perspective
-                    and session.turn.settings.turn == scope.turn_number
-                    and session.player_id == player_id
-                ):
-                    return session
-            return None
 
     def enqueue_player_run(
         self,

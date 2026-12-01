@@ -297,6 +297,11 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
     ) -> bool:
         """Cancel and re-admit one player as a new attempt, contained per player.
 
+        The installed row's run is cancelled up front. With no installed row,
+        ``active_run_id_for_player`` names a run to cancel instead: the hook
+        for a run that no attempt of this controller owns and so no install
+        releases, for example a background run that holds the player's scope.
+
         A failure from the cancel through the submit closes the row with an
         error instead of raising. Returns True when the row was re-admitted,
         closed, or left to a newer attempt; False only when dispatch reports
