@@ -54,6 +54,7 @@ from tests.export_chain_test_fixtures import (
 )
 from tests.fleet_chain_test_turns import HOST_TURN
 from tests.fleet_exports_helpers import host_turn_at
+from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 from tests.scores_exports_helpers import inference_target_player_id
 from tests.table_stream_test_helpers import end_stream_inline
 
@@ -332,6 +333,7 @@ def _seed_prior_turn_fleet_with_belief_sets(
             prior_turn_obj,
             load_turn=ctx.load_turn,
             inference_materialization=fleet_services.inference_materialization,
+            scope_views=PROCESS_SCOPE_NODE_VIEWS,
         )
     snapshot.players = [
         FleetAcquisitionLedger(

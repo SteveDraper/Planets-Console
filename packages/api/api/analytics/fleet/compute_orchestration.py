@@ -567,9 +567,14 @@ class FleetPersistencePolicy:
         accepted. Each later put compares that epoch when it stamps.
         ``open_turn`` is the submission root on the job wire. The walk stops
         after that turn when it is set, and continues through later turns when
-        it is None.
+        it is None. Either way it stops at the first later turn whose fleet
+        node is a pending on-walk hop, read from ``services.scope_views`` when
+        the refresh reaches that turn.
         """
-        from api.analytics.fleet.approximate_fleet import refresh_following_approximate_fleets
+        from api.analytics.fleet.approximate_fleet import (
+            pending_on_walk_hop_predicate,
+            refresh_following_approximate_fleets,
+        )
 
         if not isinstance(services, FleetComputeServices):
             raise TypeError("fleet later-file refresh requires FleetComputeServices")
@@ -580,6 +585,12 @@ class FleetPersistencePolicy:
         player_id = scope.player_id
         saved_turn = scope.turn
         generation = player_invalidation_generation
+        is_pending_on_walk_hop = pending_on_walk_hop_predicate(
+            services.scope_views,
+            game_id=scope.game_id,
+            perspective=scope.perspective,
+            player_id=player_id,
+        )
 
         def _refresh() -> None:
             refresh_following_approximate_fleets(
@@ -592,6 +603,7 @@ class FleetPersistencePolicy:
                 load_turn=services.load_turn,
                 inference_materialization=services.inference_materialization,
                 stop_after_turn=open_turn,
+                is_pending_on_walk_hop=is_pending_on_walk_hop,
             )
 
         return _refresh

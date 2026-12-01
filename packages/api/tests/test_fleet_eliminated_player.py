@@ -35,6 +35,7 @@ from tests.export_chain_test_fixtures import (
     enable_backfill_earlier_turns,
     export_chain_query_context,
 )
+from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 from tests.scores_exports_helpers import first_player_id, perspective
 from tests.submission_open_helpers import explicit_submission_open
 
@@ -515,6 +516,7 @@ def test_eliminated_missing_prefix_skips_baseline(sample_turn, memory_backend):
             inference_materialization=None,
             coherence=coherence,
             turn_context_cache={},
+            scope_views=PROCESS_SCOPE_NODE_VIEWS,
         )
     assert persisted.ledger.records == []
     assert persisted.provenance.eliminated_at_turn is True
@@ -565,6 +567,7 @@ def test_living_missing_prefix_loads_baseline(sample_turn, memory_backend):
             inference_materialization=None,
             coherence=coherence,
             turn_context_cache={},
+            scope_views=PROCESS_SCOPE_NODE_VIEWS,
         )
     assert len(baseline_calls) == 1
     assert persisted.provenance.eliminated_at_turn is False

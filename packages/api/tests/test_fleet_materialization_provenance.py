@@ -25,6 +25,7 @@ from api.serialization.turn import turn_info_from_json
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.memory_asset import MemoryAssetBackend
 
+from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 from tests.scores_exports_helpers import (
     inference_solution,
     schedule_row_with_ladder,
@@ -107,6 +108,7 @@ def test_partial_scores_closure_persists_non_final_provenance(persistence, load_
         inference_materialization=inference_materialization,
         coherence=coherence,
         turn_context_cache={},
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
     loaded = persistence.get_ledger(628580, 1, 111, player_id)
@@ -161,6 +163,7 @@ def test_scheduler_row_run_persists_non_final_fleet_provenance(persistence, load
         inference_materialization=inference_materialization,
         coherence=coherence,
         turn_context_cache={},
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
     loaded = persistence.get_ledger(628580, 1, 111, player_id)
@@ -216,6 +219,7 @@ def test_complete_scores_closure_persists_final_provenance_when_prior_final(
             inference=inference_materialization.inference,
             load_turn=load_turn_one_two,
         ),
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     prior = persistence.get_ledger(628580, 1, 1, player_id)
     assert prior is not None
@@ -260,6 +264,7 @@ def test_complete_scores_closure_persists_final_provenance_when_prior_final(
             inference=inference_materialization.inference,
             load_turn=load_turn_one_two,
         ),
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     loaded = persistence.get_ledger(628580, 1, 2, player_id)
     assert loaded is not None
@@ -310,6 +315,7 @@ def test_snapshot_gap_fill_reuses_turn_context_across_players(persistence, load_
             1,
             turn,
             load_turn=load_turn,
+            scope_views=PROCESS_SCOPE_NODE_VIEWS,
         )
 
     # Snapshot chain shares turn context across roster players for the same turn.
@@ -344,6 +350,7 @@ def test_gap_fill_persists_per_player_ledgers_with_provenance(persistence, load_
         1,
         turn,
         load_turn=load_turn,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
     player_ids = persistence.list_ledger_player_ids(628580, 1, 111)
@@ -374,6 +381,7 @@ def test_gap_fill_persists_intermediate_turn_per_player(persistence, load_turn):
         1,
         turn,
         load_turn=load_turn,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
     intermediate = persistence.get_ledger(628580, 1, 111, player_id)

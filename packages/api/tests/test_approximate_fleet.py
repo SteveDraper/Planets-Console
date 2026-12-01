@@ -577,6 +577,7 @@ def _run_player_chain(services, player_id: int, turn):
         inference_materialization=None,
         coherence=coherence,
         turn_context_cache={},
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
 
@@ -682,6 +683,7 @@ def test_leaf_save_replaces_later_approximate_file() -> None:
         player_id,
         turn5,
         load_turn=services.load_turn,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
     _assert_later_file_recopied(services, player_id, stop_ship_id=21, later_ship_id=30)
@@ -723,6 +725,7 @@ def test_leaf_save_stops_later_refresh_when_epoch_already_changed(monkeypatch) -
         player_id,
         turn5,
         load_turn=services.load_turn,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
     assert 21 in _known_ship_ids(saved)
@@ -759,6 +762,7 @@ def test_later_refresh_skips_put_when_epoch_changes_during_rebuild(monkeypatch) 
         player_id,
         turn5,
         load_turn=services.load_turn,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
     assert 21 in _known_ship_ids(saved)
@@ -857,6 +861,7 @@ def test_cache_hit_does_not_replace_later_approximate_file() -> None:
         player_id,
         turn5,
         load_turn=services.load_turn,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     _run_player_chain(services, player_id, turn5)
 
@@ -895,6 +900,7 @@ def test_eliminated_leaf_save_does_not_replace_later_approximate_file() -> None:
         player_id,
         turn7,
         load_turn=services.load_turn,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
     assert saved.provenance.eliminated_at_turn is True

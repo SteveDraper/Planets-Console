@@ -36,6 +36,7 @@ from api.services.stack import build_service_stack
 from api.storage.memory_asset import MemoryAssetBackend
 
 from tests.fleet_fixtures import legacy_fleet_ledgers_document
+from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 from tests.scores_exports_helpers import scores_export_context
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
@@ -165,6 +166,7 @@ def test_turn_one_baseline_seeds_from_turn_one_sightings(persistence, load_turn,
         1,
         turn_one,
         load_turn=load_turn,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     assert snapshot.turn == 1
     assert len(snapshot.players) == 4
@@ -215,6 +217,7 @@ def test_chain_gap_fill_persists_intermediate_turn(persistence, load_turn, memor
         1,
         turn_112,
         load_turn=load_turn,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
     assert snapshot.turn == 112
@@ -247,6 +250,7 @@ def test_leaf_rejects_multi_turn_gap_without_final_prior(persistence, load_turn,
             turn_112.scores[0].ownerid,
             turn_112,
             load_turn=load_turn,
+            scope_views=PROCESS_SCOPE_NODE_VIEWS,
         )
 
 
@@ -270,6 +274,7 @@ def test_chain_raises_when_intermediate_rst_missing(persistence, load_turn, memo
             1,
             turn_112,
             load_turn=load_turn,
+            scope_views=PROCESS_SCOPE_NODE_VIEWS,
         )
     assert persistence.get_snapshot(628580, 1, 112) is None
 
@@ -289,6 +294,7 @@ def test_seed_chain_implicit_turn_one_baseline_without_persisting_turn_one(
         1,
         sample_turn,
         load_turn=load_turn,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
     assert snapshot.turn == 111
@@ -314,6 +320,7 @@ def test_seed_chain_implicit_baseline_when_only_later_turn_rst_stored(
         1,
         turn_three,
         load_turn=load_turn,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
     assert snapshot.turn == 3
@@ -350,6 +357,7 @@ def test_leaf_materializes_turn_from_final_prior(persistence, load_turn, sample_
         1,
         sample_turn,
         load_turn=load_turn,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     assert snapshot.turn == 111
     player_ledger = next(p for p in snapshot.players if p.player_id == first_player_id)
@@ -748,6 +756,7 @@ def test_inference_row_persisted_invalidates_cached_fleet_for_refinement(
         turn,
         load_turn=load_turn_fn,
         inference_materialization=inference_materialization,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     koshling = next(ledger for ledger in snapshot.players if ledger.player_id == 8)
     assert not any(
@@ -806,6 +815,7 @@ def test_inference_row_persisted_invalidates_cached_fleet_for_refinement(
         turn,
         load_turn=load_turn_fn,
         inference_materialization=inference_materialization,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     koshling_refined = next(ledger for ledger in rematerialized.players if ledger.player_id == 8)
     refined_placeholder = next(
@@ -909,6 +919,7 @@ def test_gap_fill_aborts_on_concurrent_invalidation(persistence, load_turn, memo
                 1,
                 turn_112,
                 load_turn=load_turn,
+                scope_views=PROCESS_SCOPE_NODE_VIEWS,
             )
         except BaseException as exc:
             gap_fill_error = exc
@@ -931,6 +942,7 @@ def test_gap_fill_aborts_on_concurrent_invalidation(persistence, load_turn, memo
         1,
         turn_112,
         load_turn=load_turn,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     assert snapshot.turn == 112
     assert persistence.get_snapshot(628580, 1, 112) == snapshot
@@ -1000,6 +1012,7 @@ def test_gap_fill_does_not_persist_torn_tail_after_mid_chain_invalidation(persis
                 1,
                 turn_112,
                 load_turn=load_turn,
+                scope_views=PROCESS_SCOPE_NODE_VIEWS,
             )
         except BaseException as exc:
             gap_fill_error = exc
@@ -1024,6 +1037,7 @@ def test_gap_fill_does_not_persist_torn_tail_after_mid_chain_invalidation(persis
         1,
         turn_112,
         load_turn=load_turn,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     assert snapshot.turn == 112
     assert persistence.get_snapshot(628580, 1, 112) == snapshot
@@ -1071,6 +1085,7 @@ def test_gap_fill_aborts_on_mid_chain_invalidation_without_spin(persistence, loa
             1,
             turn_111,
             load_turn=load_turn,
+            scope_views=PROCESS_SCOPE_NODE_VIEWS,
         )
 
     assert persistence.get_snapshot(628580, 1, 111) is None
@@ -1120,6 +1135,7 @@ def test_gap_fill_succeeds_on_retry_after_invalidation_stops(persistence, load_t
             1,
             turn_111,
             load_turn=load_turn,
+            scope_views=PROCESS_SCOPE_NODE_VIEWS,
         )
 
     persistence.put_ledger = original_put_ledger  # type: ignore[method-assign]
@@ -1129,6 +1145,7 @@ def test_gap_fill_succeeds_on_retry_after_invalidation_stops(persistence, load_t
         1,
         turn_111,
         load_turn=load_turn,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     assert snapshot.turn == 111
     assert persistence.get_snapshot(628580, 1, 111) is not None
@@ -1219,6 +1236,7 @@ def test_gap_fill_returns_cached_snapshot_when_peer_finished_during_retries(pers
         1,
         turn_111,
         load_turn=load_turn,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
     assert result == winner
@@ -1276,6 +1294,7 @@ def test_chain_rewrites_generation_stale_anchor_through_later_turns(
         turn_112,
         load_turn=load_turn,
         inference_materialization=inference_materialization,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
     # Stale T and T+1 both rewritten from the pre-T ensure-final prior.
@@ -1358,6 +1377,7 @@ def test_get_or_materialize_fleet_ledger_for_player_raises_on_epoch_abort(
                 player_id,
                 host_turn,
                 load_turn=ctx.load_turn,
+                scope_views=PROCESS_SCOPE_NODE_VIEWS,
             )
 
     # Counter-check: a persisted non-final ledger still leaves ensure unsatisfied.
@@ -1480,6 +1500,7 @@ def test_stale_chain_anchor_skipped_during_gap_fill(persistence, load_turn, memo
         1,
         turn_112,
         load_turn=load_turn,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
     assert snapshot.turn == 112

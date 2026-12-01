@@ -32,6 +32,7 @@ from tests.export_chain_test_fixtures import (
     enable_backfill_earlier_turns,
     export_chain_query_context,
 )
+from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 from tests.scores_exports_helpers import first_player_id
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -170,6 +171,7 @@ def test_fleet_seed_chain_starts_at_accelerated_floor_with_turn_two_hole(sample_
         inference_materialization=None,
         coherence=coherence,
         turn_context_cache={},
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
     assert persisted.ledger.player_id == player_id
@@ -200,6 +202,7 @@ def test_leaf_materialize_rejects_multi_turn_gap_at_accelerated_floor(sample_tur
             load_turn=stored.get,
             inference_materialization=None,
             query_context=None,
+            scope_views=PROCESS_SCOPE_NODE_VIEWS,
         )
 
 

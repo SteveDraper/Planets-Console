@@ -240,6 +240,7 @@ def seed_fleet_unwind_through(
             seeded_turns[gap_fill_turn],
             load_turn=ctx.load_turn,
             inference_materialization=fleet_services.inference_materialization,
+            scope_views=PROCESS_SCOPE_NODE_VIEWS,
         )
 
 

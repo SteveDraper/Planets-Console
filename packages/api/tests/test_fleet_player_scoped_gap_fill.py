@@ -111,6 +111,7 @@ def test_single_player_leaf_does_not_materialize_other_players(persistence, load
             player_p,
             turn_112,
             load_turn=load_turn,
+            scope_views=PROCESS_SCOPE_NODE_VIEWS,
         )
 
     seed_provenance_snapshot(persistence, load_turn, from_turn=111)
@@ -121,6 +122,7 @@ def test_single_player_leaf_does_not_materialize_other_players(persistence, load
         player_p,
         turn_112,
         load_turn=load_turn,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
     assert persistence.has_ledger(628580, 1, 112, player_p)
@@ -183,6 +185,7 @@ def test_ensure_fleet_export_fills_two_turn_gap_without_other_players(
             player_id,
             host_turn,
             load_turn=ctx.load_turn,
+            scope_views=PROCESS_SCOPE_NODE_VIEWS,
         )
 
     with patch.object(
@@ -288,6 +291,7 @@ def test_per_player_cache_hit_does_not_require_roster_complete(persistence, load
         player_p,
         turn,
         load_turn=load_turn,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
     assert not persistence.has_ledger(628580, 1, 111, roster[1])
@@ -363,6 +367,7 @@ def test_per_player_prior_turn_materializes_while_other_scores_inference_in_prog
         turn_111,
         load_turn=load_turn,
         inference_materialization=inference_materialization,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
     assert persistence.has_final_ledger(628580, 1, 111, player_p)
@@ -406,6 +411,7 @@ def test_per_player_leaf_emits_scores_invalidation_for_player(
         turn_111,
         load_turn=load_turn,
         inference_materialization=inference_materialization,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
     assert persistence.has_final_ledger(628580, 1, 111, player_p)
@@ -427,6 +433,7 @@ def test_per_player_gap_start_independent(persistence, load_turn):
         player_p,
         turn_111,
         load_turn=load_turn,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
     assert persistence.has_ledger(628580, 1, 111, player_p)

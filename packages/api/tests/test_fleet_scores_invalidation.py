@@ -212,6 +212,7 @@ def test_materialize_chain_does_not_invoke_on_snapshot_persisted(
         turn_111,
         load_turn=load_turn,
         inference_materialization=inference_materialization,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
     assert snapshot.turn == 111
@@ -274,6 +275,7 @@ def test_leaf_materialize_notifies_immediately_on_each_final_persist(
         turn_111,
         load_turn=load_turn,
         inference_materialization=inference_materialization,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
     assert snapshot.turn == 111
@@ -321,6 +323,7 @@ def test_leaf_final_persist_invalidates_scores_at_next_turn(
         turn_111,
         load_turn=load_turn,
         inference_materialization=inference_materialization,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
     assert snapshot.turn == 111

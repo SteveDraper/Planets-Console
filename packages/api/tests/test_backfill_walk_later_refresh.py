@@ -126,12 +126,6 @@ _SCOREBOARD_ROOTED = _WalkShape(
 )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="every hop's living save rewrites every later approximate file, so a walk's "
-    "refresh puts and publishes grow with each hop below them",
-)
 @pytest.mark.parametrize(
     "walk", [_FLEET_ROOTED, _SCOREBOARD_ROOTED], ids=["fleet-rooted", "scoreboard-rooted"]
 )
