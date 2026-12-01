@@ -248,6 +248,7 @@ class FleetTableStreamScheduler:
         return FleetPlayerRegistration(
             session=session,
             admission_submit=AdmissionSubmit(
+                run_id=session.run_id,
                 accept=self._player_accept(session.run_id),
                 orchestrator=binding.orchestrator,
             ),

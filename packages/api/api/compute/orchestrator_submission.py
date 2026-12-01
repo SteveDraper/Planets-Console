@@ -6,7 +6,6 @@ from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, fields, replace
 from enum import Enum
-from functools import partial
 from typing import TYPE_CHECKING
 
 from api.analytics.export_context import AnalyticQueryContext
@@ -540,7 +539,7 @@ class OrchestratorSubmissionMixin:
         self: ComputeOrchestrator,
         requests: Sequence[ComputeRequest],
         *,
-        on_deferred_failure: Callable[[Exception], None],
+        on_deferred_failure: Callable[[ComputeRequest, Exception], None],
     ) -> None:
         """Submit, in order, the dependency submits one node execution queued post-lock.
 
@@ -554,8 +553,8 @@ class OrchestratorSubmissionMixin:
         When one's chain fill may not fetch here, the lane resumes at that
         request, so none before it is submitted twice; a refusal there stops
         the rest as it does here. A failure on the lane goes to
-        ``on_deferred_failure``. Any other error here propagates to the
-        caller.
+        ``on_deferred_failure`` with the request whose submit raised. Any
+        other error here propagates to the caller.
         """
         cursor = 0
 
@@ -568,7 +567,10 @@ class OrchestratorSubmissionMixin:
             except ComputeRequesterEndedError:
                 return
 
-        self.run_deferring_turn_fetch(submit_from_cursor, on_deferred_failure=on_deferred_failure)
+        def report_failed_request(error: Exception) -> None:
+            on_deferred_failure(requests[cursor], error)
+
+        self.run_deferring_turn_fetch(submit_from_cursor, on_deferred_failure=report_failed_request)
 
     def _submit_recovery_dependency(
         self: ComputeOrchestrator,
@@ -589,9 +591,9 @@ class OrchestratorSubmissionMixin:
         way there, then logs.
         """
 
-        def settle_then_log(error: Exception) -> None:
+        def settle_then_log(failed_request: ComputeRequest, error: Exception) -> None:
             self._settle_failed_recovery_submit(node, generation, deferral, error)
-            log_deferred_submit_failure(request.scope, error)
+            log_deferred_submit_failure(failed_request, error)
 
         try:
             self._submit_dependencies((request,), on_deferred_failure=settle_then_log)
@@ -697,8 +699,7 @@ class OrchestratorSubmissionMixin:
         )
         self._observers.schedule_post_lock(
             lambda: self._submit_dependencies(
-                recreate_requests,
-                on_deferred_failure=partial(log_deferred_submit_failure, node.scope),
+                recreate_requests, on_deferred_failure=log_deferred_submit_failure
             )
         )
 

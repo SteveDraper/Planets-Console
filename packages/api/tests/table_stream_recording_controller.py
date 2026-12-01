@@ -112,7 +112,9 @@ class RecordingController(TableStreamControllerBase[PlayerRow, Admission]):
         return AdmissionDispatch(
             wire_events=({"type": "prelude", "playerId": player_id},),
             scheduled=row,
-            admission_submit=AdmissionSubmit(accept=submit, orchestrator=self.orchestrator),
+            admission_submit=AdmissionSubmit(
+                run_id=row.session.run_id, accept=submit, orchestrator=self.orchestrator
+            ),
         )
 
     def readmit_failure_wire_events(

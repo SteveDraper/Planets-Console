@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 
 from api.callback_containment import ContainmentLabel, run_contained
 from api.compute.errors import ChainFillDeferredError
-from api.compute.scope import ComputeScope, format_compute_scope_key
+from api.compute.scope import format_compute_scope_key
 from api.off_lock_runner import OffLockRunner
 
 if TYPE_CHECKING:
@@ -111,7 +111,7 @@ class OrchestratorBackgroundLaneMixin:
         """
         self.run_deferring_turn_fetch(
             partial(self.submit, request),
-            on_deferred_failure=partial(log_deferred_submit_failure, request.scope),
+            on_deferred_failure=partial(log_deferred_submit_failure, request),
         )
 
     @contextmanager
@@ -166,13 +166,15 @@ def _run_deferred_attempt(
         on_deferred_failure(error)
 
 
-def log_deferred_submit_failure(scope: ComputeScope, error: Exception) -> None:
-    """Log a submit's failure on the lane, for a deferred submit no row shows.
+def log_deferred_submit_failure(request: ComputeRequest, error: Exception) -> None:
+    """Log ``request``'s submit failure on the lane, for a deferred submit no row shows.
 
-    The failure route of ``run_deferring_turn_fetch`` for callers that only log.
+    The failure route of callers that only log: ``submit_deferring_turn_fetch``
+    binds it to its request, and ``_submit_dependencies`` passes it the
+    request whose submit raised.
     """
     logger.error(
         "Deferred submit for %s failed on the compute background lane",
-        format_compute_scope_key(scope),
+        format_compute_scope_key(request.scope),
         exc_info=error,
     )

@@ -76,6 +76,15 @@ def close_background_lane_at_teardown() -> Iterator[
         orchestrator.close_background_lane(timeout=BACKGROUND_LANE_WAIT_SECONDS)
 
 
+def run_in_a_post_lock_drain(
+    orchestrator: ComputeOrchestrator, callback: Callable[[], None]
+) -> None:
+    """Run ``callback`` as a post-lock callback of a drain on this thread, as a worker's does."""
+    with orchestrator.observers.condition:
+        orchestrator.observers.schedule_post_lock(callback)
+    orchestrator.drain_post_lock_callbacks()
+
+
 HoldBackgroundLane = Callable[[ComputeOrchestrator], threading.Event]
 
 

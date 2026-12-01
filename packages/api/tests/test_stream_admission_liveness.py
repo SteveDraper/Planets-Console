@@ -246,7 +246,7 @@ def test_a_stamped_detached_scores_run_is_never_submitted_by_its_accept(sample_t
 
 
 _UNRUN_SUBMIT = AdmissionSubmit(
-    accept=lambda: None, orchestrator=ComputeOrchestrator(compute_registry={})
+    run_id="unrun", accept=lambda: None, orchestrator=ComputeOrchestrator(compute_registry={})
 )
 
 

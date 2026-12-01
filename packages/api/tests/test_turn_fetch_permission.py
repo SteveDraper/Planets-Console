@@ -27,6 +27,7 @@ from tests.compute_orchestrator_fixtures import (
     LANE_FILL_WAIT_SECONDS,
     inline_compute_registration,
     make_compute_scope,
+    run_in_a_post_lock_drain,
 )
 from tests.fixtures.export_framework.chain_exports import CHAIN_ID
 from tests.fixtures.export_framework.harness import (
@@ -122,9 +123,7 @@ def _outcome_of(action: Callable[[], None]) -> type[BaseException] | None:
 def _in_a_drain(orchestrator: ComputeOrchestrator, action: Callable[[], None]) -> list[object]:
     """Run ``action`` as a post-lock callback of a drain on this thread; return its outcome."""
     outcomes: list[object] = []
-    with orchestrator.observers.condition:
-        orchestrator.observers.schedule_post_lock(lambda: outcomes.append(_outcome_of(action)))
-    orchestrator.drain_post_lock_callbacks()
+    run_in_a_post_lock_drain(orchestrator, lambda: outcomes.append(_outcome_of(action)))
     return outcomes
 
 

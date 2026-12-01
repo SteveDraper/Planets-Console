@@ -247,11 +247,11 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
         admission_submit = dispatch.admission_submit
         if admission_submit is None:
             return
-        scheduled = dispatch.scheduled
-        run_id = None if scheduled is None else self._run_id_for_scheduled_row(scheduled)
         admission_submit.orchestrator.run_deferring_turn_fetch(
             admission_submit.accept,
-            on_deferred_failure=partial(self.close_failed_readmit, attempt, run_id=run_id),
+            on_deferred_failure=partial(
+                self.close_failed_readmit, attempt, run_id=admission_submit.run_id
+            ),
         )
 
     def close_failed_readmit(

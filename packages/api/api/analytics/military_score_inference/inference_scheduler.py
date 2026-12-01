@@ -529,6 +529,7 @@ class InferenceRowScheduler(
                 # the scheduler.
                 return StreamBoundRegistration(
                     AdmissionSubmit(
+                        run_id=session.run_id,
                         accept=self._tier_accept(binding, root_scope, session),
                         orchestrator=binding.orchestrator,
                     )

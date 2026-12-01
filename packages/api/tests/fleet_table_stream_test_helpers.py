@@ -103,6 +103,6 @@ def registration_submitting_nothing(session: FleetPlayerStreamSession) -> FleetP
     return FleetPlayerRegistration(
         session=session,
         admission_submit=AdmissionSubmit(
-            accept=lambda: None, orchestrator=get_compute_orchestrator()
+            run_id=session.run_id, accept=lambda: None, orchestrator=get_compute_orchestrator()
         ),
     )

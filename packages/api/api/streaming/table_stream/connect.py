@@ -29,14 +29,15 @@ class AdmissionAttempt:
 
 @dataclass(frozen=True)
 class AdmissionSubmit:
-    """A registered run's orchestrator accept, and the orchestrator it submits on.
+    """A registered run's id, its orchestrator accept, and the orchestrator it submits on.
 
     Scheduling returns it with the registration; it is never stored on the
     scheduled row. ``accept`` submits the run only while the run is still in
     its scheduler's run map, so an accept that runs after a cancel, detach or
-    stream end submits nothing.
+    stream end submits nothing. ``run_id`` is the run a failed accept releases.
     """
 
+    run_id: str
     accept: Callable[[], None]
     orchestrator: ComputeOrchestrator
 
