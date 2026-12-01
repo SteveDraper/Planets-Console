@@ -19,9 +19,12 @@ from api.analytics.fleet.fleet_table_stream_registry import (
     reset_fleet_table_stream_registry_for_tests,
 )
 from api.analytics.fleet.fleet_table_stream_rows import (
+    PlayerStreamAdmission,
+    RosterThenScheduleAdmission,
     SchedulePlayerAdmission,
     iter_fleet_table_stream_events,
     schedule_fleet_player_run,
+    tag_fleet_table_stream_event,
 )
 from api.analytics.fleet.fleet_table_stream_scheduler import (
     FleetPlayerRegistration,
@@ -31,6 +34,7 @@ from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
 from api.analytics.fleet.injected_services import FleetComputeServices
 from api.compute.pools import reset_compute_worker_pool_for_tests
 from api.models.game import TurnInfo
+from api.transport.fleet_table_stream import fleet_table_stream_error_detail
 
 from tests.export_chain_test_fixtures import memory_fleet_persistence
 from tests.fleet_table_stream_test_helpers import query_context_for_fleet_services
@@ -184,12 +188,18 @@ def _lose_scope(stream: _OpenFleetStream) -> None:
     stream.scheduler.begin_scope(stream.scope)
 
 
+_SCHEDULE = SchedulePlayerAdmission()
+
+
 def _always_schedule(
-    monkeypatch: pytest.MonkeyPatch, *, before: Callable[[], None] = lambda: None
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    admission: PlayerStreamAdmission = _SCHEDULE,
+    before: Callable[[], None] = lambda: None,
 ) -> None:
-    def resolve(*_args: object, **_kwargs: object) -> SchedulePlayerAdmission:
+    def resolve(*_args: object, **_kwargs: object) -> PlayerStreamAdmission:
         before()
-        return SchedulePlayerAdmission()
+        return admission
 
     monkeypatch.setattr(
         "api.analytics.fleet.fleet_table_stream_controller.resolve_player_stream_admission",
@@ -259,3 +269,33 @@ def test_connect_yields_nothing_for_a_player_whose_schedule_lost_the_scope(strea
 
     assert events == []
     assert stream.scheduler._runs == {}
+
+
+@pytest.mark.allows_contained_callback_errors
+def test_a_readmit_whose_prelude_fails_leaves_no_run_and_closes_the_row(
+    stream, controller, monkeypatch
+):
+    roster_event: dict[str, object] = {"type": "roster"}
+    _always_schedule(monkeypatch, admission=RosterThenScheduleAdmission(events=(roster_event,)))
+
+    def fail_on_the_prelude(event: dict[str, object], *, player_id: int) -> dict[str, object]:
+        if event is roster_event:
+            raise _InjectedFailure("prelude")
+        return tag_fleet_table_stream_event(event, player_id=player_id)
+
+    monkeypatch.setattr(
+        "api.analytics.fleet.fleet_table_stream_controller.tag_fleet_table_stream_event",
+        fail_on_the_prelude,
+    )
+
+    assert controller.reschedule_player(stream.player_id) is True
+
+    assert stream.scheduler._runs == {}
+    assert controller.scheduled_rows == {}
+    assert controller.pending_wire_events == [
+        {
+            "type": "error",
+            "detail": fleet_table_stream_error_detail(_InjectedFailure("prelude")),
+            "playerId": stream.player_id,
+        }
+    ]

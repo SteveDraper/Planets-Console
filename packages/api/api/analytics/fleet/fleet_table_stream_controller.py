@@ -61,10 +61,17 @@ class FleetTableStreamController(
         player_id: int,
         admission: PlayerStreamAdmission,
     ) -> AdmissionDispatch[ScheduledFleetPlayer]:
+        """Dispatch ``admission``; a scheduled one registers its run last.
+
+        Registration is the last fallible step, so a failure leaves no run.
+        """
         if isinstance(admission, CachedCompletePlayerAdmission):
             return AdmissionDispatch(
                 wire_events=self._tagged_events(admission.events, player_id),
             )
+        prelude: tuple[dict[str, object], ...] = ()
+        if isinstance(admission, RosterThenScheduleAdmission):
+            prelude = self._tagged_events(admission.events, player_id)
         registration = schedule_fleet_player_run(
             self.scheduler,
             turn=self.turn,
@@ -78,9 +85,6 @@ class FleetTableStreamController(
         )
         if registration is None:
             return AdmissionDispatch(schedule_failed=True)
-        prelude: tuple[dict[str, object], ...] = ()
-        if isinstance(admission, RosterThenScheduleAdmission):
-            prelude = self._tagged_events(admission.events, player_id)
         return AdmissionDispatch(
             wire_events=prelude,
             scheduled=ScheduledFleetPlayer(player_id=player_id, session=registration.session),
