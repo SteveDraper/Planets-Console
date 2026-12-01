@@ -633,7 +633,6 @@ def test_cheap_immediate_admission_closes_materialization_evidence_and_skip_comp
             ctx,
             export_scope,
             step=LIVE_STEP,
-            overlay_ensure=False,
             backfill_earlier_turns=ctx.backfill_earlier_turns_enabled(),
         )
         is True
@@ -748,7 +747,6 @@ def test_missing_full_alliance_row_restores_skip_instead_of_tier_solve_invariant
             ctx,
             export_scope,
             step=LIVE_STEP,
-            overlay_ensure=False,
             backfill_earlier_turns=ctx.backfill_earlier_turns_enabled(),
         )
         is True

@@ -253,7 +253,7 @@ def resolve_prior_turn_fleet_torp_overlay(
     load_turn: Callable[[int], TurnInfo | None],
     query_context: AnalyticQueryContext | None = None,
     export_services: Mapping[str, object] | None = None,
-    ensure: bool = True,
+    ensure: bool = False,
 ) -> PriorTurnFleetTorpResolution:
     """Load belief-set torp overlay from fleet export at host turn minus one.
 
@@ -262,8 +262,8 @@ def resolve_prior_turn_fleet_torp_overlay(
     ``effective_fleet_torp_overlay``. When applied, also returns
     ``max_tech_by_axis`` for early tech-gate admission (#227).
 
-    When ``ensure`` is false, reads only persisted fleet snapshots and does not
-    run export ensure (for inference table-stream scheduling).
+    By default reads only persisted fleet snapshots. ``ensure=True`` first runs
+    the prior fleet export ensure, blocking the calling thread until it settles.
     """
     host_turn = turn.settings.turn
     prior_turn = host_turn - 1

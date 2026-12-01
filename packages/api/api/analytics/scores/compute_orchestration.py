@@ -129,7 +129,6 @@ def build_scores_materialize_job_wire(
         ctx,
         export_scope,
         step=StepAdmission(execution_generation, is_execution_live),
-        overlay_ensure=False,
         backfill_earlier_turns=submission_open.backfill_earlier_turns,
     )
     tree = _materialize_scores_export_tree(
@@ -215,7 +214,6 @@ def build_scores_tier_solve_job_wire(
             ctx,
             export_scope,
             step=StepAdmission(execution_generation, is_execution_live),
-            overlay_ensure=False,
             backfill_earlier_turns=backfill_earlier_turns,
         )
         claim = claim_ladder()
@@ -250,7 +248,6 @@ def build_scores_tier_solve_job_wire(
             player_id=export_scope.player_id,
             turn=turn,
             dependency_outputs=dependency_outputs,
-            overlay_ensure=False,
             backfill_earlier_turns=backfill_earlier_turns,
         )
     _apply_fleet_resolution_to_row_run(run, fleet_resolution)

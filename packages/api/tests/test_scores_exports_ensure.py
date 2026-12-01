@@ -321,7 +321,6 @@ def test_probe_after_prior_turn_admit_omits_missing_step(sample_turn, persistenc
             ctx,
             scope,
             step=LIVE_STEP,
-            overlay_ensure=True,
             backfill_earlier_turns=ctx.backfill_earlier_turns_enabled(),
         )
         is True

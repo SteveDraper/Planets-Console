@@ -12,6 +12,24 @@ from api.storage.memory_asset import MemoryAssetBackend
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
 
 
+class _StoredTurns:
+    """Turn loader over an in-memory map of stored turns."""
+
+    def __init__(self, turns):
+        self._turns = turns
+
+    def get_turn_info(self, game_id, perspective, turn_number):
+        del game_id, perspective
+        found = self._turns.get(turn_number)
+        if found is None:
+            raise NotFoundError(f"turn {turn_number} is not stored")
+        return found
+
+    def list_stored_turn_numbers(self, game_id, perspective):
+        del game_id, perspective
+        return sorted(self._turns)
+
+
 @pytest.fixture
 def analytics_service():
     backend = MemoryAssetBackend(initial={})
@@ -196,18 +214,7 @@ class TestTurnAnalytics:
         storage = MemoryAssetBackend(initial={})
         storage.put(backfill_earlier_turns_store_key(628580), backfill_earlier_turns_document(True))
 
-        class _Turns:
-            def get_turn_info(self, game_id, perspective, turn_number):
-                del game_id, perspective
-                found = turns.get(turn_number)
-                if found is None:
-                    raise NotFoundError(f"turn {turn_number} is not stored")
-                return found
-
-            def list_stored_turn_numbers(self, game_id, perspective):
-                del game_id, perspective
-                return sorted(turns)
-
+        class _FetchingTurns(_StoredTurns):
             def ensure_turn_loaded(self, game_id, perspective, turn_number, params, planets):
                 del game_id, perspective, params, planets
                 fetched.append(turn_number)
@@ -220,7 +227,7 @@ class TestTurnAnalytics:
                 return object()
 
         svc = TurnAnalyticService(
-            _Turns(),  # type: ignore[arg-type]
+            _FetchingTurns(turns),  # type: ignore[arg-type]
             build_analytic_state_services(storage),
             planets_client_factory=_FakePlanets.from_config,
         )
@@ -238,6 +245,47 @@ class TestTurnAnalytics:
             backfill_earlier_turns=ctx.backfill_earlier_turns_enabled(),
         )
         assert fetched == [2]
+
+    def test_scores_row_inference_blocks_on_prior_turn_fleet_ensure(self, sample_turn, monkeypatch):
+        """The row endpoint runs the fleet ensure when the prior-turn ledger is not final."""
+        from api.analytics import scores
+        from api.analytics.export_types import ExportScope
+        from api.analytics.fleet import exports as fleet_exports
+        from api.analytics.turn_roster import iter_turn_players
+
+        from tests.fixtures.export_framework.harness import clone_turn_at
+
+        turns = {
+            110: clone_turn_at(sample_turn, 110),
+            111: clone_turn_at(sample_turn, 111),
+        }
+
+        ensured_scopes: list[ExportScope] = []
+
+        def record_fleet_ensure(_ctx, scope):
+            ensured_scopes.append(scope)
+            return False
+
+        captured: dict[str, object] = {}
+
+        def capture_row_inference(*_args, **kwargs):
+            captured.update(kwargs)
+            return {}
+
+        monkeypatch.setattr(fleet_exports, "ensure_fleet_export", record_fleet_ensure)
+        monkeypatch.setattr(scores, "get_scores_row_inference", capture_row_inference)
+        svc = TurnAnalyticService(
+            _StoredTurns(turns),  # type: ignore[arg-type]
+            build_analytic_state_services(MemoryAssetBackend(initial={})),
+        )
+        player_id = next(iter_turn_players(sample_turn)).id
+
+        svc.get_scores_row_inference(628580, 1, 111, player_id)
+
+        assert ensured_scopes == [
+            ExportScope(game_id=628580, perspective=1, turn=110, player_id=player_id)
+        ]
+        assert captured["fleet_torp_input_status"] == "pending"
 
     def test_export_query_context_wires_hatch_read_without_table_compute(self, analytics_service):
         ctx = analytics_service.export_query_context(628580, 1, 111)

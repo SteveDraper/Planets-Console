@@ -106,7 +106,6 @@ def test_resolve_prior_turn_overlay_readonly_skips_query_when_unpersisted(sample
         player_id=player_id,
         load_turn=ctx.load_turn,
         export_services=ctx.export_services,
-        ensure=False,
     )
 
     assert resolution.overlay is None
@@ -165,7 +164,6 @@ def test_resolve_prior_turn_overlay_readonly_pending_on_partial_ledger(sample_tu
         player_id=player_id,
         load_turn=ctx.load_turn,
         export_services=ctx.export_services,
-        ensure=False,
     )
 
     assert resolution.overlay is None
@@ -214,7 +212,6 @@ def test_resolve_prior_turn_overlay_readonly_uses_persisted_snapshot(sample_turn
         player_id=player_id,
         load_turn=ctx.load_turn,
         export_services=ctx.export_services,
-        ensure=False,
     )
 
     assert resolution.overlay is not None
@@ -271,7 +268,6 @@ def test_resolve_prior_turn_overlay_uses_storage_viewpoint_not_rst_player(sample
         player_id=player_id,
         load_turn=fleet_services.load_turn,
         export_services={"fleet": fleet_services},
-        ensure=False,
     )
 
     assert resolution.input_status == "applied"

@@ -307,7 +307,6 @@ def admit_scores_export_work(
     scope: ExportScope,
     *,
     step: StepAdmission,
-    overlay_ensure: bool = False,
     backfill_earlier_turns: bool,
 ) -> bool:
     """Admit scores work for one scope from inside ``step``'s own execution, submitting nothing.
@@ -319,10 +318,6 @@ def admit_scores_export_work(
     ``materialize`` and ``tier_solve`` job-wire builders call this, never
     ``ensure_scores_export`` / submit+wait. When ``step`` has ended nothing
     registers, and the ensure probe is read again.
-
-    ``overlay_ensure`` sync-ensures prior fleet. The builders pass ``False``:
-    their fleet is already on DependencyOutputs, and a step must not block on
-    an ensure.
     """
     player_id = scope.player_id
     if player_id is None:
@@ -354,7 +349,6 @@ def admit_scores_export_work(
         scope,
         turn,
         step=step,
-        overlay_ensure=overlay_ensure,
         backfill_earlier_turns=backfill_earlier_turns,
     )
     if not mutated:
@@ -397,7 +391,6 @@ def _ensure_admit_inference_row(
     turn: TurnInfo,
     *,
     step: StepAdmission,
-    overlay_ensure: bool = False,
     backfill_earlier_turns: bool,
 ) -> bool:
     """Register a RowRun for CP-SAT that ``step``'s node runs; return whether one registered.
@@ -425,7 +418,6 @@ def _ensure_admit_inference_row(
         turn_number=scope.turn,
         player_id=inputs.player_id,
         turn=turn,
-        overlay_ensure=overlay_ensure,
         backfill_earlier_turns=backfill_earlier_turns,
     )
     plan = build_inference_row_plan(

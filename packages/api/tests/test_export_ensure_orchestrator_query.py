@@ -68,7 +68,6 @@ def test_query_registered_analytic_uses_orchestrator_ensure(sample_turn, persist
             ctx,
             scope,
             step=LIVE_STEP,
-            overlay_ensure=True,
             backfill_earlier_turns=ctx.backfill_earlier_turns_enabled(),
         )
 
