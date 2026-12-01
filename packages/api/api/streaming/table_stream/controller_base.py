@@ -259,7 +259,7 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
         attempt: AdmissionAttempt,
         error: Exception,
         run_id: str | None,
-    ) -> bool:
+    ) -> None:
         """Close a failed attempt's row with its error; release the run it dispatched.
 
         Under ``stream_lock`` the row is closed only while ``attempt`` is still
@@ -267,7 +267,7 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
         failure. Closing pushes the error terminal onto pending wire and closes
         the installed run's drain. ``run_id`` is the run the attempt dispatched,
         or None when it failed before dispatching one; it is released outside
-        the lock whether or not the row was closed. Returns whether it was.
+        the lock whether or not the row was closed.
         """
         is_closed = False
         with self.stream_lock:
@@ -285,7 +285,6 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
             self.wake_multiplex.set()
         if run_id is not None:
             self._release_contained(run_id)
-        return is_closed
 
     def reschedule_one(
         self,
