@@ -162,7 +162,9 @@ def admit_export_scope_at_background(
     Returns ``already_satisfied`` when the scope is already ensure-final.
     Otherwise submits through the compute orchestrator at ``background`` and
     returns ``accepted`` immediately. Not the waiter helper
-    (:func:`ensure_export_scope_via_orchestrator`).
+    (:func:`ensure_export_scope_via_orchestrator`). The submit runs through
+    ``submit_deferring_turn_fetch``, so a chain fill that must fetch turns runs on
+    the background lane, where a failure is logged.
 
     Cannot-admit (unknown export catalog, missing compute registration) raises
     ``RuntimeError``. Un-normalizable scope raises ``ValueError``. Neither is a
@@ -183,7 +185,7 @@ def admit_export_scope_at_background(
             f"cannot admit {analytic_id!r} at background: analytic is not in COMPUTE_REGISTRY"
         )
     _, compute_scope = resolved
-    get_compute_orchestrator().submit(
+    get_compute_orchestrator().submit_deferring_turn_fetch(
         ComputeRequest(
             scope=compute_scope,
             ctx=ctx,

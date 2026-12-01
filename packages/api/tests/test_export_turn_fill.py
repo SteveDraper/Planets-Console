@@ -21,6 +21,10 @@ from tests.fixtures.export_framework.harness import (
 )
 
 
+def _fetch_permitted() -> None:
+    """A ``before_fetch`` that lets the fill fetch."""
+
+
 def _scope(ctx, turn: int) -> ExportScope:
     return ExportScope(game_id=ctx.game_id, perspective=ctx.perspective, turn=turn)
 
@@ -34,6 +38,7 @@ def test_fill_reports_contiguous_chain_without_fetching(sample_turn):
         ctx,
         _scope(ctx, 3),
         ensure_turn=lambda turn_number: fetched.append(turn_number) or turns.get(turn_number),
+        before_fetch=_fetch_permitted,
     )
 
     assert fill.still_missing is None
@@ -46,7 +51,9 @@ def test_fill_reports_first_hole_without_ensure_turn_hook(sample_turn):
     turns = {1: clone_turn_at(sample_turn, 1), 3: clone_turn_at(sample_turn, 3)}
     ctx = make_fixture_query_context(turns[3], stored_turns=turns)
 
-    fill = fill_missing_dependency_chain_turns(ctx, _scope(ctx, 3), ensure_turn=None)
+    fill = fill_missing_dependency_chain_turns(
+        ctx, _scope(ctx, 3), ensure_turn=None, before_fetch=_fetch_permitted
+    )
 
     assert fill.still_missing == 2
     assert fill.auto_fetch_unavailable is True
@@ -63,7 +70,9 @@ def test_fill_fetches_every_hole_below_the_scope_turn(sample_turn):
         turns[turn_number] = clone_turn_at(sample_turn, turn_number)
         return turns[turn_number]
 
-    fill = fill_missing_dependency_chain_turns(ctx, _scope(ctx, 4), ensure_turn=ensure_turn)
+    fill = fill_missing_dependency_chain_turns(
+        ctx, _scope(ctx, 4), ensure_turn=ensure_turn, before_fetch=_fetch_permitted
+    )
 
     assert requested == [2, 3]
     assert fill.fetched_turns == (2, 3)
@@ -83,12 +92,78 @@ def test_fill_stops_at_the_first_fetch_failure(sample_turn):
         turns[turn_number] = clone_turn_at(sample_turn, turn_number)
         return turns[turn_number]
 
-    fill = fill_missing_dependency_chain_turns(ctx, _scope(ctx, 5), ensure_turn=ensure_turn)
+    fill = fill_missing_dependency_chain_turns(
+        ctx, _scope(ctx, 5), ensure_turn=ensure_turn, before_fetch=_fetch_permitted
+    )
 
     assert requested == [2, 3]
     assert fill.fetched_turns == (2,)
     assert fill.still_missing == 3
     assert fill.auto_fetch_unavailable is False
+
+
+class _FetchRefused(RuntimeError):
+    pass
+
+
+def _refuse_fetch() -> None:
+    raise _FetchRefused("may not fetch here")
+
+
+def test_before_fetch_runs_once_after_the_holes_are_found_and_before_the_first_fetch(sample_turn):
+    turns = {1: clone_turn_at(sample_turn, 1), 4: clone_turn_at(sample_turn, 4)}
+    ctx = make_fixture_query_context(turns[4], stored_turns=turns)
+    events: list[object] = []
+
+    def ensure_turn(turn_number: int) -> TurnInfo | None:
+        events.append(turn_number)
+        turns[turn_number] = clone_turn_at(sample_turn, turn_number)
+        return turns[turn_number]
+
+    fill_missing_dependency_chain_turns(
+        ctx,
+        _scope(ctx, 4),
+        ensure_turn=ensure_turn,
+        before_fetch=lambda: events.append("before_fetch"),
+    )
+
+    assert events == ["before_fetch", 2, 3]
+
+
+@pytest.mark.parametrize(
+    ("stored", "has_hook"),
+    [
+        pytest.param((1, 2, 3), True, id="no_holes"),
+        pytest.param((1, 3), False, id="no_hook"),
+    ],
+)
+def test_before_fetch_is_not_called_when_nothing_would_be_fetched(sample_turn, stored, has_hook):
+    turns = {turn_number: clone_turn_at(sample_turn, turn_number) for turn_number in stored}
+    ctx = make_fixture_query_context(turns[3], stored_turns=turns)
+
+    fill_missing_dependency_chain_turns(
+        ctx,
+        _scope(ctx, 3),
+        ensure_turn=turns.get if has_hook else None,
+        before_fetch=_refuse_fetch,
+    )
+
+
+def test_a_raising_before_fetch_propagates_with_nothing_fetched(sample_turn):
+    turns = {1: clone_turn_at(sample_turn, 1), 3: clone_turn_at(sample_turn, 3)}
+    ctx = make_fixture_query_context(turns[3], stored_turns=turns)
+    requested: list[int] = []
+
+    with pytest.raises(_FetchRefused):
+        fill_missing_dependency_chain_turns(
+            ctx,
+            _scope(ctx, 3),
+            ensure_turn=lambda turn_number: requested.append(turn_number),
+            before_fetch=_refuse_fetch,
+        )
+
+    assert requested == []
+    assert 2 not in turns
 
 
 def _fleet_prepare_context(turns: dict[int, TurnInfo]):
@@ -167,6 +242,7 @@ def test_prepare_force_root_controls_fill_on_satisfied_root(
         scope,
         force_root=force_root,
         backfill_earlier_turns=ctx.backfill_earlier_turns_enabled(),
+        before_fetch=_fetch_permitted,
     )
 
     assert requested == expected_fetched
@@ -203,6 +279,7 @@ def test_prepare_fetches_holes_then_fleet_walk_succeeds(sample_turn):
         "fleet",
         _fleet_scope(ctx, 3, player_id),
         backfill_earlier_turns=ctx.backfill_earlier_turns_enabled(),
+        before_fetch=_fetch_permitted,
     )
 
     assert requested == [2]
@@ -232,6 +309,7 @@ def test_prepare_raises_when_login_hook_is_missing(sample_turn):
             "fleet",
             _fleet_scope(ctx, 3, first_player_id(sample_turn)),
             backfill_earlier_turns=ctx.backfill_earlier_turns_enabled(),
+            before_fetch=_fetch_permitted,
         )
 
 
@@ -253,6 +331,7 @@ def test_prepare_uses_ctx_ensure_turn_when_argument_omitted(sample_turn):
         "fleet",
         _fleet_scope(ctx, 3, first_player_id(sample_turn)),
         backfill_earlier_turns=ctx.backfill_earlier_turns_enabled(),
+        before_fetch=_fetch_permitted,
     )
     assert requested == [2]
 
@@ -392,6 +471,7 @@ def test_prepare_error_carries_one_detail_per_reason(
             "fleet",
             _scope(ctx, shell_turn),
             backfill_earlier_turns=False,
+            before_fetch=_fetch_permitted,
         )
 
     error = raised.value

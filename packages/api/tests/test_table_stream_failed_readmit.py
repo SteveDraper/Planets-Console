@@ -33,8 +33,9 @@ from api.analytics.military_score_inference.inference_table_stream_registry impo
 )
 from api.analytics.scores.tier_row_run_registry import get_row_run
 from api.analytics.walk_row_reschedule import reschedule_walk_rows
+from api.compute.orchestrator_background_lane import BACKGROUND_LANE_THREAD_NAME
 from api.compute.pools import reset_compute_worker_pool_for_tests
-from api.compute.runtime import reset_orchestrators_for_tests
+from api.compute.runtime import get_compute_orchestrator, reset_orchestrators_for_tests
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.memory_asset import MemoryAssetBackend
@@ -42,6 +43,7 @@ from api.streaming.table_stream import stream_drain
 from api.streaming.table_stream.row_stream_resolution import RowStreamResolutionState
 from api.streaming.table_stream.row_stream_resolution_registry import get_stream_resolution
 
+from tests.compute_orchestrator_fixtures import LANE_FILL_WAIT_SECONDS
 from tests.fleet_table_stream_test_helpers import query_context_for_fleet_services
 from tests.scores_row_lifecycle_test_helpers import (
     _patch_scores_dag_without_fleet_deps,
@@ -70,6 +72,30 @@ def _fail_chain_fill(monkeypatch, *, before_raise: Callable[[], None] = lambda: 
     monkeypatch.setattr(
         "api.compute.orchestrator_submission.prepare_dependency_chain_turns", prepare
     )
+
+
+def _defer_then_fail_chain_fill(monkeypatch) -> list[str]:
+    """The next submit's fill must fetch; it defers off the lane, and fails there.
+
+    Returns the thread names the fill ran on, in order.
+    """
+    fill_threads: list[str] = []
+
+    def prepare(*_args, before_fetch, **_kwargs) -> None:
+        fill_threads.append(threading.current_thread().name)
+        if len(fill_threads) > 2:
+            return
+        before_fetch()
+        raise _CHAIN_FILL_ERROR
+
+    monkeypatch.setattr(
+        "api.compute.orchestrator_submission.prepare_dependency_chain_turns", prepare
+    )
+    return fill_threads
+
+
+def _drain_lane() -> None:
+    assert get_compute_orchestrator().drain_background_lane(timeout=LANE_FILL_WAIT_SECONDS)
 
 
 def _reschedule_on_another_thread(controller, player_id: int) -> None:
@@ -138,6 +164,25 @@ def test_scores_failed_readmit_closes_the_row_and_releases_its_run(scores_contro
     _assert_scores_row_closed_with_the_error(controller, failing_player)
     assert controller.scheduled_rows[other_player].session.run_id == other_run_id
     assert not stream_drain.is_closed(other_run_id)
+
+
+def test_scores_readmit_whose_fill_fails_on_the_lane_closes_the_row(
+    scores_controller, monkeypatch, hold_background_lane
+):
+    controller = scores_controller
+    failing_player, other_player = controller.player_ids
+    other_run_id = controller.scheduled_rows[other_player].session.run_id
+    fill_threads = _defer_then_fail_chain_fill(monkeypatch)
+    release = hold_background_lane(get_compute_orchestrator())
+
+    assert controller.reschedule_player(failing_player) is True
+    assert _errors(controller) == []
+    release.set()
+    _drain_lane()
+
+    assert fill_threads == [threading.current_thread().name, BACKGROUND_LANE_THREAD_NAME]
+    _assert_scores_row_closed_with_the_error(controller, failing_player)
+    assert controller.scheduled_rows[other_player].session.run_id == other_run_id
 
 
 def test_scores_failed_readmit_leaves_a_newer_run_untouched(scores_controller, monkeypatch):
@@ -307,6 +352,28 @@ def test_fleet_failed_readmit_closes_the_row_and_releases_its_run(fleet_controll
     assert stream_drain.is_closed(failed_session.run_id)
     assert failed_session.run_id not in controller.scheduler._runs
     assert failed_session.cancel_token.is_cancelled()
+
+
+def test_fleet_readmit_whose_fill_fails_on_the_lane_closes_the_row(
+    fleet_controller, monkeypatch, hold_background_lane
+):
+    controller = fleet_controller
+    player_id = controller.player_ids[0]
+    fill_threads = _defer_then_fail_chain_fill(monkeypatch)
+    release = hold_background_lane(get_compute_orchestrator())
+
+    assert controller.reschedule_player(player_id) is True
+    assert _errors(controller) == []
+    release.set()
+    _drain_lane()
+
+    failed_session = controller.scheduled_rows[player_id].session
+    assert fill_threads == [threading.current_thread().name, BACKGROUND_LANE_THREAD_NAME]
+    assert _errors(controller) == [
+        {"type": "error", "detail": str(_CHAIN_FILL_ERROR), "playerId": player_id}
+    ]
+    assert stream_drain.is_closed(failed_session.run_id)
+    assert failed_session.run_id not in controller.scheduler._runs
 
 
 def test_fleet_failed_readmit_leaves_a_newer_run_untouched(fleet_controller, monkeypatch):

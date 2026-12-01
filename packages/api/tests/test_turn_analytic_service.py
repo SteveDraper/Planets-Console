@@ -243,6 +243,7 @@ class TestTurnAnalytics:
                 player_id=player_id,
             ),
             backfill_earlier_turns=ctx.backfill_earlier_turns_enabled(),
+            before_fetch=lambda: None,
         )
         assert fetched == [2]
 

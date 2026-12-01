@@ -668,14 +668,16 @@ def wake_fleet_scope(
     scope: ComputeScope,
     *,
     orchestrator: ComputeOrchestrator | None = None,
-) -> bool:
+) -> None:
     """force_fresh-submit a fleet scope after durable wipe when no table stream is open.
 
     Uses the node's retained orchestration bundle so a hollow terminal (durable
     ledger gone, DAG still ``complete``) can be replaced without a live stream.
     In-flight nodes attach; ``force_fresh`` never supersedes ``running``. No-op
     when the process orchestrator has no node for the scope, or the node has no
-    bundle.
+    bundle. The submit runs through ``submit_deferring_turn_fetch``: in place on
+    a top-level lane item, else on the lane when its chain fill must fetch,
+    where a failure is logged.
     """
     from api.compute.orchestrator import ComputeRequest
     from api.compute.runtime import get_compute_orchestrator
@@ -683,6 +685,7 @@ def wake_fleet_scope(
     resolved_orchestrator = orchestrator or get_compute_orchestrator()
     node = resolved_orchestrator.nodes.get(scope)
     if node is None or node.bundle is None:
-        return False
-    resolved_orchestrator.submit(ComputeRequest(scope=scope, force_fresh=True, bundle=node.bundle))
-    return True
+        return
+    resolved_orchestrator.submit_deferring_turn_fetch(
+        ComputeRequest(scope=scope, force_fresh=True, bundle=node.bundle)
+    )

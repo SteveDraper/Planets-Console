@@ -2,25 +2,34 @@
 
 One serial daemon thread per orchestrator (an ``OffLockRunner``) runs work
 handed off the thread that reached it. ``run_in_background_lane`` is the one
-way to post there; its docstring states the rule for what must.
+way to post there; its docstring states the rule for what must, and where a
+Planets.nu turn fetch may run. ``run_deferring_turn_fetch`` retries a submit
+there when its chain fill may not fetch on the caller.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import logging
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from functools import partial
 from typing import TYPE_CHECKING
 
 from api.callback_containment import ContainmentLabel, run_contained
+from api.compute.errors import ChainFillDeferredError
+from api.compute.scope import ComputeScope, format_compute_scope_key
 from api.off_lock_runner import OffLockRunner
 
 if TYPE_CHECKING:
     from api.compute.orchestrator import ComputeOrchestrator
+    from api.compute.orchestrator_state import ComputeRequest
 
 BACKGROUND_LANE_THREAD_NAME = "compute-background-lane"
 BACKGROUND_LANE_LABEL: ContainmentLabel = "Background lane work"
 # How long a teardown waits for the lane's backlog before going on.
 BACKGROUND_LANE_TEARDOWN_WAIT_SECONDS = 5.0
+
+logger = logging.getLogger(__name__)
 
 
 def new_background_lane() -> OffLockRunner:
@@ -38,6 +47,15 @@ class OrchestratorBackgroundLaneMixin:
         worker or a post-lock drain runs on the lane, so its submit, and any
         Planets.nu fetch that submit's chain fill makes, never runs on that
         thread.
+
+        This is where the turn-fetch rule lives. A chain fill may fetch
+        Planets.nu turns only on a top-level lane item, on an on-walk thread
+        or inside a blocking ensure's prepares (the last two under
+        ``permit_turn_fetch``), and never inside a drain or a step, even one
+        nested under any of those. Anywhere else the fill raises
+        ``ChainFillDeferredError`` before it registers anything, and a
+        non-waiting submit retries on the lane through
+        ``run_deferring_turn_fetch``.
 
         The post is queued as a post-lock callback, then this drains, or
         leaves it to the drain already active on this thread. So ``work`` is
@@ -57,6 +75,56 @@ class OrchestratorBackgroundLaneMixin:
         with self._condition:
             self._observers.schedule_post_lock(partial(self._post_to_background_lane, work))
         self._observers.drain_post_lock_callbacks()
+
+    def run_deferring_turn_fetch(
+        self: ComputeOrchestrator,
+        attempt: Callable[[], None],
+        *,
+        on_deferred_failure: Callable[[Exception], None],
+    ) -> None:
+        """Run ``attempt``; when its chain fill may not fetch here, run it again on the lane.
+
+        ``attempt`` is a caller's whole submit closure, liveness checks and
+        follow-ups included, submitting on this orchestrator. Only
+        ``ChainFillDeferredError`` is caught: it is raised before anything is
+        registered, so the lane run is the attempt's only submit. Any other
+        error propagates to the caller. On the lane the attempt runs as a
+        top-level item, where the fill may fetch, and any ``Exception`` it
+        raises goes to ``on_deferred_failure``, contained under the lane's
+        label. On a top-level lane item the first run is already permitted, so
+        it never defers. An attempt never catches ``ChainFillDeferredError``
+        itself.
+        """
+        try:
+            attempt()
+        except ChainFillDeferredError:
+            self.run_in_background_lane(
+                partial(_run_deferred_attempt, attempt, on_deferred_failure)
+            )
+
+    def submit_deferring_turn_fetch(self: ComputeOrchestrator, request: ComputeRequest) -> None:
+        """Submit ``request``, for a caller no row shows, without waiting.
+
+        The submit runs through ``run_deferring_turn_fetch``: on this thread,
+        or on the lane when its chain fill must fetch turns this thread may
+        not, where a failure is logged (``log_deferred_submit_failure``).
+        """
+        self.run_deferring_turn_fetch(
+            partial(self.submit, request),
+            on_deferred_failure=partial(log_deferred_submit_failure, request.scope),
+        )
+
+    @contextmanager
+    def permit_turn_fetch(self: ComputeOrchestrator) -> Iterator[None]:
+        """Let chain fills on this thread fetch Planets.nu turns for the ``with`` block.
+
+        Sanctioned callers are on-walk submit threads and tests. A request
+        thread, a drain or a step must not take it: non-waiting submits defer
+        to the lane through ``run_deferring_turn_fetch``. Inside a drain or a
+        step the permit does not apply.
+        """
+        with self._observers.permit_turn_fetch():
+            yield
 
     def drain_background_lane(self: ComputeOrchestrator, timeout: float) -> bool:
         """Wait up to ``timeout`` until no lane item is pending; return whether it went idle.
@@ -85,3 +153,26 @@ class OrchestratorBackgroundLaneMixin:
     def _run_background_lane_item(self: ComputeOrchestrator, work: Callable[[], None]) -> None:
         with self._observers.running_background_lane_item():
             run_contained(work, BACKGROUND_LANE_LABEL)
+
+
+def _run_deferred_attempt(
+    attempt: Callable[[], None],
+    on_deferred_failure: Callable[[Exception], None],
+) -> None:
+    """Run a deferred ``attempt`` on the lane; hand any failure to ``on_deferred_failure``."""
+    try:
+        attempt()
+    except Exception as error:
+        on_deferred_failure(error)
+
+
+def log_deferred_submit_failure(scope: ComputeScope, error: Exception) -> None:
+    """Log a submit's failure on the lane, for a deferred submit no row shows.
+
+    The failure route of ``run_deferring_turn_fetch`` for callers that only log.
+    """
+    logger.error(
+        "Deferred submit for %s failed on the compute background lane",
+        format_compute_scope_key(scope),
+        exc_info=error,
+    )

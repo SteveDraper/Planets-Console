@@ -60,7 +60,7 @@ def test_admit_at_background_submits_background_and_does_not_wait(monkeypatch):
     handle = MagicMock()
     handle.wait.side_effect = AssertionError("admit must not wait")
     orchestrator = MagicMock()
-    orchestrator.submit.return_value = handle
+    orchestrator.submit_deferring_turn_fetch.side_effect = orchestrator.submit
 
     with patch(
         "api.compute.runtime.get_compute_orchestrator",

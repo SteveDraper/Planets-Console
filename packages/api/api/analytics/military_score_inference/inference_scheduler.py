@@ -648,7 +648,10 @@ class InferenceRowScheduler(
         Recompute reschedules every row at ``scope`` while still paused, so the
         cancelled rows' nodes are aborted while the gate holds them and the
         replacement rows' nodes wait at the gate. Clearing pause then releases
-        them in one dispatch pass.
+        them in one dispatch pass. A replacement whose chain fill must fetch
+        turns is retried on the background lane and registers after the clear,
+        and dispatches when it does; nothing needs it earlier, since the
+        cancelled rows' aborts ran before the clear.
         """
         with self._lock:
             if self._scope_guard.active_scope != scope:

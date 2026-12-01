@@ -53,8 +53,9 @@ class AdmissionDispatch(Generic[ScheduledT]):
     scheduled: ScheduledT | None = None
     schedule_failed: bool = False
     # Run through ``run_admission_submit`` after this player's paint is yielded;
-    # connect runs it after every player's paint. None when nothing is submitted:
-    # a cached-complete admission, or a submit-deferred registration.
+    # connect runs it after every player's paint. It submits on the caller, or on
+    # the background lane when its chain fill must fetch turns. None when nothing
+    # is submitted: a cached-complete admission, or a submit-deferred registration.
     admission_submit: AdmissionSubmit | None = None
 
 

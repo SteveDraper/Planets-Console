@@ -13,227 +13,41 @@ from __future__ import annotations
 
 import sys
 import threading
-import time
-from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field, replace
+from collections.abc import Iterator
+from dataclasses import dataclass
 
 import pytest
 from api.analytics.export_turn_fill import DependencyChainFillError
-from api.analytics.fleet.evidence_mark_store import FleetEvidenceMarkStore
-from api.analytics.fleet.fleet_table_stream_registry import (
-    reset_fleet_table_stream_registry_for_tests,
-)
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
-from api.analytics.military_score_inference.inference_stream_scope import InferenceStreamScope
-from api.analytics.military_score_inference.inference_table_stream_controller import (
-    InferenceTableStreamController,
-)
-from api.analytics.military_score_inference.inference_table_stream_registry import (
-    controller_for_scope,
-    reset_inference_table_stream_registry_for_tests,
-)
 from api.analytics.scores.tier_row_run_registry import decide_scores_row_persist
-from api.compute import ComputeOrchestrator, ComputeRequest, orchestrator_submission
-from api.compute.pools import ComputeWorkerPool, reset_compute_worker_pool_for_tests
-from api.compute.runtime import get_compute_orchestrator
-from api.compute.scope import ComputeScope
-from api.config import get_config, set_config
-from api.errors import NotFoundError
+from api.compute import orchestrator_submission
 from api.models.turn_write import TurnWrite
-from api.serialization.backfill_earlier_turns import (
-    backfill_earlier_turns_document,
-    backfill_earlier_turns_store_key,
-)
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.streaming.table_stream import stream_drain
 from api.streaming.table_stream.row_stream_resolution import RowStreamResolutionState
 from api.streaming.table_stream.row_stream_resolution_registry import get_stream_resolution
 
 from tests.off_mode_catch_up_helpers import player_ledger
-from tests.scores_exports_helpers import inference_target_player_id
-from tests.table_stream_test_helpers import end_stream_inline
+from tests.production_dag_harness import (
+    STREAM_TURN,
+    WAIT_SECONDS,
+    ProductionDag,
+    build_production_dag,
+)
 from tests.turn_stored_harness_helpers import (
     DEFAULT_RECURSION_LIMIT,
     GAME_ID,
     PERSPECTIVE,
-    USERNAME,
-    StoredGame,
-    TurnSource,
-    build_stored_game,
     stack_depth,
 )
 
 pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
 
-STREAM_TURN = 6
-WAIT_SECONDS = 20.0
-
-
-@dataclass
-class _ScoresStream:
-    """A real scores table stream at the stream turn, consumed on its own thread."""
-
-    events: list[dict[str, object]] = field(default_factory=list)
-    thread: threading.Thread | None = None
-
-    def terminals_after(self, start: int) -> list[dict[str, object]]:
-        return [
-            event for event in self.events[start:] if event.get("type") in {"complete", "error"}
-        ]
-
-
-@dataclass
-class _ProductionDag:
-    game: StoredGame
-    pool: ComputeWorkerPool
-    orchestrator: ComputeOrchestrator
-    player_id: int
-    stream: _ScoresStream = field(default_factory=_ScoresStream)
-
-    @property
-    def scores_scheduler(self) -> InferenceRowScheduler:
-        return self.game.query_context(STREAM_TURN).export_services["scores"].scheduler
-
-    @property
-    def fleet(self) -> FleetSnapshotPersistenceService:
-        return self.game.query_context(STREAM_TURN).export_services["fleet"].persistence
-
-    def set_backfill_earlier_turns(self, enabled: bool) -> None:
-        self.game.storage.put(
-            backfill_earlier_turns_store_key(GAME_ID), backfill_earlier_turns_document(enabled)
-        )
-
-    def scope(self, analytic_id: str, turn: int) -> ComputeScope:
-        return ComputeScope(
-            analytic_id=analytic_id,
-            game_id=GAME_ID,
-            perspective=PERSPECTIVE,
-            turn=turn,
-            player_id=self.player_id,
-        )
-
-    def request(self, analytic_id: str, turn: int) -> ComputeRequest:
-        return ComputeRequest(
-            ctx=self.game.query_context(turn), scope=self.scope(analytic_id, turn)
-        )
-
-    def open_stream(self) -> None:
-        """Open the stream as the SPA does, and wait until its row has a node."""
-        events = self.game.stack.analytics.iter_scores_table_inference_stream(
-            GAME_ID, PERSPECTIVE, STREAM_TURN, (self.player_id,), username=USERNAME
-        )
-        self.stream.events.append(next(events))
-
-        def consume() -> None:
-            try:
-                for event in events:
-                    self.stream.events.append(event)
-            finally:
-                events.close()
-
-        self.stream.thread = threading.Thread(target=consume, name="scores-stream", daemon=True)
-        self.stream.thread.start()
-        _wait_until(lambda: self.scope("scores", STREAM_TURN) in self.orchestrator.nodes)
-
-    @property
-    def controller(self) -> InferenceTableStreamController:
-        controller = controller_for_scope(InferenceStreamScope(GAME_ID, PERSPECTIVE, STREAM_TURN))
-        assert controller is not None
-        return controller
-
-    def end_stream_once_its_row_is_read(self) -> None:
-        """End the stream once its row's terminal is read and nothing is pending; join it.
-
-        Call once compute is idle, so nothing further can reach the stream. The
-        stream closes a run as it reads the run's terminal, and yields every
-        pending event it has taken before it checks whether the stream is still
-        open. So after the consumer thread ends, ``events`` holds everything the
-        stream read.
-        """
-        controller = self.controller
-        bound_run_id = self.bound_run_id()
-        _wait_until(
-            lambda: stream_drain.is_closed(bound_run_id) and not controller.pending_wire_events,
-            "the stream never read the bound run's terminal",
-        )
-        end_stream_inline(self.scores_scheduler, controller.scope, controller.stream_token)
-        assert self.stream.thread is not None
-        self.stream.thread.join(timeout=WAIT_SECONDS)
-        assert not self.stream.thread.is_alive(), "the stream consumer did not end with the stream"
-
-    def bound_run_id(self) -> str:
-        return self.controller.scheduled_rows[self.player_id].session.run_id
-
-    def run_recorded(self, *, hold: Callable[[ComputeScope, str], bool] = lambda *_: False) -> None:
-        """Run queued steps on this thread until none is left but the held ones."""
-        held = []
-        while (picked := self.pool.take_next_item_for_tests()) is not None:
-            if hold(picked.item.scope, picked.item.step_kind):
-                held.append(picked.item)
-                continue
-            self.pool._execute_item(picked)
-        for item in held:
-            self.pool.enqueue_for_tests(item)
-
-    def run_until(self, thread: threading.Thread) -> None:
-        """Run queued steps until ``thread`` (waiting on them) ends, then until idle."""
-        deadline = time.monotonic() + WAIT_SECONDS
-        while thread.is_alive() and time.monotonic() < deadline:
-            self.run_recorded()
-            thread.join(timeout=0.01)
-        assert not thread.is_alive()
-        self.run_recorded()
-
-    def hold_the_stream_row_tier_solve(self) -> None:
-        """Run everything but the stream row's own solve, so its old run is still running."""
-        stream_scope = self.scope("scores", STREAM_TURN)
-        self.run_recorded(hold=lambda scope, step_kind: scope == stream_scope)
-        assert self.orchestrator.nodes[stream_scope].state == "running"
-
-    def is_mark_stored(self) -> bool:
-        """Whether the player's mark is stored, read past any assumed mark."""
-        try:
-            self.game.storage.get(FleetEvidenceMarkStore.key(GAME_ID, PERSPECTIVE, self.player_id))
-        except NotFoundError:
-            return False
-        return True
-
-
-def _wait_until(predicate: Callable[[], bool], failure: str = "condition not met") -> None:
-    deadline = time.monotonic() + WAIT_SECONDS
-    while not predicate():
-        assert time.monotonic() < deadline, f"{failure} within {WAIT_SECONDS}s"
-        time.sleep(0.01)
-
 
 @pytest.fixture
-def dag(sample_turn, monkeypatch) -> Iterator[_ProductionDag]:
-    reset_inference_table_stream_registry_for_tests()
-    reset_fleet_table_stream_registry_for_tests()
-    pool = reset_compute_worker_pool_for_tests(worker_count=0)
-    set_config(replace(get_config(), remap_interpreter_backend_to_thread=True))
-    orchestrator = get_compute_orchestrator(worker_pool=pool)
-    turns = TurnSource(
-        sample_turn,
-        accelerated_turns=sample_turn.settings.acceleratedturns,
-        quiet_scoreboard=True,
-    )
-    game = build_stored_game(turns, monkeypatch)
-    game.store_turns(range(1, STREAM_TURN + 1))
-    built = _ProductionDag(
-        game=game,
-        pool=pool,
-        orchestrator=orchestrator,
-        player_id=inference_target_player_id(turns.turn_at(STREAM_TURN)),
-    )
-    built.set_backfill_earlier_turns(True)
-    yield built
-    reset_inference_table_stream_registry_for_tests()
-    reset_fleet_table_stream_registry_for_tests()
-    game.stack.analytics.shutdown_background_workers()
-    if built.stream.thread is not None:
-        built.stream.thread.join(timeout=2.0)
+def dag(sample_turn, monkeypatch) -> Iterator[ProductionDag]:
+    yield from build_production_dag(sample_turn, monkeypatch)
 
 
 @dataclass
@@ -244,7 +58,7 @@ class _WakeRecord:
     scores_node_state: str | None
 
 
-def _record_wakes(dag: _ProductionDag, monkeypatch) -> tuple[list[_WakeRecord], threading.Event]:
+def _record_wakes(dag: ProductionDag, monkeypatch) -> tuple[list[_WakeRecord], threading.Event]:
     """Record what each scores wake sees as it starts; set the event as each one returns."""
     wakes: list[_WakeRecord] = []
     woke = threading.Event()
@@ -416,7 +230,7 @@ def test_a_held_readmit_whose_submit_fails_closes_its_row_with_an_error(dag, mon
 # --- Cases 1 and 3: the evidence mark the held wake sees ---
 
 
-def _open_the_stream_off_any_walk(dag: _ProductionDag) -> None:
+def _open_the_stream_off_any_walk(dag: ProductionDag) -> None:
     """Open the stream with Backfill earlier turns off and run nothing, so no mark is stored.
 
     Then turn the setting on for the outer submit.
@@ -432,7 +246,8 @@ def test_the_held_wake_sees_the_mark_the_outer_on_walk_stored(dag, monkeypatch):
     dag.game.store_turns([STREAM_TURN + 2])
     wakes, _woke = _record_wakes(dag, monkeypatch)
 
-    dag.orchestrator.submit(dag.request("fleet", STREAM_TURN + 2))
+    with dag.orchestrator.permit_turn_fetch():
+        dag.orchestrator.submit(dag.request("fleet", STREAM_TURN + 2))
 
     assert dag.game.planets.fetched_turns() == [STREAM_TURN + 1]
     stored = dag.fleet.evidence_mark(GAME_ID, PERSPECTIVE, dag.player_id)
@@ -474,7 +289,7 @@ def test_held_wakes_do_not_see_the_failed_outer_assumed_mark(dag, monkeypatch, f
         expected_error = _MarkWriteRefused
     wakes, _woke = _record_wakes(dag, monkeypatch)
 
-    with pytest.raises(expected_error):
+    with pytest.raises(expected_error), dag.orchestrator.permit_turn_fetch():
         dag.orchestrator.submit(dag.request("fleet", outer_turn))
 
     # Inside the outer plan the absent mark read as the assumed baseline. Each
@@ -539,7 +354,7 @@ SHORT_CHAIN_TURNS = 50
 LONG_CHAIN_TURNS = 300
 
 
-def _deepest_walk_level_while_filling(dag: _ProductionDag, monkeypatch, chain_turns: int) -> int:
+def _deepest_walk_level_while_filling(dag: ProductionDag, monkeypatch, chain_turns: int) -> int:
     """Fill and plan fleet@chain_turns from its floor; return the walk's deepest stack.
 
     The depth is sampled where the dependency walk reads each scope's turn floor,
@@ -567,7 +382,8 @@ def _deepest_walk_level_while_filling(dag: _ProductionDag, monkeypatch, chain_tu
     ]
     base = stack_depth()
 
-    dag.orchestrator.submit(dag.request("fleet", chain_turns))
+    with dag.orchestrator.permit_turn_fetch():
+        dag.orchestrator.submit(dag.request("fleet", chain_turns))
 
     assert dag.game.planets.fetched_turns() == missing
     assert set(dag.game.planets.nesting_by_turn().values()) == {1}

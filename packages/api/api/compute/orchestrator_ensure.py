@@ -78,6 +78,12 @@ class OrchestratorEnsureMixin:
         handed to ``run_after_root_plans`` meanwhile runs after every plan
         closes. The satisfied scopes' submits run before it, outside it.
 
+        Every prepare, satisfied or not, runs under a turn-fetch permit
+        (``_prepare_permitting_fetch``), so this thread fetches the chain
+        turns it waits on; a satisfied scope's chain can still need a fill
+        when Backfill re-walks it. Work held until a block exits runs outside
+        the permit, so its fetches defer to the lane.
+
         Raises :class:`NestedBlockingWaitError` before planning when called
         inside a drain or a step of this orchestrator, and
         :class:`NestedRootPlanSubmitError` when this thread has a root-plan
@@ -99,7 +105,9 @@ class OrchestratorEnsureMixin:
                 request.scope,
             )
             if already_satisfied:
-                handles_by_index[index] = self.submit(request)
+                handles_by_index[index] = self._submit_resolved(
+                    resolve_submission_open(request), prepare=self._prepare_permitting_fetch
+                )
             else:
                 unsatisfied.append((index, request))
 
@@ -134,7 +142,7 @@ class OrchestratorEnsureMixin:
                 for index, resolved in resolved_unsatisfied
             ]
             planned_unsatisfied = [
-                (index, self._prepare_root_planned_request(resolved, root_plan), root_plan)
+                (index, self._prepare_permitting_fetch(resolved, root_plan), root_plan)
                 for index, resolved, root_plan in opened_unsatisfied
             ]
             with self._condition:

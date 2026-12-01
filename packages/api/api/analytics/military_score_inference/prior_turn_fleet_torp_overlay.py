@@ -310,6 +310,9 @@ def schedule_background_prior_turn_fleet_warm(
     """Kick off non-blocking per-player materialization of fleet@(host_turn - 1).
 
     Submits with the caller ctx so login-backed ``ensure_turn`` is not dropped.
+    Each player's submit runs through ``submit_deferring_turn_fetch``, so a chain
+    fill that must fetch turns runs on the background lane, where a failure is
+    logged.
     """
     turn = query_context.load_turn(query_context.ambient_turn)
     if turn is None:
@@ -347,7 +350,7 @@ def schedule_background_prior_turn_fleet_warm(
 
     orchestrator = get_compute_orchestrator()
     for player_id in players_needing_warm:
-        orchestrator.submit(
+        orchestrator.submit_deferring_turn_fetch(
             ComputeRequest(
                 scope=ComputeScope(
                     analytic_id=FLEET_ANALYTIC_ID,

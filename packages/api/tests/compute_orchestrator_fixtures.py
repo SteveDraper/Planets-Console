@@ -49,6 +49,9 @@ if TYPE_CHECKING:
 ROW_SCOPE_KEY = ScopeKeySpec(axes=("perspective", "turn", "player_id"))
 
 BACKGROUND_LANE_WAIT_SECONDS = 2.0
+# How long a test waits for a lane item that fills a chain from a fake Planets.nu;
+# longer than the 5 s lane drain and teardown defaults.
+LANE_FILL_WAIT_SECONDS = 20.0
 
 
 @pytest.fixture

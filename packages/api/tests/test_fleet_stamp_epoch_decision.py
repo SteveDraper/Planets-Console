@@ -188,7 +188,7 @@ def _drive_epoch_lock_refusal_during_persist(sample_turn, monkeypatch, *, shell:
             ),
         )
         if shell:
-            assert fleet_persist.wake_fleet_scope(scope, orchestrator=orchestrator) is True
+            fleet_persist.wake_fleet_scope(scope, orchestrator=orchestrator)
             assert node.state == "running"
             assert node.running_step is RunningStepDisposition.CONTINUE
             assert len(node.waiters) == 1

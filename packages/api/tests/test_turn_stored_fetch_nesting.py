@@ -4,8 +4,8 @@ A submit fills its dependency chain from one frame, and every turn it fetches
 runs the real turn-stored hook (``TurnLoadService`` -> ``TurnStoredFanOut`` ->
 scores, fleet and homeworld). The scores wake that hook hands over is held
 until the submit's root-plan block closes, so turn fetches nest at most once
-per fill caller and twice for a storer outside a root plan, however many turns
-are missing.
+per fill caller, however many turns are missing. A storer outside any root
+plan with no turn-fetch permit nests none: its re-admits fill on the lane.
 
 The harness:
 
@@ -20,6 +20,9 @@ The harness:
   so a re-admit that finds holes fetches them through the same hook;
 - fetch nesting counted as 1 plus the hook frames active on the fetching
   thread, and the stack depth at each fetch.
+
+The outer submits hold a turn-fetch permit, as an on-walk thread does; a
+storer that holds none leaves its re-admits' fills to the background lane.
 """
 
 from __future__ import annotations
@@ -49,6 +52,7 @@ from api.analytics.scores import REGISTRATION as SCORES_REGISTRATION
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute import ComputeOrchestrator, ComputeRequest, build_compute_registry
 from api.compute.errors import ComputeScopeAbortedError
+from api.compute.orchestrator_background_lane import BACKGROUND_LANE_THREAD_NAME
 from api.compute.pools import reset_compute_worker_pool_for_tests
 from api.models.turn_write import TurnWrite
 from api.services.inference_invalidation_service import InferenceInvalidationService
@@ -56,6 +60,7 @@ from api.services.turn_stored_fan_out import TurnStoredInvalidationError
 from api.streaming.table_stream import stream_drain
 
 from tests.compute_orchestrator_fixtures import (
+    LANE_FILL_WAIT_SECONDS,
     ArmableRootPlanHook,
     RecordingPoolSubmitter,
     inline_compute_registration,
@@ -103,7 +108,7 @@ class _Harness:
     def stream_turn(self) -> int:
         return self.game.turns.sample_turn.settings.turn
 
-    def submit_chain(self, turn_number: int):
+    def chain_request(self, turn_number: int) -> ComputeRequest:
         scope = make_compute_scope(
             CHAIN_ID,
             ExportScope(
@@ -113,9 +118,16 @@ class _Harness:
                 player_id=self.stream_player_ids()[0],
             ),
         )
-        return self.orchestrator.submit(
-            ComputeRequest(ctx=_chain_ctx(self.game, turn_number), scope=scope)
-        )
+        return ComputeRequest(ctx=_chain_ctx(self.game, turn_number), scope=scope)
+
+    def submit_chain(self, turn_number: int):
+        """Submit the chain fixture at ``turn_number`` under a turn-fetch permit, as on-walk does.
+
+        The permit covers the whole submit, so the re-admits it holds until its
+        root plans close fill on this thread too.
+        """
+        with self.orchestrator.permit_turn_fetch():
+            return self.orchestrator.submit(self.chain_request(turn_number))
 
     def stream_player_ids(self) -> tuple[int, ...]:
         return tuple(self.stream.scheduled_rows)
@@ -148,13 +160,16 @@ def _scores_chain_fill_through_fixture(game: StoredGame, monkeypatch) -> None:
 
     real_prepare = submission.prepare_dependency_chain_turns
 
-    def prepare(ctx, analytic_id, export_scope, *, force_root=False, backfill_earlier_turns):
+    def prepare(
+        ctx, analytic_id, export_scope, *, force_root=False, backfill_earlier_turns, before_fetch
+    ):
         if analytic_id == SCORES_ANALYTIC_ID:
             real_prepare(
                 _chain_ctx(game, export_scope.turn),
                 CHAIN_ID,
                 export_scope,
                 backfill_earlier_turns=False,
+                before_fetch=before_fetch,
             )
             return
         real_prepare(
@@ -163,27 +178,32 @@ def _scores_chain_fill_through_fixture(game: StoredGame, monkeypatch) -> None:
             export_scope,
             force_root=force_root,
             backfill_earlier_turns=backfill_earlier_turns,
+            before_fetch=before_fetch,
         )
 
     monkeypatch.setattr(submission, "prepare_dependency_chain_turns", prepare)
 
 
 @pytest.fixture
-def harness(sample_turn, monkeypatch, make_inference_scheduler) -> Iterator[_Harness]:
+def harness(
+    sample_turn, monkeypatch, make_inference_scheduler, close_background_lane_at_teardown
+) -> Iterator[_Harness]:
     """The harness with turns 1..H stored and the scores stream at H open."""
     reset_inference_table_stream_registry_for_tests()
     reset_compute_worker_pool_for_tests(worker_count=0)
     FIXTURE_EXPORT_STATE.reset()
     patch_scores_only_dag(monkeypatch)
     chain_root_plan = ArmableRootPlanHook()
-    orchestrator = ComputeOrchestrator(
-        compute_registry=build_compute_registry(
-            (
-                replace(inline_compute_registration(CHAIN_ID), open_root_plan=chain_root_plan),
-                SCORES_REGISTRATION,
-            )
-        ),
-        pool_submitter=RecordingPoolSubmitter(),
+    orchestrator = close_background_lane_at_teardown(
+        ComputeOrchestrator(
+            compute_registry=build_compute_registry(
+                (
+                    replace(inline_compute_registration(CHAIN_ID), open_root_plan=chain_root_plan),
+                    SCORES_REGISTRATION,
+                )
+            ),
+            pool_submitter=RecordingPoolSubmitter(),
+        )
     )
     monkeypatch.setattr("api.compute.runtime._process_orchestrator", orchestrator)
     game = build_stored_game(TurnSource(sample_turn), monkeypatch)
@@ -200,6 +220,7 @@ def harness(sample_turn, monkeypatch, make_inference_scheduler) -> Iterator[_Har
         stream=stream,
     )
     yield built
+    assert orchestrator.drain_background_lane(timeout=LANE_FILL_WAIT_SECONDS)
     end_stream_inline(built.scheduler, built.stream.scope, built.stream.stream_token)
     game.stack.analytics.shutdown_background_workers()
     reset_inference_table_stream_registry_for_tests()
@@ -284,6 +305,33 @@ def test_the_accelerated_n_minus_1_fill_runs_on_the_filling_thread_after_the_pla
     harness.assert_stream_rows_re_admitted(before)
 
 
+def test_after_a_blocking_ensure_the_n_minus_1_re_admit_fetches_on_the_lane(harness):
+    stream_turn = harness.stream_turn
+    first_reliable_turn = stream_turn + 1
+    harness.game.turns.accelerated_turns = first_reliable_turn
+    harness.game.store_turns(range(1, stream_turn + 1))
+    harness.game.forget_turns(range(stream_turn - 5, stream_turn))
+    _missing_up_to(harness, stream_turn + 2, first_missing=first_reliable_turn)
+    before = harness.stream_run_ids()
+
+    (handle,) = harness.orchestrator.ensure_scopes(
+        (harness.chain_request(stream_turn + 2),), timeout=LANE_FILL_WAIT_SECONDS
+    )
+    assert harness.orchestrator.drain_background_lane(timeout=LANE_FILL_WAIT_SECONDS)
+
+    assert handle.error is None
+    # The ensure fetches its own chain under its prepare's permit. The re-admit it
+    # held until its plan closed runs outside that permit, so the row's fill at
+    # N-1 defers to the lane.
+    fetches = harness.game.planets.fetches
+    assert [(fetch.turn, fetch.thread_name) for fetch in fetches] == [
+        (first_reliable_turn, threading.current_thread().name),
+        *((turn, BACKGROUND_LANE_THREAD_NAME) for turn in range(stream_turn - 5, stream_turn)),
+    ]
+    assert set(harness.game.planets.nesting_by_turn().values()) == {1}
+    harness.assert_stream_rows_re_admitted(before)
+
+
 def test_held_re_admits_run_after_a_chain_fill_error(harness):
     stream_turn = harness.stream_turn
     _missing_up_to(harness, stream_turn + 2, first_missing=stream_turn - 2)
@@ -321,24 +369,29 @@ def test_held_re_admits_run_after_the_outer_plan_is_refused(harness):
     harness.assert_stream_rows_re_admitted(before)
 
 
-def test_a_storer_outside_any_root_plan_nests_fetches_twice(harness):
+def test_a_storer_outside_any_root_plan_defers_the_re_admit_fill_to_the_lane(harness):
     stream_turn = harness.stream_turn
     harness.game.forget_turns([stream_turn - 2, stream_turn - 1, stream_turn + 1])
     before = harness.stream_run_ids()
 
     harness.game.store_turn_outside_any_root_plan(stream_turn + 1)
+    assert harness.orchestrator.drain_background_lane(timeout=LANE_FILL_WAIT_SECONDS)
 
-    # The wake runs at once inside the hook; its submit fills the row's chain.
+    # The wake runs at once inside the hook. Its re-admit's fill may not fetch on
+    # the storer's thread, so it runs on the lane, outside any hook frame.
     assert harness.game.planets.nesting_by_turn() == {
         stream_turn + 1: 1,
-        stream_turn - 2: 2,
-        stream_turn - 1: 2,
+        stream_turn - 2: 1,
+        stream_turn - 1: 1,
     }
     assert harness.game.planets.fetched_turns() == [
         stream_turn + 1,
         stream_turn - 2,
         stream_turn - 1,
     ]
+    storer, *re_admit_fetches = harness.game.planets.fetches
+    assert storer.thread == threading.get_ident()
+    assert {fetch.thread_name for fetch in re_admit_fetches} == {BACKGROUND_LANE_THREAD_NAME}
     harness.assert_stream_rows_re_admitted(before)
 
 

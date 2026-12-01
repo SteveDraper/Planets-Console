@@ -94,6 +94,25 @@ class NestedBlockingWaitError(CoreAPIError):
         self.operation = operation
 
 
+class ChainFillDeferredError(CoreAPIError):
+    """A chain fill found turns to fetch on a thread with no turn-fetch permission.
+
+    Raised by the fill, inside the root-plan block and before ``accept_plan``,
+    so nothing is registered, no turn is stored and no held work is created.
+    Only a top-level background lane item, an on-walk thread or a blocking
+    ensure's prepares may fetch Planets.nu turns
+    (``ComputeOrchestrator.run_in_background_lane``). A non-waiting submit
+    runs through ``ComputeOrchestrator.run_deferring_turn_fetch``, which
+    retries it on the lane.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(
+            "a chain fill must fetch Planets.nu turns, which this thread may not do; "
+            "retry on the compute background lane"
+        )
+
+
 class NestedRootPlanSubmitError(CoreAPIError):
     """A submission was called on a thread with an open root-plan block of this orchestrator.
 

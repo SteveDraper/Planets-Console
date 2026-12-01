@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any, Literal, get_args
 
 from api.callback_containment import ContainmentLabel, run_contained
 from api.compute.errors import (
+    ChainFillDeferredError,
     ComputeScopeAbortedError,
     NestedBlockingWaitError,
     NestedRootPlanSubmitError,
@@ -170,11 +171,12 @@ def _call_each_contained[*Args](
 class _DrainState(threading.local):
     """What this thread is doing for one orchestrator.
 
-    Draining its queue, running a step, running a background lane item, or
-    planning inside root-plan blocks.
+    Draining its queue, running a step, running a background lane item,
+    planning inside root-plan blocks, or holding a turn-fetch permit.
     ``root_plan_blocks`` counts open blocks, not plans (one block may hold
     several root plans open); ``held_after_root_plans`` is the work held
-    until the outermost of them exits.
+    until the outermost of them exits. ``turn_fetch_permits`` counts open
+    ``permit_turn_fetch`` blocks.
     """
 
     def __init__(self) -> None:
@@ -183,6 +185,20 @@ class _DrainState(threading.local):
         self.is_running_background_lane_item = False
         self.root_plan_blocks = 0
         self.held_after_root_plans: list[AfterRootPlansCallback] = []
+        self.turn_fetch_permits = 0
+
+    def is_in_drain_or_step(self) -> bool:
+        """Whether this thread is draining the post-lock queue or running a step."""
+        return self.is_draining or self.steps_running > 0
+
+    def may_fetch_turns(self) -> bool:
+        """Whether a chain fill on this thread may fetch Planets.nu turns.
+
+        Only on a background lane item or under a turn-fetch permit, and
+        never inside a drain or a step, even one nested under either.
+        """
+        is_permitted = self.is_running_background_lane_item or self.turn_fetch_permits > 0
+        return is_permitted and not self.is_in_drain_or_step()
 
 
 class OrchestratorObservers:
@@ -214,7 +230,7 @@ class OrchestratorObservers:
         whatever the state of the work it would wait on.
         """
         state = self._drain_state
-        if state.is_draining or state.steps_running or state.is_running_background_lane_item:
+        if state.is_in_drain_or_step() or state.is_running_background_lane_item:
             raise NestedBlockingWaitError(operation)
 
     @contextmanager
@@ -236,6 +252,31 @@ class OrchestratorObservers:
             yield
         finally:
             state.is_running_background_lane_item = False
+
+    @contextmanager
+    def permit_turn_fetch(self) -> Iterator[None]:
+        """Let chain fills on this thread fetch Planets.nu turns, outside drains and steps.
+
+        Re-entrant. The permit holds for this thread and this orchestrator
+        only, for the ``with`` block; a drain or a step inside it is still
+        denied (``require_turn_fetch_permit``).
+        """
+        state = self._drain_state
+        state.turn_fetch_permits += 1
+        try:
+            yield
+        finally:
+            state.turn_fetch_permits -= 1
+
+    def require_turn_fetch_permit(self) -> None:
+        """Raise ``ChainFillDeferredError`` unless this thread may fetch Planets.nu turns.
+
+        A chain fill calls it once, before its first fetch. A thread may fetch
+        on a top-level background lane item or under ``permit_turn_fetch``,
+        and never inside a drain or a step.
+        """
+        if not self._drain_state.may_fetch_turns():
+            raise ChainFillDeferredError()
 
     @contextmanager
     def root_plan_block(self) -> Iterator[None]:
