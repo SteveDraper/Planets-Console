@@ -48,7 +48,7 @@ def test_query_registered_analytic_uses_orchestrator_ensure(sample_turn, persist
     """
     from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 
-    from tests.scores_exports_helpers import prior_turn_ensure_context
+    from tests.scores_exports_helpers import LIVE_STEP, prior_turn_ensure_context
 
     scheduler = InferenceRowScheduler(worker_count=0)
     ctx, _scope, player_id, _, _ = prior_turn_ensure_context(
@@ -67,6 +67,7 @@ def test_query_registered_analytic_uses_orchestrator_ensure(sample_turn, persist
         return admit_scores_export_work(
             ctx,
             scope,
+            step=LIVE_STEP,
             overlay_ensure=True,
             backfill_earlier_turns=ctx.backfill_earlier_turns_enabled(),
         )

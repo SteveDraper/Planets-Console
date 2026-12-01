@@ -168,7 +168,13 @@ build re-claims a run, admits one, emits the evidence-closed skip, or raises the
 "no attachable RowRun" invariant error, so the node always moves on with nothing
 having to wake it. A step cannot return `waiting_deps`: the only way a node
 defers onto a dependency is `PersistDeferredError` from `persist`. The scores
-stream reschedule is a plain `force_fresh` `tier_solve` submit.
+stream reschedule is a plain `force_fresh` `tier_solve` submit. A row admitted
+from inside a scores node's own step (the `materialize` and `tier_solve` wire
+builds, `enqueue_step_tier_ladder`) submits nothing: the admitting node is at the
+row's root scope and runs the ladder itself, so the admit emits no
+`force_fresh_attach`. It registers the run and records the admitting execution's
+generation in one scheduler lock hold, so a cancel of that run aborts the node;
+an execution that has ended registers nothing.
 
 Ensure edges may carry `EnsureDependency.quality` (`observation` | `final`, default
 `final`). Scores declares `fleet@(N-1, quality=final)` so belief-ready prior fleet
@@ -342,7 +348,7 @@ Declared per analytic on `AnalyticComputeProfile` (`ComputeStepSpec` per `step_k
 
 Registry built at import; unknown `step_kind` or backend → `RuntimeError` at startup.
 
-**Inline steps may do blocking I/O.** An inline step is not cheap or dependency-free by contract. Two kinds can reach a Planets.nu fetch: scores `materialize` through its wire builder's row admission, whose `tier_solve` submit fills the dependency chain, and fleet `finalization` through its persist callbacks' recovery or re-admission submits. Homeworld `baseline` reads stored turns only: `resolve_baseline_turn` takes turn 1 when it is stored, else the earliest stored turn (degraded), and `needs_baseline_recompute` reopens a degraded baseline once turn 1 is stored. Homeworld `refine` and the durable-satisfaction short-circuit read local storage only (local reads and writes are not counted as blocking). So an inline step runs on whatever thread hands it off: the submitter's or the draining thread's for `dispatch_ready_work`, and the orchestrator's background lane for a gate release (`release_ready_work`, see [Dispatch and hand-off](#scheduling)).
+**Inline steps may do blocking I/O.** An inline step is not cheap or dependency-free by contract. One kind can reach a Planets.nu fetch: fleet `finalization`, through its persist callbacks' recovery or re-admission submits. Scores `materialize` admits its row without submitting (see [Compute step outcome](#compute-step-outcome)), so it fetches nothing. Homeworld `baseline` reads stored turns only: `resolve_baseline_turn` takes turn 1 when it is stored, else the earliest stored turn (degraded), and `needs_baseline_recompute` reopens a degraded baseline once turn 1 is stored. Homeworld `refine` and the durable-satisfaction short-circuit read local storage only (local reads and writes are not counted as blocking). So an inline step runs on whatever thread hands it off: the submitter's or the draining thread's for `dispatch_ready_work`, and the orchestrator's background lane for a gate release (`release_ready_work`, see [Dispatch and hand-off](#scheduling)).
 
 ### Parallel worker contract
 

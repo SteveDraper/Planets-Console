@@ -822,9 +822,7 @@ def test_held_solutions_scheduler_callback_invalidates_cached_fleet_snapshot(
     sample_turn,
     memory_backend,
 ):
-    from api.analytics.military_score_inference.inference_stream_rows import (
-        schedule_inference_row,
-    )
+    from tests.scores_exports_helpers import schedule_connect_row
 
     fleet_persistence, _, _, scheduler = _wired_fleet_inference_services(memory_backend)
     player_id = 8
@@ -843,14 +841,14 @@ def test_held_solutions_scheduler_callback_invalidates_cached_fleet_snapshot(
     )
 
     score = next(row for row in sample_turn.scores if row.ownerid == player_id)
-    scheduled = schedule_inference_row(
+    scheduled, _registration = schedule_connect_row(
         scheduler,
         score=score,
         turn=sample_turn,
         player_id=player_id,
         game_id=628580,
         perspective=1,
-    ).row
+    )
     assert scheduler._on_held_solutions_updated is not None
     scheduler._on_held_solutions_updated(scheduled.session)
 

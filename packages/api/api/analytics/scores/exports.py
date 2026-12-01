@@ -16,11 +16,11 @@ from api.analytics.military_score_inference.inference_admission import (
     is_build_inference_available,
     resolve_inference_admission_skip,
 )
-from api.analytics.military_score_inference.inference_scheduler import TierLadderRegistration
+from api.analytics.military_score_inference.inference_scheduler import StepAdmission
 from api.analytics.military_score_inference.inference_stream_rows import (
     ImmediateRowAdmission,
+    build_inference_row_plan,
     immediate_row_inference_events,
-    schedule_inference_row,
 )
 from api.analytics.military_score_inference.inference_stream_scope import InferenceStreamScope
 from api.analytics.military_score_inference.tier_emission_ledger import (
@@ -306,19 +306,23 @@ def admit_scores_export_work(
     ctx: AnalyticQueryContext,
     scope: ExportScope,
     *,
+    step: StepAdmission,
     overlay_ensure: bool = False,
     backfill_earlier_turns: bool,
 ) -> bool:
-    """Admit scores work for one scope without waiting on the orchestrator.
+    """Admit scores work for one scope from inside ``step``'s own execution, submitting nothing.
 
     Admission skips go through ``persist_missing_admission_skip``, which records
     the ImmediateRowAdmission as ensure-ephemeral and rewrites the inference row
-    when storage does not have it; real solve work
-    schedules a ``RowRun`` for orchestrator ``tier_solve``. Leaf job-wire
-    builders call this (never ``ensure_scores_export`` / submit+wait).
+    when storage does not have it; real solve work registers a ``RowRun`` that
+    ``step``'s own node runs (``enqueue_step_tier_ladder``). The scores
+    ``materialize`` and ``tier_solve`` job-wire builders call this, never
+    ``ensure_scores_export`` / submit+wait. When ``step`` has ended nothing
+    registers, and the ensure probe is read again.
 
-    ``overlay_ensure`` may sync-ensure prior fleet only for non-DAG callers; DAG
-    materialize/tier wires must pass ``False`` (fleet already on DependencyOutputs).
+    ``overlay_ensure`` sync-ensures prior fleet. The builders pass ``False``:
+    their fleet is already on DependencyOutputs, and a step must not block on
+    an ensure.
     """
     player_id = scope.player_id
     if player_id is None:
@@ -349,6 +353,7 @@ def admit_scores_export_work(
         services,
         scope,
         turn,
+        step=step,
         overlay_ensure=overlay_ensure,
         backfill_earlier_turns=backfill_earlier_turns,
     )
@@ -391,10 +396,14 @@ def _ensure_admit_inference_row(
     scope: ExportScope,
     turn: TurnInfo,
     *,
+    step: StepAdmission,
     overlay_ensure: bool = False,
     backfill_earlier_turns: bool,
 ) -> bool:
-    """Schedule a RowRun for CP-SAT; admission skips are handled by the caller."""
+    """Register a RowRun for CP-SAT that ``step``'s node runs; return whether one registered.
+
+    Admission skips are handled by the caller.
+    """
     player_id = scope.player_id
     if player_id is None:
         return False
@@ -419,8 +428,7 @@ def _ensure_admit_inference_row(
         overlay_ensure=overlay_ensure,
         backfill_earlier_turns=backfill_earlier_turns,
     )
-    registered = schedule_inference_row(
-        services.scheduler,
+    plan = build_inference_row_plan(
         score=score,
         turn=turn,
         player_id=inputs.player_id,
@@ -432,13 +440,15 @@ def _ensure_admit_inference_row(
         prior_fleet_max_tech_by_axis=fleet_resolution.prior_fleet_max_tech_for_admission(),
         prior_fleet_records=fleet_resolution.records,
         export_services=ctx.export_services,
-        stream_token=inputs.stream_token,
         query_context=ctx,
         persistence=services.persistence,
     )
-    if registered.registration is TierLadderRegistration.STREAM_BOUND:
-        services.scheduler.accept_pending_run(registered.row.session.run_id)
-    return True
+    return services.scheduler.enqueue_step_tier_ladder(
+        plan.session,
+        orchestration=plan.orchestration,
+        stream_token=inputs.stream_token,
+        step=step,
+    )
 
 
 def persist_missing_admission_skip(

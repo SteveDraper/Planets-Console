@@ -271,16 +271,21 @@ def _record_wakes(dag: _ProductionDag, monkeypatch) -> tuple[list[_WakeRecord], 
 
 
 def _record_stream_run_registrations(monkeypatch, turn: int) -> list[str]:
-    """Run ids of every scores row run registered at ``turn``, in order."""
+    """Run ids of every scores row run enqueued at ``turn``, by a connect or an in-step admit."""
     registered: list[str] = []
-    real_enqueue = InferenceRowScheduler.enqueue_tier_ladder
 
-    def enqueue(self, session, *args, **kwargs):
-        if session.turn_number == turn:
-            registered.append(session.run_id)
-        return real_enqueue(self, session, *args, **kwargs)
+    def recording(real_enqueue):
+        def enqueue(self, session, *args, **kwargs):
+            if session.turn_number == turn:
+                registered.append(session.run_id)
+            return real_enqueue(self, session, *args, **kwargs)
 
-    monkeypatch.setattr(InferenceRowScheduler, "enqueue_tier_ladder", enqueue)
+        return enqueue
+
+    for name in ("enqueue_tier_ladder", "enqueue_step_tier_ladder"):
+        monkeypatch.setattr(
+            InferenceRowScheduler, name, recording(getattr(InferenceRowScheduler, name))
+        )
     return registered
 
 

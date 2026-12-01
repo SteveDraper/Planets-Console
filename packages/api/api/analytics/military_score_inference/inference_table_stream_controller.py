@@ -21,8 +21,8 @@ from api.analytics.military_score_inference.inference_stream_rows import (
     RowStreamAdmission,
     ScheduledInferenceRow,
     ScheduleRowAdmission,
+    build_inference_row_plan,
     resolve_row_stream_admission,
-    schedule_inference_row,
     session_domain_event_to_wire_events,
     tag_inference_stream_event,
 )
@@ -109,8 +109,7 @@ class InferenceTableStreamController(
             if self.resolve_fleet_torp_resolution_for_player is not None
             else PriorTurnFleetTorpResolution(overlay=None, input_status="unavailable")
         )
-        registered = schedule_inference_row(
-            self.scheduler,
+        plan = build_inference_row_plan(
             score=admission.score,
             turn=admission.turn,
             player_id=player_id,
@@ -122,13 +121,17 @@ class InferenceTableStreamController(
             prior_fleet_max_tech_by_axis=fleet_resolution.prior_fleet_max_tech_for_admission(),
             prior_fleet_records=fleet_resolution.records,
             export_services=self.export_services,
-            stream_token=self.stream_token,
             query_context=self.query_context,
             persistence=self.persistence,
         )
-        if registered.registration is TierLadderRegistration.BACKGROUND:
+        registration = self.scheduler.enqueue_tier_ladder(
+            plan.session,
+            orchestration=plan.orchestration,
+            stream_token=self.stream_token,
+        )
+        if registration is TierLadderRegistration.BACKGROUND:
             return None
-        return registered.row
+        return ScheduledInferenceRow(player_id=player_id, session=plan.session)
 
     def _deferred_schedule_dispatch(
         self,

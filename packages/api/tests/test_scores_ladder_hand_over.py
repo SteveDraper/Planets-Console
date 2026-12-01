@@ -64,7 +64,7 @@ from api.exceptions import ScoresTierOutcomeError
 from api.services.inference_invalidation_service import InferenceInvalidationService
 
 from tests.on_walk_helpers import fleet_persistence
-from tests.scores_exports_helpers import GAME_ID
+from tests.scores_exports_helpers import GAME_ID, LIVE_STEP
 from tests.scores_ladder_helpers import ShellLadder, durable_row_complete
 from tests.scores_row_lifecycle_test_helpers import schedule_row_admission
 from tests.table_stream_test_helpers import install_scheduled_row
@@ -405,6 +405,7 @@ def _admit_while_a_stream_registers_during_fleet_io(ladder: ShellLadder) -> None
         assert exports.admit_scores_export_work(
             ladder.ctx,
             export_scope,
+            step=LIVE_STEP,
             backfill_earlier_turns=ladder.ctx.backfill_earlier_turns_enabled(),
         )
 

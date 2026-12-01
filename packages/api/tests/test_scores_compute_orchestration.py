@@ -84,7 +84,12 @@ from tests.export_chain_test_fixtures import (
 )
 from tests.fleet_chain_test_turns import HOST_TURN
 from tests.fleet_exports_helpers import host_turn_at
-from tests.scores_exports_helpers import minimal_stream_query_context, scores_export_context
+from tests.scores_exports_helpers import (
+    LIVE_STEP,
+    minimal_stream_query_context,
+    schedule_connect_row,
+    scores_export_context,
+)
 from tests.submission_open_helpers import explicit_submission_open, live_execution
 
 _FLEET_ANALYTIC_ID = "fleet"
@@ -306,7 +311,7 @@ def test_build_scores_tier_solve_job_wire_skips_only_when_evidence_closed(
 
     # Open evidence + ensure still needs work (schedule patched away): hard fail --
     # not empty-complete, and not a wait without an armed wake publisher.
-    with patch("api.analytics.scores.exports.schedule_inference_row"):
+    with patch.object(scheduler, "enqueue_step_tier_ladder", return_value=True):
         with pytest.raises(RuntimeError, match="invariant broken"):
             build_scores_tier_solve_job_wire(
                 scope,
@@ -354,9 +359,6 @@ def test_build_scores_tier_solve_job_wire_attaches_registered_row_from_registry(
         InferenceRowScheduler,
         reset_inference_row_scheduler_for_tests,
     )
-    from api.analytics.military_score_inference.inference_stream_rows import (
-        schedule_inference_row,
-    )
     from api.analytics.scores.export_snapshot import scores_inference_stream_scope
     from api.analytics.scores.tier_row_run_registry import (
         get_row_run_for_scope,
@@ -388,7 +390,7 @@ def test_build_scores_tier_solve_job_wire_attaches_registered_row_from_registry(
     )
     export_scope = compute_scope_to_export_scope(scope)
     score = next(row for row in sample_turn.scores if row.ownerid == player_id)
-    schedule_inference_row(
+    schedule_connect_row(
         scheduler,
         score=score,
         turn=sample_turn,
@@ -432,9 +434,6 @@ def test_build_scores_tier_solve_job_wire_does_not_adopt_retired_row(
         InferenceRowScheduler,
         reset_inference_row_scheduler_for_tests,
     )
-    from api.analytics.military_score_inference.inference_stream_rows import (
-        schedule_inference_row,
-    )
     from api.analytics.scores.export_snapshot import scores_inference_stream_scope
     from api.analytics.scores.tier_row_run_registry import (
         _retire_row_run,
@@ -467,7 +466,7 @@ def test_build_scores_tier_solve_job_wire_does_not_adopt_retired_row(
     )
     export_scope = compute_scope_to_export_scope(scope)
     score = next(row for row in sample_turn.scores if row.ownerid == player_id)
-    schedule_inference_row(
+    schedule_connect_row(
         scheduler,
         score=score,
         turn=sample_turn,
@@ -633,6 +632,7 @@ def test_cheap_immediate_admission_closes_materialization_evidence_and_skip_comp
         admit_scores_export_work(
             ctx,
             export_scope,
+            step=LIVE_STEP,
             overlay_ensure=False,
             backfill_earlier_turns=ctx.backfill_earlier_turns_enabled(),
         )
@@ -747,6 +747,7 @@ def test_missing_full_alliance_row_restores_skip_instead_of_tier_solve_invariant
         admit_scores_export_work(
             ctx,
             export_scope,
+            step=LIVE_STEP,
             overlay_ensure=False,
             backfill_earlier_turns=ctx.backfill_earlier_turns_enabled(),
         )
@@ -915,6 +916,8 @@ def test_historical_materialize_schedules_row_run_for_tier_solve(
             dependency_outputs=DependencyOutputs(),
             ctx=ctx,
             submission_open=explicit_submission_open(),
+            execution_generation=1,
+            is_execution_live=live_execution,
         )
         mock_inference.assert_not_called()
 
@@ -977,12 +980,14 @@ def test_historical_materialize_skips_tier_when_already_persisted(
         player_id=player_id,
     )
 
-    with patch("api.analytics.scores.exports.schedule_inference_row") as mock_schedule:
+    with patch("api.analytics.scores.exports.build_inference_row_plan") as mock_schedule:
         build_scores_materialize_job_wire(
             scope,
             dependency_outputs=DependencyOutputs(),
             ctx=ctx,
             submission_open=explicit_submission_open(),
+            execution_generation=1,
+            is_execution_live=live_execution,
         )
         mock_schedule.assert_not_called()
 
@@ -1040,6 +1045,8 @@ def test_historical_schedule_tier_solve_persists_via_scores_persistence_policy(
             dependency_outputs=DependencyOutputs(),
             ctx=ctx,
             submission_open=explicit_submission_open(),
+            execution_generation=1,
+            is_execution_live=live_execution,
         )
         mock_inference.assert_not_called()
         mock_row_write.assert_not_called()

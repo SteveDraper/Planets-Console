@@ -8,7 +8,7 @@ from unittest.mock import patch
 import pytest
 from api.analytics.export_types import ExportScope
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
-from api.analytics.military_score_inference.inference_stream_rows import schedule_inference_row
+from api.analytics.military_score_inference.inference_stream_rows import build_inference_row_plan
 from api.analytics.military_score_inference.inference_table_stream_registry import (
     reset_inference_table_stream_registry_for_tests,
 )
@@ -23,11 +23,13 @@ from tests.export_chain_test_fixtures import (
 )
 from tests.scores_exports_helpers import (
     GAME_ID,
+    LIVE_STEP,
     ensure_missing_step,
     inference_target_player_id,
     perspective,
     prior_turn_ensure_context,
     put_persisted_row,
+    schedule_connect_row,
     scores_missing_step,
     scores_query_context,
     stream_scope_for_turn,
@@ -57,7 +59,7 @@ def _assert_probe_does_not_compute(monkeypatch):
     )
     monkeypatch.setattr(
         exports,
-        "schedule_inference_row",
+        "build_inference_row_plan",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(
             AssertionError("probe must not schedule inference rows")
         ),
@@ -146,7 +148,7 @@ def test_ensure_invalidates_materialized_tree_cache(sample_turn, persistence):
     assert tree_before["meta"]["searchStatus"] == "not_started"
 
     admit_scores_export_work(
-        ctx, scope, backfill_earlier_turns=ctx.backfill_earlier_turns_enabled()
+        ctx, scope, step=LIVE_STEP, backfill_earlier_turns=ctx.backfill_earlier_turns_enabled()
     )
 
     tree_after = ctx._materialize_tree("scores", scope, catalog)
@@ -165,7 +167,7 @@ def test_probe_reports_prior_turn_work_without_running_ensure(sample_turn, persi
             "api.analytics.scores.inference.get_scores_row_inference",
         ) as mock_inference,
         patch(
-            "api.analytics.scores.exports.schedule_inference_row",
+            "api.analytics.scores.exports.build_inference_row_plan",
         ) as mock_schedule,
         patch.object(persistence, "put_row_without_notify") as mock_row_write,
     ):
@@ -195,7 +197,7 @@ def test_probe_reports_current_turn_work_without_scheduling(sample_turn, persist
     assert scheduler.row_run_for_player(stream_scope, player_id) is None
 
     with patch(
-        "api.analytics.scores.exports.schedule_inference_row",
+        "api.analytics.scores.exports.build_inference_row_plan",
     ) as mock_schedule:
         probe = ctx.probe("scores", {"player_id": player_id})
         mock_schedule.assert_not_called()
@@ -225,7 +227,10 @@ def test_ensure_prior_turn_schedules_inference_row_without_sync_solve(sample_tur
     ):
         assert (
             admit_scores_export_work(
-                ctx, scope, backfill_earlier_turns=ctx.backfill_earlier_turns_enabled()
+                ctx,
+                scope,
+                step=LIVE_STEP,
+                backfill_earlier_turns=ctx.backfill_earlier_turns_enabled(),
             )
             is True
         )
@@ -248,14 +253,14 @@ def test_ensure_prior_turn_scheduler_passes_fleet_torp_input_status(sample_turn,
 
     def capture_and_schedule(*args, **kwargs):
         captured.update(kwargs)
-        return schedule_inference_row(*args, **kwargs)
+        return build_inference_row_plan(*args, **kwargs)
 
     with patch(
-        "api.analytics.scores.exports.schedule_inference_row",
+        "api.analytics.scores.exports.build_inference_row_plan",
         side_effect=capture_and_schedule,
     ):
         admit_scores_export_work(
-            ctx, scope, backfill_earlier_turns=ctx.backfill_earlier_turns_enabled()
+            ctx, scope, step=LIVE_STEP, backfill_earlier_turns=ctx.backfill_earlier_turns_enabled()
         )
 
     assert captured.get("fleet_torp_input_status") == "applied"
@@ -285,11 +290,14 @@ def test_ensure_prior_turn_no_schedule_when_already_persisted(sample_turn, persi
     stream_scope = stream_scope_for_turn(sample_turn, turn_number=110)
 
     with patch(
-        "api.analytics.scores.exports.schedule_inference_row",
+        "api.analytics.scores.exports.build_inference_row_plan",
     ) as mock_schedule:
         assert (
             admit_scores_export_work(
-                ctx, scope, backfill_earlier_turns=ctx.backfill_earlier_turns_enabled()
+                ctx,
+                scope,
+                step=LIVE_STEP,
+                backfill_earlier_turns=ctx.backfill_earlier_turns_enabled(),
             )
             is True
         )
@@ -312,6 +320,7 @@ def test_probe_after_prior_turn_admit_omits_missing_step(sample_turn, persistenc
         admit_scores_export_work(
             ctx,
             scope,
+            step=LIVE_STEP,
             overlay_ensure=True,
             backfill_earlier_turns=ctx.backfill_earlier_turns_enabled(),
         )
@@ -349,11 +358,14 @@ def test_ensure_player_not_found_records_ephemeral_without_schedule(sample_turn,
     stream_scope = stream_scope_for_turn(sample_turn, turn_number=110)
 
     with patch(
-        "api.analytics.scores.exports.schedule_inference_row",
+        "api.analytics.scores.exports.build_inference_row_plan",
     ) as mock_schedule:
         assert (
             admit_scores_export_work(
-                ctx, scope, backfill_earlier_turns=ctx.backfill_earlier_turns_enabled()
+                ctx,
+                scope,
+                step=LIVE_STEP,
+                backfill_earlier_turns=ctx.backfill_earlier_turns_enabled(),
             )
             is True
         )
@@ -402,11 +414,14 @@ def test_ensure_no_prior_turn_records_ephemeral_without_schedule(sample_turn, pe
     stream_scope = stream_scope_for_turn(turn_2, turn_number=2)
 
     with patch(
-        "api.analytics.scores.exports.schedule_inference_row",
+        "api.analytics.scores.exports.build_inference_row_plan",
     ) as mock_schedule:
         assert (
             admit_scores_export_work(
-                ctx, scope, backfill_earlier_turns=ctx.backfill_earlier_turns_enabled()
+                ctx,
+                scope,
+                step=LIVE_STEP,
+                backfill_earlier_turns=ctx.backfill_earlier_turns_enabled(),
             )
             is True
         )
@@ -461,7 +476,7 @@ def test_ensure_cheap_terminal_persist_does_not_notify_row_persisted(
 
     assert (
         admit_scores_export_work(
-            ctx, scope, backfill_earlier_turns=ctx.backfill_earlier_turns_enabled()
+            ctx, scope, step=LIVE_STEP, backfill_earlier_turns=ctx.backfill_earlier_turns_enabled()
         )
         is True
     )
@@ -488,7 +503,7 @@ def test_ensure_schedules_inference_row_on_current_turn(sample_turn, persistence
     assert scheduler.row_run_for_player(stream_scope, player_id) is None
 
     admit_scores_export_work(
-        ctx, scope, backfill_earlier_turns=ctx.backfill_earlier_turns_enabled()
+        ctx, scope, step=LIVE_STEP, backfill_earlier_turns=ctx.backfill_earlier_turns_enabled()
     )
 
     assert scheduler.row_run_for_player(stream_scope, player_id) is not None
@@ -516,14 +531,14 @@ def test_ensure_current_turn_scheduler_passes_fleet_torp_input_status(
 
     def capture_and_schedule(*args, **kwargs):
         captured.update(kwargs)
-        return schedule_inference_row(*args, **kwargs)
+        return build_inference_row_plan(*args, **kwargs)
 
     with patch(
-        "api.analytics.scores.exports.schedule_inference_row",
+        "api.analytics.scores.exports.build_inference_row_plan",
         side_effect=capture_and_schedule,
     ):
         admit_scores_export_work(
-            ctx, scope, backfill_earlier_turns=ctx.backfill_earlier_turns_enabled()
+            ctx, scope, step=LIVE_STEP, backfill_earlier_turns=ctx.backfill_earlier_turns_enabled()
         )
 
     assert captured.get("fleet_torp_input_status") == "applied"
@@ -535,7 +550,7 @@ def test_ensure_no_op_when_row_already_scheduled(sample_turn, persistence):
     player_id = inference_target_player_id(sample_turn)
     stream_scope = stream_scope_for_turn(sample_turn)
     score = next(row for row in sample_turn.scores if row.ownerid == player_id)
-    schedule_inference_row(
+    schedule_connect_row(
         scheduler,
         score=score,
         turn=sample_turn,
@@ -554,7 +569,7 @@ def test_ensure_no_op_when_row_already_scheduled(sample_turn, persistence):
         player_id=player_id,
     )
     admit_scores_export_work(
-        ctx, scope, backfill_earlier_turns=ctx.backfill_earlier_turns_enabled()
+        ctx, scope, step=LIVE_STEP, backfill_earlier_turns=ctx.backfill_earlier_turns_enabled()
     )
 
     run_after = scheduler.row_run_for_player(stream_scope, player_id)
@@ -586,7 +601,7 @@ def test_ensure_no_op_when_row_persisted_stopped(sample_turn, persistence):
     )
 
     admit_scores_export_work(
-        ctx, scope, backfill_earlier_turns=ctx.backfill_earlier_turns_enabled()
+        ctx, scope, step=LIVE_STEP, backfill_earlier_turns=ctx.backfill_earlier_turns_enabled()
     )
 
     assert scheduler.row_run_for_player(stream_scope, player_id) is None
@@ -687,7 +702,7 @@ def test_ensure_no_op_when_row_persisted(sample_turn, persistence):
     )
 
     admit_scores_export_work(
-        ctx, scope, backfill_earlier_turns=ctx.backfill_earlier_turns_enabled()
+        ctx, scope, step=LIVE_STEP, backfill_earlier_turns=ctx.backfill_earlier_turns_enabled()
     )
 
     assert scheduler.row_run_for_player(stream_scope, player_id) is None

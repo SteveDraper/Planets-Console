@@ -57,6 +57,7 @@ from api.streaming.table_stream.scope_guard import TableStreamScopeGuard
 
 __all__ = [
     "InferenceRowScheduler",
+    "StepAdmission",
     "TierLadderRegistration",
     "create_inference_row_scheduler",
     "get_inference_row_scheduler",
@@ -84,6 +85,21 @@ class TierLadderRegistration(Enum):
     # diagnostics): the run is registered with the claim precedence stream
     # ownership decides, and nothing is bound, accepted or woken.
     SUBMIT_DEFERRED = "submit_deferred"
+
+
+@dataclass(frozen=True, slots=True)
+class StepAdmission:
+    """The node execution that admits a run from inside its own step.
+
+    A scores ``materialize`` or ``tier_solve`` wire build admits at the row's
+    own root scope, so this execution is the node that will run the admitted
+    ladder. Both fields come from the builder's ``BuildStepJobWireKwargs``:
+    ``is_execution_live`` reads the node without the orchestrator lock, so the
+    scheduler may ask it under its own lock.
+    """
+
+    execution_generation: int
+    is_execution_live: Callable[[], bool]
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,6 +143,9 @@ class InferenceRowScheduler(
         self._on_held_solutions_updated = on_held_solutions_updated
         if worker_count == 0:
             defer_orchestrator_submit = True
+        # Test-only: nothing is submitted, bound or woken. An in-step admit
+        # still records its execution's generation, so cancelling its run
+        # aborts the admitting node as it would in production.
         self._defer_orchestrator_submit = defer_orchestrator_submit
         # Root scope and owning stream per run -- RowRun objects live in
         # ``tier_row_run_registry``. Read through ``_run_ids_at_root_scope_locked``,
@@ -476,7 +495,9 @@ class InferenceRowScheduler(
         stream is active, and a token that lost the scope to another stream.
         A submit-deferred scheduler returns ``SUBMIT_DEFERRED`` after
         registering, and neither binds the run nor touches the process
-        orchestrator.
+        orchestrator. (An in-step admit on such a scheduler does record its
+        execution's generation, so a cancel of that run aborts its node: see
+        ``enqueue_step_tier_ladder``.)
 
         Registration is the last fallible step of the stream-bound path: the
         orchestrator callbacks are registered before ``self._lock`` is taken
@@ -497,38 +518,18 @@ class InferenceRowScheduler(
         at its own scope, so that admit has none and registers ``BACKGROUND``,
         and the stream's own ``STREAM`` admission then outranks it.
         """
-        from api.analytics.scores.tier_row_run_registry import (
-            ClaimPrecedence,
-            new_tier_row_run,
-            register_row_run,
-        )
-
         if not self._defer_orchestrator_submit:
             self._orchestrator_attachment.ensure_registered()
         with self._lock:
-            owning_token = (
-                stream_token
-                if stream_token is not None
-                and self._scope_guard.owns_table_stream_locked(stream_token)
-                else None
-            )
+            owning_token = self._owning_token_locked(stream_token)
             binding = (
                 self._binding_for_stream_locked(owning_token, session=session)
                 if owning_token is not None and not self._defer_orchestrator_submit
                 else None
             )
-            row_run = new_tier_row_run(session, orchestration=orchestration)
-            register_row_run(
-                row_run,
-                precedence=(
-                    ClaimPrecedence.STREAM
-                    if owning_token is not None
-                    else ClaimPrecedence.BACKGROUND
-                ),
+            root_scope = self._register_run_locked(
+                session, orchestration=orchestration, owning_token=owning_token
             )
-            self._register_tier_callbacks_for_run(row_run)
-            root_scope = scores_root_scope_for_session(session)
-            self._runs[session.run_id] = RunOwnership(root_scope, owning_token)
             if self._defer_orchestrator_submit:
                 return TierLadderRegistration.SUBMIT_DEFERRED
             if binding is not None:
@@ -544,6 +545,88 @@ class InferenceRowScheduler(
         # cancel of this run aborts that node.
         self._remember_execution_generation_for_scope(root_scope)
         return TierLadderRegistration.BACKGROUND
+
+    def enqueue_step_tier_ladder(
+        self,
+        session: InferenceRowStreamSession,
+        *,
+        orchestration: InferenceStreamOrchestration,
+        stream_token: str | None,
+        step: StepAdmission,
+    ) -> bool:
+        """Register a RowRun admitted from inside ``step``'s own execution; submit nothing.
+
+        The admitting execution is the node at the run's root scope, so it
+        runs the ladder itself (its next ``claim_tier_ladder`` takes the run)
+        and a submit would only attach to it. Returns whether the run
+        registered: an execution that has ended registers nothing and returns
+        False, so it never stands in for an aborted or cancelled node.
+
+        One ``self._lock`` hold checks liveness, decides ownership as
+        ``enqueue_tier_ladder`` does, registers the run and records
+        ``step``'s generation for it, so a ``cancel_row_run`` right after
+        the admit aborts the admitting execution. Only the new run's
+        generation is recorded; other runs at the scope keep theirs.
+
+        The orchestrator callbacks are registered first, outside the lock: an
+        in-step admit on a cold export or MCP ensure may be the first to need
+        the scope-outcome listener and pause gate. Once the lock is released,
+        and only when a stream owns the row, the stream's soft-terminal row is
+        reopened and ``WorkAccepted`` is emitted. A submit-deferred scheduler
+        skips the callbacks, the reopen and the emit, and still records the
+        generation.
+        """
+        if not self._defer_orchestrator_submit:
+            self._orchestrator_attachment.ensure_registered()
+        with self._lock:
+            if not step.is_execution_live():
+                return False
+            owning_token = self._owning_token_locked(stream_token)
+            root_scope = self._register_run_locked(
+                session, orchestration=orchestration, owning_token=owning_token
+            )
+            self._execution_generation_by_run_id[session.run_id] = step.execution_generation
+        if owning_token is not None and not self._defer_orchestrator_submit:
+            self._reopen_stream_row_for_force_fresh(root_scope)
+            self._emit_work_accepted(root_scope)
+        return True
+
+    def _owning_token_locked(self, stream_token: str | None) -> str | None:
+        """``stream_token`` while it still owns the scope, else None. Caller holds the lock."""
+        if stream_token is not None and self._scope_guard.owns_table_stream_locked(stream_token):
+            return stream_token
+        return None
+
+    def _register_run_locked(
+        self,
+        session: InferenceRowStreamSession,
+        *,
+        orchestration: InferenceStreamOrchestration | None,
+        owning_token: str | None,
+    ) -> ComputeScope:
+        """Register ``session``'s RowRun and its callbacks, then insert it in ``_runs``.
+
+        Caller holds ``self._lock``. The owner sets the claim precedence.
+        Registration is the last fallible step, so a raise leaves no ``_runs``
+        entry. Returns the run's root scope.
+        """
+        from api.analytics.scores.tier_row_run_registry import (
+            ClaimPrecedence,
+            new_tier_row_run,
+            register_row_run,
+        )
+
+        row_run = new_tier_row_run(session, orchestration=orchestration)
+        register_row_run(
+            row_run,
+            precedence=(
+                ClaimPrecedence.STREAM if owning_token is not None else ClaimPrecedence.BACKGROUND
+            ),
+        )
+        self._register_tier_callbacks_for_run(row_run)
+        root_scope = scores_root_scope_for_session(session)
+        self._runs[session.run_id] = RunOwnership(root_scope, owning_token)
+        return root_scope
 
     def accept_pending_run(self, run_id: str) -> None:
         """Submit a run whose accept is still pending. A second call is a no-op."""
