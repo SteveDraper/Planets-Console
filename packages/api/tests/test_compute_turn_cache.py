@@ -39,11 +39,11 @@ from tests.compute_orchestrator_fixtures import (
     StubPersistencePolicy,
 )
 from tests.export_chain_test_fixtures import (
+    PROCESS_SCOPE_NODE_VIEWS,
     enable_backfill_earlier_turns,
     memory_fleet_persistence,
 )
 from tests.fixtures.export_framework.harness import build_stored_turn_chain
-from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 from tests.scores_exports_helpers import scores_export_context
 from tests.submission_open_helpers import explicit_submission_open
 

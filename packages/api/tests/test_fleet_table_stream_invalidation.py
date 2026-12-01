@@ -34,11 +34,11 @@ from api.services.inference_row_persistence_service import InferenceRowPersisten
 from api.storage.memory_asset import MemoryAssetBackend
 from api.transport.fleet_table_stream import fleet_complete_event
 
+from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
 from tests.fleet_table_stream_test_helpers import (
     query_context_for_fleet_services,
     registration_submitting_nothing,
 )
-from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 from tests.scores_exports_helpers import scores_export_context
 from tests.table_stream_lock_helpers import assert_lock_not_held, assert_stream_lock_not_held
 from tests.table_stream_test_helpers import end_stream_inline

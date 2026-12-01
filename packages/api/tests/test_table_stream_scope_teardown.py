@@ -27,9 +27,8 @@ from api.analytics.military_score_inference.inference_table_stream_controller im
 from api.streaming.table_stream.connect import AdmissionDispatch
 from api.streaming.table_stream.scoped_connect import iter_table_stream_connect_with_scope
 
-from tests.export_chain_test_fixtures import memory_fleet_persistence
+from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, memory_fleet_persistence
 from tests.fleet_table_stream_test_helpers import query_context_for_fleet_services
-from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 from tests.table_stream_test_helpers import wait_for_stream_ends
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"

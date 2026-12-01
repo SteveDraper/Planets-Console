@@ -8,8 +8,7 @@ from api.analytics.fleet.compute_services import build_ephemeral_fleet_compute_s
 from api.analytics.registry import TURN_ANALYTICS
 from api.errors import ValidationError
 
-from tests.export_chain_test_fixtures import memory_fleet_persistence
-from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
+from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, memory_fleet_persistence
 
 
 def test_fleet_registered_in_turn_analytics():

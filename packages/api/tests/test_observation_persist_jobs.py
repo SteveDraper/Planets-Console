@@ -8,8 +8,8 @@ from api.storage.file_json_jobs import (
     synthetic_large_fleet_document,
 )
 
+from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
 from tests.file_storage_helpers import DEFAULT_DOCUMENT_CACHE_CAPS
-from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 
 
 def test_time_observation_persist_jobs_reports_keys_and_small_document_walls(tmp_path):

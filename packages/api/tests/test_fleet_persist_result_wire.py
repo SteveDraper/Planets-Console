@@ -38,11 +38,11 @@ from api.compute.scope import ComputeScope
 from api.compute.wire import DependencyOutputs
 
 from tests.export_chain_test_fixtures import (
+    PROCESS_SCOPE_NODE_VIEWS,
     memory_fleet_persistence,
     scheduler_inference_support,
 )
 from tests.fleet_fixtures import ledger_for_player
-from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 from tests.scores_exports_helpers import (
     inference_solution,
     perspective,

@@ -41,13 +41,12 @@ from api.transport.fleet_table_stream import (
     stream_fleet_table_ndjson,
 )
 
-from tests.export_chain_test_fixtures import memory_fleet_persistence
+from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, memory_fleet_persistence
 from tests.fleet_table_stream_test_helpers import (
     fleet_orchestrator_run,
     listener_stream_binding,
     query_context_for_fleet_services,
 )
-from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 from tests.scores_exports_helpers import scores_export_context
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"

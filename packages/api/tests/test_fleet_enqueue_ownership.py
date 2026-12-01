@@ -36,9 +36,8 @@ from api.compute.pools import reset_compute_worker_pool_for_tests
 from api.models.game import TurnInfo
 from api.transport.fleet_table_stream import fleet_table_stream_error_detail
 
-from tests.export_chain_test_fixtures import memory_fleet_persistence
+from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, memory_fleet_persistence
 from tests.fleet_table_stream_test_helpers import query_context_for_fleet_services
-from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 
 GAME_ID = 628580
 PERSPECTIVE = 1

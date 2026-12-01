@@ -15,7 +15,7 @@ from api.analytics.fleet.types import (
 from api.analytics.options import TurnAnalyticsOptions
 from api.storage.memory_asset import MemoryAssetBackend
 
-from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
+from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
 
 GAME_ID = 7
 PERSPECTIVE = 3

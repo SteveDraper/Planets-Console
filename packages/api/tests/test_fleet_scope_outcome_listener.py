@@ -10,9 +10,8 @@ from api.analytics.fleet.fleet_table_stream_rows import schedule_fleet_player_ru
 from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
 from api.compute.orchestrator_observers import ScopeLifecycleSnapshot
 
-from tests.export_chain_test_fixtures import memory_fleet_persistence
+from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, memory_fleet_persistence
 from tests.fleet_table_stream_test_helpers import query_context_for_fleet_services
-from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 
 SCOPE_CHANGE_JOIN_SECONDS = 5.0
 

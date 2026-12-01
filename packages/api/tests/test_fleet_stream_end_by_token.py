@@ -12,12 +12,11 @@ from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
 from api.analytics.fleet.persistence import _ledger_write_listeners
 from api.compute.scope import ComputeScope
 
-from tests.export_chain_test_fixtures import memory_fleet_persistence
+from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, memory_fleet_persistence
 from tests.fleet_table_stream_test_helpers import (
     fleet_orchestrator_run,
     query_context_for_fleet_services,
 )
-from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 from tests.table_stream_test_helpers import connect_idle_stream, holding_off_lock_runner
 
 GAME_ID = 628580

@@ -29,6 +29,7 @@ from api.serialization.turn import turn_info_from_json
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.storage.memory_asset import MemoryAssetBackend
 
+from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
 from tests.fleet_player_scoped_gap_fill_helpers import (
     ensure_fleet_export_gap_fill_context,
     require_turns,
@@ -36,7 +37,6 @@ from tests.fleet_player_scoped_gap_fill_helpers import (
     seed_provenance_snapshot,
     two_players_from_turn,
 )
-from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 from tests.scores_exports_helpers import scores_export_context
 from tests.test_fleet_persistence import (
     _inference_materialization_for_fleet,

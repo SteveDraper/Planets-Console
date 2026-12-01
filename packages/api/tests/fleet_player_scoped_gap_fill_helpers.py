@@ -17,8 +17,7 @@ from api.models.game import TurnInfo
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 
-from tests.export_chain_test_fixtures import export_chain_query_context
-from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
+from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, export_chain_query_context
 from tests.scores_exports_helpers import GAME_ID, first_player_id, perspective, put_persisted_row
 from tests.test_fleet_persistence import _put_provenance_final_snapshot
 

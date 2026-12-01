@@ -44,10 +44,9 @@ from api.compute.wire import DependencyOutputs
 from api.errors import FleetScoresEvidenceOpenError
 from api.models.enums import PlayerStatus
 
-from tests.export_chain_test_fixtures import memory_fleet_persistence
+from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, memory_fleet_persistence
 from tests.fleet_fixtures import single_ship_turn
 from tests.fleet_table_stream_test_helpers import fleet_orchestrator_run
-from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 from tests.submission_open_helpers import explicit_submission_open
 
 _FLEET = "fleet"

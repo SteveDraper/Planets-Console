@@ -28,13 +28,13 @@ from api.analytics.scores.tier_row_run_registry import new_tier_row_run
 from api.compute.orchestrator_observers import OrchestratorObservers
 
 from tests.export_chain_test_fixtures import (
+    PROCESS_SCOPE_NODE_VIEWS,
     export_chain_query_context,
     memory_fleet_persistence,
     seed_fleet_unwind_through,
 )
 from tests.fleet_chain_test_turns import HOST_TURN
 from tests.fleet_exports_helpers import host_turn_at
-from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 from tests.submission_open_helpers import explicit_submission_open, live_execution
 
 # Handles from a stand-in orchestrator still need an observers surface to wait on.

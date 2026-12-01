@@ -29,10 +29,10 @@ from api.errors import ConflictError
 from api.storage.memory_asset import MemoryAssetBackend
 
 from tests.export_chain_test_fixtures import (
+    PROCESS_SCOPE_NODE_VIEWS,
     enable_backfill_earlier_turns,
     export_chain_query_context,
 )
-from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 from tests.scores_exports_helpers import first_player_id
 
 REPO_ROOT = Path(__file__).resolve().parents[3]

@@ -74,8 +74,8 @@ from api.models.game import TurnInfo
 from api.storage.base import StorageBackend
 from api.storage_factory import clear_backend_cache
 
+from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
 from tests.inference_corpus.storage_loader import configure_file_storage
-from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 from tests.scores_outlier_repro_probe import OutlierReproduction, PhaseProbe, TierSample
 
 REPO_ROOT = Path(__file__).resolve().parents[3]

@@ -39,9 +39,8 @@ from api.storage.memory_asset import MemoryAssetBackend
 from api.streaming.table_stream.controller_base import TableStreamControllerBase
 
 from tests.compute_orchestrator_fixtures import LANE_FILL_WAIT_SECONDS, run_in_a_post_lock_drain
-from tests.export_chain_test_fixtures import memory_fleet_persistence
+from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, memory_fleet_persistence
 from tests.fleet_table_stream_test_helpers import query_context_for_fleet_services
-from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 from tests.scores_exports_helpers import minimal_stream_query_context
 from tests.scores_row_lifecycle_test_helpers import patch_scores_only_dag, stream_scope
 from tests.table_stream_test_helpers import end_stream_inline

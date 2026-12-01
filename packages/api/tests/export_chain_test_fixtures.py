@@ -29,6 +29,7 @@ from api.analytics.options import TurnAnalyticsOptions
 from api.analytics.scores.export_services import ScoresExportContext
 from api.analytics.scores.hull_mask_overrides import HullMaskOverrides
 from api.analytics.turn_roster import iter_turn_players
+from api.compute.runtime import peek_compute_orchestrator
 from api.concepts.accelerated_scoreboard import accelerated_ensure_floor
 from api.errors import NotFoundError
 from api.serialization.backfill_earlier_turns import (
@@ -39,14 +40,18 @@ from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.serialization.turn import turn_info_from_json, turn_info_to_json
 from api.services.credential_service import CredentialService
 from api.services.game_service import GameService
+from api.services.in_flight_orchestrator import ResolvingScopeNodeViews
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.services.turn_load_service import TurnLoadService
 from api.storage.base import StorageBackend
 from api.storage.memory_asset import MemoryAssetBackend
 
-from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
-
 GAME_ID = 628580
+
+# Resolves the process orchestrator on every query, as ``TurnAnalyticService``
+# does in production: a test that walks on the process orchestrator sees that
+# walk's nodes, and a test with no process orchestrator sees none.
+PROCESS_SCOPE_NODE_VIEWS = ResolvingScopeNodeViews(peek_compute_orchestrator)
 
 
 @dataclass(frozen=True)
@@ -240,7 +245,7 @@ def seed_fleet_unwind_through(
             seeded_turns[gap_fill_turn],
             load_turn=ctx.load_turn,
             inference_materialization=fleet_services.inference_materialization,
-            scope_views=PROCESS_SCOPE_NODE_VIEWS,
+            scope_views=fleet_services.scope_views,
         )
 
 

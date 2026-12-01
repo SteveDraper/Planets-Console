@@ -44,8 +44,8 @@ from api.streaming.table_stream.row_stream_resolution import RowStreamResolution
 from api.streaming.table_stream.row_stream_resolution_registry import get_stream_resolution
 
 from tests.compute_orchestrator_fixtures import LANE_FILL_WAIT_SECONDS
+from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
 from tests.fleet_table_stream_test_helpers import query_context_for_fleet_services
-from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 from tests.scores_row_lifecycle_test_helpers import (
     _patch_scores_dag_without_fleet_deps,
     attach_active_table_stream,

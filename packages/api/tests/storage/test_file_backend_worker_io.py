@@ -30,6 +30,7 @@ from api.compute.wire import DependencyOutputs
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.file import FileStorageBackend
+from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
 from tests.file_backend_io_accounting import (
     ANALYTIC_SIBLINGS,
     ANALYTICS_PREFIX,
@@ -46,7 +47,6 @@ from tests.file_backend_io_accounting import (
     seed_file_store_tree,
 )
 from tests.file_storage_helpers import open_file_storage_backend
-from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 from tests.scores_exports_helpers import first_player_id
 from tests.submission_open_helpers import explicit_submission_open
 

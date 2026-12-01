@@ -14,7 +14,7 @@ from api.compute.scope import ComputeScope
 from api.compute.scope_node_view import ScopeNodeView, ScopeNodeViews
 from api.compute.submission_open import SubmissionOpen
 
-from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS, never_pending_on_walk_hop
+from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
 from tests.test_approximate_fleet import (
     _bind,
     _known_ship_ids,
@@ -24,6 +24,10 @@ from tests.test_approximate_fleet import (
     _stored,
     _turn,
 )
+
+
+def _never_pending_on_walk_hop(_turn: int) -> bool:
+    return False
 
 
 def test_later_refresh_skips_put_when_ensure_final_lands_during_rebuild(monkeypatch) -> None:
@@ -140,7 +144,7 @@ def test_refresh_does_no_work_when_saved_turn_meets_the_stop() -> None:
             load_turn=load_turn,
             inference_materialization=None,
             stop_after_turn=stop_after_turn,
-            is_pending_on_walk_hop=never_pending_on_walk_hop,
+            is_pending_on_walk_hop=_never_pending_on_walk_hop,
         )
         assert persistence.calls == []
 

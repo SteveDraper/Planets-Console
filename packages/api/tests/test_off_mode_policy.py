@@ -26,7 +26,7 @@ from api.compute.scope import WILDCARD, ComputeScope
 from api.compute.submission_open import SubmissionOpen
 from api.errors import ValidationError
 
-from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
+from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
 
 
 def test_mark_persist_and_merge_generation_agree_on_the_open_turn_rule():

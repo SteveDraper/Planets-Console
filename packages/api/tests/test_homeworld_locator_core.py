@@ -73,8 +73,8 @@ from api.services.stack import build_analytic_state_services
 from api.services.turn_analytic_service import TurnAnalyticService
 from api.storage.memory_asset import MemoryAssetBackend
 
+from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
 from tests.file_storage_helpers import open_file_storage_backend
-from tests.scope_node_views_helpers import PROCESS_SCOPE_NODE_VIEWS
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
 
