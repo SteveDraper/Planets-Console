@@ -45,7 +45,11 @@ from api.streaming.table_stream.connect import AdmissionDispatch
 
 from tests.compute_lifecycle_records import record_lifecycle
 from tests.compute_orchestrator_fixtures import BACKGROUND_LANE_WAIT_SECONDS
-from tests.export_chain_test_fixtures import enable_backfill_earlier_turns
+from tests.export_chain_test_fixtures import (
+    enable_backfill_earlier_turns,
+    fixed_turn_settings,
+    turn_settings_from,
+)
 from tests.off_mode_catch_up_helpers import context_at_turn, write_evidence_mark
 from tests.on_walk_helpers import fleet_persistence
 from tests.scores_exports_helpers import first_player_id, inference_target_player_id
@@ -95,6 +99,7 @@ def _bump_without_waiting(walk: Walk, host_turn: int, *, backfill_enabled: bool 
         InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
         fleet_persistence=fleet_persistence(walk.ctx),
         orchestrator=lambda: walk.orchestrator,
+        turn_settings=turn_settings_from(walk.ctx.load_turn),
     ).on_inference_evidence_updated(
         walk.ctx.game_id,
         walk.ctx.perspective,
@@ -390,7 +395,9 @@ def test_with_the_setting_on_a_bumped_scoreboard_only_row_schedules_instead_of_i
         ),
     )
 
-    InferenceInvalidationService(rows, fleet_persistence=fleet).on_inference_evidence_updated(
+    InferenceInvalidationService(
+        rows, fleet_persistence=fleet, turn_settings=fixed_turn_settings(sample_turn.settings)
+    ).on_inference_evidence_updated(
         ctx.game_id, ctx.perspective, PRIOR_TURN, player_id, durable=True
     )
 

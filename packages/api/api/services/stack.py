@@ -25,6 +25,7 @@ from api.services.inference_invalidation_service import InferenceInvalidationSer
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.services.league_team_directory import LeagueTeamDirectoryService
 from api.services.load_all_turns import LoadAllTurnsService
+from api.services.stored_turn_info_reader import StoredTurnInfoReader, TurnSettingsReader
 from api.services.turn_analytic_service import AnalyticStateServices, TurnAnalyticService
 from api.services.turn_concept_service import TurnConceptService
 from api.services.turn_load_service import TurnLoadService
@@ -44,8 +45,14 @@ class ServiceStack(NamedTuple):
     league_teams: LeagueTeamDirectoryService
 
 
-def build_analytic_state_services(storage: StorageBackend) -> AnalyticStateServices:
-    """Analytic persistence, invalidation and the scores scheduler over ``storage``, wired."""
+def build_analytic_state_services(
+    storage: StorageBackend, *, turn_settings: TurnSettingsReader
+) -> AnalyticStateServices:
+    """Analytic persistence, invalidation and the scores scheduler over ``storage``, wired.
+
+    ``turn_settings`` reads the stored turns' settings; the service stack
+    binds it to the turn loader's stored-turn reader.
+    """
     fleet_persistence = FleetSnapshotPersistenceService(storage)
     homeworld_persistence = HomeworldLocatorPersistenceService(storage)
     wire_fleet_age_identity_changed(fleet_persistence, homeworld_persistence)
@@ -53,6 +60,7 @@ def build_analytic_state_services(storage: StorageBackend) -> AnalyticStateServi
     inference_invalidation = InferenceInvalidationService(
         inference_persistence,
         scheduler=None,
+        turn_settings=turn_settings,
         fleet_persistence=fleet_persistence,
         orchestrator=peek_compute_orchestrator,
     )
@@ -80,12 +88,14 @@ def build_analytic_state_services(storage: StorageBackend) -> AnalyticStateServi
         inference_scheduler=inference_scheduler,
         fleet_persistence=fleet_persistence,
         homeworld_persistence=homeworld_persistence,
+        turn_settings=turn_settings,
     )
 
 
 def build_service_stack(storage: StorageBackend) -> ServiceStack:
     credentials = CredentialService(storage)
-    analytic_state = build_analytic_state_services(storage)
+    stored_turns = StoredTurnInfoReader(storage, get_process_turn_info_cache)
+    analytic_state = build_analytic_state_services(storage, turn_settings=stored_turns.settings)
     homeworld_persistence = analytic_state.homeworld_persistence
     fleet_persistence = analytic_state.fleet_persistence
 
@@ -129,8 +139,8 @@ def build_service_stack(storage: StorageBackend) -> ServiceStack:
         storage,
         credentials,
         games,
+        stored_turns=stored_turns,
         on_turn_stored=turn_stored.on_turn_stored,
-        turn_info_cache=get_process_turn_info_cache,
     )
     load_all = LoadAllTurnsService(credentials, games, turns)
     concepts = TurnConceptService(turns)

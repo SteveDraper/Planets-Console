@@ -30,6 +30,7 @@ from api.services.in_flight_orchestrator import OrchestratorResolver, ResolvingS
 from api.services.inference_hull_catalog_service import InferenceHullCatalogService
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
+from api.services.stored_turn_info_reader import TurnSettingsReader
 from api.services.turn_load_service import TurnLoadService
 from api.storage.base import StorageBackend
 from api.transport.connections_options import FlareConnectionMode
@@ -57,6 +58,7 @@ class AnalyticStateServices(NamedTuple):
     inference_scheduler: InferenceRowScheduler
     fleet_persistence: FleetSnapshotPersistenceService
     homeworld_persistence: HomeworldLocatorPersistenceService
+    turn_settings: TurnSettingsReader
 
 
 class TurnAnalyticService:
@@ -81,6 +83,7 @@ class TurnAnalyticService:
         self._inference_scheduler = state.inference_scheduler
         self._fleet_persistence = state.fleet_persistence
         self._homeworld_persistence = state.homeworld_persistence
+        self._turn_settings = state.turn_settings
 
     def _load_scoreboard_turn(
         self,
@@ -316,6 +319,7 @@ class TurnAnalyticService:
         return ScoresExportContext(
             mask_overrides=self._mask_overrides,
             fleet_term=self._fleet_persistence.held_turn_generation,
+            turn_settings=self._turn_settings,
             persistence=self._inference_persistence,
             scheduler=self._inference_scheduler,
         )

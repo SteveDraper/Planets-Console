@@ -31,6 +31,7 @@ from api.compute.submission_open import SubmissionOpen
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.memory_asset import MemoryAssetBackend
 
+from tests.export_chain_test_fixtures import fixed_turn_settings
 from tests.scores_exports_helpers import accept_stream_bound, scores_export_context
 from tests.scores_row_lifecycle_test_helpers import (
     _patch_scores_dag_without_fleet_deps,
@@ -259,7 +260,9 @@ def test_cancel_after_detach_blocks_persist_via_cancel_deny(sample_turn):
             TurnAnalyticsOptions(),
             export_services={
                 SCORES_ANALYTIC_ID: scores_export_context(
-                    fleet_persistence=None, persistence=persistence
+                    fleet_persistence=None,
+                    persistence=persistence,
+                    turn_settings=fixed_turn_settings(sample_turn.settings),
                 ),
             },
             game_id=sample_turn.game.id,
@@ -351,7 +354,9 @@ def test_cancel_deny_blocks_late_persist_under_churn(sample_turn):
             TurnAnalyticsOptions(),
             export_services={
                 SCORES_ANALYTIC_ID: scores_export_context(
-                    fleet_persistence=None, persistence=persistence
+                    fleet_persistence=None,
+                    persistence=persistence,
+                    turn_settings=fixed_turn_settings(sample_turn.settings),
                 ),
             },
             game_id=sample_turn.game.id,

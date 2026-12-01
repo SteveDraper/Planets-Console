@@ -19,6 +19,7 @@ from api.analytics.military_score_inference.inference_table_stream_registry impo
 from api.analytics.scores.hull_mask_overrides import HullMaskOverrides
 from api.analytics.scores_assets import ANALYTIC_ID
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
+from api.services.stored_turn_info_reader import TurnSettingsReader
 
 
 def _default_stream_token_resolver(scope: InferenceStreamScope) -> str | None:
@@ -47,10 +48,15 @@ class ScoresExportContext:
     terms of the scores epoch, so every bundle a stack builds carries the same
     instances, and every epoch reader (wire build, persist guard, orchestrator,
     exports and fleet's held read) forms the epoch from this bundle alone.
+
+    ``turn_settings`` reads a stored turn's settings through the stack's one
+    stored-turn reader, the same reader ``InferenceInvalidationService``
+    holds, so both see a turn write's settings as soon as it is stored.
     """
 
     mask_overrides: HullMaskOverrides = field(kw_only=True)
     fleet_term: ScoresFleetTermReader = field(kw_only=True)
+    turn_settings: TurnSettingsReader = field(kw_only=True)
     scheduler: InferenceRowScheduler = field(default_factory=get_inference_row_scheduler)
     resolve_stream_token: Callable[[InferenceStreamScope], str | None] = field(
         default_factory=lambda: _default_stream_token_resolver

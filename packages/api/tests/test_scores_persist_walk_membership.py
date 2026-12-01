@@ -23,7 +23,7 @@ from api.errors import ValidationError
 from api.services.inference_invalidation_service import InferenceInvalidationService
 
 from tests.compute_orchestrator_fixtures import BACKGROUND_LANE_WAIT_SECONDS
-from tests.export_chain_test_fixtures import enable_backfill_earlier_turns
+from tests.export_chain_test_fixtures import enable_backfill_earlier_turns, fixed_turn_settings
 from tests.on_walk_helpers import fleet_persistence
 from tests.scores_ladder_helpers import ShellLadder, durable_row_complete
 
@@ -76,6 +76,7 @@ def _wire_classification(ladder: ShellLadder) -> None:
         ladder.persistence,
         fleet_persistence=fleet_persistence(ladder.ctx),
         orchestrator=lambda: ladder.orchestrator,
+        turn_settings=fixed_turn_settings(ladder.sample_turn.settings),
     ).wire_fleet_invalidation_to_persistence()
 
 

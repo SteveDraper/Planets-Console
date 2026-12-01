@@ -24,9 +24,14 @@ from api.compute.submission_open import SubmissionOpen
 from api.serialization.turn import turn_info_from_json
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
+from api.services.stored_turn_info_reader import StoredTurnInfoReader
 from api.storage.memory_asset import MemoryAssetBackend
 
-from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
+from tests.export_chain_test_fixtures import (
+    NO_STORED_TURNS,
+    PROCESS_SCOPE_NODE_VIEWS,
+    turn_settings_from,
+)
 from tests.test_fleet_persistence import (
     _inference_materialization_for_fleet,
     _put_provenance_final_snapshot,
@@ -303,6 +308,7 @@ def test_leaf_final_persist_invalidates_scores_at_next_turn(
     invalidation = InferenceInvalidationService(
         inference_persistence,
         fleet_persistence=persistence,
+        turn_settings=turn_settings_from(load_turn),
     )
     invalidation.wire_scores_invalidation_to_fleet_persistence()
 
@@ -370,6 +376,7 @@ def test_fleet_ledger_persisted_invalidates_scores_row_for_player_only(
     invalidation = InferenceInvalidationService(
         inference_persistence,
         fleet_persistence=persistence,
+        turn_settings=turn_settings_from(load_turn),
     )
     invalidation.wire_scores_invalidation_to_fleet_persistence()
 
@@ -435,6 +442,7 @@ def test_fleet_ledger_persist_skips_reschedule_when_stream_dep_delivers_matching
         inference_persistence,
         scheduler=scheduler,
         fleet_persistence=persistence,
+        turn_settings=StoredTurnInfoReader(memory_backend).settings,
     )
     invalidation.on_fleet_ledger_persisted(event)
 
@@ -862,6 +870,7 @@ def test_orchestrator_fleet_persist_notifies_scores_invalidation(
     invalidation = InferenceInvalidationService(
         inference_persistence,
         fleet_persistence=persistence,
+        turn_settings=turn_settings_from(load_turn),
     )
     invalidation.wire_scores_invalidation_to_fleet_persistence()
 
@@ -927,6 +936,7 @@ def test_scores_evidence_update_wakes_fleet_even_without_ledger_to_clear(
     invalidation = InferenceInvalidationService(
         inference_persistence,
         fleet_persistence=persistence,
+        turn_settings=NO_STORED_TURNS,
     )
     gen_before = persistence.player_invalidation_generation(628580, 1, 8)
     turn_gen_before = persistence.turn_invalidation_generation(628580, 1, 8, 4)
@@ -970,6 +980,7 @@ def test_scores_evidence_update_force_freshes_fleet_when_stream_closed(
     invalidation = InferenceInvalidationService(
         inference_persistence,
         fleet_persistence=persistence,
+        turn_settings=NO_STORED_TURNS,
     )
 
     woken_turns = invalidation.on_inference_evidence_updated(628580, 1, 4, 8)

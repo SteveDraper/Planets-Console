@@ -14,6 +14,8 @@ from api.services.stack import build_analytic_state_services, build_service_stac
 from api.services.turn_analytic_service import TurnAnalyticService
 from api.storage.memory_asset import MemoryAssetBackend
 
+from tests.export_chain_test_fixtures import NO_STORED_TURNS, turn_settings_from
+
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
 
 
@@ -233,7 +235,7 @@ class TestTurnAnalytics:
 
         svc = TurnAnalyticService(
             _FetchingTurns(turns),  # type: ignore[arg-type]
-            build_analytic_state_services(storage),
+            build_analytic_state_services(storage, turn_settings=turn_settings_from(turns.get)),
             orchestrator=peek_compute_orchestrator,
             planets_client_factory=_FakePlanets.from_config,
         )
@@ -283,7 +285,9 @@ class TestTurnAnalytics:
         monkeypatch.setattr(scores, "get_scores_row_inference", capture_row_inference)
         svc = TurnAnalyticService(
             _StoredTurns(turns),  # type: ignore[arg-type]
-            build_analytic_state_services(MemoryAssetBackend(initial={})),
+            build_analytic_state_services(
+                MemoryAssetBackend(initial={}), turn_settings=turn_settings_from(turns.get)
+            ),
             orchestrator=peek_compute_orchestrator,
         )
         player_id = next(iter_turn_players(sample_turn)).id
@@ -315,7 +319,9 @@ class TestTurnAnalytics:
         process_orchestrator: list[ComputeOrchestrator] = []
         svc = TurnAnalyticService(
             _StoredTurns({}),  # type: ignore[arg-type]
-            build_analytic_state_services(MemoryAssetBackend(initial={})),
+            build_analytic_state_services(
+                MemoryAssetBackend(initial={}), turn_settings=NO_STORED_TURNS
+            ),
             orchestrator=lambda: process_orchestrator[0] if process_orchestrator else None,
         )
         fleet_services = svc._fleet_compute_services(

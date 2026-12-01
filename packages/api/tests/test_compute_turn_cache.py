@@ -41,6 +41,7 @@ from tests.compute_orchestrator_fixtures import (
 from tests.export_chain_test_fixtures import (
     PROCESS_SCOPE_NODE_VIEWS,
     enable_backfill_earlier_turns,
+    fixed_turn_settings,
     memory_fleet_persistence,
 )
 from tests.fixtures.export_framework.harness import build_stored_turn_chain
@@ -112,7 +113,10 @@ def test_fleet_observation_job_wire_omits_turn(sample_turn) -> None:
         load_turn=fleet_services.load_turn,
         export_services={
             _FLEET_ANALYTIC_ID: fleet_services,
-            SCORES_ANALYTIC_ID: scores_export_context(fleet_persistence=fleet_persistence),
+            SCORES_ANALYTIC_ID: scores_export_context(
+                fleet_persistence=fleet_persistence,
+                turn_settings=fixed_turn_settings(sample_turn.settings),
+            ),
         },
         game_id=fleet_services.game_id,
         perspective=fleet_services.perspective,
@@ -156,7 +160,10 @@ def test_observation_job_wire_does_not_embed_the_stored_prior(sample_turn) -> No
         load_turn=fleet_services.load_turn,
         export_services={
             _FLEET_ANALYTIC_ID: fleet_services,
-            SCORES_ANALYTIC_ID: scores_export_context(fleet_persistence=fleet_persistence),
+            SCORES_ANALYTIC_ID: scores_export_context(
+                fleet_persistence=fleet_persistence,
+                turn_settings=fixed_turn_settings(sample_turn.settings),
+            ),
         },
         game_id=fleet_services.game_id,
         perspective=fleet_services.perspective,
@@ -314,7 +321,10 @@ def test_orchestrator_dag_plan_and_wire_build_share_turn_cache(sample_turn) -> N
         load_turn=counting_load,
         export_services={
             _FLEET_ANALYTIC_ID: fleet_services,
-            SCORES_ANALYTIC_ID: scores_export_context(fleet_persistence=fleet_persistence),
+            SCORES_ANALYTIC_ID: scores_export_context(
+                fleet_persistence=fleet_persistence,
+                turn_settings=fixed_turn_settings(sample_turn.settings),
+            ),
         },
         game_id=fleet_services.game_id,
         perspective=fleet_services.perspective,
@@ -357,7 +367,9 @@ def test_pool_fleet_observation_leg_does_not_fill_worker_turn_cache(sample_turn)
     inference_persistence = InferenceRowPersistenceService(MemoryAssetBackend(initial={}))
     fleet_persistence = memory_fleet_persistence()
     scores_services = scores_export_context(
-        fleet_persistence=fleet_persistence, persistence=inference_persistence
+        fleet_persistence=fleet_persistence,
+        persistence=inference_persistence,
+        turn_settings=fixed_turn_settings(sample_turn.settings),
     )
     # Durable closed scores@2 lets finalization refine; observation has no scores ENSURE edge.
     put_persisted_row(
@@ -449,6 +461,7 @@ def _turn_load_wired_to_process_cache(storage):
     from api.compute.turn_cache import get_process_turn_info_cache
     from api.services.credential_service import CredentialService
     from api.services.game_service import GameService
+    from api.services.stored_turn_info_reader import StoredTurnInfoReader
     from api.services.turn_load_service import TurnLoadService
 
     credentials = CredentialService(storage)
@@ -457,7 +470,7 @@ def _turn_load_wired_to_process_cache(storage):
         storage,
         credentials,
         games,
-        turn_info_cache=get_process_turn_info_cache,
+        stored_turns=StoredTurnInfoReader(storage, get_process_turn_info_cache),
     )
 
 
@@ -511,6 +524,7 @@ def test_scores_turn_load_hits_cache_on_second_get(sample_turn) -> None:
 def _turn_load_with_cache(storage, cache: TurnInfoCache, *, on_turn_stored=None):
     from api.services.credential_service import CredentialService
     from api.services.game_service import GameService
+    from api.services.stored_turn_info_reader import StoredTurnInfoReader
     from api.services.turn_load_service import TurnLoadService
 
     credentials = CredentialService(storage)
@@ -519,8 +533,8 @@ def _turn_load_with_cache(storage, cache: TurnInfoCache, *, on_turn_stored=None)
         storage,
         credentials,
         games,
+        stored_turns=StoredTurnInfoReader(storage, lambda: cache),
         on_turn_stored=on_turn_stored,
-        turn_info_cache=lambda: cache,
     )
 
 

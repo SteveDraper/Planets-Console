@@ -34,6 +34,11 @@ from api.services.player_scores_row_sweep import PlayerRowsDeleted
 from api.services.stack import build_service_stack
 from api.storage.memory_asset import MemoryAssetBackend
 
+from tests.export_chain_test_fixtures import (
+    NO_STORED_TURNS,
+    fixed_turn_settings,
+    turn_settings_from,
+)
 from tests.file_storage_helpers import open_file_storage_backend
 from tests.scores_exports_helpers import cached_inference_row, scores_export_context
 from tests.scores_ladder_helpers import stamp_run_ladder
@@ -470,7 +475,7 @@ def test_delete_player_rows_deletes_every_turn_and_perspective_and_only_that_pla
 
 
 def test_on_hull_mask_changed_leaves_stored_rows_to_the_sweep(persistence):
-    invalidation = InferenceInvalidationService(persistence)
+    invalidation = InferenceInvalidationService(persistence, turn_settings=NO_STORED_TURNS)
     _put_rows(persistence, ((1, 111, 8),))
 
     invalidation.on_hull_mask_changed(
@@ -655,7 +660,11 @@ def test_legacy_v1_upgrade_enables_functional_backfill_without_diagnostics():
         TurnAnalyticsOptions(),
         load_turn=load_turn,
         export_services={
-            "scores": scores_export_context(fleet_persistence=None, persistence=persistence)
+            "scores": scores_export_context(
+                fleet_persistence=None,
+                persistence=persistence,
+                turn_settings=turn_settings_from(load_turn),
+            )
         },
         game_id=turn_two.game.id,
         perspective=turn_two.player.id,
@@ -707,7 +716,11 @@ def test_scores_persistence_policy_persists_exact_terminal_row(sample_turn, memo
         sample_turn,
         TurnAnalyticsOptions(),
         export_services={
-            "scores": scores_export_context(fleet_persistence=None, persistence=persistence)
+            "scores": scores_export_context(
+                fleet_persistence=None,
+                persistence=persistence,
+                turn_settings=fixed_turn_settings(sample_turn.settings),
+            )
         },
         game_id=sample_turn.game.id,
         perspective=sample_turn.player.id,
@@ -793,7 +806,11 @@ def test_scores_persistence_policy_persists_stopped_terminal_row(
         sample_turn,
         TurnAnalyticsOptions(),
         export_services={
-            "scores": scores_export_context(fleet_persistence=None, persistence=persistence)
+            "scores": scores_export_context(
+                fleet_persistence=None,
+                persistence=persistence,
+                turn_settings=fixed_turn_settings(sample_turn.settings),
+            )
         },
         game_id=sample_turn.game.id,
         perspective=sample_turn.player.id,
@@ -869,7 +886,11 @@ def test_scores_persistence_policy_persists_when_rowrun_detached(
         sample_turn,
         TurnAnalyticsOptions(),
         export_services={
-            "scores": scores_export_context(fleet_persistence=None, persistence=persistence)
+            "scores": scores_export_context(
+                fleet_persistence=None,
+                persistence=persistence,
+                turn_settings=fixed_turn_settings(sample_turn.settings),
+            )
         },
         game_id=sample_turn.game.id,
         perspective=sample_turn.player.id,

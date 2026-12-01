@@ -39,7 +39,11 @@ from api.services.inference_row_persistence_service import InferenceRowPersisten
 from api.storage.memory_asset import MemoryAssetBackend
 from api.transport.inference_stream_wire import inference_api_payload_to_wire_complete
 
-from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, memory_fleet_persistence
+from tests.export_chain_test_fixtures import (
+    PROCESS_SCOPE_NODE_VIEWS,
+    fixed_turn_settings,
+    memory_fleet_persistence,
+)
 from tests.fleet_fixtures import ledger_for_player, single_ship_turn
 from tests.inference_corpus.fixtures import load_turn_fixture
 from tests.scores_exports_helpers import (
@@ -135,6 +139,7 @@ def test_placeholder_rows_remain_unknown_when_inference_in_progress_with_no_solu
                 scores_services=scores_export_context(
                     fleet_persistence=None,
                     persistence=InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
+                    turn_settings=fixed_turn_settings(turn.settings),
                 ),
             ),
             turn,
@@ -212,6 +217,7 @@ def test_streaming_refine_updates_option_sets(sample_turn):
             fleet_persistence=None,
             persistence=InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
             scheduler=scheduler,
+            turn_settings=fixed_turn_settings(sample_turn.settings),
         ),
     )
     baseline = ensure_fleet_baseline(628580, perspective(turn), turn)
@@ -294,6 +300,7 @@ def test_refine_preserves_scoreboard_ship_id_bounds(sample_turn):
             fleet_persistence=None,
             persistence=InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
             scheduler=scheduler,
+            turn_settings=fixed_turn_settings(sample_turn.settings),
         ),
     )
     bounded = apply_fleet_turn_delta(
@@ -372,6 +379,7 @@ def test_refine_preserves_full_information_observation_option_set(sample_turn):
             fleet_persistence=None,
             persistence=InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
             scheduler=scheduler,
+            turn_settings=fixed_turn_settings(sample_turn.settings),
         ),
     )
     # Full information: perspective == ship owner. Seed a bounded placeholder the
@@ -513,6 +521,7 @@ def test_refine_preserves_partial_observation_hull_and_fills_unknown_axes(sample
             fleet_persistence=None,
             persistence=InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
             scheduler=scheduler,
+            turn_settings=fixed_turn_settings(sample_turn.settings),
         ),
     )
     snapshot = ensure_fleet_baseline(628580, perspective_id, turn)
@@ -634,6 +643,7 @@ def test_refine_drops_option_sets_for_hulls_other_than_observed(sample_turn):
             fleet_persistence=None,
             persistence=InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
             scheduler=scheduler,
+            turn_settings=fixed_turn_settings(sample_turn.settings),
         ),
     )
     snapshot = ensure_fleet_baseline(628580, perspective_id, turn)
@@ -755,6 +765,7 @@ def test_streaming_refine_updates_freighter_option_sets(sample_turn):
             fleet_persistence=None,
             persistence=InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
             scheduler=scheduler,
+            turn_settings=fixed_turn_settings(sample_turn.settings),
         ),
     )
     baseline = ensure_fleet_baseline(628580, perspective(turn), turn)
@@ -818,7 +829,9 @@ def test_persisted_inference_refines_placeholders():
         inference_materialization=_inference_materialization(
             FleetInferenceSupport(
                 scores_services=scores_export_context(
-                    fleet_persistence=None, persistence=persistence
+                    fleet_persistence=None,
+                    persistence=persistence,
+                    turn_settings=fixed_turn_settings(turn.settings),
                 )
             ),
             turn,
@@ -868,7 +881,9 @@ def test_persisted_inference_refines_freighter_placeholders():
         inference_materialization=_inference_materialization(
             FleetInferenceSupport(
                 scores_services=scores_export_context(
-                    fleet_persistence=None, persistence=persistence
+                    fleet_persistence=None,
+                    persistence=persistence,
+                    turn_settings=fixed_turn_settings(turn.settings),
                 )
             ),
             turn,
@@ -930,7 +945,9 @@ def test_duplicate_combo_id_keeps_highest_solution_rank_weight():
         inference_materialization=_inference_materialization(
             FleetInferenceSupport(
                 scores_services=scores_export_context(
-                    fleet_persistence=None, persistence=persistence
+                    fleet_persistence=None,
+                    persistence=persistence,
+                    turn_settings=fixed_turn_settings(turn.settings),
                 )
             ),
             turn,
@@ -990,7 +1007,9 @@ def test_wire_output_uses_consistent_option_set_tuples_not_field_cartesian_produ
         inference_materialization=_inference_materialization(
             FleetInferenceSupport(
                 scores_services=scores_export_context(
-                    fleet_persistence=None, persistence=persistence
+                    fleet_persistence=None,
+                    persistence=persistence,
+                    turn_settings=fixed_turn_settings(turn.settings),
                 )
             ),
             turn,
@@ -1055,6 +1074,7 @@ def test_ephemeral_compute_services_refine_from_scheduler(sample_turn):
         fleet_persistence=fleet_persistence,
         persistence=InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
         scheduler=scheduler,
+        turn_settings=fixed_turn_settings(sample_turn.settings),
     )
     assert scores_services.persistence is not None
     scores_services.persistence.put_row_without_notify(
@@ -1149,7 +1169,9 @@ def test_generic_freighter_option_set_omits_zero_component_ids_on_wire():
         inference_materialization=_inference_materialization(
             FleetInferenceSupport(
                 scores_services=scores_export_context(
-                    fleet_persistence=None, persistence=persistence
+                    fleet_persistence=None,
+                    persistence=persistence,
+                    turn_settings=fixed_turn_settings(turn.settings),
                 )
             ),
             turn,
@@ -1271,7 +1293,9 @@ def test_accelerated_first_reliable_refines_segment_option_sets_for_root():
         inference_materialization=_inference_materialization(
             FleetInferenceSupport(
                 scores_services=scores_export_context(
-                    fleet_persistence=None, persistence=persistence
+                    fleet_persistence=None,
+                    persistence=persistence,
+                    turn_settings=fixed_turn_settings(turn.settings),
                 )
             ),
             turn,
@@ -1324,7 +1348,9 @@ def test_accelerated_first_reliable_refines_without_scores_diagnostics():
         inference_materialization=_inference_materialization(
             FleetInferenceSupport(
                 scores_services=scores_export_context(
-                    fleet_persistence=None, persistence=persistence
+                    fleet_persistence=None,
+                    persistence=persistence,
+                    turn_settings=fixed_turn_settings(turn.settings),
                 )
             ),
             turn,
@@ -1384,7 +1410,9 @@ def test_accelerated_window_refine_when_intermediate_scoreboard_turn_missing():
         inference_materialization=FleetInferenceMaterialization(
             inference=FleetInferenceSupport(
                 scores_services=scores_export_context(
-                    fleet_persistence=None, persistence=persistence
+                    fleet_persistence=None,
+                    persistence=persistence,
+                    turn_settings=fixed_turn_settings(turn.settings),
                 )
             ),
             load_turn=load_turn,

@@ -15,7 +15,7 @@ from api.services.inference_invalidation_service import InferenceInvalidationSer
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.memory_asset import MemoryAssetBackend
 
-from tests.export_chain_test_fixtures import enable_backfill_earlier_turns
+from tests.export_chain_test_fixtures import enable_backfill_earlier_turns, turn_settings_from
 from tests.off_mode_catch_up_helpers import context_at_turn
 from tests.on_walk_helpers import (
     accept_shell,
@@ -55,6 +55,7 @@ def _invalidation(ctx, orchestrator: ComputeOrchestrator) -> InferenceInvalidati
         InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
         fleet_persistence=fleet_persistence(ctx),
         orchestrator=lambda: orchestrator,
+        turn_settings=turn_settings_from(ctx.load_turn),
     )
 
 

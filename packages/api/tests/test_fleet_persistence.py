@@ -33,9 +33,10 @@ from api.serialization.turn import turn_info_from_json
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.services.stack import build_service_stack
+from api.services.stored_turn_info_reader import StoredTurnInfoReader
 from api.storage.memory_asset import MemoryAssetBackend
 
-from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
+from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, turn_settings_from
 from tests.fleet_fixtures import legacy_fleet_ledgers_document
 from tests.scores_exports_helpers import scores_export_context
 
@@ -665,6 +666,7 @@ def _wired_fleet_inference_services(memory_backend):
         inference_persistence,
         fleet_persistence=fleet_persistence,
         orchestrator=peek_compute_orchestrator,
+        turn_settings=StoredTurnInfoReader(memory_backend).settings,
     )
     invalidation.wire_fleet_invalidation_to_persistence()
     from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
@@ -716,6 +718,7 @@ def test_inference_row_persisted_invalidates_cached_fleet_for_refinement(
         fleet_persistence=fleet_persistence,
         persistence=inference_persistence,
         scheduler=scheduler,
+        turn_settings=turn_settings_from(load_turn),
     )
     inference_materialization = FleetInferenceMaterialization(
         inference=FleetInferenceSupport(scores_services=scores_services),
@@ -1185,7 +1188,9 @@ def _inference_materialization_for_fleet(memory_backend, load_turn, fleet_persis
 
     inference_persistence = InferenceRowPersistenceService(memory_backend)
     scores_services = scores_export_context(
-        fleet_persistence=fleet_persistence, persistence=inference_persistence
+        fleet_persistence=fleet_persistence,
+        persistence=inference_persistence,
+        turn_settings=turn_settings_from(load_turn),
     )
     return (
         inference_persistence,

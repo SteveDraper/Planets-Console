@@ -12,6 +12,7 @@ from api.config import set_config as set_api_config
 from api.services.credential_service import CredentialService
 from api.services.game_service import GameService
 from api.services.load_all_turns import LoadAllTurnsService
+from api.services.stored_turn_info_reader import StoredTurnInfoReader
 from api.services.turn_load_service import TurnLoadService
 from api.storage_factory import clear_backend_cache, get_storage
 from api.transport.game_info_update import RefreshGameInfoParams
@@ -63,7 +64,7 @@ def load_services():
     storage = get_storage()
     credentials = CredentialService(storage)
     games = GameService(storage, credentials)
-    turns = TurnLoadService(storage, credentials, games)
+    turns = TurnLoadService(storage, credentials, games, stored_turns=StoredTurnInfoReader(storage))
     load_all = LoadAllTurnsService(credentials, games, turns)
     return storage, credentials, games, turns, load_all
 

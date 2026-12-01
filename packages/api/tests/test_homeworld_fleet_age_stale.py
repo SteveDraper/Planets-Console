@@ -41,6 +41,7 @@ from api.analytics.turn_roster import iter_turn_players
 from api.compute.runtime import peek_compute_orchestrator
 from api.errors import ValidationError
 from api.services.stack import build_analytic_state_services, build_service_stack
+from api.services.stored_turn_info_reader import StoredTurnInfoReader
 from api.services.turn_analytic_service import TurnAnalyticService
 from api.storage.memory_asset import MemoryAssetBackend
 
@@ -187,7 +188,9 @@ def test_refetch_notice_survives_a_new_service_and_a_client_ahead() -> None:
 
     restarted = TurnAnalyticService(
         object(),  # type: ignore[arg-type]
-        build_analytic_state_services(storage),
+        build_analytic_state_services(
+            storage, turn_settings=StoredTurnInfoReader(storage).settings
+        ),
         orchestrator=peek_compute_orchestrator,
         planets_client_factory=lambda: None,
     )

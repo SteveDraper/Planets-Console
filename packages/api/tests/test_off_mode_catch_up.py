@@ -40,6 +40,7 @@ from api.services.inference_row_persistence_service import InferenceRowPersisten
 from api.storage.memory_asset import MemoryAssetBackend
 
 from tests.compute_orchestrator_fixtures import BACKGROUND_LANE_WAIT_SECONDS
+from tests.export_chain_test_fixtures import NO_STORED_TURNS, fixed_turn_settings
 from tests.fleet_exports_helpers import first_player_id
 from tests.off_mode_catch_up_helpers import (
     FLEET_SCORES_REGISTRY,
@@ -66,6 +67,7 @@ def _invalidation(persistence, orchestrator: ComputeOrchestrator) -> InferenceIn
         InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
         fleet_persistence=persistence,
         orchestrator=lambda: orchestrator,
+        turn_settings=NO_STORED_TURNS,
     )
 
 
@@ -343,6 +345,7 @@ def test_catch_up_scoreboard_stamps_and_new_information_bumps(
         InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
         fleet_persistence=persistence,
         orchestrator=lambda: orchestrator,
+        turn_settings=fixed_turn_settings(sample_turn.settings),
     )
 
     invalidation.on_scores_row_persisted(ctx.game_id, ctx.perspective, 40, player_id, on_walk=False)
@@ -401,6 +404,7 @@ def test_scores_root_backfill_wins_and_a_later_turn_does_not_consume(
         InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
         fleet_persistence=persistence,
         orchestrator=lambda: orchestrator,
+        turn_settings=fixed_turn_settings(sample_turn.settings),
     )
 
     invalidation.on_scores_row_persisted(ctx.game_id, ctx.perspective, 40, player_id, on_walk=False)
@@ -464,6 +468,7 @@ def test_first_scoreboard_persist_sets_generation_one(sample_turn):
     invalidation = InferenceInvalidationService(
         InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
         fleet_persistence=persistence,
+        turn_settings=fixed_turn_settings(sample_turn.settings),
     )
 
     invalidation.on_scores_row_persisted(ctx.game_id, ctx.perspective, 10, player_id, on_walk=False)
@@ -722,6 +727,7 @@ def test_held_admission_leaves_executing_work_for_epoch_retry(
         InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
         fleet_persistence=persistence,
         orchestrator=lambda: orchestrator,
+        turn_settings=fixed_turn_settings(sample_turn.settings),
     )
     epoch_before = persistence.player_invalidation_generation(
         ctx.game_id, ctx.perspective, player_id

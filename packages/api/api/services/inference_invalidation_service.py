@@ -49,6 +49,7 @@ from api.services.in_flight_orchestrator import (
 )
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.services.player_scores_row_sweep import PlayerRowsDeleted
+from api.services.stored_turn_info_reader import TurnSettingsReader
 
 
 def mask_change_bumps(
@@ -95,11 +96,13 @@ class InferenceInvalidationService:
         persistence: InferenceRowPersistenceService,
         scheduler: InferenceRowScheduler | None = None,
         *,
+        turn_settings: TurnSettingsReader,
         fleet_persistence: FleetSnapshotPersistenceService | None = None,
         orchestrator: OrchestratorResolver = _no_process_orchestrator,
     ) -> None:
         self._persistence = persistence
         self._scheduler = scheduler
+        self._turn_settings = turn_settings
         self._fleet_persistence = fleet_persistence
         self._resolve_orchestrator = orchestrator
 

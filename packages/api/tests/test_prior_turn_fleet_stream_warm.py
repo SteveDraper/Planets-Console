@@ -47,8 +47,10 @@ from api.analytics.scores.tier_row_run_registry import get_row_run
 from api.compute.orchestrator_observers import OrchestratorObservers
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.services.inference_invalidation_service import InferenceInvalidationService
+from api.services.stored_turn_info_reader import StoredTurnInfoReader
 
 from tests.export_chain_test_fixtures import (
+    NO_STORED_TURNS,
     PROCESS_SCOPE_NODE_VIEWS,
     enable_backfill_earlier_turns,
     export_chain_query_context,
@@ -87,6 +89,7 @@ def _wire_fleet_scores_invalidation(
         inference_persistence,
         scheduler=scheduler,
         fleet_persistence=fleet_persistence,
+        turn_settings=NO_STORED_TURNS,
     )
     invalidation.wire_scores_invalidation_to_fleet_persistence()
     return invalidation
@@ -141,6 +144,7 @@ def test_on_fleet_snapshot_persisted_clears_scores_host_turn_document(
         persistence,
         scheduler=scheduler,
         fleet_persistence=fleet_persistence,
+        turn_settings=StoredTurnInfoReader(memory_backend).settings,
     )
 
     game_id, persp = 628580, 1

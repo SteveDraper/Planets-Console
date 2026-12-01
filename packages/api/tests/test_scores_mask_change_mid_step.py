@@ -44,7 +44,7 @@ from api.storage.memory_asset import MemoryAssetBackend
 
 from tests.accelerated_segment_helpers import accelerated_split_orchestration
 from tests.compute_orchestrator_fixtures import BACKGROUND_LANE_WAIT_SECONDS
-from tests.export_chain_test_fixtures import seed_fleet_unwind_through
+from tests.export_chain_test_fixtures import fixed_turn_settings, seed_fleet_unwind_through
 from tests.on_walk_helpers import fleet_persistence
 from tests.on_walk_live_helpers import attach_stream
 from tests.scores_exports_helpers import GAME_ID
@@ -77,6 +77,7 @@ def _save_mask_through_core(ladder: ShellLadder, *, perspective: int) -> None:
     fleet = fleet_persistence(ladder.ctx)
     scores_services = resolve_scores_services(ladder.ctx)
     storage = MemoryAssetBackend(initial={})
+    turn_settings = fixed_turn_settings(ladder.sample_turn.settings)
     analytics = TurnAnalyticService(
         turns,
         AnalyticStateServices(
@@ -87,10 +88,12 @@ def _save_mask_through_core(ladder: ShellLadder, *, perspective: int) -> None:
                 ladder.persistence,
                 fleet_persistence=fleet,
                 orchestrator=lambda: ladder.orchestrator,
+                turn_settings=turn_settings,
             ),
             inference_scheduler=scores_services.scheduler,
             fleet_persistence=fleet,
             homeworld_persistence=HomeworldLocatorPersistenceService(storage),
+            turn_settings=turn_settings,
         ),
         orchestrator=lambda: ladder.orchestrator,
     )

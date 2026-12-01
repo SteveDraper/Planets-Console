@@ -59,7 +59,7 @@ from api.services.inference_row_persistence_service import InferenceRowPersisten
 from api.storage.memory_asset import MemoryAssetBackend
 from api.streaming.table_stream.row_run_admission import RowLifecycleOp
 
-from tests.export_chain_test_fixtures import scores_export_context
+from tests.export_chain_test_fixtures import fixed_turn_settings, scores_export_context
 from tests.scores_exports_helpers import accept_stream_bound, schedule_connect_row
 from tests.scores_held_worker_helpers import (
     WorkerGate,
@@ -204,7 +204,9 @@ def _supersede_cancel(
         perspective=PERSPECTIVE,
         export_services={
             SCORES_ANALYTIC_ID: scores_export_context(
-                fleet_persistence=None, persistence=persistence
+                fleet_persistence=None,
+                persistence=persistence,
+                turn_settings=fixed_turn_settings(sample_turn.settings),
             )
         },
         read_backfill_earlier_turns=backfill_earlier_turns_disabled,

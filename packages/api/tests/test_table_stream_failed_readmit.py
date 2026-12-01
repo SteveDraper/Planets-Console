@@ -44,7 +44,7 @@ from api.streaming.table_stream.row_stream_resolution import RowStreamResolution
 from api.streaming.table_stream.row_stream_resolution_registry import get_stream_resolution
 
 from tests.compute_orchestrator_fixtures import LANE_FILL_WAIT_SECONDS
-from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
+from tests.export_chain_test_fixtures import NO_STORED_TURNS, PROCESS_SCOPE_NODE_VIEWS
 from tests.fleet_table_stream_test_helpers import query_context_for_fleet_services
 from tests.scores_row_lifecycle_test_helpers import (
     _patch_scores_dag_without_fleet_deps,
@@ -285,7 +285,9 @@ def test_recompute_host_turn_succeeds_when_a_row_readmit_fails(scores_controller
     scheduler = controller.scheduler
     scheduler.pause_globally(controller.scope)
     invalidation = InferenceInvalidationService(
-        InferenceRowPersistenceService(MemoryAssetBackend(initial={})), scheduler=scheduler
+        InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
+        scheduler=scheduler,
+        turn_settings=NO_STORED_TURNS,
     )
     _fail_chain_fill(monkeypatch)
 

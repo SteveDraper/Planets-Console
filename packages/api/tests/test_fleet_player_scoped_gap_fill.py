@@ -29,7 +29,7 @@ from api.serialization.turn import turn_info_from_json
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.storage.memory_asset import MemoryAssetBackend
 
-from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
+from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, turn_settings_from
 from tests.fleet_player_scoped_gap_fill_helpers import (
     ensure_fleet_export_gap_fill_context,
     require_turns,
@@ -322,6 +322,7 @@ def test_per_player_prior_turn_materializes_while_other_scores_inference_in_prog
     invalidation = InferenceInvalidationService(
         inference_persistence,
         fleet_persistence=persistence,
+        turn_settings=turn_settings_from(load_turn),
     )
     invalidation.wire_scores_invalidation_to_fleet_persistence()
     # Terminal scores@111 closes turn evidence so fleet@111 is final and may
@@ -397,6 +398,7 @@ def test_per_player_leaf_emits_scores_invalidation_for_player(
     invalidation = InferenceInvalidationService(
         inference_persistence,
         fleet_persistence=persistence,
+        turn_settings=turn_settings_from(load_turn),
     )
     invalidation.wire_scores_invalidation_to_fleet_persistence()
     # Terminal scores@111 required for final fleet@111 -> scores@112 invalidation.
@@ -545,7 +547,9 @@ def test_gap_fill_stream_emits_incremental_ledger_updates_before_complete(
 
     inference_persistence = InferenceRowPersistenceService(memory_backend)
     scores_services = scores_export_context(
-        fleet_persistence=persistence, persistence=inference_persistence
+        fleet_persistence=persistence,
+        persistence=inference_persistence,
+        turn_settings=turn_settings_from(load_turn),
     )
     for turn_number in (111, 112):
         put_persisted_row(

@@ -42,6 +42,7 @@ from api.services.inference_row_persistence_service import InferenceRowPersisten
 from api.storage.memory_asset import MemoryAssetBackend
 from api.streaming.table_stream.row_run_admission import RowRunPhase
 
+from tests.export_chain_test_fixtures import fixed_turn_settings
 from tests.scores_exports_helpers import accept_stream_bound, scores_export_context
 from tests.scores_row_lifecycle_test_helpers import (
     _patch_scores_dag_without_fleet_deps,
@@ -156,7 +157,10 @@ def _walk_session(
         session.query_context,
         export_services={
             SCORES_ANALYTIC_ID: scores_export_context(
-                fleet_persistence=None, scheduler=scheduler, persistence=scores_rows
+                fleet_persistence=None,
+                scheduler=scheduler,
+                persistence=scores_rows,
+                turn_settings=fixed_turn_settings(sample_turn.settings),
             )
         },
     )

@@ -70,6 +70,7 @@ from api.errors import ValidationError
 from api.models.game import TurnInfo
 from api.serialization.turn import turn_info_from_json
 from api.services.stack import build_analytic_state_services
+from api.services.stored_turn_info_reader import StoredTurnInfoReader
 from api.services.turn_analytic_service import TurnAnalyticService
 from api.storage.memory_asset import MemoryAssetBackend
 
@@ -562,7 +563,10 @@ def test_turn_analytic_service_wires_ensure_turn_when_username_set(
 
     svc = TurnAnalyticService(
         _Turns(),  # type: ignore[arg-type]
-        build_analytic_state_services(persistence._storage),
+        build_analytic_state_services(
+            persistence._storage,
+            turn_settings=StoredTurnInfoReader(persistence._storage).settings,
+        ),
         orchestrator=peek_compute_orchestrator,
         planets_client_factory=_FakePlanets.from_config,
     )

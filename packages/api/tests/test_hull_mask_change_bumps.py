@@ -18,6 +18,7 @@ from api.services.inference_row_persistence_service import InferenceRowPersisten
 from api.services.player_scores_row_sweep import PlayerRowsDeleted
 from api.storage.memory_asset import MemoryAssetBackend
 
+from tests.export_chain_test_fixtures import NO_STORED_TURNS
 from tests.on_walk_live_helpers import attach_stream
 
 GAME_ID = 10
@@ -98,7 +99,8 @@ def test_the_request_perspective_bumps_from_the_earlier_of_its_turn_and_its_swep
 @pytest.mark.allows_contained_callback_errors
 def test_every_bump_runs_after_a_failing_one_and_the_first_failure_is_raised(monkeypatch):
     invalidation = InferenceInvalidationService(
-        InferenceRowPersistenceService(MemoryAssetBackend(initial={}))
+        InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
+        turn_settings=NO_STORED_TURNS,
     )
     bumped: list[tuple[int, int]] = []
 

@@ -17,6 +17,7 @@ from api.services.credential_service import CredentialService
 from api.services.game_service import GameService
 from api.services.load_all_archive import ArchiveTurnFile
 from api.services.stack import build_service_stack
+from api.services.stored_turn_info_reader import StoredTurnInfoReader
 from api.services.turn_load_service import TurnLoadService
 from api.storage.memory_asset import MemoryAssetBackend
 from api.transport.game_info_update import RefreshGameInfoParams
@@ -65,7 +66,9 @@ class TestListStoredTurnPerspectives:
         ]
         credentials = CredentialService(storage)
         games = GameService(storage, credentials)
-        turns = TurnLoadService(storage, credentials, games)
+        turns = TurnLoadService(
+            storage, credentials, games, stored_turns=StoredTurnInfoReader(storage)
+        )
 
         assert turns.list_stored_turn_perspectives(628580, 111) == [1, 2]
 
@@ -83,7 +86,9 @@ class TestListStoredTurnPerspectives:
         ]
         credentials = CredentialService(storage)
         games = GameService(storage, credentials)
-        turns = TurnLoadService(storage, credentials, games)
+        turns = TurnLoadService(
+            storage, credentials, games, stored_turns=StoredTurnInfoReader(storage)
+        )
 
         assert turns.list_stored_turn_perspectives(628580, 111) == [0, 1]
 
@@ -120,7 +125,9 @@ class TestGetTurnInfo:
         storage.get.return_value = turn_rst
         credentials = CredentialService(storage)
         games = GameService(storage, credentials)
-        turns = TurnLoadService(storage, credentials, games)
+        turns = TurnLoadService(
+            storage, credentials, games, stored_turns=StoredTurnInfoReader(storage)
+        )
 
         turns.get_turn_info(628580, 1, 111)
 
@@ -147,7 +154,9 @@ class TestGetTurnInfo:
         storage.get.side_effect = get_side_effect
         credentials = CredentialService(storage)
         games = GameService(storage, credentials)
-        turns = TurnLoadService(storage, credentials, games)
+        turns = TurnLoadService(
+            storage, credentials, games, stored_turns=StoredTurnInfoReader(storage)
+        )
 
         turns.get_turn_info(628580, 1, 50)
         turns.get_turn_info(628580, 1, 51)
@@ -539,3 +548,53 @@ class TestEnsureTurnLoaded:
         assert credentials.probe("player1") is False
         with pytest.raises(NotFoundError):
             backend.get("games/628580/1/turns/111")
+
+
+def _turn_load_over(storage) -> tuple[TurnLoadService, StoredTurnInfoReader]:
+    credentials = CredentialService(storage)
+    reader = StoredTurnInfoReader(storage)
+    turns = TurnLoadService(
+        storage, credentials, GameService(storage, credentials), stored_turns=reader
+    )
+    return turns, reader
+
+
+class TestStoredTurnSettings:
+    def test_settings_cache_hits_once_filled(self, turn_rst):
+        storage = MagicMock()
+        storage.get.return_value = turn_rst
+        reader = StoredTurnInfoReader(storage)
+
+        first = reader.settings(628580, 1, 111)
+        second = reader.settings(628580, 1, 111)
+
+        assert first.turn == 111
+        assert second is first
+        storage.get.assert_called_once_with("games/628580/1/turns/111")
+
+    def test_turn_store_evicts_cached_settings(self, seeded_backend, turn_rst):
+        turns, reader = _turn_load_over(seeded_backend)
+        assert (
+            reader.settings(628580, 1, 111).acceleratedturns
+            == turn_rst["settings"]["acceleratedturns"]
+        )
+        rewritten = copy.deepcopy(turn_rst)
+        rewritten["settings"]["acceleratedturns"] = turn_rst["settings"]["acceleratedturns"] + 7
+
+        turns._store_turn_rst(628580, 1, 111, rewritten)
+
+        assert (
+            reader.settings(628580, 1, 111).acceleratedturns
+            == rewritten["settings"]["acceleratedturns"]
+        )
+
+    def test_not_found_is_not_cached(self, turn_rst):
+        storage = MagicMock()
+        storage.get.side_effect = [NotFoundError("games/628580/1/turns/111"), turn_rst]
+        reader = StoredTurnInfoReader(storage)
+
+        with pytest.raises(NotFoundError):
+            reader.settings(628580, 1, 111)
+
+        assert reader.settings(628580, 1, 111).turn == 111
+        assert storage.get.call_count == 2

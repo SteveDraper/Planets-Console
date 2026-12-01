@@ -46,6 +46,7 @@ from tests.compute_orchestrator_fixtures import BACKGROUND_LANE_WAIT_SECONDS
 from tests.export_chain_test_fixtures import (
     enable_backfill_earlier_turns,
     export_chain_query_context,
+    fixed_turn_settings,
 )
 from tests.fleet_exports_helpers import host_turn_at
 from tests.on_walk_helpers import fleet_persistence, shell_scope
@@ -166,7 +167,10 @@ def _bumped_shell(sample_turn, *, backfill_enabled: bool) -> _BumpedShell:
     shell = open_shell(ctx, player_id, perspective=ctx.perspective, turn=SHELL_TURN)
     rows = InferenceRowPersistenceService(MemoryAssetBackend(initial={}))
     invalidation = InferenceInvalidationService(
-        rows, fleet_persistence=fleet_persistence(ctx), orchestrator=peek_compute_orchestrator
+        rows,
+        fleet_persistence=fleet_persistence(ctx),
+        orchestrator=peek_compute_orchestrator,
+        turn_settings=fixed_turn_settings(sample_turn.settings),
     )
     bumped = _BumpedShell(ctx, player_id, shell, fetches, rows, invalidation, readmits=[])
 

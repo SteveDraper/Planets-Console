@@ -17,6 +17,7 @@ from api.analytics.scores.tier_row_run_registry import get_row_run, new_tier_row
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.memory_asset import MemoryAssetBackend
 
+from tests.export_chain_test_fixtures import fixed_turn_settings
 from tests.scores_exports_helpers import scores_export_context
 from tests.scores_ladder_helpers import stamp_run_ladder
 from tests.scores_row_lifecycle_test_helpers import (
@@ -91,7 +92,9 @@ def test_a_same_scope_preempt_leaves_the_row_registered_to_persist(
             TurnAnalyticsOptions(),
             export_services={
                 SCORES_ANALYTIC_ID: scores_export_context(
-                    fleet_persistence=None, persistence=persistence
+                    fleet_persistence=None,
+                    persistence=persistence,
+                    turn_settings=fixed_turn_settings(sample_turn.settings),
                 ),
             },
             game_id=sample_turn.game.id,
@@ -255,7 +258,9 @@ def test_stream_disconnect_detaches_without_cancel_and_allows_persist(sample_tur
             TurnAnalyticsOptions(),
             export_services={
                 SCORES_ANALYTIC_ID: scores_export_context(
-                    fleet_persistence=None, persistence=persistence
+                    fleet_persistence=None,
+                    persistence=persistence,
+                    turn_settings=fixed_turn_settings(sample_turn.settings),
                 ),
             },
             game_id=sample_turn.game.id,
@@ -318,7 +323,9 @@ def test_unknown_run_id_without_rowrun_or_resolution_refuses_persist(sample_turn
         TurnAnalyticsOptions(),
         export_services={
             SCORES_ANALYTIC_ID: scores_export_context(
-                fleet_persistence=None, persistence=persistence
+                fleet_persistence=None,
+                persistence=persistence,
+                turn_settings=fixed_turn_settings(sample_turn.settings),
             ),
         },
         game_id=sample_turn.game.id,

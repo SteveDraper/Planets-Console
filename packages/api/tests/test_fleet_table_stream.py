@@ -41,7 +41,11 @@ from api.transport.fleet_table_stream import (
     stream_fleet_table_ndjson,
 )
 
-from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, memory_fleet_persistence
+from tests.export_chain_test_fixtures import (
+    PROCESS_SCOPE_NODE_VIEWS,
+    memory_fleet_persistence,
+    turn_settings_from,
+)
 from tests.fleet_table_stream_test_helpers import (
     fleet_orchestrator_run,
     listener_stream_binding,
@@ -923,7 +927,9 @@ def test_concurrent_multi_player_materialization_completes(
 
     inference_persistence = InferenceRowPersistenceService(memory_backend)
     scores_services = scores_export_context(
-        fleet_persistence=persistence, persistence=inference_persistence
+        fleet_persistence=persistence,
+        persistence=inference_persistence,
+        turn_settings=turn_settings_from(load_turn),
     )
     # Stream/orchestrator scopes use perspective 1; turn_111.player.id may differ.
     for player_id in player_ids:

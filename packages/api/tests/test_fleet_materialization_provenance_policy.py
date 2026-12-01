@@ -12,6 +12,7 @@ from api.analytics.fleet.materialization_provenance import (
 from api.analytics.fleet.turn_context import FleetTurnContext
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 
+from tests.export_chain_test_fixtures import fixed_turn_settings
 from tests.scores_exports_helpers import (
     GAME_ID,
     first_player_id,
@@ -72,7 +73,10 @@ def test_scheduler_row_run_does_not_close_turn_evidence(sample_turn):
         merged_solutions=[inference_solution(objective_value=12)],
     )
     scores_services = scores_export_context(
-        fleet_persistence=None, scheduler=scheduler, persistence=None
+        fleet_persistence=None,
+        scheduler=scheduler,
+        persistence=None,
+        turn_settings=fixed_turn_settings(sample_turn.settings),
     )
     turn_number = sample_turn.settings.turn
     perspective_id = perspective(sample_turn)

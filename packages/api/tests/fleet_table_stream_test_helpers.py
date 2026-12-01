@@ -21,7 +21,7 @@ from api.compute.scope import ComputeScope
 from api.models.game import TurnInfo
 from api.streaming.table_stream.connect import AdmissionSubmit
 
-from tests.export_chain_test_fixtures import scores_export_context
+from tests.export_chain_test_fixtures import fixed_turn_settings, scores_export_context
 
 
 def query_context_for_fleet_services(
@@ -40,7 +40,10 @@ def query_context_for_fleet_services(
     if fleet_services.inference_materialization is not None:
         scores_services = fleet_services.inference_materialization.inference.scores_services
     else:
-        scores_services = scores_export_context(fleet_persistence=fleet_services.persistence)
+        scores_services = scores_export_context(
+            fleet_persistence=fleet_services.persistence,
+            turn_settings=fixed_turn_settings(host_turn.settings),
+        )
     export_services[SCORES_ANALYTIC_ID] = scores_services
     return make_analytic_query_context(
         host_turn,

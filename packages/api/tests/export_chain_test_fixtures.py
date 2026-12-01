@@ -32,6 +32,7 @@ from api.analytics.turn_roster import iter_turn_players
 from api.compute.runtime import peek_compute_orchestrator
 from api.concepts.accelerated_scoreboard import accelerated_ensure_floor
 from api.errors import NotFoundError
+from api.models.game import GameSettings, TurnInfo
 from api.serialization.backfill_earlier_turns import (
     backfill_earlier_turns_document,
     backfill_earlier_turns_store_key,
@@ -42,6 +43,7 @@ from api.services.credential_service import CredentialService
 from api.services.game_service import GameService
 from api.services.in_flight_orchestrator import ResolvingScopeNodeViews
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
+from api.services.stored_turn_info_reader import StoredTurnInfoReader, TurnSettingsReader
 from api.services.turn_load_service import TurnLoadService
 from api.storage.base import StorageBackend
 from api.storage.memory_asset import MemoryAssetBackend
@@ -76,9 +78,48 @@ def _no_fleet_term(
     return nullcontext(0)
 
 
+def fixed_turn_settings(settings: GameSettings) -> TurnSettingsReader:
+    """A settings reader that answers ``settings`` for every turn.
+
+    Tests pass their own turn's settings: ``acceleratedturns``, the field the
+    scores and fleet chains read, is the same on every turn of a game.
+    """
+
+    def read_turn_settings(game_id: int, perspective: int, turn_number: int, /) -> GameSettings:
+        del game_id, perspective, turn_number
+        return settings
+
+    return read_turn_settings
+
+
+def turn_settings_from(load_turn: Callable[[int], TurnInfo | None]) -> TurnSettingsReader:
+    """A settings reader over a test's stored turns; a turn ``load_turn`` lacks raises."""
+
+    def read_turn_settings(game_id: int, perspective: int, turn_number: int, /) -> GameSettings:
+        turn = load_turn(turn_number)
+        if turn is None:
+            raise NotFoundError(
+                f"turn {turn_number} of game {game_id} perspective {perspective} is not stored"
+            )
+        return turn.settings
+
+    return read_turn_settings
+
+
+def _no_stored_turns(game_id: int, perspective: int, turn_number: int, /) -> GameSettings:
+    raise NotFoundError(
+        f"turn {turn_number} of game {game_id} perspective {perspective} is not stored"
+    )
+
+
+# The settings reader of a test that stores no turns.
+NO_STORED_TURNS: TurnSettingsReader = _no_stored_turns
+
+
 def scores_export_context(
     *,
     fleet_persistence: FleetSnapshotPersistenceService | None,
+    turn_settings: TurnSettingsReader,
     storage: StorageBackend | None = None,
     **fields: Any,
 ) -> ScoresExportContext:
@@ -92,7 +133,8 @@ def scores_export_context(
 
     The epoch's fleet term reads ``fleet_persistence``'s turn generations. A
     test with fleet services passes their persistence; a test with none passes
-    ``None`` and the fleet term is always 0.
+    ``None`` and the fleet term is always 0. ``turn_settings`` reads the
+    test's own turn settings.
     """
     backend = storage if storage is not None else MemoryAssetBackend(initial={})
     fleet_term = (
@@ -102,12 +144,16 @@ def scores_export_context(
     return ScoresExportContext(
         mask_overrides=HullMaskOverrides(backend, stored_rows=stored_rows),
         fleet_term=fleet_term,
+        turn_settings=turn_settings,
         **fields,
     )
 
 
 def scheduler_inference_support(
-    scheduler: InferenceRowScheduler, fleet_persistence: FleetSnapshotPersistenceService
+    scheduler: InferenceRowScheduler,
+    fleet_persistence: FleetSnapshotPersistenceService,
+    *,
+    turn_settings: TurnSettingsReader,
 ) -> FleetInferenceSupport:
     """Fleet's scores inference access over ``scheduler`` and a fresh row store.
 
@@ -119,6 +165,7 @@ def scheduler_inference_support(
             fleet_persistence=fleet_persistence,
             persistence=InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
             scheduler=scheduler,
+            turn_settings=turn_settings,
         ),
     )
 
@@ -153,7 +200,10 @@ def export_chain_query_context(
     fleet_persistence = memory_fleet_persistence()
     scheduler_field = {} if scheduler is None else {"scheduler": scheduler}
     scores_services = scores_export_context(
-        fleet_persistence=fleet_persistence, persistence=persistence, **scheduler_field
+        fleet_persistence=fleet_persistence,
+        persistence=persistence,
+        **scheduler_field,
+        turn_settings=fixed_turn_settings(sample_turn.settings),
     )
 
     fleet_services = build_ephemeral_fleet_compute_services(
@@ -282,7 +332,8 @@ def seed_storage_analytics_fixture(
 
     credentials = CredentialService(storage)
     games = GameService(storage, credentials)
-    turns = TurnLoadService(storage, credentials, games)
+    stored_turns = StoredTurnInfoReader(storage)
+    turns = TurnLoadService(storage, credentials, games, stored_turns=stored_turns)
 
     def load_turn(turn_number: int):
         try:
@@ -293,7 +344,10 @@ def seed_storage_analytics_fixture(
     inference_persistence = InferenceRowPersistenceService(storage)
     fleet_persistence = FleetSnapshotPersistenceService(storage)
     scores_services = scores_export_context(
-        fleet_persistence=fleet_persistence, storage=storage, persistence=inference_persistence
+        fleet_persistence=fleet_persistence,
+        storage=storage,
+        persistence=inference_persistence,
+        turn_settings=stored_turns.settings,
     )
     fleet_services = FleetComputeServices(
         persistence=fleet_persistence,
