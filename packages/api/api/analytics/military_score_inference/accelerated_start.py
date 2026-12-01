@@ -30,10 +30,10 @@ from api.analytics.military_score_inference.scoring import (
 from api.concepts.accelerated_scoreboard import (
     OPENING_BASELINE_DELTA_SOURCE,
     ReportedScoreboardDeltas,
+    accelerated_backfill_scoreboard_turns,
     accelerated_turn_count,  # noqa: F401
     first_reliable_accelerated_scoreboard_turn,  # noqa: F401
     is_first_reliable_scoreboard_turn,
-    is_unreliable_accelerated_scoreboard_turn,
     reported_scoreboard_deltas,
 )
 from api.models.game import GameSettings, TurnInfo
@@ -109,9 +109,7 @@ def scoreboard_host_turn(scoreboard_turn: int) -> int | None:
 
 def needs_accelerated_backfill(scoreboard_turn: int, settings: GameSettings) -> bool:
     """Whether this unreliable accelerated row should be filled from the first reliable split."""
-    if not is_unreliable_accelerated_scoreboard_turn(scoreboard_turn, settings):
-        return False
-    return scoreboard_host_turn(scoreboard_turn) is not None
+    return scoreboard_turn in accelerated_backfill_scoreboard_turns(settings)
 
 
 def homeworld_baseline_military_2x(settings: GameSettings) -> int:

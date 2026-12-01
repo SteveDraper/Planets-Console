@@ -19,7 +19,7 @@ from api.analytics.military_score_inference.fleet_torp_overlay import (
 )
 from api.analytics.military_score_inference.tier_policy import resolve_fleet_inference_tuning
 from api.analytics.options import TurnAnalyticsOptions
-from api.concepts.accelerated_scoreboard import accelerated_ensure_floor
+from api.concepts.accelerated_scoreboard import prior_chain_turn
 from api.models.game import TurnInfo
 
 FleetTorpInputStatus = Literal["not_applicable", "pending", "applied", "unavailable"]
@@ -266,9 +266,8 @@ def resolve_prior_turn_fleet_torp_overlay(
     By default reads only persisted fleet snapshots. ``ensure=True`` first runs
     the prior fleet export ensure, blocking the calling thread until it settles.
     """
-    host_turn = turn.settings.turn
-    prior_turn = host_turn - 1
-    if prior_turn < accelerated_ensure_floor(turn.settings, host_turn):
+    prior_turn = prior_chain_turn(turn.settings, turn.settings.turn)
+    if prior_turn is None:
         return PriorTurnFleetTorpResolution(overlay=None, input_status="not_applicable")
 
     fleet_services = _resolve_fleet_services(
@@ -318,9 +317,8 @@ def schedule_background_prior_turn_fleet_warm(
     turn = query_context.load_turn(query_context.ambient_turn)
     if turn is None:
         return
-    host_turn = turn.settings.turn
-    prior_turn = host_turn - 1
-    if prior_turn < accelerated_ensure_floor(turn.settings, host_turn) or not player_ids:
+    prior_turn = prior_chain_turn(turn.settings, turn.settings.turn)
+    if prior_turn is None or not player_ids:
         return
 
     fleet_services = _resolve_fleet_services(

@@ -103,6 +103,29 @@ def accelerated_ensure_floor(settings: GameSettings, scope_turn: int) -> int:
     return 1
 
 
+def prior_chain_turn(settings: GameSettings, turn: int) -> int | None:
+    """The prior turn a chain scope at ``turn`` reads, or None when it has none.
+
+    The prior is ``turn - 1``, except at or below ``accelerated_ensure_floor``:
+    turn 1, and the first reliable scoreboard turn N of an accelerated game,
+    start their chains. Inside the accelerated window (``turn < N``) the floor
+    is 1, so those turns chain back to turn 1.
+    """
+    if turn <= accelerated_ensure_floor(settings, turn):
+        return None
+    return turn - 1
+
+
+def accelerated_backfill_scoreboard_turns(settings: GameSettings) -> range:
+    """Scoreboard turns whose rows backfill from the first reliable row N.
+
+    These are the unreliable accelerated turns that show a host turn:
+    ``2..N-1``. Row 1 shows no host turn, and a game without an accelerated
+    start has none.
+    """
+    return range(2, accelerated_turn_count(settings))
+
+
 def is_unreliable_accelerated_scoreboard_turn(turn_number: int, settings: GameSettings) -> bool:
     accelerated = accelerated_turn_count(settings)
     return accelerated > 0 and 1 <= turn_number < accelerated

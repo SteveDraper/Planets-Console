@@ -30,7 +30,7 @@ from api.compute.scope import (
 )
 from api.compute.submission_open import SubmissionOpen
 from api.compute.wire import DependencyOutputs
-from api.concepts.accelerated_scoreboard import accelerated_ensure_floor
+from api.concepts.accelerated_scoreboard import prior_chain_turn
 from api.models.game import GameSettings
 
 if TYPE_CHECKING:
@@ -68,9 +68,7 @@ def _fleet_prior_turn(
     """Turn whose stored ledger is the prior, or None at the ensure baseline."""
     if scope.turn == WILDCARD or not isinstance(scope.turn, int):
         return None
-    if scope.turn <= accelerated_ensure_floor(settings, scope.turn):
-        return None
-    return scope.turn - 1
+    return prior_chain_turn(settings, scope.turn)
 
 
 def build_fleet_observation_leg_job_wire(

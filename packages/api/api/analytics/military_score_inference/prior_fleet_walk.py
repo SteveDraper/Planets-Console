@@ -13,7 +13,7 @@ from api.analytics.fleet.compute_scope import fleet_compute_scope
 from api.analytics.fleet.eliminated_player import player_has_on_walk_root
 from api.analytics.fleet.injected_services import lookup_fleet_compute_services
 from api.compute.scope import ComputeScope
-from api.concepts.accelerated_scoreboard import accelerated_ensure_floor
+from api.concepts.accelerated_scoreboard import prior_chain_turn
 from api.models.game import GameSettings, TurnInfo
 
 
@@ -26,12 +26,13 @@ def prior_fleet_compute_scope(
     settings: GameSettings,
 ) -> ComputeScope | None:
     """Fleet scope for scores@N prior (fleet@(N-1)), or None when not applicable."""
-    if turn <= accelerated_ensure_floor(settings, turn):
+    prior_turn = prior_chain_turn(settings, turn)
+    if prior_turn is None:
         return None
     return fleet_compute_scope(
         game_id=game_id,
         perspective=perspective,
-        turn=turn - 1,
+        turn=prior_turn,
         player_id=player_id,
     )
 

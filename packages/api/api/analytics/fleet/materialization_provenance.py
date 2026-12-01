@@ -19,7 +19,7 @@ from api.analytics.scores.export_precedence import (
 from api.analytics.scores.export_snapshot import (
     gather_scores_materialization_probe_snapshot,
 )
-from api.concepts.accelerated_scoreboard import accelerated_ensure_floor
+from api.concepts.accelerated_scoreboard import prior_chain_turn
 from api.models.game import GameSettings, TurnInfo
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 
@@ -36,10 +36,7 @@ def fleet_prior_ledger_at_n_minus_1(
     for the folded prior, or false when that prior is absent. This does not
     probe whether same-turn scores are closed.
     """
-    return (
-        materialize_turn == accelerated_ensure_floor(settings, materialize_turn)
-        or prior_is_ensure_final
-    )
+    return prior_chain_turn(settings, materialize_turn) is None or prior_is_ensure_final
 
 
 def resolve_fleet_materialization_provenance(

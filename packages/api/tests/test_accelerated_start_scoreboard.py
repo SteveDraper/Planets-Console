@@ -17,7 +17,6 @@ from api.analytics.military_score_inference.accelerated_start import (
     homeworld_baseline_military_2x,
     infer_accelerated_window_ship_builds,
     is_first_reliable_scoreboard_turn,
-    is_unreliable_accelerated_scoreboard_turn,
     observation_deltas_from_score,
     reported_host_military_delta_2x,
     starting_scoreboard_snapshot,
@@ -32,6 +31,7 @@ from api.analytics.military_score_inference.analytic import (
 from api.analytics.military_score_inference.inference_api_payload import (
     STATUS_NO_PRIOR_TURN,
 )
+from api.concepts.accelerated_scoreboard import is_unreliable_accelerated_scoreboard_turn
 from api.serialization.game import game_info_from_json
 from api.serialization.turn import turn_info_from_json
 
