@@ -26,7 +26,6 @@ from api.compute.profile import AnalyticComputeProfile, ComputeStepSpec
 from api.compute.scope import (
     WILDCARD,
     ComputeScope,
-    ScopeKeySpec,
     compute_scope_to_export_scope,
 )
 from api.compute.submission_open import SubmissionOpen
@@ -49,8 +48,6 @@ FLEET_MATERIALIZATION_LEG = FLEET_OBSERVATION_LEG
 #    matches this turn's sightings once, and writes the approximate file
 #    (never ensure-final).
 # 2. Finalization replaces that file once the same-turn scoreboard is terminal.
-
-FLEET_SCOPE_KEY_SPEC = ScopeKeySpec(axes=("perspective", "turn", "player_id"))
 
 FLEET_COMPUTE_PROFILE = AnalyticComputeProfile(
     steps=(

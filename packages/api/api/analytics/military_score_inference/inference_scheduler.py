@@ -7,6 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from api.analytics.export_context import AnalyticQueryContext
+from api.analytics.fleet.compute_scope import fleet_compute_scope
 from api.analytics.fleet.ledger_persisted_event import FleetLedgerPersistedEvent
 from api.analytics.military_score_inference.inference_row_runner import (
     InferenceTierJobCallbacks,
@@ -269,10 +270,7 @@ class InferenceRowScheduler(
         scope: InferenceStreamScope,
         event: FleetLedgerPersistedEvent,
     ) -> ComputeScope:
-        from api.analytics.fleet.constants import ANALYTIC_ID as FLEET_ANALYTIC_ID
-
-        return ComputeScope(
-            analytic_id=FLEET_ANALYTIC_ID,
+        return fleet_compute_scope(
             game_id=scope.game_id,
             perspective=scope.perspective,
             turn=event.fleet_turn,

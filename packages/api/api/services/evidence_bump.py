@@ -28,7 +28,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Protocol, TypeAlias
 
-from api.analytics.fleet.constants import ANALYTIC_ID as FLEET_ANALYTIC_ID
+from api.analytics.fleet.compute_scope import fleet_compute_scope
 from api.analytics.fleet_walk_analytics import FLEET_WALK_ANALYTIC_IDS
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.analytics.walk_row_reschedule import has_stopped_scope
@@ -240,8 +240,7 @@ class HeldRecompute(BumpRecompute):
     ) -> tuple[WakeTarget, ...]:
         return tuple(
             FleetScopeWake(
-                scope=ComputeScope(
-                    analytic_id=FLEET_ANALYTIC_ID,
+                scope=fleet_compute_scope(
                     game_id=self.game_id,
                     perspective=self.perspective,
                     turn=turn,
