@@ -145,22 +145,17 @@ def _durable_viewpoint_perspective(
 
 
 def resolve_baseline_turn(
-    ctx: AnalyticQueryContext,
+    services: HomeworldLocatorComputeServices,
 ) -> tuple[TurnInfo, int, bool]:
-    """Prefer turn 1 (auto-ensure when possible); else earliest stored (degraded).
+    """Prefer stored turn 1; else the earliest stored turn (degraded).
 
-    Returns ``(turn, baseline_turn_number, baseline_degraded)``.
-    Turn-1 auto-ensure uses ``ctx.ensure_turn`` when the hook is present.
+    Returns ``(turn, baseline_turn_number, baseline_degraded)``. Reads storage
+    only and never fetches; :func:`needs_baseline_recompute` reopens a degraded
+    baseline once turn 1 is stored.
     """
-    services = resolve_homeworld_services(ctx)
     turn_one = services.load_turn(1)
     if turn_one is not None:
         return turn_one, 1, False
-
-    if ctx.ensure_turn is not None:
-        ensured = ctx.ensure_turn(1)
-        if ensured is not None:
-            return ensured, 1, False
 
     stored = services.list_stored_turns()
     if not stored:
@@ -208,6 +203,9 @@ def compute_homeworld_baseline(
     The floor is one evidence-refine step on the baseline turn (preferred-candidate
     / nearby ownership, origin-distance, single-SB) so shell == baseline does not
     skip ownership accumulate. See ``_floor_aggregate_with_baseline_ownership``.
+
+    The baseline turn comes from :func:`resolve_baseline_turn`, which reads stored
+    turns only.
     """
     services = resolve_homeworld_services(ctx)
     total_t0 = time.perf_counter()
@@ -255,7 +253,7 @@ def compute_homeworld_baseline(
             recomputed=False,
         )
 
-    baseline_turn_info, baseline_turn, degraded = resolve_baseline_turn(ctx)
+    baseline_turn_info, baseline_turn, degraded = resolve_baseline_turn(services)
     existing = services.persistence.get_game_state(services.game_id)
     hw_cfg = get_config().homeworld_locator
     min_clans = hw_cfg.min_baseline_clans
@@ -338,8 +336,8 @@ def ensure_homeworld_baseline(
 ) -> HomeworldBaselineEnsureResult:
     """Run baseline-only ensure: compute then persist game-global + floor.
 
-    Does not copy-forward empty aggregates through the shell turn.
-    Turn-1 auto-ensure reads ``ctx.ensure_turn``.
+    Does not copy-forward empty aggregates through the shell turn. Reads stored
+    turns only (see :func:`resolve_baseline_turn`).
     """
     result = compute_homeworld_baseline(ctx, shell_turn=shell_turn)
     services = resolve_homeworld_services(ctx)
