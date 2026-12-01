@@ -587,15 +587,9 @@ def test_forget_runs_drops_only_the_retired_runs_scheduler_entries(ladder):
     scheduler._runs[retired_id] = RunOwnership(ladder.scope, None)
     scheduler._execution_generation_by_run_id[retired_id] = 3
     scheduler._execution_generation_by_run_id[winner.run_id] = 3
-    accepted: list[str] = []
-    scheduler._pending_accepts.register(retired_id, lambda: accepted.append(retired_id))
-    scheduler._pending_accepts.register(winner.run_id, lambda: accepted.append(winner.run_id))
     scheduler.forget_runs((retired_id,))
 
     assert retired_id not in scheduler._runs
     assert retired_id not in scheduler._execution_generation_by_run_id
     assert scheduler._runs[winner.run_id].root_scope == ladder.scope
     assert scheduler._execution_generation_by_run_id[winner.run_id] == 3
-    scheduler.accept_pending_run(retired_id)
-    scheduler.accept_pending_run(winner.run_id)
-    assert accepted == [winner.run_id]

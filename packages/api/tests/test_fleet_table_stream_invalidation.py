@@ -34,7 +34,10 @@ from api.services.inference_row_persistence_service import InferenceRowPersisten
 from api.storage.memory_asset import MemoryAssetBackend
 from api.transport.fleet_table_stream import fleet_complete_event
 
-from tests.fleet_table_stream_test_helpers import query_context_for_fleet_services
+from tests.fleet_table_stream_test_helpers import (
+    query_context_for_fleet_services,
+    registration_submitting_nothing,
+)
 from tests.scores_exports_helpers import scores_export_context
 from tests.table_stream_lock_helpers import assert_lock_not_held, assert_stream_lock_not_held
 from tests.table_stream_test_helpers import end_stream_inline
@@ -657,12 +660,10 @@ def test_reschedule_player_does_not_deadlock_when_schedule_reenters_invalidation
     on the same non-reentrant lock (0% CPU; turn-6 workers stuck; turn-8 waiting_deps).
     """
     from api.analytics.fleet.compute_services import build_ephemeral_fleet_compute_services
-    from api.analytics.fleet.fleet_table_player_run import (
-        FleetPlayerStreamSession,
-        ScheduledFleetPlayer,
-    )
+    from api.analytics.fleet.fleet_table_player_run import FleetPlayerStreamSession
     from api.analytics.fleet.fleet_table_stream_controller import FleetTableStreamController
     from api.analytics.fleet.fleet_table_stream_rows import SchedulePlayerAdmission
+    from api.analytics.fleet.fleet_table_stream_scheduler import FleetPlayerRegistration
     from api.compute.pools import reset_compute_worker_pool_for_tests
     from api.compute.runtime import reset_orchestrators_for_tests
 
@@ -718,7 +719,7 @@ def test_reschedule_player_does_not_deadlock_when_schedule_reenters_invalidation
         persistence,
         stream_token: str,
         query_context=None,
-    ) -> ScheduledFleetPlayer:
+    ) -> FleetPlayerRegistration:
         del _scheduler, fleet_services, persistence, stream_token, query_context
         nest_depth["n"] += 1
         if nest_depth["n"] == 1:
@@ -742,7 +743,7 @@ def test_reschedule_player_does_not_deadlock_when_schedule_reenters_invalidation
             game_id=game_id,
             perspective=perspective,
         )
-        return ScheduledFleetPlayer(player_id=player_id, session=session)
+        return registration_submitting_nothing(session)
 
     monkeypatch.setattr(
         "api.analytics.fleet.fleet_table_stream_controller.schedule_fleet_player_run",
@@ -844,6 +845,7 @@ def test_enqueue_player_run_does_not_hold_scheduler_lock_across_get_ledger(
         query_context=query_context_for_fleet_services(fleet_services, host_turn=sample_turn),
         stream_token=stream_token,
     )
-    assert result is session
+    assert result is not None
+    assert result.session is session
     assert saw_get_ledger["n"] >= 1
     assert player_id in {run.session.player_id for run in scheduler._runs.values()}

@@ -12,7 +12,6 @@ from api.analytics.export_types import ExportScope
 from api.analytics.military_score_inference.inference_scheduler import (
     InferenceRowScheduler,
     StepAdmission,
-    TierLadderRegistration,
 )
 from api.analytics.military_score_inference.inference_stream_domain_events import WorkAccepted
 from api.analytics.military_score_inference.inference_stream_scope import InferenceStreamScope
@@ -26,6 +25,11 @@ from api.analytics.military_score_inference.inference_table_stream_registry impo
     reset_inference_table_stream_registry_for_tests,
 )
 from api.analytics.military_score_inference.row_run import RowRun
+from api.analytics.military_score_inference.tier_ladder_registration import (
+    BackgroundRegistration,
+    StreamBoundRegistration,
+    SubmitDeferredRegistration,
+)
 from api.analytics.scores.compute_orchestration import (
     build_scores_materialize_job_wire,
     build_scores_tier_solve_job_wire,
@@ -42,6 +46,7 @@ from api.streaming.table_stream.row_run_admission import RowRunPhase
 from tests.export_chain_test_fixtures import export_chain_query_context
 from tests.scores_exports_helpers import (
     GAME_ID,
+    accept_stream_bound,
     inference_target_player_id,
     minimal_stream_query_context,
 )
@@ -136,9 +141,9 @@ def test_an_owning_stream_token_binds_the_run(sample_turn, monkeypatch):
     session = _session_for_player(sample_turn, player_id=sample_turn.scores[1].ownerid)
 
     registration = scheduler.enqueue_tier_ladder(session, stream_token=token)
-    scheduler.accept_pending_run(session.run_id)
+    accept_stream_bound(registration)
 
-    assert registration is TierLadderRegistration.STREAM_BOUND
+    assert isinstance(registration, StreamBoundRegistration)
     assert remembered == []
     assert submitted == [scheduler._runs[session.run_id].root_scope]
 
@@ -150,7 +155,7 @@ def test_no_stream_registers_a_background_run_and_remembers_its_scope(sample_tur
 
     registration = scheduler.enqueue_tier_ladder(session)
 
-    assert registration is TierLadderRegistration.BACKGROUND
+    assert isinstance(registration, BackgroundRegistration)
     assert remembered == [scheduler._runs[session.run_id].root_scope]
 
 
@@ -168,9 +173,8 @@ def test_no_token_registers_a_background_run_while_a_stream_at_another_turn_is_a
     session = _session_for_player(sample_turn, player_id=sample_turn.scores[1].ownerid)
 
     registration = scheduler.enqueue_tier_ladder(session)
-    scheduler.accept_pending_run(session.run_id)
 
-    assert registration is TierLadderRegistration.BACKGROUND
+    assert isinstance(registration, BackgroundRegistration)
     assert remembered == [scheduler._runs[session.run_id].root_scope]
     assert scheduler._stream_bindings == {}
     assert submitted == []
@@ -188,9 +192,9 @@ def test_a_paused_streams_run_is_stream_bound_and_its_accept_submits(
     session = _session_for_player(sample_turn, player_id=sample_turn.scores[1].ownerid)
 
     registration = scheduler.enqueue_tier_ladder(session, stream_token=token)
-    scheduler.accept_pending_run(session.run_id)
+    accept_stream_bound(registration)
 
-    assert registration is TierLadderRegistration.STREAM_BOUND
+    assert isinstance(registration, StreamBoundRegistration)
     assert remembered == []
     assert submitted == [scheduler._runs[session.run_id].root_scope]
 
@@ -226,7 +230,7 @@ def test_a_submit_deferred_scheduler_only_registers_the_run(sample_turn, monkeyp
 
     registration = scheduler.enqueue_tier_ladder(session, stream_token=token)
 
-    assert registration is TierLadderRegistration.SUBMIT_DEFERRED
+    assert isinstance(registration, SubmitDeferredRegistration)
     assert remembered == []
     assert scheduler.row_run_for_player(_stream_scope(sample_turn), session.player_id) is not None
 
@@ -269,7 +273,6 @@ def test_connect_admission_that_loses_the_scope_registers_one_background_run(
     assert list(scheduler._runs) == [run.run_id]
     assert controller.scheduled_rows == {}
     assert remembered == [scheduler._runs[run.run_id].root_scope]
-    scheduler.accept_pending_run(run.run_id)
     assert submitted == []
 
 
@@ -424,7 +427,7 @@ def test_a_live_in_step_admit_registers_for_its_own_execution_and_submits_nothin
     assert scheduler._runs[run.run_id].owning_token == admit.stream_token
     assert reopened == [admit.scope]
     assert any(isinstance(event, WorkAccepted) for event in _queued_events(run.session))
-    scheduler.cancel_row_run(run.run_id)
+    scheduler.cancel_run(run.run_id)
     assert aborts == [(admit.scope, ADMITTING_STEP.execution_generation)]
 
 
@@ -472,7 +475,7 @@ def test_an_in_step_admit_on_a_submit_deferred_scheduler_records_its_execution(
     assert _export_admit(admit, ADMITTING_STEP)
 
     run = _admitted_run(scheduler, admit)
-    scheduler.cancel_row_run(run.run_id)
+    scheduler.cancel_run(run.run_id)
     assert aborts == [(admit.scope, ADMITTING_STEP.execution_generation)]
 
 
@@ -566,7 +569,7 @@ def test_a_submit_deferred_enqueue_never_reaches_the_process_orchestrator(
         session, stream_token=token if is_stream_bound else None
     )
 
-    assert registration is TierLadderRegistration.SUBMIT_DEFERRED
+    assert isinstance(registration, SubmitDeferredRegistration)
     assert list(scheduler._runs) == [session.run_id]
 
 

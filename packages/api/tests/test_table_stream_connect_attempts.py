@@ -67,6 +67,11 @@ class _RecordingConnectPolicy:
             attempt, dispatch, mode=AdmissionInstallMode.CONNECT
         )
 
+    def run_admission_submit(
+        self, attempt: AdmissionAttempt, dispatch: AdmissionDispatch[PlayerRow]
+    ) -> None:
+        self.controller.run_admission_submit(attempt, dispatch)
+
     def drain_pending_wire_events(self) -> list[dict[str, object]]:
         return self.controller.drain_pending_wire_events()
 

@@ -34,6 +34,7 @@ from api.compute.submission_open import SubmissionOpen
 from api.errors import ValidationError
 
 from tests.scores_exports_helpers import (
+    accept_stream_bound,
     minimal_stream_query_context,
     scores_query_context,
     stream_scope_for_turn,
@@ -104,15 +105,14 @@ def test_cancel_before_accept_does_not_submit(sample_turn, monkeypatch) -> None:
     monkeypatch.setattr(InferenceRowScheduler, "_submit_tier_solve", record_submit)
 
     cancelled = _session_for_turn(sample_turn)
-    scheduler.enqueue_tier_ladder(cancelled, stream_token=stream_token)
+    cancelled_registration = scheduler.enqueue_tier_ladder(cancelled, stream_token=stream_token)
     assert submitted == []
-    scheduler.cancel_row_run(cancelled.run_id)
-    scheduler.accept_pending_run(cancelled.run_id)
+    scheduler.cancel_run(cancelled.run_id)
+    accept_stream_bound(cancelled_registration)
     assert submitted == []
 
     live = _session_for_turn(sample_turn)
-    scheduler.enqueue_tier_ladder(live, stream_token=stream_token)
-    scheduler.accept_pending_run(live.run_id)
+    accept_stream_bound(scheduler.enqueue_tier_ladder(live, stream_token=stream_token))
     assert submitted == [scores_root_scope_for_session(live)]
 
 

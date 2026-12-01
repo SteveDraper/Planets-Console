@@ -13,6 +13,7 @@ from api.analytics.fleet.fleet_table_player_run import (
     wire_cached_player_events,
 )
 from api.analytics.fleet.fleet_table_stream_scheduler import (
+    FleetPlayerRegistration,
     FleetTableStreamScheduler,
     get_fleet_table_stream_scheduler,
 )
@@ -158,13 +159,12 @@ def schedule_fleet_player_run(
     persistence: FleetSnapshotPersistenceService,
     query_context: AnalyticQueryContext,
     stream_token: str,
-) -> ScheduledFleetPlayer | None:
-    """Admit one player run and register its orchestrator accept.
+) -> FleetPlayerRegistration | None:
+    """Admit one player run; return its registration, or None when ``stream_token`` lost the scope.
 
-    Returns the run this call registered, or None when ``stream_token`` lost
-    the scope. Does not submit. The caller runs ``scheduler.accept_pending_run``.
+    Does not submit. The caller runs the registration's ``admission_submit``.
     """
-    session = scheduler.enqueue_player_run(
+    return scheduler.enqueue_player_run(
         FleetPlayerStreamSession(
             player_id=player_id,
             turn=turn,
@@ -176,9 +176,6 @@ def schedule_fleet_player_run(
         query_context=query_context,
         stream_token=stream_token,
     )
-    if session is None:
-        return None
-    return ScheduledFleetPlayer(player_id=player_id, session=session)
 
 
 def _fleet_multiplex_event_to_wire_events(

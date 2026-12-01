@@ -32,9 +32,13 @@ from api.analytics.military_score_inference.inference_stream_session import (
 )
 from api.analytics.military_score_inference.inference_table_stream_controller import (
     InferenceTableStreamController,
+    RegisteredInferenceRow,
 )
 from api.analytics.military_score_inference.inference_table_stream_registry import (
     reset_inference_table_stream_registry_for_tests,
+)
+from api.analytics.military_score_inference.tier_ladder_registration import (
+    SubmitDeferredRegistration,
 )
 from api.analytics.scores.tier_row_run_registry import reset_tier_row_run_registry_for_tests
 from api.compute.pools import reset_compute_worker_pool_for_tests
@@ -118,7 +122,7 @@ def test_reschedule_row_does_not_hold_stream_lock_across_schedule(
     def schedule_that_reenters_reschedule(
         _player_id: int,
         _admission: ScheduleRowAdmission,
-    ) -> ScheduledInferenceRow:
+    ) -> RegisteredInferenceRow:
         nest_depth["n"] += 1
         if nest_depth["n"] == 1:
             # Same-thread re-entry fingerprint: nested work while outer reschedule
@@ -132,7 +136,10 @@ def test_reschedule_row_does_not_hold_stream_lock_across_schedule(
             )
             assert controller.reschedule_player(player_id) is True
         session = _session(sample_turn, player_id=player_id)
-        return ScheduledInferenceRow(player_id=player_id, session=session)
+        return RegisteredInferenceRow(
+            row=ScheduledInferenceRow(player_id=player_id, session=session),
+            registration=SubmitDeferredRegistration(),
+        )
 
     monkeypatch.setattr(controller, "schedule_player_row", schedule_that_reenters_reschedule)
 

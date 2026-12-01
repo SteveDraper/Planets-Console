@@ -60,7 +60,7 @@ from api.storage.memory_asset import MemoryAssetBackend
 from api.streaming.table_stream.row_run_admission import RowLifecycleOp
 
 from tests.export_chain_test_fixtures import scores_export_context
-from tests.scores_exports_helpers import schedule_connect_row
+from tests.scores_exports_helpers import accept_stream_bound, schedule_connect_row
 from tests.scores_held_worker_helpers import (
     WorkerGate,
     hold_first_ladder_claim,
@@ -234,11 +234,11 @@ def _supersede_cancel(
     )
     controller.attach()
 
-    scheduled_a = controller.schedule_player_row(
+    registered_a = controller.schedule_player_row(
         player_id, schedule_row_admission(sample_turn, player_id)
     )
-    assert scheduled_a is not None
-    scheduler.accept_pending_run(scheduled_a.session.run_id)
+    accept_stream_bound(registered_a.registration)
+    scheduled_a = registered_a.row
     install_scheduled_row(controller, player_id, scheduled_a)
     _wait_until(gate.held.is_set)
 

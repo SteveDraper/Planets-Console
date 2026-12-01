@@ -134,7 +134,7 @@ def test_cancel_and_wake_use_the_stream_scheduler_not_the_service_scheduler(
     service_scheduler = invalidation._scheduler_instance()
     assert service_scheduler is not open_stream.scheduler
     service_cancels: list[str] = []
-    for method in ("cancel_run", "cancel_run_queued", "cancel_row_run"):
+    for method in ("cancel_run", "cancel_run_queued"):
         monkeypatch.setattr(service_scheduler, method, service_cancels.append)
     before = open_stream.run_ids()
 

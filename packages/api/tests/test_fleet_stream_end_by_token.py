@@ -28,9 +28,7 @@ def _stream_scope() -> FleetTableStreamScope:
     return FleetTableStreamScope(game_id=GAME_ID, perspective=PERSPECTIVE, turn_number=TURN)
 
 
-def _install_run(
-    scheduler: FleetTableStreamScheduler, player_id: int, accepted: list[str] | None = None
-) -> FleetPlayerStreamSession:
+def _install_run(scheduler: FleetTableStreamScheduler, player_id: int) -> FleetPlayerStreamSession:
     turn = SimpleNamespace(settings=SimpleNamespace(turn=TURN))
     session = FleetPlayerStreamSession(
         player_id=player_id,
@@ -48,28 +46,30 @@ def _install_run(
             player_id=player_id,
         ),
     )
-    record = accepted if accepted is not None else []
-    scheduler._pending_accepts.register(session.run_id, lambda: record.append(session.run_id))
     return session
 
 
-def test_an_owner_end_cancels_every_run_and_discards_its_accepts(
-    make_fleet_table_stream_scheduler,
+def test_an_owner_end_cancels_every_run_and_its_accepts_submit_nothing(
+    make_fleet_table_stream_scheduler, monkeypatch
 ) -> None:
     scheduler = make_fleet_table_stream_scheduler()
+    submitted: list[str] = []
+    monkeypatch.setattr(
+        scheduler, "_submit_accepted_player_run", lambda run: submitted.append(run.session.run_id)
+    )
     scope = _stream_scope()
     token = scheduler.begin_scope(scope)
-    accepted: list[str] = []
-    sessions = [_install_run(scheduler, player_id, accepted) for player_id in (3, 8)]
+    sessions = [_install_run(scheduler, player_id) for player_id in (3, 8)]
+    accepts = [scheduler._player_accept(session.run_id) for session in sessions]
 
     scheduler.end_table_stream(scope, token)
 
     assert scheduler._runs == {}
     assert all(session.cancel_token.is_cancelled() for session in sessions)
     assert not scheduler.owns_table_stream(token)
-    for session in sessions:
-        scheduler._pending_accepts.accept(session.run_id)
-    assert accepted == []
+    for accept in accepts:
+        accept()
+    assert submitted == []
 
 
 def test_a_replaced_streams_end_leaves_the_current_streams_runs(
@@ -101,7 +101,7 @@ def test_a_closed_streams_end_cancels_a_run_admitted_before_the_end_runs(
     monkeypatch.setattr(
         scheduler,
         "_submit_accepted_player_run",
-        lambda _binding, _scope, session: submitted.append(session.run_id),
+        lambda run: submitted.append(run.session.run_id),
     )
     scope = _stream_scope()
     services = build_ephemeral_fleet_compute_services(
@@ -120,18 +120,19 @@ def test_a_closed_streams_end_cancels_a_run_admitted_before_the_end_runs(
 
     with holding_off_lock_runner(scheduler):
         idle.stream.close()
-        admitted = scheduler.enqueue_player_run(
+        registration = scheduler.enqueue_player_run(
             rescheduled,
             fleet_services=services,
             persistence=services.persistence,
             query_context=query_context_for_fleet_services(services, host_turn=sample_turn),
             stream_token=idle.stream_token,
         )
-        assert admitted is rescheduled
+        assert registration is not None
+        assert registration.session is rescheduled
 
     assert rescheduled.cancel_token.is_cancelled()
     assert rescheduled.run_id not in scheduler._runs
-    scheduler.accept_pending_run(rescheduled.run_id)
+    registration.admission_submit.accept()
     assert submitted == []
     assert not scheduler.owns_table_stream(idle.stream_token)
 

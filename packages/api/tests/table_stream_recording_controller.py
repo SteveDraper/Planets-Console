@@ -8,7 +8,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Literal
 
-from api.streaming.table_stream.connect import AdmissionDispatch
+from api.compute.orchestrator import ComputeOrchestrator
+from api.streaming.table_stream.connect import AdmissionDispatch, AdmissionSubmit
 from api.streaming.table_stream.controller_base import TableStreamControllerBase
 
 
@@ -71,6 +72,9 @@ class RecordingController(TableStreamControllerBase[PlayerRow, Admission]):
     admissions: dict[int, Admission] = field(default_factory=dict)
     is_scope_lost: bool = False
     failing_release: bool = False
+    orchestrator: ComputeOrchestrator = field(
+        default_factory=lambda: ComputeOrchestrator(compute_registry={})
+    )
 
     def _step(self, player_id: int, step: ReadmitStep) -> None:
         callback = self.during.pop((player_id, step), None)
@@ -108,7 +112,7 @@ class RecordingController(TableStreamControllerBase[PlayerRow, Admission]):
         return AdmissionDispatch(
             wire_events=({"type": "prelude", "playerId": player_id},),
             scheduled=row,
-            defer_submit=submit,
+            admission_submit=AdmissionSubmit(accept=submit, orchestrator=self.orchestrator),
         )
 
     def readmit_failure_wire_events(

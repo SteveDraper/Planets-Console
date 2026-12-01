@@ -31,7 +31,7 @@ from api.compute.submission_open import SubmissionOpen
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.memory_asset import MemoryAssetBackend
 
-from tests.scores_exports_helpers import scores_export_context
+from tests.scores_exports_helpers import accept_stream_bound, scores_export_context
 from tests.scores_row_lifecycle_test_helpers import (
     _patch_scores_dag_without_fleet_deps,
     _session_for_player,
@@ -108,8 +108,7 @@ def test_cancelled_tier_job_does_not_persist_after_run_removed(sample_turn, monk
     session = _session_for_player(sample_turn, player_id=player_id)
     turn_number = sample_turn.settings.turn
 
-    scheduler.enqueue_tier_ladder(session, stream_token=stream_token)
-    scheduler.accept_pending_run(session.run_id)
+    accept_stream_bound(scheduler.enqueue_tier_ladder(session, stream_token=stream_token))
     row_run = get_row_run(session.run_id)
     assert row_run is not None
     row_run.ladder = replace(
@@ -117,7 +116,7 @@ def test_cancelled_tier_job_does_not_persist_after_run_removed(sample_turn, monk
     )
 
     _wait_until(tier_step_started.is_set)
-    scheduler.cancel_row_run(run_id := session.run_id)
+    scheduler.cancel_run(run_id := session.run_id)
     persistence.delete_row(628580, 1, turn_number, player_id)
     tier_step_gate.set()
 
@@ -434,8 +433,7 @@ def test_cancel_between_tier_finish_and_emit_does_not_persist(sample_turn, monke
     session = _session_for_player(sample_turn, player_id=player_id)
     turn_number = sample_turn.settings.turn
 
-    scheduler.enqueue_tier_ladder(session, stream_token=stream_token)
-    scheduler.accept_pending_run(session.run_id)
+    accept_stream_bound(scheduler.enqueue_tier_ladder(session, stream_token=stream_token))
     row_run = get_row_run(session.run_id)
     assert row_run is not None
     row_run.ladder = replace(
@@ -443,7 +441,7 @@ def test_cancel_between_tier_finish_and_emit_does_not_persist(sample_turn, monke
     )
 
     _wait_until(finalize_entered.is_set)
-    scheduler.cancel_row_run(run_id := session.run_id)
+    scheduler.cancel_run(run_id := session.run_id)
     persistence.delete_row(628580, 1, turn_number, player_id)
     finalize_gate.set()
 

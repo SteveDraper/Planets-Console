@@ -27,6 +27,8 @@ from collections.abc import Callable, Iterator
 from functools import partial
 
 from api.streaming.table_stream.connect import (
+    AdmissionAttempt,
+    AdmissionDispatch,
     AdmissionT,
     EventT,
     ScheduledT,
@@ -100,7 +102,7 @@ def _iter_admissions_and_multiplex(
         )
 
     admitted_player_count = 0
-    deferred_submits: list[Callable[[], None]] = []
+    deferred_submits: list[tuple[AdmissionAttempt, AdmissionDispatch[ScheduledT]]] = []
     for player_id in player_ids:
         if not policy.owns_table_stream():
             return
@@ -123,13 +125,13 @@ def _iter_admissions_and_multiplex(
             continue
         yield from dispatch.wire_events
 
-        if dispatch.defer_submit is not None:
-            deferred_submits.append(dispatch.defer_submit)
+        if dispatch.admission_submit is not None:
+            deferred_submits.append((attempt, dispatch))
 
-    for submit in deferred_submits:
+    for attempt, dispatch in deferred_submits:
         if not policy.owns_table_stream():
             return
-        submit()
+        policy.run_admission_submit(attempt, dispatch)
         yield from drain_available()
 
     if admitted_player_count > 0 and policy.owns_table_stream():

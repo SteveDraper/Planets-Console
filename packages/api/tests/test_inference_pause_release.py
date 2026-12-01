@@ -32,7 +32,11 @@ from api.services import inference_invalidation_service
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 
-from tests.scores_exports_helpers import scores_query_context, stream_scope_for_turn
+from tests.scores_exports_helpers import (
+    accept_stream_bound,
+    scores_query_context,
+    stream_scope_for_turn,
+)
 from tests.scores_row_lifecycle_test_helpers import _patch_scores_dag_without_fleet_deps
 from tests.table_stream_test_helpers import IdleStream, connect_idle_stream, end_stream_inline
 
@@ -96,8 +100,7 @@ def test_a_run_accepted_while_paused_waits_at_the_gate_until_resume(
     session = _session(sample_turn, persistence, scheduler, 0)
     root_scope = _root_scope(sample_turn, 0)
 
-    scheduler.enqueue_tier_ladder(session, stream_token=token)
-    scheduler.accept_pending_run(session.run_id)
+    accept_stream_bound(scheduler.enqueue_tier_ladder(session, stream_token=token))
 
     orchestrator = get_compute_orchestrator()
     assert root_scope in orchestrator.ready_scopes()
@@ -158,8 +161,9 @@ def test_a_late_end_of_a_replaced_stream_leaves_the_paused_successors_work(
     successor_token = scheduler.begin_scope(scope)
     scheduler.pause_globally(scope)
     successor_session = _session(sample_turn, persistence, scheduler, 0)
-    scheduler.enqueue_tier_ladder(successor_session, stream_token=successor_token)
-    scheduler.accept_pending_run(successor_session.run_id)
+    accept_stream_bound(
+        scheduler.enqueue_tier_ladder(successor_session, stream_token=successor_token)
+    )
 
     end_stream_inline(scheduler, scope, replaced_token)
 
@@ -186,10 +190,10 @@ def test_detach_discards_a_pending_accept(
     if is_stream_paused:
         scheduler.pause_globally(scope)
     session = _session(sample_turn, persistence, scheduler, 0)
-    scheduler.enqueue_tier_ladder(session, stream_token=token)
+    registration = scheduler.enqueue_tier_ladder(session, stream_token=token)
 
     scheduler.detach_inference_stream(scope, stream_token=token)
-    scheduler.accept_pending_run(session.run_id)
+    accept_stream_bound(registration)
 
     assert submitted == []
 
@@ -302,8 +306,7 @@ def _hold_release_pass(
 
 def _accepted_paused_row(sample_turn, persistence, scheduler, token, player_index: int = 0):
     session = _session(sample_turn, persistence, scheduler, player_index)
-    scheduler.enqueue_tier_ladder(session, stream_token=token)
-    scheduler.accept_pending_run(session.run_id)
+    accept_stream_bound(scheduler.enqueue_tier_ladder(session, stream_token=token))
     return session
 
 

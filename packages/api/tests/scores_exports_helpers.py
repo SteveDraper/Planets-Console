@@ -18,7 +18,6 @@ from api.analytics.military_score_inference.hull_catalog_mask import resolve_hul
 from api.analytics.military_score_inference.inference_scheduler import (
     InferenceRowScheduler,
     StepAdmission,
-    TierLadderRegistration,
 )
 from api.analytics.military_score_inference.inference_stream_rows import (
     ImmediateRowAdmission,
@@ -34,6 +33,10 @@ from api.analytics.military_score_inference.models import (
 )
 from api.analytics.military_score_inference.policy_ladder_state import PolicyLadderState
 from api.analytics.military_score_inference.solver import STATUS_EXACT
+from api.analytics.military_score_inference.tier_ladder_registration import (
+    StreamBoundRegistration,
+    TierLadderRegistration,
+)
 from api.analytics.options import TurnAnalyticsOptions
 from api.analytics.scores.export_precedence import ScoresExportResolutionContext
 from api.analytics.scores.export_snapshot import ScoresInferenceSnapshot
@@ -79,13 +82,19 @@ def schedule_connect_row(
     """Register a row as a table-stream connect does: plan, then ``enqueue_tier_ladder``.
 
     ``plan_fields`` are ``build_inference_row_plan``'s arguments. Nothing is
-    accepted: a stream-bound caller runs ``accept_pending_run`` itself.
+    accepted: a stream-bound caller runs ``accept_stream_bound`` itself.
     """
     plan = build_inference_row_plan(**plan_fields)
     registration = scheduler.enqueue_tier_ladder(
         plan.session, orchestration=plan.orchestration, stream_token=stream_token
     )
     return plan, registration
+
+
+def accept_stream_bound(registration: TierLadderRegistration) -> None:
+    """Run a stream-bound registration's accept on the caller, as a stream's admission does."""
+    assert isinstance(registration, StreamBoundRegistration)
+    registration.admission_submit.accept()
 
 
 @pytest.fixture

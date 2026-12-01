@@ -32,7 +32,7 @@ from api.compute.runtime import get_compute_orchestrator
 from api.compute.scope import ComputeScope
 from api.models.game import TurnInfo
 from api.off_lock_runner import OffLockRunner
-from api.streaming.table_stream.pending_accepts import PendingAccepts
+from api.streaming.table_stream.connect import AdmissionSubmit
 from api.streaming.table_stream.scheduler_orchestrator_attachment import (
     SchedulerOrchestratorAttachment,
 )
@@ -44,6 +44,7 @@ from api.transport.fleet_table_stream import (
 )
 
 __all__ = [
+    "FleetPlayerRegistration",
     "FleetTableStreamScheduler",
     "get_fleet_table_stream_scheduler",
     "publish_saved_host_turn_ledger",
@@ -79,6 +80,14 @@ class _FleetPlayerOrchestratorRun:
     binding: _FleetStreamOrchestratorBinding
 
 
+@dataclass(frozen=True)
+class FleetPlayerRegistration:
+    """A registered player run and the accept that submits it on its binding's orchestrator."""
+
+    session: FleetPlayerStreamSession
+    admission_submit: AdmissionSubmit
+
+
 # The thread that ends this scheduler's table streams.
 FLEET_OFF_LOCK_THREAD_NAME = "fleet-off-lock"
 
@@ -89,11 +98,15 @@ class FleetTableStreamScheduler:
     Fairness is about **submit** grain (one DAG root per player), not wire
     serialization. The connect path multiplexes all admitted player queues so
     progress events from any player reach the SPA as compute completes.
+
+    A run is live exactly while it is in ``_runs``, and its accept submits only
+    then. Every exit pops ``_runs`` through ``cancel_player_run`` (cancel and a
+    released attempt) or ``_drop_active_stream_state_locked`` (preempt, scope
+    change, owner end and shutdown).
     """
 
     def __init__(self) -> None:
         self._runs: dict[str, _FleetPlayerOrchestratorRun] = {}
-        self._pending_accepts = PendingAccepts()
         self._lock = threading.Lock()
         self._scope_guard = TableStreamScopeGuard[FleetTableStreamScope]()
         self._stream_bindings: dict[str, _FleetStreamOrchestratorBinding] = {}
@@ -160,8 +173,8 @@ class FleetTableStreamScheduler:
         persistence: FleetSnapshotPersistenceService,
         query_context: AnalyticQueryContext,
         stream_token: str,
-    ) -> FleetPlayerStreamSession | None:
-        """Admit one fleet player run and register its orchestrator accept.
+    ) -> FleetPlayerRegistration | None:
+        """Admit one fleet player run and return its registration with its accept.
 
         Persistence reads (``get_ledger`` / chain-anchor walk / deep-copy) and
         ``orchestrator.submit`` must run **outside** ``self._lock``. Scores
@@ -169,11 +182,12 @@ class FleetTableStreamScheduler:
         worker; holding this lock across storage deep-copy wedged all workers and
         the fleet multiplex ``owns_table_stream`` poll (game 680224 turn 13 to 14).
 
-        The caller runs ``accept_pending_run`` after admission. Connect holds
-        that accept until every player's paint has been yielded.
+        The caller runs the registration's ``admission_submit`` after admission.
+        Connect holds it until every player's paint has been yielded. It
+        submits only while the run is still in ``_runs``.
 
         Every admitted enqueue registers a new run for ``session``, even when
-        another run for the same player is registered, and returns ``session``.
+        another run for the same player is registered, and returns it.
         None means rejected: ``stream_token`` lost the scope.
         Registration is the last fallible step: the orchestrator callbacks are
         registered and the ledger is read before the run is registered, so a
@@ -231,15 +245,16 @@ class FleetTableStreamScheduler:
                 root_scope=root_scope,
                 binding=binding,
             )
-            self._pending_accepts.register(session.run_id, self._player_accept(session.run_id))
-        return session
-
-    def accept_pending_run(self, run_id: str) -> None:
-        """Submit a run whose accept is still pending. A second call is a no-op."""
-        self._pending_accepts.accept(run_id)
+        return FleetPlayerRegistration(
+            session=session,
+            admission_submit=AdmissionSubmit(
+                accept=self._player_accept(session.run_id),
+                orchestrator=binding.orchestrator,
+            ),
+        )
 
     def _player_accept(self, run_id: str) -> Callable[[], None]:
-        """Return the accept for ``run_id``: submit the run if it is still registered.
+        """Return the accept for ``run_id``: submit the run while it is in ``_runs``.
 
         The binding and root scope come from the run, read under ``self._lock``.
         """
@@ -284,15 +299,14 @@ class FleetTableStreamScheduler:
             if run is not None:
                 run.session.cancel_token.cancel()
             self._runs.pop(run_id, None)
-            self._pending_accepts.discard(run_id)
 
     def end_table_stream(self, scope: FleetTableStreamScope, stream_token: str, /) -> None:
         """End one stream: when it still owns the scope, drop every run and binding.
 
         Every fleet run belongs to the active stream (a preempt or scope change
         drops all runs, and admission rejects any other token), so an owner end
-        cancels every run token, discards every pending accept, and drops the
-        runs (each with the binding it holds) and the token-keyed stream
+        cancels every run token and drops the runs (each with the binding it
+        holds), so their accepts submit nothing, and the token-keyed stream
         bindings. A stream that no longer owns the scope ends without touching
         the current stream's state. Never calls into the orchestrator. A table
         stream's connect posts it to the off-lock runner.
@@ -441,18 +455,16 @@ class FleetTableStreamScheduler:
                 _wake_multiplex_for_session(session)
 
     def _drop_active_stream_state_locked(self) -> None:
-        """Cancel every run, drop every binding and discard every pending accept.
+        """Cancel every run and drop every run and binding, so no accept submits.
 
         For a same-scope preempt, a scope change, an owner end and shutdown.
         Leaves the scope guard and the scheduler-lived ledger subscription alone.
         Caller holds ``self._lock``.
         """
-        run_ids = tuple(self._runs)
         for run in self._runs.values():
             run.session.cancel_token.cancel()
         self._runs.clear()
         self._stream_bindings.clear()
-        self._pending_accepts.discard_all(run_ids)
 
     def _invalidate_retained_state_locked(self) -> None:
         self._drop_active_stream_state_locked()

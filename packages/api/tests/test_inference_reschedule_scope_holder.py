@@ -29,7 +29,7 @@ from api.compute.pools import reset_compute_worker_pool_for_tests
 from api.compute.runtime import get_compute_orchestrator, reset_orchestrators_for_tests
 from api.streaming.table_stream.row_run_admission import RowLifecycleOp, RowRunPhase
 
-from tests.scores_exports_helpers import minimal_stream_query_context
+from tests.scores_exports_helpers import accept_stream_bound, minimal_stream_query_context
 from tests.scores_ladder_helpers import stamp_run_ladder
 from tests.scores_row_lifecycle_test_helpers import (
     _patch_scores_dag_without_fleet_deps,
@@ -92,8 +92,9 @@ def controller(
 def _submit_stream_run(sample_turn, player_id, scheduler, controller) -> InferenceRowStreamSession:
     """Register and submit a run the stream owns, without adding it to the stream's rows."""
     session = _session_for_player(sample_turn, player_id=player_id)
-    scheduler.enqueue_tier_ladder(session, stream_token=controller.stream_token)
-    scheduler.accept_pending_run(session.run_id)
+    accept_stream_bound(
+        scheduler.enqueue_tier_ladder(session, stream_token=controller.stream_token)
+    )
     return session
 
 
@@ -108,7 +109,7 @@ def test_reschedule_cancels_a_background_run_that_survived_its_stream_run(
 ) -> None:
     stream_run = _submit_stream_run(sample_turn, player_id, scheduler, controller)
     background = _register_background_run(sample_turn, player_id, scheduler)
-    scheduler.cancel_row_run(stream_run.run_id)
+    scheduler.cancel_run(stream_run.run_id)
     root_scope = scores_root_scope_for_session(background)
 
     assert controller.reschedule_player(player_id) is True

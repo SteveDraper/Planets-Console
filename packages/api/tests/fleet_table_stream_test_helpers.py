@@ -10,13 +10,16 @@ from api.analytics.fleet.fleet_table_player_run import (
     FleetPlayerStreamSession,
 )
 from api.analytics.fleet.fleet_table_stream_scheduler import (
+    FleetPlayerRegistration,
     _FleetPlayerOrchestratorRun,
     _FleetStreamOrchestratorBinding,
 )
 from api.analytics.options import TurnAnalyticsOptions
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
+from api.compute.runtime import get_compute_orchestrator
 from api.compute.scope import ComputeScope
 from api.models.game import TurnInfo
+from api.streaming.table_stream.connect import AdmissionSubmit
 
 from tests.export_chain_test_fixtures import scores_export_context
 
@@ -92,4 +95,14 @@ def fleet_orchestrator_run(
         ),
         root_scope=root_scope,
         binding=binding,
+    )
+
+
+def registration_submitting_nothing(session: FleetPlayerStreamSession) -> FleetPlayerRegistration:
+    """A registration for a fake schedule: its accept submits nothing."""
+    return FleetPlayerRegistration(
+        session=session,
+        admission_submit=AdmissionSubmit(
+            accept=lambda: None, orchestrator=get_compute_orchestrator()
+        ),
     )
