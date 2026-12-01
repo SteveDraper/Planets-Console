@@ -25,13 +25,13 @@ from tests.compute_orchestrator_fixtures import (
     make_compute_scope,
     make_export_scope,
     pool_compute_registration,
+    submit_while_dispatch_held,
 )
 from tests.fixtures.export_framework.diamond_exports import BRANCH_B_ID, BRANCH_C_ID, SHARED_ID
 from tests.fixtures.export_framework.harness import (
     DIAMOND_FIXTURE_EXPORT_REGISTRY,
     make_fixture_query_context,
 )
-from tests.fixtures.export_framework.state import FIXTURE_EXPORT_STATE
 
 
 class _PrepareError(RuntimeError):
@@ -61,17 +61,6 @@ def _ctx(sample_turn):
     return make_fixture_query_context(sample_turn, registry=DIAMOND_FIXTURE_EXPORT_REGISTRY)
 
 
-def _hold_and_submit(orchestrator: ComputeOrchestrator, ctx, scopes) -> None:
-    """Submit ``scopes`` while a gate holds dispatch, then lift the gate.
-
-    Each scope is left ``ready``, so the next pass sees all of them.
-    """
-    release = orchestrator.observers.register_dispatch_gate(lambda _node: False)
-    for scope in scopes:
-        orchestrator.submit(ComputeRequest(ctx=ctx, scope=scope))
-    release()
-
-
 def _inline_shared(persistence_policy) -> ComputeOrchestrator:
     registration = replace(
         inline_compute_registration(SHARED_ID),
@@ -83,64 +72,13 @@ def _inline_shared(persistence_policy) -> ComputeOrchestrator:
 def test_a_generation_read_that_raises_fails_that_node_and_the_pass_continues(sample_turn):
     first, second = _two_shared_scopes(sample_turn)
     orchestrator = _inline_shared(_RaisingGenerationPolicy(failing_scope=first))
-    _hold_and_submit(orchestrator, _ctx(sample_turn), (first, second))
+    submit_while_dispatch_held(orchestrator, _ctx(sample_turn), (first, second))
 
     orchestrator.dispatch_ready_work()
 
     assert orchestrator.nodes[first].state == "failed"
     assert isinstance(orchestrator.nodes[first].error, _PrepareError)
     assert orchestrator.nodes[second].state == "complete"
-
-
-class _SatisfiedAtPolicy(StubPersistencePolicy):
-    """Durable satisfaction holds for ``satisfied_scope`` only."""
-
-    def __init__(self, satisfied_scope) -> None:
-        self.satisfied_scope = satisfied_scope
-
-    def is_satisfied(self, _ctx, scope) -> bool:
-        return scope == self.satisfied_scope
-
-
-def test_a_dependency_complete_without_a_result_wire_fails_its_dependent_and_the_pass_continues(
-    sample_turn,
-):
-    """The job-wire snapshot raises for a dependent whose dependency has no result wire.
-
-    A root whose export is already ensured plans nothing and registers a
-    synthetic ``complete`` node with no result wire. Once that export is
-    gone, a dependent plans the scope as a dependency again, but the node is
-    kept because its durable result still holds, so the dependent becomes
-    ready on a dependency with nothing to snapshot.
-    """
-    export_scope = make_export_scope(sample_turn)
-    shared, other_shared = _two_shared_scopes(sample_turn)
-    dependent = make_compute_scope(BRANCH_B_ID, export_scope)
-    orchestrator = ComputeOrchestrator(
-        compute_registry=build_compute_registry(
-            (
-                replace(
-                    inline_compute_registration(SHARED_ID),
-                    persistence_policy=_SatisfiedAtPolicy(shared),
-                ),
-                inline_compute_registration(BRANCH_B_ID),
-            )
-        )
-    )
-    ctx = _ctx(sample_turn)
-    FIXTURE_EXPORT_STATE.mark_persisted(SHARED_ID, export_scope)
-    orchestrator.submit(ComputeRequest(ctx=ctx, scope=shared))
-    assert orchestrator.nodes[shared].state == "complete"
-    assert orchestrator.nodes[shared].result_wire is None
-    FIXTURE_EXPORT_STATE.persisted.discard((SHARED_ID, export_scope))
-    _hold_and_submit(orchestrator, ctx, (dependent, other_shared))
-    assert orchestrator.nodes[dependent].dependency_scopes == (shared,)
-
-    orchestrator.dispatch_ready_work()
-
-    assert orchestrator.nodes[dependent].state == "failed"
-    assert "without a result wire" in str(orchestrator.nodes[dependent].error)
-    assert orchestrator.nodes[other_shared].state == "complete"
 
 
 class _ListenerError(RuntimeError):
@@ -151,7 +89,7 @@ class _ListenerError(RuntimeError):
 def test_an_inline_start_listener_that_raises_does_not_stop_the_step(sample_turn):
     first, second = _two_shared_scopes(sample_turn)
     orchestrator = _inline_shared(StubPersistencePolicy())
-    _hold_and_submit(orchestrator, _ctx(sample_turn), (first, second))
+    submit_while_dispatch_held(orchestrator, _ctx(sample_turn), (first, second))
     started: list = []
 
     def on_inline_start(scope, _node, _step_kind) -> None:
@@ -307,7 +245,7 @@ def test_a_ready_queue_listener_that_raises_as_a_pass_commits_leaves_the_pass_wh
     """The pass's closing notification raises; its committed work is still handed off."""
     first, second = _two_shared_scopes(sample_turn)
     orchestrator = _inline_shared(StubPersistencePolicy())
-    _hold_and_submit(orchestrator, _ctx(sample_turn), (first, second))
+    submit_while_dispatch_held(orchestrator, _ctx(sample_turn), (first, second))
     raised_on: list[tuple] = []
     received: list[tuple] = []
 
@@ -401,7 +339,7 @@ def test_a_hand_off_failure_for_an_accepted_pool_item_leaves_its_node_running(
 def test_a_gate_that_raises_mid_pass_still_hands_off_the_work_already_committed(sample_turn):
     first, second = _two_shared_scopes(sample_turn)
     orchestrator = _inline_shared(StubPersistencePolicy())
-    _hold_and_submit(orchestrator, _ctx(sample_turn), (first, second))
+    submit_while_dispatch_held(orchestrator, _ctx(sample_turn), (first, second))
 
     def gate(node) -> bool:
         if node.scope == second:
@@ -446,7 +384,7 @@ def test_a_satisfied_node_that_nothing_needs_completes_rather_than_being_stopped
         run_steps=(("materialize", run_step),),
     )
     orchestrator = ComputeOrchestrator(compute_registry=build_compute_registry((registration,)))
-    _hold_and_submit(orchestrator, _ctx(sample_turn), (scope,))
+    submit_while_dispatch_held(orchestrator, _ctx(sample_turn), (scope,))
     node = orchestrator.nodes[scope]
     node.running_step = RunningStepDisposition.END_AFTER_STEP
 
@@ -487,7 +425,7 @@ def test_a_pass_hands_its_pool_work_to_the_pool_before_it_runs_its_inline_work(s
         ),
         pool_submitter=submitter,
     )
-    _hold_and_submit(orchestrator, _ctx(sample_turn), (inline_scope, pool_scope))
+    submit_while_dispatch_held(orchestrator, _ctx(sample_turn), (inline_scope, pool_scope))
 
     orchestrator.dispatch_ready_work()
 
@@ -502,7 +440,7 @@ def test_a_raise_out_of_the_pool_hand_off_still_runs_the_inline_work_and_drains(
 ):
     scope, _other = _two_shared_scopes(sample_turn)
     orchestrator = _inline_shared(StubPersistencePolicy())
-    _hold_and_submit(orchestrator, _ctx(sample_turn), (scope,))
+    submit_while_dispatch_held(orchestrator, _ctx(sample_turn), (scope,))
     drained: list[bool] = []
     real_flush = orchestrator._flush_pending_pool_submissions
 

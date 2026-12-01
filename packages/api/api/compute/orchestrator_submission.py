@@ -135,7 +135,7 @@ class RootRegistration:
     # The ``force_fresh`` root being replaced; its replace is a lifecycle event.
     superseded_root: ComputeNodeRun | None
     # Every terminal node to replace: the existing root (superseded or an
-    # ensure's hollow root), and planned dependencies whose durable result is gone.
+    # ensure's hollow root), and every terminal node at a planned dependency scope.
     replaced_terminals: tuple[ComputeNodeRun, ...]
     # Planned nodes to register.
     new_nodes: tuple[NewNode, ...]
@@ -372,10 +372,14 @@ class OrchestratorSubmissionMixin:
 
         Changes no orchestrator state. Caller holds the orchestrator lock.
         ``existing_root`` is the terminal node at the root scope, if any; the
-        caller has decided to replace it. A planned dependency with a terminal
-        node whose durable result is gone (a hollow terminal: durable wiped,
-        node still ``complete``) is replaced so the chain rebuilds; a planned
-        scope with any other node is kept as it is.
+        caller has decided to replace it. A planned dependency scope with a
+        terminal node (``complete`` or ``failed``) gets a fresh node; one with a
+        non-terminal node is joined. Satisfaction is not read here: the walk
+        plans a dependency only when its durable result needs work, so a
+        terminal node there holds a stale result or none. The fresh node's
+        dispatch decides satisfaction (``_maybe_short_circuit_satisfied``), so a
+        scope whose durable result holds by then completes from it without
+        running.
         """
         bundle = self._require_bundle(request)
         root_scope = request.scope
@@ -401,9 +405,7 @@ class OrchestratorSubmissionMixin:
             is_root = planned.scope == root_scope
             existing = None if is_root else self._nodes.get(planned.scope)
             if existing is not None:
-                if not existing.is_terminal or registration.persistence_policy.is_satisfied(
-                    ctx, planned.scope
-                ):
+                if not existing.is_terminal:
                     continue
                 replaced_terminals.append(existing)
             entry_step_kind = request.step_kind if is_root else None
