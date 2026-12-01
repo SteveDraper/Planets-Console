@@ -38,6 +38,7 @@ from api.analytics.homeworld_locator.types import (
     HomeworldEvidenceAggregate,
 )
 from api.analytics.turn_roster import iter_turn_players
+from api.compute.runtime import peek_compute_orchestrator
 from api.errors import ValidationError
 from api.services.stack import build_analytic_state_services, build_service_stack
 from api.services.turn_analytic_service import TurnAnalyticService
@@ -187,6 +188,7 @@ def test_refetch_notice_survives_a_new_service_and_a_client_ahead() -> None:
     restarted = TurnAnalyticService(
         object(),  # type: ignore[arg-type]
         build_analytic_state_services(storage),
+        orchestrator=peek_compute_orchestrator,
         planets_client_factory=lambda: None,
     )
     assert restarted.fleet_age_refetch_notice(7, 1, after_epoch=1) == {"epoch": 2, "fromTurn": 6}

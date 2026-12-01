@@ -17,7 +17,7 @@ from api.models.game import TurnInfo
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 
-from tests.export_chain_test_fixtures import export_chain_query_context
+from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, export_chain_query_context
 from tests.scores_exports_helpers import GAME_ID, first_player_id, perspective, put_persisted_row
 from tests.test_fleet_persistence import _put_provenance_final_snapshot
 
@@ -145,6 +145,7 @@ def ensure_fleet_export_gap_fill_context(
         perspective=persp,
         load_turn=stored_turns.get,
         inference_materialization=fleet_services.inference_materialization,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     ctx.read_backfill_earlier_turns = fleet_persistence.backfill_earlier_turns_enabled
     scope = ExportScope(

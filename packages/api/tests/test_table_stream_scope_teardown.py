@@ -27,7 +27,7 @@ from api.analytics.military_score_inference.inference_table_stream_controller im
 from api.streaming.table_stream.connect import AdmissionDispatch
 from api.streaming.table_stream.scoped_connect import iter_table_stream_connect_with_scope
 
-from tests.export_chain_test_fixtures import memory_fleet_persistence
+from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, memory_fleet_persistence
 from tests.fleet_table_stream_test_helpers import query_context_for_fleet_services
 from tests.table_stream_test_helpers import wait_for_stream_ends
 
@@ -241,6 +241,7 @@ def test_fleet_empty_player_ids_releases_scope_for_reconnect(
         persistence=memory_fleet_persistence(),
         game_id=628580,
         perspective=1,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
     first = iter_fleet_table_stream_events(
@@ -286,6 +287,7 @@ def test_fleet_schedule_failed_releases_scope_for_reconnect(
         persistence=memory_fleet_persistence(),
         game_id=628580,
         perspective=1,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     player_id = sample_turn.scores[0].ownerid
 
@@ -346,6 +348,7 @@ def test_fleet_lost_ownership_mid_connect_releases_scope_for_reconnect(
         persistence=memory_fleet_persistence(),
         game_id=628580,
         perspective=1,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     services = FleetComputeServices(
         persistence=persistence,
@@ -353,6 +356,7 @@ def test_fleet_lost_ownership_mid_connect_releases_scope_for_reconnect(
         perspective=services.perspective,
         load_turn=services.load_turn,
         inference_materialization=services.inference_materialization,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     player_ids = tuple(player.id for player in list(iter_turn_players(sample_turn))[:3])
     for player_id in player_ids:
@@ -474,6 +478,7 @@ def test_fleet_policy_factory_failure_releases_scope_for_reconnect(
         persistence=memory_fleet_persistence(),
         game_id=628580,
         perspective=1,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     stream_scope = FleetTableStreamScope(game_id=628580, perspective=1, turn_number=111)
 

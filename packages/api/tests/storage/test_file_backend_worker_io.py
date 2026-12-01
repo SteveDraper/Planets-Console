@@ -30,6 +30,7 @@ from api.compute.wire import DependencyOutputs
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.file import FileStorageBackend
+from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
 from tests.file_backend_io_accounting import (
     ANALYTIC_SIBLINGS,
     ANALYTICS_PREFIX,
@@ -93,6 +94,7 @@ def _fleet_ctx(sample_turn, persistence: FleetSnapshotPersistenceService):
         game_id=GAME_ID,
         perspective=PERSPECTIVE,
         load_turn=load_turn,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     return make_analytic_query_context(
         sample_turn,

@@ -13,8 +13,10 @@ from typing import Any
 from api.analytics.fleet.observation_persist_jobs import time_observation_persist_jobs
 from api.analytics.scores.tier_solve_jobs import time_scores_tier_solve_jobs
 from api.compute.backend_runtime import process_is_frozen
+from api.compute.runtime import peek_compute_orchestrator
 from api.compute.sat_gil_overlap import SatGilOverlap, measure_sat_gil_overlap
 from api.config import get_config
+from api.services.in_flight_orchestrator import ResolvingScopeNodeViews
 from api.storage.document_lru import DocumentCacheCaps
 from api.storage.file_json_jobs import (
     LargeDocumentJobTiming,
@@ -56,7 +58,8 @@ def run_packaged_runtime_probe(
         cache_caps=cache_caps,
     )
     observation_persist = time_observation_persist_jobs(
-        open_probe_file_backend(storage_root / "observation-persist", cache_caps)
+        open_probe_file_backend(storage_root / "observation-persist", cache_caps),
+        scope_views=ResolvingScopeNodeViews(peek_compute_orchestrator),
     )
     scores_solve = _scores_solve_json(scores_solve_tree)
     payload: dict[str, Any] = {

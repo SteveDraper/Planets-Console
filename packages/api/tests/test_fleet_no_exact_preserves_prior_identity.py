@@ -43,6 +43,7 @@ from api.compute.wire import DependencyOutputs
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 
 from tests.export_chain_test_fixtures import (
+    PROCESS_SCOPE_NODE_VIEWS,
     memory_fleet_persistence,
     scheduler_inference_support,
 )
@@ -287,6 +288,7 @@ def test_no_exact_scores_turn_preserves_prior_record_ids_and_option_sets(sample_
         perspective=game_perspective,
         stored_turns={3: turn_floor, 4: turn_n, 5: turn_n1},
         inference=inference,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
     _materialize_final_ledger(
@@ -439,6 +441,7 @@ def test_stale_dependency_prior_must_not_override_final_disk_ledger(sample_turn)
         perspective=game_perspective,
         stored_turns={3: turn_floor, 4: turn_n, 5: turn_n1},
         inference=inference,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     _materialize_final_ledger(
         turn=turn_floor,

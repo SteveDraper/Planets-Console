@@ -8,10 +8,10 @@ from api.analytics.fleet.compute_orchestration import (
     FLEET_FINALIZATION_LEG,
     FLEET_OBSERVATION_LEG,
     FLEET_PERSISTENCE_POLICY,
-    FLEET_SCOPE_KEY_SPEC,
     build_fleet_finalization_leg_job_wire,
     build_fleet_observation_leg_job_wire,
 )
+from api.analytics.fleet.compute_scope import FLEET_SCOPE_KEY_SPEC
 from api.analytics.fleet.constants import ANALYTIC_ID
 from api.analytics.on_walk import open_on_walk_root_plan
 from api.analytics.registration import TurnAnalyticRegistration
@@ -66,6 +66,7 @@ def materialize_fleet(ctx: AnalyticComputeContext) -> dict:
         services.perspective,
         ctx.turn,
         load_turn=services.load_turn,
+        scope_views=services.scope_views,
         inference_materialization=services.inference_materialization,
         query_context=ctx.exports,
     )

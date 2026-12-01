@@ -56,6 +56,7 @@ def _fleet_snapshot_for_scope(
                 scope.player_id,
                 resolved_turn,
                 load_turn=services.load_turn,
+                scope_views=services.scope_views,
                 inference_materialization=services.inference_materialization,
                 query_context=ctx,
             )
@@ -72,6 +73,7 @@ def _fleet_snapshot_for_scope(
             services.perspective,
             resolved_turn,
             load_turn=services.load_turn,
+            scope_views=services.scope_views,
             inference_materialization=services.inference_materialization,
             query_context=ctx,
         )

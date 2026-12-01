@@ -78,6 +78,7 @@ from api.services.inference_row_persistence_service import InferenceRowPersisten
 
 from tests.compute_pool_test_helpers import complete_running_pool_step
 from tests.export_chain_test_fixtures import (
+    PROCESS_SCOPE_NODE_VIEWS,
     enable_backfill_earlier_turns,
     export_chain_query_context,
     memory_fleet_persistence,
@@ -1471,6 +1472,7 @@ def test_stream_query_context_plans_prior_turn_fleet_dependency(
         perspective=1,
         stored_turns=turns,
         inference=FleetInferenceSupport(scores_services=scores_services),
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
     def ensure_turn(turn_number: int):

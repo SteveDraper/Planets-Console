@@ -317,6 +317,8 @@ A terminal same-turn scoreboard result replaces the file. When the prior is alre
 
 A prior ledger saved after this file was written, including one that replaces a stale prior, replaces this file by copying that prior and matching this turn's sightings again. That write stays an approximate fleet until the same-turn scoreboard result is terminal. When the result is already terminal, the copied-prior write is the replacement above.
 
+Those replacements run in turn order from the saved turn and stop at the first later turn whose fleet node is a pending hop of an on-walk (a node not yet `complete` or `failed` whose submission open carries `on_walk`, read through `ScopeNodeView.is_pending_on_walk`). That turn and every later file are left to the walk: the hop's finalization re-reads its prior from disk and, being on-walk, replaces later files with no ceiling, so it reaches at least as far. A pending node off the walk does not stop the replacement. Without that stop, each hop of a walk would rewrite every later approximate file again (`refresh_following_approximate_fleets`, [#665](https://github.com/SteveDraper/Planets-Console/issues/665)).
+
 ---
 
 ## 6. Analytic exports

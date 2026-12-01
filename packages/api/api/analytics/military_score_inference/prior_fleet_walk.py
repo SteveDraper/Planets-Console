@@ -9,7 +9,7 @@ prior is not ensure-final must submit its walk rather than show a stored row.
 from __future__ import annotations
 
 from api.analytics.export_context import AnalyticQueryContext
-from api.analytics.fleet.constants import ANALYTIC_ID as FLEET_ANALYTIC_ID
+from api.analytics.fleet.compute_scope import fleet_compute_scope
 from api.analytics.fleet.eliminated_player import player_has_on_walk_root
 from api.analytics.fleet.injected_services import lookup_fleet_compute_services
 from api.compute.scope import ComputeScope
@@ -28,8 +28,7 @@ def prior_fleet_compute_scope(
     """Fleet scope for scores@N prior (fleet@(N-1)), or None when not applicable."""
     if turn <= accelerated_ensure_floor(settings, turn):
         return None
-    return ComputeScope(
-        analytic_id=FLEET_ANALYTIC_ID,
+    return fleet_compute_scope(
         game_id=game_id,
         perspective=perspective,
         turn=turn - 1,

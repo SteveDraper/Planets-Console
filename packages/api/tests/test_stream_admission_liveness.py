@@ -32,7 +32,7 @@ from api.streaming.table_stream.connect import AdmissionSubmit
 from api.streaming.table_stream.row_run_admission import RowRunPhase
 
 from tests.compute_orchestrator_fixtures import LANE_FILL_WAIT_SECONDS
-from tests.export_chain_test_fixtures import memory_fleet_persistence
+from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, memory_fleet_persistence
 from tests.fleet_table_stream_test_helpers import query_context_for_fleet_services
 from tests.scores_exports_helpers import (
     GAME_ID,
@@ -108,7 +108,11 @@ def test_a_scores_accept_after_its_streams_detach_submits_nothing(sample_turn, m
 def _stream_bound_fleet_run(sample_turn, scheduler):
     """Register a run the fleet stream owns; return the stream scope, its token and the run."""
     services = build_ephemeral_fleet_compute_services(
-        sample_turn, persistence=memory_fleet_persistence(), game_id=GAME_ID, perspective=1
+        sample_turn,
+        persistence=memory_fleet_persistence(),
+        game_id=GAME_ID,
+        perspective=1,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     scope = FleetTableStreamScope(
         game_id=GAME_ID, perspective=1, turn_number=sample_turn.settings.turn

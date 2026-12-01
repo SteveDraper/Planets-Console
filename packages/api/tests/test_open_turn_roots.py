@@ -298,6 +298,7 @@ def test_absent_process_orchestrator_answers_every_in_flight_query_empty():
 
     assert absent.claim_open_turn_roots(open_turn=40, **keys) == ()
     assert absent.settle_in_flight_work(PlayerWork(**keys), _UnreachablePolicy()) == frozenset()
+    assert absent.peek_scope_view(ComputeScope(analytic_id=SCORES_ANALYTIC_ID, game_id=1)) is None
 
 
 def test_absent_process_orchestrator_matches_the_real_orchestrator_signatures():
@@ -306,6 +307,7 @@ def test_absent_process_orchestrator_matches_the_real_orchestrator_signatures():
 
     assert members == {
         "claim_open_turn_roots",
+        "peek_scope_view",
         "settle_in_flight_work",
         "drain_post_lock_callbacks",
         "run_after_root_plans",

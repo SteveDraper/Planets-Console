@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Iterator
 
 from api.analytics.fleet.approximate_fleet import (
     fleet_ledger_after_prior,
+    pending_on_walk_hop_predicate,
     refresh_following_approximate_fleets,
 )
 from api.analytics.fleet.compute_plane.turn_delta import advance_ledger_to_turn
@@ -37,6 +38,7 @@ from api.models.game import TurnInfo
 
 if TYPE_CHECKING:
     from api.analytics.export_context import AnalyticQueryContext
+    from api.compute.scope_node_view import ScopeNodeViews
 
 
 FleetMaterializationProgressCallback = Callable[
@@ -474,12 +476,14 @@ def _refresh_later_files_after_living_save(
     saved: PersistedFleetLedger,
     load_turn: Callable[[int], TurnInfo | None],
     inference_materialization: FleetInferenceMaterialization | None,
+    scope_views: ScopeNodeViews,
 ) -> None:
     """Replace later approximate files from a living ledger just stored at ``saved_turn``.
 
     ``player_invalidation_generation`` is the epoch captured for that save.
     There is no submission ceiling, so the walk continues through every later
-    approximate file. An eliminated empty ledger is not a prior for that
+    approximate file up to the first turn whose fleet node in ``scope_views``
+    is a pending on-walk hop. An eliminated empty ledger is not a prior for that
     replacement. Callers that returned a cache hit without writing must not
     call this.
     """
@@ -495,6 +499,12 @@ def _refresh_later_files_after_living_save(
         load_turn=load_turn,
         inference_materialization=inference_materialization,
         stop_after_turn=None,
+        is_pending_on_walk_hop=pending_on_walk_hop_predicate(
+            scope_views,
+            game_id=game_id,
+            perspective=perspective,
+            player_id=player_id,
+        ),
     )
 
 
@@ -509,6 +519,7 @@ def _materialize_fleet_ledger_chain_for_player(
     inference_materialization: FleetInferenceMaterialization | None,
     coherence: _GapFillCoherence,
     turn_context_cache: dict[int, FleetTurnContext],
+    scope_views: ScopeNodeViews,
 ) -> PersistedFleetLedger:
     """Gap-fill one player's fleet ledger from anchor through turn T.
 
@@ -701,6 +712,7 @@ def _materialize_fleet_ledger_chain_for_player(
             saved=current_persisted,
             load_turn=cached_load,
             inference_materialization=resolved_inference_materialization,
+            scope_views=scope_views,
         )
     return current_persisted
 
@@ -712,6 +724,7 @@ def _materialize_fleet_snapshot_chain(
     turn: TurnInfo,
     *,
     load_turn: Callable[[int], TurnInfo | None],
+    scope_views: ScopeNodeViews,
     inference_materialization: FleetInferenceMaterialization | None = None,
 ) -> FleetTurnSnapshot:
     """Gap-fill fleet ledgers for every roster player through turn T.
@@ -748,6 +761,7 @@ def _materialize_fleet_snapshot_chain(
                 inference_materialization=inference_materialization,
                 coherence=player_coherence,
                 turn_context_cache=turn_context_cache,
+                scope_views=scope_views,
             )
     except _FleetSnapshotInvalidated as exc:
         raise FleetGapFillEpochInvalidated(
@@ -810,6 +824,7 @@ def get_or_materialize_fleet_ledger_for_player(
     turn: TurnInfo,
     *,
     load_turn: Callable[[int], TurnInfo | None],
+    scope_views: ScopeNodeViews,
     inference_materialization: FleetInferenceMaterialization | None = None,
     query_context: AnalyticQueryContext | None = None,
     on_progress: FleetMaterializationProgressCallback | None = None,
@@ -887,6 +902,7 @@ def get_or_materialize_fleet_ledger_for_player(
         saved=saved,
         load_turn=load_turn,
         inference_materialization=inference_materialization,
+        scope_views=scope_views,
     )
     return saved
 
@@ -926,6 +942,7 @@ def get_or_materialize_fleet_snapshot(
     turn: TurnInfo,
     *,
     load_turn: Callable[[int], TurnInfo | None],
+    scope_views: ScopeNodeViews,
     inference_materialization: FleetInferenceMaterialization | None = None,
     query_context: AnalyticQueryContext | None = None,
 ) -> FleetTurnSnapshot:
@@ -956,5 +973,6 @@ def get_or_materialize_fleet_snapshot(
         perspective,
         turn,
         load_turn=load_turn,
+        scope_views=scope_views,
         inference_materialization=inference_materialization,
     )

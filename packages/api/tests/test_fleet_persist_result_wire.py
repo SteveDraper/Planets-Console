@@ -38,6 +38,7 @@ from api.compute.scope import ComputeScope
 from api.compute.wire import DependencyOutputs
 
 from tests.export_chain_test_fixtures import (
+    PROCESS_SCOPE_NODE_VIEWS,
     memory_fleet_persistence,
     scheduler_inference_support,
 )
@@ -195,6 +196,7 @@ def test_persist_writes_refined_option_sets_onto_result_wire(sample_turn):
         perspective=game_perspective,
         stored_turns={turn.settings.turn: turn},
         inference=inference,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     ctx = make_analytic_query_context(
         turn,
@@ -307,6 +309,7 @@ def test_persist_publishes_non_zero_evidence_generation_on_result_wire(sample_tu
         perspective=game_perspective,
         stored_turns={turn.settings.turn: turn},
         inference=inference,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     # Durable scores invalidation bumps the mark without rewriting ledger files.
     fleet_services.persistence.invalidate_player_ledgers_from_turn(
@@ -427,6 +430,7 @@ def test_observation_persist_keeps_option_sets_from_the_stored_prior(sample_turn
         perspective=game_perspective,
         stored_turns={5: turn_n, 6: turn_n1},
         inference=inference,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     ctx = make_analytic_query_context(
         turn_n1,
@@ -506,6 +510,7 @@ def test_empty_prior_dependency_wire_falls_back_to_persistence(sample_turn):
         inference=scheduler_inference_support(
             InferenceRowScheduler(worker_count=0), fleet_persistence
         ),
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     ctx = make_analytic_query_context(
         turn_n1,
@@ -589,6 +594,7 @@ def test_persist_refuses_when_scores_turn_evidence_open(sample_turn):
         inference=scheduler_inference_support(
             InferenceRowScheduler(worker_count=0), fleet_persistence
         ),
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     ctx = make_analytic_query_context(
         turn,

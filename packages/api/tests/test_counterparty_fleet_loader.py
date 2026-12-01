@@ -15,6 +15,8 @@ from api.analytics.fleet.types import (
 from api.analytics.options import TurnAnalyticsOptions
 from api.storage.memory_asset import MemoryAssetBackend
 
+from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
+
 GAME_ID = 7
 PERSPECTIVE = 3
 TURN_NUMBER = 4
@@ -42,6 +44,7 @@ def _services(persistence: FleetSnapshotPersistenceService) -> FleetComputeServi
         game_id=GAME_ID,
         perspective=PERSPECTIVE,
         load_turn=lambda _turn: None,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
 

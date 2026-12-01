@@ -32,6 +32,7 @@ from api.errors import FleetScoresEvidenceOpenError
 
 from tests.export_chain_test_fixtures import (
     GAME_ID,
+    PROCESS_SCOPE_NODE_VIEWS,
     enable_backfill_earlier_turns,
     export_chain_query_context,
 )
@@ -515,6 +516,7 @@ def test_eliminated_missing_prefix_skips_baseline(sample_turn, memory_backend):
             inference_materialization=None,
             coherence=coherence,
             turn_context_cache={},
+            scope_views=PROCESS_SCOPE_NODE_VIEWS,
         )
     assert persisted.ledger.records == []
     assert persisted.provenance.eliminated_at_turn is True
@@ -565,6 +567,7 @@ def test_living_missing_prefix_loads_baseline(sample_turn, memory_backend):
             inference_materialization=None,
             coherence=coherence,
             turn_context_cache={},
+            scope_views=PROCESS_SCOPE_NODE_VIEWS,
         )
     assert len(baseline_calls) == 1
     assert persisted.provenance.eliminated_at_turn is False

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from api.analytics.export_context import AnalyticQueryContext, export_service_for
 from api.analytics.fleet.constants import ANALYTIC_ID
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
+from api.compute.scope_node_view import ScopeNodeViews
 from api.models.game import TurnInfo
 
 if TYPE_CHECKING:
@@ -21,10 +22,17 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class FleetComputeServices:
+    """What fleet compute reads beyond its job wire for one game and perspective.
+
+    ``scope_views`` answers point-in-time questions about orchestrator nodes
+    (for example, whether a later fleet scope is a pending on-walk hop).
+    """
+
     persistence: FleetSnapshotPersistenceService
     game_id: int
     perspective: int
     load_turn: Callable[[int], TurnInfo | None]
+    scope_views: ScopeNodeViews
     inference_materialization: FleetInferenceMaterialization | None = None
 
 

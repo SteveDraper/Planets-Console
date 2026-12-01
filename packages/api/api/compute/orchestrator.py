@@ -25,7 +25,6 @@ from api.compute.orchestrator_observers import (
 )
 from api.compute.orchestrator_settle import OrchestratorSettleMixin
 from api.compute.orchestrator_state import (
-    TERMINAL_NODE_STATES,
     ComputeHandle,
     ComputeNodeRun,
     ComputeRequest,
@@ -41,6 +40,7 @@ from api.compute.profile import StepSurface
 from api.compute.registry import AnalyticComputeRegistration
 from api.compute.running_step import StepExit
 from api.compute.scope import ComputeScope
+from api.compute.scope_node_view import ScopeNodeView
 from api.compute.submission_open import SubmissionOpen
 from api.compute.turn_cache import TurnInfoCache, get_process_turn_info_cache
 from api.models.game import TurnInfo
@@ -57,7 +57,6 @@ __all__ = [
     "OrchestratorDiagnosticsSnapshot",
     "OrchestratorMetrics",
     "OrchestratorNodeSnapshot",
-    "ScopeNodeView",
 ]
 
 
@@ -82,24 +81,6 @@ class OrchestratorNodeSnapshot(NodeExecutionBinding):
     step_index: int
     priority_band: ComputePriorityBand
     execution_generation: int
-
-
-@dataclass(frozen=True)
-class ScopeNodeView:
-    """Lock-held adapter view of one node (state, deps, wire) without live map access."""
-
-    state: str
-    step_index: int
-    dependency_scopes: frozenset[ComputeScope]
-    result_wire: object | None
-
-    @property
-    def is_terminal(self) -> bool:
-        """Whether this snapshot is a final outcome (``complete`` or ``failed``).
-
-        ``parked`` is a soft pause, not terminal.
-        """
-        return self.state in TERMINAL_NODE_STATES
 
 
 @dataclass(frozen=True)
@@ -283,6 +264,7 @@ class ComputeOrchestrator(
                 step_index=node.step_index,
                 dependency_scopes=frozenset(node.dependency_scopes),
                 result_wire=node.result_wire,
+                submission_open=node.submission_open,
             )
 
     def peek_ready_step_indexes(

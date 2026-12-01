@@ -49,6 +49,7 @@ from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.services.inference_invalidation_service import InferenceInvalidationService
 
 from tests.export_chain_test_fixtures import (
+    PROCESS_SCOPE_NODE_VIEWS,
     enable_backfill_earlier_turns,
     export_chain_query_context,
 )
@@ -332,6 +333,7 @@ def _seed_prior_turn_fleet_with_belief_sets(
             prior_turn_obj,
             load_turn=ctx.load_turn,
             inference_materialization=fleet_services.inference_materialization,
+            scope_views=PROCESS_SCOPE_NODE_VIEWS,
         )
     snapshot.players = [
         FleetAcquisitionLedger(

@@ -74,6 +74,7 @@ from api.models.game import TurnInfo
 from api.storage.base import StorageBackend
 from api.storage_factory import clear_backend_cache
 
+from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
 from tests.inference_corpus.storage_loader import configure_file_storage
 from tests.scores_outlier_repro_probe import OutlierReproduction, PhaseProbe, TierSample
 
@@ -274,6 +275,7 @@ def reproduce_admit_ship_outlier(
                     game_id=game_id,
                     perspective=perspective,
                     load_turn=load_scoreboard_turn,
+                    scope_views=PROCESS_SCOPE_NODE_VIEWS,
                 )
             },
         )

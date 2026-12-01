@@ -41,7 +41,7 @@ from api.transport.fleet_table_stream import (
     stream_fleet_table_ndjson,
 )
 
-from tests.export_chain_test_fixtures import memory_fleet_persistence
+from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, memory_fleet_persistence
 from tests.fleet_table_stream_test_helpers import (
     fleet_orchestrator_run,
     listener_stream_binding,
@@ -103,6 +103,7 @@ def _events_for_players(
         persistence=memory_fleet_persistence(),
         game_id=628580,
         perspective=1,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     stream = iter_fleet_table_stream_events(
         sample_turn,
@@ -141,6 +142,7 @@ def test_fleet_table_stream_early_close_releases_scope_for_reconnect(
         persistence=memory_fleet_persistence(),
         game_id=628580,
         perspective=1,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     player_id = sample_turn.scores[0].ownerid
     services.persistence.put_ledger(
@@ -223,6 +225,7 @@ def test_fleet_table_stream_reconnect_preempt_releases_orchestrator_cache(
         persistence=memory_fleet_persistence(),
         game_id=628580,
         perspective=1,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     player_id = sample_turn.scores[0].ownerid
     services.persistence.put_ledger(
@@ -283,6 +286,7 @@ def test_fleet_table_stream_reconnect_via_ndjson_transport(
         persistence=memory_fleet_persistence(),
         game_id=628580,
         perspective=1,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     player_id = sample_turn.scores[0].ownerid
     services.persistence.put_ledger(
@@ -332,6 +336,7 @@ def test_cached_final_ledger_replays_terminal_events_without_scheduling(
         persistence=memory_fleet_persistence(),
         game_id=628580,
         perspective=1,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     player_id = sample_turn.scores[0].ownerid
     final_persisted = PersistedFleetLedger(
@@ -440,6 +445,7 @@ def test_multi_player_stream_emits_tagged_terminal_events(
         persistence=memory_fleet_persistence(),
         game_id=628580,
         perspective=1,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     player_ids = tuple(row.ownerid for row in sample_turn.scores[:2])
     for player_id in player_ids:
@@ -480,6 +486,7 @@ def test_player_event_ordering_provenance_before_complete(
         persistence=memory_fleet_persistence(),
         game_id=628580,
         perspective=1,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     player_id = sample_turn.scores[0].ownerid
     services.persistence.put_ledger(
@@ -524,6 +531,7 @@ def test_cancel_before_accept_does_not_submit(
         persistence=memory_fleet_persistence(),
         game_id=628580,
         perspective=1,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     player_id = sample_turn.scores[0].ownerid
     scope = FleetTableStreamScope(
@@ -586,6 +594,7 @@ def test_enqueue_player_run_requires_query_context_to_submit(
         persistence=memory_fleet_persistence(),
         game_id=628580,
         perspective=1,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     player_id = sample_turn.scores[0].ownerid
     scope = FleetTableStreamScope(
@@ -711,7 +720,11 @@ def test_orchestrator_node_complete_emits_complete_after_progress_when_session_c
         progress_tracker=progress_tracker,
         binding=listener_stream_binding(
             FleetComputeServices(
-                persistence=persistence, game_id=628580, perspective=1, load_turn=load_turn
+                persistence=persistence,
+                game_id=628580,
+                perspective=1,
+                load_turn=load_turn,
+                scope_views=PROCESS_SCOPE_NODE_VIEWS,
             ),
             host_turn=turn_112,
         ),
@@ -794,6 +807,7 @@ def test_orchestrator_empty_complete_reloads_final_ledger_from_persistence(
         game_id=628580,
         perspective=1,
         load_turn=lambda turn_number: turn if turn_number == 112 else None,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     scheduler = make_fleet_table_stream_scheduler()
     scheduler._runs[session.run_id] = fleet_orchestrator_run(
@@ -942,6 +956,7 @@ def test_concurrent_multi_player_materialization_completes(
             inference=FleetInferenceSupport(scores_services=scores_services),
             load_turn=load_turn,
         ),
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     events = _events_for_players(
         turn_111,

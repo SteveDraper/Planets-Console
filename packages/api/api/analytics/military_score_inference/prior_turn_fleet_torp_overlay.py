@@ -8,6 +8,7 @@ from typing import Literal
 
 from api.analytics.export_context import AnalyticQueryContext, make_analytic_query_context
 from api.analytics.export_types import ExportScope
+from api.analytics.fleet.compute_scope import fleet_compute_scope
 from api.analytics.fleet.constants import ANALYTIC_ID as FLEET_ANALYTIC_ID
 from api.analytics.fleet.export_scope import ledgers_for_scope
 from api.analytics.fleet.max_tech import max_tech_by_axis_from_fleet_records
@@ -346,14 +347,12 @@ def schedule_background_prior_turn_fleet_warm(
 
     from api.compute.orchestrator import ComputeRequest
     from api.compute.runtime import get_compute_orchestrator
-    from api.compute.scope import ComputeScope
 
     orchestrator = get_compute_orchestrator()
     for player_id in players_needing_warm:
         orchestrator.submit_deferring_turn_fetch(
             ComputeRequest(
-                scope=ComputeScope(
-                    analytic_id=FLEET_ANALYTIC_ID,
+                scope=fleet_compute_scope(
                     game_id=game_id,
                     perspective=perspective,
                     turn=prior_turn,

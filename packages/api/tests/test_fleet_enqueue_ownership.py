@@ -36,7 +36,7 @@ from api.compute.pools import reset_compute_worker_pool_for_tests
 from api.models.game import TurnInfo
 from api.transport.fleet_table_stream import fleet_table_stream_error_detail
 
-from tests.export_chain_test_fixtures import memory_fleet_persistence
+from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, memory_fleet_persistence
 from tests.fleet_table_stream_test_helpers import query_context_for_fleet_services
 
 GAME_ID = 628580
@@ -99,6 +99,7 @@ def stream(sample_turn, make_fleet_table_stream_scheduler) -> Iterator[_OpenFlee
         persistence=memory_fleet_persistence(),
         game_id=GAME_ID,
         perspective=PERSPECTIVE,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     scope = FleetTableStreamScope(
         game_id=GAME_ID,

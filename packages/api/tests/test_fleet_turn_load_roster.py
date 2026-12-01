@@ -31,7 +31,7 @@ from api.analytics.fleet.types import (
     PersistedFleetLedger,
 )
 
-from tests.export_chain_test_fixtures import memory_fleet_persistence
+from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, memory_fleet_persistence
 from tests.fleet_table_stream_test_helpers import (
     query_context_for_fleet_services,
     registration_submitting_nothing,
@@ -48,6 +48,7 @@ def _services(turn):
         persistence=memory_fleet_persistence(),
         game_id=turn.game.id,
         perspective=turn.player.id,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
 

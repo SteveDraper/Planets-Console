@@ -26,6 +26,7 @@ from api.errors import LoginCredentialsRequiredError, NotFoundError, UpstreamPla
 from api.models.game import TurnInfo
 from api.planets_nu import PlanetsNuClient
 from api.services.homeworld_assertion_service import HomeworldAssertionService
+from api.services.in_flight_orchestrator import OrchestratorResolver, ResolvingScopeNodeViews
 from api.services.inference_hull_catalog_service import InferenceHullCatalogService
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
@@ -66,9 +67,11 @@ class TurnAnalyticService:
         turns: TurnLoadService,
         state: AnalyticStateServices,
         *,
+        orchestrator: OrchestratorResolver,
         planets_client_factory: Callable[[], PlanetsNuClient] | None = None,
     ) -> None:
         self._turns = turns
+        self._scope_views = ResolvingScopeNodeViews(orchestrator)
         self._planets_client_factory = planets_client_factory or PlanetsNuClient.from_config
         self._storage = state.storage
         self._mask_overrides = state.mask_overrides
@@ -302,6 +305,7 @@ class TurnAnalyticService:
             game_id=game_id,
             perspective=perspective,
             load_turn=load_turn,
+            scope_views=self._scope_views,
             inference_materialization=FleetInferenceMaterialization(
                 inference=FleetInferenceSupport(scores_services=scores_services),
                 load_turn=load_turn,

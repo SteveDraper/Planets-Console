@@ -24,6 +24,7 @@ from api.serialization.inference_row_persistence import PersistedInferenceRow
 
 from tests.export_chain_test_fixtures import (
     GAME_ID,
+    PROCESS_SCOPE_NODE_VIEWS,
     enable_backfill_earlier_turns,
     export_chain_query_context,
 )
@@ -265,6 +266,7 @@ def test_get_or_materialize_fleet_snapshot_does_not_short_circuit_on_partial_cac
         turn,
         load_turn=ctx.load_turn,
         inference_materialization=fleet_services.inference_materialization,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
     assert snapshot is not None
@@ -344,6 +346,7 @@ def test_get_or_materialize_fleet_ledger_rematerializes_when_cached_partial(
             turn,
             load_turn=ctx.load_turn,
             inference_materialization=fleet_services.inference_materialization,
+            scope_views=PROCESS_SCOPE_NODE_VIEWS,
         )
 
     assert materialize_calls >= 1

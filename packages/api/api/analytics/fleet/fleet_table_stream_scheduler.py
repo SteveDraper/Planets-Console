@@ -8,6 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from api.analytics.export_context import AnalyticQueryContext
+from api.analytics.fleet.compute_scope import fleet_compute_scope
 from api.analytics.fleet.constants import ANALYTIC_ID
 from api.analytics.fleet.fleet_table_player_run import (
     FleetLedgerWireProgressTracker,
@@ -210,8 +211,7 @@ class FleetTableStreamScheduler:
                 host_turn=host_turn,
                 wire_before=wire_before,
             )
-            root_scope = ComputeScope(
-                analytic_id=ANALYTIC_ID,
+            root_scope = fleet_compute_scope(
                 game_id=game_id,
                 perspective=perspective,
                 turn=host_turn_number,
