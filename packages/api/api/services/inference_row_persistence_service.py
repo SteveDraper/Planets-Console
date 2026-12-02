@@ -228,7 +228,7 @@ class InferenceRowPersistenceService:
         document_key = self.host_turn_document_key(game_id, perspective, host_turn)
         return f"{document_key}/{_INFERENCE_ROWS_KEY}"
 
-    def _host_turn_player_ids(self, game_id: int, perspective: int, host_turn: int) -> list[int]:
+    def host_turn_player_ids(self, game_id: int, perspective: int, host_turn: int) -> list[int]:
         """The players with a stored row at this host turn, from one listing, ascending."""
         return list_int_segments(
             self._storage, self._host_turn_rows_prefix(game_id, perspective, host_turn)
@@ -254,7 +254,7 @@ class InferenceRowPersistenceService:
             game_id,
             (
                 ScoresRowLocation(perspective, host_turn, player_id)
-                for player_id in self._host_turn_player_ids(game_id, perspective, host_turn)
+                for player_id in self.host_turn_player_ids(game_id, perspective, host_turn)
             ),
         )
         try:
@@ -346,7 +346,7 @@ class InferenceRowPersistenceService:
         )
         location = ScoresRowLocation(perspective, host_turn, player_id)
         with guard.admitted():
-            is_overwrite = player_id in self._host_turn_player_ids(game_id, perspective, host_turn)
+            is_overwrite = player_id in self.host_turn_player_ids(game_id, perspective, host_turn)
             row = stamp_scoreboard_row_for_context(
                 unstamped_row,
                 query_context,

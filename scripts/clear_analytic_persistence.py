@@ -7,6 +7,10 @@ game-global per-player hull catalog masks. Use ``*`` for ``--perspective`` or
 
 Optionally restrict to one or more analytic ids via ``--analytics`` (default: all).
 
+Clearing scores rows without fleet also deletes the fleet ledgers those rows made
+stale: in an accelerated-start game, clearing a player's first reliable row N
+deletes that player's ledgers at the backfill turns 2..N-1.
+
 Examples::
 
     uv run python scripts/clear_analytic_persistence.py \\
@@ -44,8 +48,17 @@ from api.analytics.persistence_paths import (  # noqa: E402
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID  # noqa: E402
 from api.config import get_config  # noqa: E402
 from api.errors import NotFoundError  # noqa: E402
+from api.services.evidence_bump import ledger_deletes_for  # noqa: E402
 from api.services.inference_row_persistence_service import (  # noqa: E402
     InferenceRowPersistenceService,
+)
+from api.services.player_scores_row_sweep import (  # noqa: E402
+    RowsSuperseded,
+    ScoresRowLocation,
+)
+from api.services.stored_turn_info_reader import (  # noqa: E402
+    StoredTurnInfoReader,
+    TurnSettingsReader,
 )
 from api.storage.base import StorageBackend  # noqa: E402
 from api.storage.operations import (  # noqa: E402
@@ -191,13 +204,16 @@ def _clear_fleet_evidence_marks(
 
 def _clear_turn_analytics_for_all_players(
     storage: StorageBackend,
+    scores: InferenceRowPersistenceService,
     *,
     game_id: int,
     perspective: int,
     analytic_ids: frozenset[str] | None,
     dry_run: bool,
     result: ClearAnalyticPersistenceResult,
-) -> None:
+) -> RowsSuperseded:
+    """Clear the perspective's turn-scoped analytics; report the scores rows cleared."""
+    superseded = RowsSuperseded.empty(game_id)
     turns_prefix = perspective_turns_prefix(game_id, perspective)
     for turn_number in list_int_segments(storage, turns_prefix):
         analytics_prefix = f"{turns_prefix}/{turn_number}/analytics"
@@ -215,13 +231,16 @@ def _clear_turn_analytics_for_all_players(
                 )
                 continue
             if analytic_id == SCORES_ANALYTIC_ID:
-                _clear_scores_turn(
-                    storage,
-                    game_id=game_id,
-                    perspective=perspective,
-                    turn_number=turn_number,
-                    dry_run=dry_run,
-                    result=result,
+                superseded = superseded.union(
+                    _clear_scores_turn(
+                        storage,
+                        scores,
+                        game_id=game_id,
+                        perspective=perspective,
+                        turn_number=turn_number,
+                        dry_run=dry_run,
+                        result=result,
+                    )
                 )
                 continue
             _delete_key(
@@ -230,35 +249,54 @@ def _clear_turn_analytics_for_all_players(
                 dry_run=dry_run,
                 deleted=result.deleted_documents,
             )
+    return superseded
+
+
+def _scores_row_keys(
+    scores: InferenceRowPersistenceService, superseded: RowsSuperseded
+) -> list[str]:
+    """Store keys of the rows ``superseded`` names, ordered by perspective, turn, player."""
+    return [
+        scores.row_store_key(
+            superseded.game_id, location.perspective, location.host_turn, location.player_id
+        )
+        for location in sorted(
+            superseded.locations(),
+            key=lambda row: (row.perspective, row.host_turn, row.player_id),
+        )
+    ]
 
 
 def _clear_scores_turn(
     storage: StorageBackend,
+    scores: InferenceRowPersistenceService,
     *,
     game_id: int,
     perspective: int,
     turn_number: int,
     dry_run: bool,
     result: ClearAnalyticPersistenceResult,
-) -> None:
-    """Delete player row files and the shared scores breakpoint at one turn.
+) -> RowsSuperseded:
+    """Delete player row files and the shared scores breakpoint at one turn; report the rows.
 
-    That path remains a writable document; migration removes it on open.
+    A dry run reports the rows the turn's listing names.
     """
-    scores = InferenceRowPersistenceService(storage)
-    for row_key in scores.row_keys_for_host_turn(game_id, perspective, turn_number):
-        _delete_key(
-            storage,
-            row_key,
-            dry_run=dry_run,
-            deleted=result.deleted_documents,
+    document_key = scores.host_turn_document_key(game_id, perspective, turn_number)
+    is_document_present = _is_present(storage, document_key)
+    if dry_run:
+        superseded = RowsSuperseded.from_listing(
+            game_id,
+            (
+                ScoresRowLocation(perspective, turn_number, player_id)
+                for player_id in scores.host_turn_player_ids(game_id, perspective, turn_number)
+            ),
         )
-    _delete_key(
-        storage,
-        scores.host_turn_document_key(game_id, perspective, turn_number),
-        dry_run=dry_run,
-        deleted=result.deleted_documents,
-    )
+    else:
+        superseded = scores.delete_host_turn_document(game_id, perspective, turn_number)
+    result.deleted_documents.extend(_scores_row_keys(scores, superseded))
+    if is_document_present:
+        result.deleted_documents.append(document_key)
+    return superseded
 
 
 def _clear_scores_player_rows(
@@ -270,12 +308,23 @@ def _clear_scores_player_rows(
     player_id: int,
     dry_run: bool,
     result: ClearAnalyticPersistenceResult,
-) -> None:
-    for turn_number, row_key in scores.player_row_keys(game_id, perspective, player_id).items():
-        result.deleted_player_entries.append(row_key)
-        if dry_run:
-            continue
-        scores.delete_row(game_id, perspective, turn_number, player_id)
+) -> RowsSuperseded:
+    """Delete the player's rows on ``perspective``; report them.
+
+    A dry run reports the rows the player's listing names.
+    """
+    row_keys = scores.player_row_keys(game_id, perspective, player_id)
+    result.deleted_player_entries.extend(row_keys.values())
+    if dry_run:
+        return RowsSuperseded.from_listing(
+            game_id,
+            (ScoresRowLocation(perspective, turn_number, player_id) for turn_number in row_keys),
+        )
+    superseded = RowsSuperseded.empty(game_id)
+    for turn_number in row_keys:
+        superseded = superseded.union(
+            scores.delete_row(game_id, perspective, turn_number, player_id)
+        )
         if not scores.row_keys_for_host_turn(game_id, perspective, turn_number):
             _delete_key(
                 storage,
@@ -283,6 +332,42 @@ def _clear_scores_player_rows(
                 dry_run=False,
                 deleted=result.deleted_documents,
             )
+    return superseded
+
+
+def _clear_stale_fleet_ledgers(
+    storage: StorageBackend,
+    fleet: FleetSnapshotPersistenceService,
+    superseded: RowsSuperseded,
+    *,
+    settings_for: TurnSettingsReader,
+    dry_run: bool,
+    result: ClearAnalyticPersistenceResult,
+) -> None:
+    """Delete the fleet ledgers ``superseded``'s rows made stale (:func:`ledger_deletes_for`).
+
+    The delete moves no epoch: this process holds no in-memory fleet state.
+    A dry run reports the stale ledgers that are present.
+    """
+    game_id = superseded.game_id
+    for stale in ledger_deletes_for(superseded, settings_for):
+        if dry_run:
+            turns = frozenset(
+                turn_number
+                for turn_number in stale.turns
+                if _is_present(
+                    storage,
+                    fleet.ledger_key(game_id, stale.perspective, turn_number, stale.player_id),
+                )
+            )
+        else:
+            turns = fleet.unlink_player_ledgers(
+                game_id, stale.perspective, stale.player_id, stale.turns
+            )
+        result.deleted_player_entries.extend(
+            fleet.ledger_key(game_id, stale.perspective, turn_number, stale.player_id)
+            for turn_number in sorted(turns)
+        )
 
 
 def _turns_with_analytic(
@@ -433,6 +518,8 @@ def clear_analytic_persistence(
       analytic documents are removed for matching perspectives.
     * Game-global non-player analytic documents are cleared only when both selectors
       are wildcards.
+    * Clearing scores without fleet also deletes the fleet ledgers the cleared rows
+      made stale. Clearing fleet as well already removes them.
     """
     result = ClearAnalyticPersistenceResult()
     fleet = FleetSnapshotPersistenceService(storage)
@@ -440,16 +527,20 @@ def clear_analytic_persistence(
     perspectives = _resolve_perspectives(storage, game_id, perspective)
     clear_fleet = _includes_analytic(analytic_ids, FLEET_ANALYTIC_ID)
     clear_scores = _includes_analytic(analytic_ids, SCORES_ANALYTIC_ID)
+    superseded = RowsSuperseded.empty(game_id)
 
     for perspective_id in perspectives:
         if player_id is None:
-            _clear_turn_analytics_for_all_players(
-                storage,
-                game_id=game_id,
-                perspective=perspective_id,
-                analytic_ids=analytic_ids,
-                dry_run=dry_run,
-                result=result,
+            superseded = superseded.union(
+                _clear_turn_analytics_for_all_players(
+                    storage,
+                    scores,
+                    game_id=game_id,
+                    perspective=perspective_id,
+                    analytic_ids=analytic_ids,
+                    dry_run=dry_run,
+                    result=result,
+                )
             )
             if clear_fleet:
                 _clear_fleet_evidence_marks(
@@ -479,15 +570,27 @@ def clear_analytic_persistence(
                 result=result,
             )
         if clear_scores:
-            _clear_scores_player_rows(
-                storage,
-                scores,
-                game_id=game_id,
-                perspective=perspective_id,
-                player_id=player_id,
-                dry_run=dry_run,
-                result=result,
+            superseded = superseded.union(
+                _clear_scores_player_rows(
+                    storage,
+                    scores,
+                    game_id=game_id,
+                    perspective=perspective_id,
+                    player_id=player_id,
+                    dry_run=dry_run,
+                    result=result,
+                )
             )
+
+    if not clear_fleet:
+        _clear_stale_fleet_ledgers(
+            storage,
+            fleet,
+            superseded,
+            settings_for=StoredTurnInfoReader(storage).settings,
+            dry_run=dry_run,
+            result=result,
+        )
 
     if clear_scores:
         _clear_hull_catalog_masks(
@@ -537,7 +640,11 @@ def main(
         None,
         "--analytics",
         "-a",
-        help=("Analytic id(s) to clear (repeatable or comma-separated). Default: all analytics."),
+        help=(
+            "Analytic id(s) to clear (repeatable or comma-separated). Default: all analytics. "
+            "Clearing scores without fleet also deletes the fleet ledgers the cleared rows "
+            "made stale (an accelerated game's backfill-turn ledgers when row N is cleared)."
+        ),
     ),
     storage_root: Path = typer.Option(
         _default_storage_root(),
@@ -547,7 +654,7 @@ def main(
     dry_run: bool = typer.Option(
         False,
         "--dry-run",
-        help="Report matching persistence without deleting.",
+        help="Report matching persistence, stale fleet ledgers included, without deleting.",
     ),
 ) -> None:
     try:

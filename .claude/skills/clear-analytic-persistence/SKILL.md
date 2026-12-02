@@ -47,6 +47,13 @@ Game-global non-player documents (e.g. homeworld-locator) clear only when both
 perspective and player selectors are `*`. Turn **RST / TurnInfo** data is never
 removed.
 
+Clearing scores rows without fleet (e.g. `--analytics scores`) also deletes the
+fleet ledgers those rows made stale: in an accelerated-start game, clearing a
+player's first reliable row N deletes that player's fleet ledgers at the
+backfill turns 2..N-1 on that perspective. `--dry-run` lists them as entries.
+The script reads each perspective's stored turn settings for this, so it fails
+if a cleared row sits on a turn that is not stored.
+
 ## After clearing
 
 Durable files under `storage_root` are updated immediately. If a local server
