@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from api.analytics.export_context import make_analytic_query_context
+from api.analytics.export_context import AnalyticQueryContext, make_analytic_query_context
 from api.analytics.fleet.chain import get_or_materialize_fleet_snapshot
 from api.analytics.fleet.compute_orchestration import FleetPersistencePolicy
 from api.analytics.fleet.injected_services import FleetComputeServices
@@ -23,6 +24,7 @@ from api.services.inference_invalidation_service import InferenceInvalidationSer
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.memory_asset import MemoryAssetBackend
 
+from tests.compute_orchestrator_fixtures import persist_once_then_abandon
 from tests.export_chain_test_fixtures import (
     NO_STORED_TURNS,
     PROCESS_SCOPE_NODE_VIEWS,
@@ -275,12 +277,32 @@ def test_fleet_ledger_persisted_invalidates_scores_row_for_player_only(
     assert rescheduled_players == [player_p]
 
 
-def test_orchestrator_fleet_persist_notifies_scores_invalidation(
+@dataclass(frozen=True)
+class _FleetPersistOverScoresRow:
+    """A fleet@111 finalization persist for one player, over stored scores@112 rows.
+
+    Scores invalidation is wired to fleet persistence, and the reschedule of a
+    dropped scores row is recorded in ``rescheduled_players``.
+    """
+
+    ctx: AnalyticQueryContext
+    scope: ComputeScope
+    result_wire: dict[str, object]
+    inference_persistence: InferenceRowPersistenceService
+    player_p: int
+    player_q: int
+    rescheduled_players: list[int]
+
+    def is_scores_row_stored(self, player_id: int) -> bool:
+        return self.inference_persistence.get_row(628580, 1, 112, player_id) is not None
+
+
+def _arrange_fleet_persist_over_scores_row(
     persistence,
     load_turn,
     memory_backend,
     monkeypatch,
-):
+) -> _FleetPersistOverScoresRow:
     from api.analytics.turn_roster import iter_turn_players
 
     inference_persistence, inference_materialization = _inference_materialization_for_fleet(
@@ -345,27 +367,76 @@ def test_orchestrator_fleet_persist_notifies_scores_invalidation(
     persisted = PersistedFleetLedger(
         ledger=FleetAcquisitionLedger(player_id=player_p),
     )
-
-    notification = FleetPersistencePolicy().persist(
-        ctx,
-        ComputeScope(
+    return _FleetPersistOverScoresRow(
+        ctx=ctx,
+        scope=ComputeScope(
             analytic_id="fleet",
             game_id=628580,
             perspective=1,
             turn=111,
             player_id=player_p,
         ),
-        {
+        result_wire={
             "persistedLedgerWire": persisted_fleet_ledger_to_json(persisted),
             "playerInvalidationGeneration": 0,
         },
+        inference_persistence=inference_persistence,
+        player_p=player_p,
+        player_q=player_q,
+        rescheduled_players=rescheduled_players,
+    )
+
+
+def test_orchestrator_fleet_persist_notifies_scores_invalidation(
+    persistence,
+    load_turn,
+    memory_backend,
+    monkeypatch,
+):
+    arranged = _arrange_fleet_persist_over_scores_row(
+        persistence, load_turn, memory_backend, monkeypatch
+    )
+
+    notification = FleetPersistencePolicy().persist(
+        arranged.ctx, arranged.scope, arranged.result_wire
     )
     assert notification is not None
     notification()
 
-    assert inference_persistence.get_row(628580, 1, 112, player_p) is None
-    assert inference_persistence.get_row(628580, 1, 112, player_q) is not None
-    assert rescheduled_players == [player_p]
+    assert not arranged.is_scores_row_stored(arranged.player_p)
+    assert arranged.is_scores_row_stored(arranged.player_q)
+    assert arranged.rescheduled_players == [arranged.player_p]
+
+
+@pytest.mark.parametrize("abandon", ("stale_epoch", "cancel"))
+def test_fleet_persist_abandoned_after_its_write_still_drops_the_scores_row(
+    persistence,
+    load_turn,
+    memory_backend,
+    monkeypatch,
+    abandon,
+):
+    """The orchestrator runs the ledger-persisted callback of a persist it then abandons.
+
+    The fleet@111 ledger is written, and then the node's epoch moves or the
+    node is cancelled before it completes. The scores@112 row built from the
+    earlier ledger is still deleted and rescheduled.
+    """
+    arranged = _arrange_fleet_persist_over_scores_row(
+        persistence, load_turn, memory_backend, monkeypatch
+    )
+    handle = persist_once_then_abandon(
+        load_turn(111),
+        lambda: FleetPersistencePolicy().persist(
+            arranged.ctx, arranged.scope, arranged.result_wire
+        ),
+        abandon,
+    )
+
+    assert handle.state == ("running" if abandon == "stale_epoch" else "failed")
+    assert not arranged.is_scores_row_stored(arranged.player_p)
+    assert arranged.is_scores_row_stored(arranged.player_q)
+    assert arranged.rescheduled_players == [arranged.player_p]
 
 
 def test_scores_evidence_update_wakes_fleet_even_without_ledger_to_clear(

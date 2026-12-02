@@ -98,8 +98,11 @@ class PersistencePolicy(Protocol):
         after node-complete listeners may assume durable artifacts already exist.
 
         Return an optional side-effect callback (e.g. ledger-persisted notification)
-        to run after the node has been marked complete and the orchestrator lock
-        is released again.
+        to run once the orchestrator lock is released again. When the node
+        completes, it runs after the node is marked complete. It also runs when
+        the node is abandoned after this write (its epoch moved or it was
+        cancelled), so it must be correct for a write the node never completes
+        on. It does not run when ``persist`` raises.
 
         May raise :class:`PersistDeferredError` when the durable write cannot
         complete until a dependency is recreated; the orchestrator demotes
