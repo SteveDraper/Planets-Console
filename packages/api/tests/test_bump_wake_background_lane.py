@@ -319,9 +319,9 @@ def test_a_fleet_ledger_persist_on_a_worker_deletes_the_row_there_and_re_admits_
     calls: list[tuple[str, str]] = []
     delete_row = rows.delete_row
 
-    def record_delete(*args) -> None:
+    def record_delete(*args) -> RowsSuperseded:
         calls.append(("delete", threading.current_thread().name))
-        delete_row(*args)
+        return delete_row(*args)
 
     monkeypatch.setattr(rows, "delete_row", record_delete)
     monkeypatch.setattr(

@@ -20,6 +20,11 @@ fleet turn.
 The carried submission choice on an unconsumed root still classifies stamp
 versus bump (:func:`resolve_durable_scores_evidence`); it no longer chooses
 what wakes.
+
+The pre-N cascade is the other way scores evidence reaches fleet ledgers: in
+an accelerated game a fleet ledger at a backfill turn closes from the stored
+first reliable row N, so superseding row N makes it stale without moving the
+mark. :func:`ledger_deletes_for` names those ledgers.
 """
 
 from __future__ import annotations
@@ -41,7 +46,13 @@ from api.compute.in_flight_settle import (
 )
 from api.compute.orchestrator import OpenTurnRoot
 from api.compute.scope import ComputeScope
+from api.concepts.accelerated_scoreboard import (
+    accelerated_backfill_scoreboard_turns,
+    first_reliable_accelerated_scoreboard_turn,
+)
 from api.services.in_flight_orchestrator import InFlightOrchestrator
+from api.services.player_scores_row_sweep import RowsSuperseded
+from api.services.stored_turn_info_reader import TurnSettingsReader
 
 
 def preferred_unconsumed_root_backfill(
@@ -290,3 +301,42 @@ def resolve_durable_scores_evidence(
         decision_backfill=carried,
         wake_backfill=wake_backfill,
     )
+
+
+@dataclass(frozen=True)
+class StaleLedgers:
+    """One player's fleet ledgers on one perspective that a superseded row N made stale."""
+
+    perspective: int
+    player_id: int
+    turns: frozenset[int]
+
+
+def ledger_deletes_for(
+    report: RowsSuperseded,
+    settings_for: TurnSettingsReader,
+) -> tuple[StaleLedgers, ...]:
+    """The fleet ledgers ``report``'s superseded rows make stale, by perspective then player.
+
+    A fleet ledger at a backfill turn (:func:`accelerated_backfill_scoreboard_turns`)
+    can close from the stored first reliable row N, so for each player whose
+    row N the report names, every backfill turn's ledger is stale, whether or
+    not that turn has a row of its own. No other superseded row makes a ledger
+    stale. Each perspective's settings are read at its latest reported host
+    turn, which is stored because a row there was. Perspectives and players
+    ascend; a game with no accelerated start names nothing.
+    """
+    stale: list[StaleLedgers] = []
+    for perspective, by_player in sorted(report.rows.items()):
+        latest_host_turn = max(max(host_turns) for host_turns in by_player.values())
+        settings = settings_for(report.game_id, perspective, latest_host_turn)
+        first_reliable_turn = first_reliable_accelerated_scoreboard_turn(settings)
+        backfill_turns = frozenset(accelerated_backfill_scoreboard_turns(settings))
+        if first_reliable_turn is None or not backfill_turns:
+            continue
+        stale.extend(
+            StaleLedgers(perspective=perspective, player_id=player_id, turns=backfill_turns)
+            for player_id, host_turns in sorted(by_player.items())
+            if first_reliable_turn in host_turns
+        )
+    return tuple(stale)

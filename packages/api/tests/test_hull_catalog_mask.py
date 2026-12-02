@@ -7,11 +7,6 @@ import pytest
 from api.analytics.export_types import ExportScope
 from api.analytics.fleet.fleet_table_stream_registry import get_fleet_table_stream_registry
 from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
-from api.analytics.fleet.types import (
-    FleetAcquisitionLedger,
-    FleetMaterializationProvenance,
-    PersistedFleetLedger,
-)
 from api.analytics.military_score_inference.hull_catalog_mask import (
     default_enabled_hull_ids_for_player,
     master_hull_ids_for_race,
@@ -39,6 +34,7 @@ from api.services.stack import build_service_stack
 from api.storage.memory_asset import MemoryAssetBackend
 
 from tests.compute_orchestrator_fixtures import BACKGROUND_LANE_WAIT_SECONDS
+from tests.fleet_fixtures import final_fleet_ledger
 from tests.on_walk_helpers import fleet_persistence
 from tests.on_walk_live_helpers import attach_stream
 from tests.scores_exports_helpers import (
@@ -237,6 +233,7 @@ def test_a_mask_save_and_reset_through_the_stack_delete_the_players_rows_everywh
         (perspective, turn_number, other_player_id),
     )
     for row_perspective, host_turn, row_player_id in stored:
+        _store_fixture_turn(backend, game_id, row_perspective, host_turn)
         rows.put_row_without_notify(
             game_id, row_perspective, host_turn, row_player_id, cached_inference_row()
         )
@@ -252,6 +249,7 @@ def test_a_mask_save_and_reset_through_the_stack_delete_the_players_rows_everywh
     assert rows.get_row(game_id, perspective, turn_number, player_id) is None
     assert rows.get_row(game_id, perspective, turn_number, other_player_id) is not None
 
+    _store_fixture_turn(backend, game_id, perspective + 1, turn_number + 5)
     rows.put_row_without_notify(
         game_id, perspective + 1, turn_number + 5, player_id, cached_inference_row()
     )
@@ -259,16 +257,6 @@ def test_a_mask_save_and_reset_through_the_stack_delete_the_players_rows_everywh
 
     assert rows.get_row(game_id, perspective + 1, turn_number + 5, player_id) is None
     assert rows.get_row(game_id, perspective, turn_number, other_player_id) is not None
-
-
-def _final_fleet_ledger(player_id: int) -> PersistedFleetLedger:
-    return PersistedFleetLedger(
-        ledger=FleetAcquisitionLedger(player_id=player_id, records=[]),
-        provenance=FleetMaterializationProvenance(
-            turn_evidence_at_n=True,
-            prior_ledger_at_n_minus_1=True,
-        ),
-    )
 
 
 @pytest.mark.usefixtures("no_live_streams")
@@ -291,7 +279,7 @@ def test_a_mask_save_bumps_another_perspective_from_its_earliest_swept_turn_and_
     for ledger_turn in ledger_turns:
         _store_fixture_turn(backend, game_id, other_perspective, ledger_turn)
         fleet.put_ledger(
-            game_id, other_perspective, ledger_turn, player_id, _final_fleet_ledger(player_id)
+            game_id, other_perspective, ledger_turn, player_id, final_fleet_ledger(player_id)
         )
     rows = InferenceRowPersistenceService(backend)
     for host_turn in swept_turns:

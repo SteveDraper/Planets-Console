@@ -359,7 +359,7 @@ def test_export_ensure_autofetches_missing_intermediate_turns(persistence, monke
     from api.analytics.homeworld_locator.exports import ensure_homeworld_export
     from api.analytics.turn_roster import iter_turn_players
 
-    from tests.test_homeworld_locator_core import _final_fleet_ledger
+    from tests.fleet_fixtures import final_fleet_ledger
 
     turn_one = replace(
         _load_turn(),
@@ -382,7 +382,7 @@ def test_export_ensure_autofetches_missing_intermediate_turns(persistence, monke
                     fleet_services.perspective,
                     2,
                     player.id,
-                    _final_fleet_ledger(player.id),
+                    final_fleet_ledger(player.id),
                 )
             return turn_two
         return None
