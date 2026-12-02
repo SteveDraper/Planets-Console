@@ -49,6 +49,7 @@ HOMEBASE_STARTING_FREIGHTER_ENGINE_ID = 9
 HOMEBASE_STARTING_CAPITAL_SHIPS = 0
 HOMEBASE_STARTING_STARBASES = 1
 HOMEBASE_STARTING_PLANETS = 1
+HOMEBASE_STARTING_PRIORITY_POINTS = 0
 
 OPENING_BASELINE_DELTA_SOURCE = "opening_baseline"
 REPORTED_CHANGE_FIELDS_DELTA_SOURCE = "reported_change_fields"
@@ -66,7 +67,7 @@ class ScoreboardSnapshot:
     freighters: int
     starbases: int
     planets: int
-    prioritypoints: int = 0
+    prioritypoints: int
 
 
 @dataclass(frozen=True)
@@ -184,6 +185,7 @@ HORWASP_STARTING_SNAPSHOT = ScoreboardSnapshot(
     freighters=HOMEBASE_STARTING_FREIGHTERS,
     starbases=0,
     planets=HOMEBASE_STARTING_PLANETS,
+    prioritypoints=HOMEBASE_STARTING_PRIORITY_POINTS,
 )
 
 
@@ -305,6 +307,7 @@ def starting_scoreboard_snapshot(settings: GameSettings) -> ScoreboardSnapshot:
             freighters=0,
             starbases=0,
             planets=HOMEBASE_STARTING_PLANETS,
+            prioritypoints=HOMEBASE_STARTING_PRIORITY_POINTS,
         )
     return ScoreboardSnapshot(
         militaryscore=homeworld_baseline_military_2x(settings) // 2,
@@ -312,6 +315,7 @@ def starting_scoreboard_snapshot(settings: GameSettings) -> ScoreboardSnapshot:
         freighters=HOMEBASE_STARTING_FREIGHTERS,
         starbases=HOMEBASE_STARTING_STARBASES,
         planets=HOMEBASE_STARTING_PLANETS,
+        prioritypoints=HOMEBASE_STARTING_PRIORITY_POINTS,
     )
 
 
