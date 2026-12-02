@@ -2,7 +2,9 @@
 
 Every ``InferenceRowPersistenceService`` mutator that removes or overwrites
 stored rows returns a :class:`RowsSuperseded` naming them, and raises
-:class:`RowsSupersededPartially` when it fails after removing some.
+:class:`RowsSupersededPartially` when it fails after removing some. A
+:class:`RowsSupersededTally` runs mutations and keeps what each superseded,
+partway or not.
 
 ``HullMaskOverrides`` sweeps one player's rows through a
 :class:`PlayerScoresRowSweep`; the stack passes its
@@ -12,7 +14,7 @@ here, so neither depends on the other.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -90,6 +92,31 @@ class RowsSupersededPartially(CoreAPIError):
         super().__init__(f"stored scores row mutation failed partway: {cause}")
         self.report = report
         self.cause = cause
+
+
+@dataclass(slots=True)
+class RowsSupersededTally:
+    """The rows the row mutations run so far superseded, a mutation that failed partway included."""
+
+    report: RowsSuperseded
+
+    def add(self, report: RowsSuperseded) -> None:
+        """Count ``report``'s rows as superseded."""
+        self.report = self.report.union(report)
+
+    def record(self, mutate: Callable[[], RowsSuperseded]) -> RowsSuperseded:
+        """Run one row mutation and add what it superseded.
+
+        A mutation raising :class:`RowsSupersededPartially` has its partial
+        report added before the error propagates.
+        """
+        try:
+            superseded = mutate()
+        except RowsSupersededPartially as partial_failure:
+            self.add(partial_failure.report)
+            raise
+        self.add(superseded)
+        return superseded
 
 
 class PlayerScoresRowSweep(Protocol):

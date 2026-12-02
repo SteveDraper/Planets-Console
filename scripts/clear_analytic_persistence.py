@@ -27,7 +27,7 @@ Examples::
 from __future__ import annotations
 
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
@@ -55,7 +55,7 @@ from api.services.inference_row_persistence_service import (  # noqa: E402
 )
 from api.services.player_scores_row_sweep import (  # noqa: E402
     RowsSuperseded,
-    RowsSupersededPartially,
+    RowsSupersededTally,
     ScoresRowLocation,
 )
 from api.services.stored_turn_info_reader import (  # noqa: E402
@@ -96,26 +96,6 @@ class ClearAnalyticPersistenceResult:
     @property
     def total(self) -> int:
         return len(self.deleted_documents) + len(self.deleted_player_entries)
-
-
-@dataclass
-class _ClearedScoresRows:
-    """The scores rows a clear has removed so far, a delete that failed partway included."""
-
-    report: RowsSuperseded
-
-    def add(self, report: RowsSuperseded) -> None:
-        self.report = self.report.union(report)
-
-    def delete(self, mutate: Callable[[], RowsSuperseded]) -> RowsSuperseded:
-        """Run one row-service delete; record what it removed, even when it fails partway."""
-        try:
-            removed = mutate()
-        except RowsSupersededPartially as partial_failure:
-            self.add(partial_failure.report)
-            raise
-        self.add(removed)
-        return removed
 
 
 def parse_selector(raw: str, *, label: str) -> int | None:
@@ -227,7 +207,7 @@ def _clear_fleet_evidence_marks(
 def _clear_turn_analytics_for_all_players(
     storage: StorageBackend,
     scores: InferenceRowPersistenceService,
-    cleared_rows: _ClearedScoresRows,
+    cleared_rows: RowsSupersededTally,
     *,
     game_id: int,
     perspective: int,
@@ -290,7 +270,7 @@ def _scores_row_keys(
 def _clear_scores_turn(
     storage: StorageBackend,
     scores: InferenceRowPersistenceService,
-    cleared_rows: _ClearedScoresRows,
+    cleared_rows: RowsSupersededTally,
     *,
     game_id: int,
     perspective: int,
@@ -314,7 +294,7 @@ def _clear_scores_turn(
         )
         cleared_rows.add(superseded)
     else:
-        superseded = cleared_rows.delete(
+        superseded = cleared_rows.record(
             partial(scores.delete_host_turn_document, game_id, perspective, turn_number)
         )
     result.deleted_documents.extend(_scores_row_keys(scores, superseded))
@@ -325,7 +305,7 @@ def _clear_scores_turn(
 def _clear_scores_player_rows(
     storage: StorageBackend,
     scores: InferenceRowPersistenceService,
-    cleared_rows: _ClearedScoresRows,
+    cleared_rows: RowsSupersededTally,
     *,
     game_id: int,
     perspective: int,
@@ -351,7 +331,7 @@ def _clear_scores_player_rows(
         )
         return
     for turn_number in row_keys:
-        cleared_rows.delete(
+        cleared_rows.record(
             partial(scores.delete_row, game_id, perspective, turn_number, player_id)
         )
         if not scores.row_keys_for_host_turn(game_id, perspective, turn_number):
@@ -556,7 +536,7 @@ def clear_analytic_persistence(
     perspectives = _resolve_perspectives(storage, game_id, perspective)
     clear_fleet = _includes_analytic(analytic_ids, FLEET_ANALYTIC_ID)
     clear_scores = _includes_analytic(analytic_ids, SCORES_ANALYTIC_ID)
-    cleared_rows = _ClearedScoresRows(RowsSuperseded.empty(game_id))
+    cleared_rows = RowsSupersededTally(RowsSuperseded.empty(game_id))
 
     try:
         for perspective_id in perspectives:

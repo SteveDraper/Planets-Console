@@ -12,6 +12,7 @@ from api.services.inference_row_persistence_service import InferenceRowPersisten
 from api.services.player_scores_row_sweep import (
     RowsSuperseded,
     RowsSupersededPartially,
+    RowsSupersededTally,
     ScoresRowLocation,
 )
 from api.storage.memory_asset import MemoryAssetBackend
@@ -82,6 +83,41 @@ def test_union_names_the_rows_of_both_reports():
         (1, 4, 8), (1, 5, 8), (1, 4, 9), (2, 4, 8)
     )
     assert RowsSuperseded.empty(GAME_ID).union(_report((1, 4, 8))) == _report((1, 4, 8))
+
+
+def test_a_tally_adds_and_returns_what_each_recorded_mutation_superseded():
+    tally = RowsSupersededTally(_report((1, 4, 8)))
+
+    superseded = tally.record(lambda: _report((1, 5, 8)))
+
+    assert superseded == _report((1, 5, 8))
+    assert tally.report == _report((1, 4, 8), (1, 5, 8))
+
+
+def test_a_tally_keeps_a_partial_report_and_re_raises():
+    tally = RowsSupersededTally(_report((1, 4, 8)))
+    partial_failure = RowsSupersededPartially(_report((1, 5, 8)), OSError("disk failure"))
+
+    def fail_partway() -> RowsSuperseded:
+        raise partial_failure
+
+    with pytest.raises(RowsSupersededPartially) as raised:
+        tally.record(fail_partway)
+
+    assert raised.value is partial_failure
+    assert tally.report == _report((1, 4, 8), (1, 5, 8))
+
+
+def test_a_tally_adds_nothing_for_a_mutation_failing_before_any_supersede():
+    tally = RowsSupersededTally(_report((1, 4, 8)))
+
+    def fail() -> RowsSuperseded:
+        raise OSError("disk failure")
+
+    with pytest.raises(OSError):
+        tally.record(fail)
+
+    assert tally.report == _report((1, 4, 8))
 
 
 def test_union_of_two_games_raises():

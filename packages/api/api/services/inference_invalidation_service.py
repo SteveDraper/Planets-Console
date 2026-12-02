@@ -52,7 +52,7 @@ from api.services.in_flight_orchestrator import (
     in_flight_orchestrator,
 )
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
-from api.services.player_scores_row_sweep import RowsSuperseded, RowsSupersededPartially
+from api.services.player_scores_row_sweep import RowsSuperseded, RowsSupersededTally
 from api.services.stored_turn_info_reader import TurnSettingsReader
 
 
@@ -657,18 +657,9 @@ def _superseded_by(
     failures: FailureCollector,
 ) -> RowsSuperseded:
     """Run one row mutation contained in ``failures``; what it superseded, even partway."""
-    superseded = RowsSuperseded.empty(game_id)
-
-    def mutate_and_keep_report() -> None:
-        nonlocal superseded
-        try:
-            superseded = mutate()
-        except RowsSupersededPartially as partial_failure:
-            superseded = partial_failure.report
-            raise
-
-    failures.run(mutate_and_keep_report, "Superseded rows delete")
-    return superseded
+    tally = RowsSupersededTally(RowsSuperseded.empty(game_id))
+    failures.run(partial(tally.record, mutate), "Superseded rows delete")
+    return tally.report
 
 
 def _delete_stale_ledgers(

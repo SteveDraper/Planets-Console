@@ -35,7 +35,7 @@ ContainmentLabel = Literal[
 ]
 
 
-def run_contained(callback: Callable[[], None], label: ContainmentLabel) -> Exception | None:
+def run_contained(callback: Callable[[], object], label: ContainmentLabel) -> Exception | None:
     """Run ``callback``; log and return its ``Exception``, or return None when it succeeds."""
     try:
         callback()
@@ -61,7 +61,7 @@ class FailureCollector:
         """The first failure ``run`` contained, or None when every callback succeeded."""
         return self._first_error
 
-    def run(self, callback: Callable[[], None], label: ContainmentLabel) -> None:
+    def run(self, callback: Callable[[], object], label: ContainmentLabel) -> None:
         """Run ``callback`` contained; keep its failure when it is the first."""
         error = run_contained(callback, label)
         if self._first_error is None:
