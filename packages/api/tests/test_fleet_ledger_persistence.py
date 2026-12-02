@@ -647,3 +647,58 @@ def test_a_non_superseding_final_rewrite_leaves_the_turn_generation_unchanged(
     persistence.put_ledger(628580, 1, 111, 8, final)
 
     assert persistence.turn_invalidation_generation(628580, 1, 8, 111) == turn_generation
+
+
+def test_no_reader_sees_a_superseding_final_ledger_with_the_old_turn_generation(
+    persistence, sample_ledger
+):
+    persistence.put_ledger(
+        628580,
+        1,
+        111,
+        8,
+        PersistedFleetLedger(
+            ledger=sample_ledger,
+            provenance=FleetMaterializationProvenance(turn_evidence_at_n=True),
+        ),
+    )
+    old_generation = persistence.turn_invalidation_generation(628580, 1, 8, 111)
+    ledger_written = threading.Event()
+    reader_done = threading.Event()
+    observed: list[tuple[int, bool]] = []
+    write_player_ledger = persistence._write_player_ledger
+    bump_turn_invalidations = persistence._bump_turn_invalidations
+
+    def write_then_signal(*args) -> None:
+        write_player_ledger(*args)
+        ledger_written.set()
+
+    def bump_once_the_reader_could_run(*args) -> None:
+        # The reader can finish first only if this bump runs outside the hold.
+        reader_done.wait(timeout=0.2)
+        bump_turn_invalidations(*args)
+
+    def read_generation_and_ledger() -> None:
+        assert ledger_written.wait(timeout=5)
+        with persistence.held_turn_generation(628580, 1, 8, 111) as generation:
+            stored = persistence.get_ledger(628580, 1, 111, 8)
+            observed.append((generation, stored is not None and stored.provenance.is_final))
+        reader_done.set()
+
+    reader = threading.Thread(target=read_generation_and_ledger)
+    reader.start()
+    with (
+        patch.object(persistence, "_write_player_ledger", write_then_signal),
+        patch.object(persistence, "_bump_turn_invalidations", bump_once_the_reader_could_run),
+    ):
+        persistence.put_ledger(
+            628580,
+            1,
+            111,
+            8,
+            PersistedFleetLedger(ledger=sample_ledger, provenance=_final_provenance()),
+        )
+    reader.join(timeout=5)
+
+    assert not reader.is_alive()
+    assert observed == [(old_generation + 1, True)]
