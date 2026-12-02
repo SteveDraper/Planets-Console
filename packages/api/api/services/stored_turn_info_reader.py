@@ -11,6 +11,12 @@ settings read on a hot path is a dict lookup once filled. The turn loader
 reports every turn write through :meth:`StoredTurnInfoReader.record_turn_write`
 before anything reacts to the write, which drops the turn's settings entry. A
 turn that is not stored raises ``NotFoundError`` and is never cached.
+
+The backfill defaults come from a bounded LRU of each game's stored settings.
+Every write of a game's stored info is reported through
+:meth:`StoredTurnInfoReader.record_game_info_write`, which drops that game's
+defaults, decoded turns and turn settings, so nothing decoded with the old
+defaults outlives the write.
 """
 
 from __future__ import annotations
@@ -31,6 +37,8 @@ from api.storage.base import StorageBackend
 
 # Settings for every turn of a few dozen shells (game, perspective); entries are small.
 _SETTINGS_CACHE_MAXSIZE = 4096
+# Stored game-info settings of the games in active use.
+_SETTINGS_DEFAULTS_CACHE_MAXSIZE = 64
 
 StoredTurnKey = tuple[int, int, int]  # (game_id, perspective, turn)
 
@@ -56,6 +64,8 @@ class TurnInfoReadThroughCache(Protocol):
     ) -> None: ...
 
     def drop(self, game_id: int, perspective: int, turn_number: int) -> None: ...
+
+    def drop_game(self, game_id: int) -> None: ...
 
 
 class TurnSettingsReader(Protocol):
@@ -89,7 +99,9 @@ class StoredTurnInfoReader:
     ) -> None:
         self._storage = storage
         self._turn_info_cache = turn_info_cache
-        self._settings_defaults_by_game: dict[int, dict | None] = {}
+        self._settings_defaults_by_game: ReadThroughLruCache[int, dict] = ReadThroughLruCache(
+            _SETTINGS_DEFAULTS_CACHE_MAXSIZE
+        )
         self._settings_by_turn: ReadThroughLruCache[StoredTurnKey, GameSettings] = (
             ReadThroughLruCache(_SETTINGS_CACHE_MAXSIZE)
         )
@@ -102,21 +114,24 @@ class StoredTurnInfoReader:
         return source()
 
     def _game_settings_defaults(self, game_id: int) -> dict | None:
-        """Settings from stored game info, used to backfill historical turn snapshots."""
-        if game_id in self._settings_defaults_by_game:
-            return self._settings_defaults_by_game[game_id]
+        """Settings from stored game info, used to backfill historical turn snapshots.
+
+        A game with no stored settings is not cached, so its first stored info
+        is read on the next decode.
+        """
+        return self._settings_defaults_by_game.get_or_load(
+            game_id, lambda: self._load_game_settings_defaults(game_id)
+        )
+
+    def _load_game_settings_defaults(self, game_id: int) -> dict | None:
         try:
             info = self._storage.get(f"games/{game_id}/info")
         except NotFoundError:
-            defaults = None
-        else:
-            if not isinstance(info, dict):
-                defaults = None
-            else:
-                settings = info.get("settings")
-                defaults = settings if isinstance(settings, dict) else None
-        self._settings_defaults_by_game[game_id] = defaults
-        return defaults
+            return None
+        if not isinstance(info, dict):
+            return None
+        settings = info.get("settings")
+        return settings if isinstance(settings, dict) else None
 
     def deserialize_turn_json(self, game_id: int, data: dict, *, error_prefix: str) -> TurnInfo:
         """Decode one turn payload, backfilling missing settings from the game's stored info."""
@@ -197,3 +212,16 @@ class StoredTurnInfoReader:
             else:
                 cache.drop(game_id, perspective, turn_number)
         self._settings_by_turn.drop((game_id, perspective, turn_number))
+
+    def record_game_info_write(self, game_id: int) -> None:
+        """Bring the caches up to date with the game's stored info just written.
+
+        Drops the game's settings defaults first, then its decoded turns, then
+        its turn settings: a fill that starts after a drop reads through the
+        caches already dropped, and a fill that overlaps a drop is not cached.
+        """
+        self._settings_defaults_by_game.drop(game_id)
+        cache = self._read_through_turn_info_cache()
+        if cache is not None:
+            cache.drop_game(game_id)
+        self._settings_by_turn.drop_where(lambda key: key[0] == game_id)

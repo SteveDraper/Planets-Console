@@ -47,6 +47,11 @@ class LruCache(Generic[K, V]):
         """Remove ``key`` if present; missing keys are a no-op."""
         self._entries.pop(key, None)
 
+    def drop_where(self, matches: Callable[[K], bool]) -> None:
+        """Remove every entry whose key ``matches``."""
+        for key in [key for key in self._entries if matches(key)]:
+            del self._entries[key]
+
     def clear(self) -> None:
         self._entries.clear()
 
@@ -60,7 +65,7 @@ class LruCache(Generic[K, V]):
 class ReadThroughLruCache(Generic[K, V]):
     """Thread-safe read-through LRU whose fills never outlive a concurrent write.
 
-    Every ``put``, ``drop`` and ``clear`` advances a write epoch. A miss
+    Every ``put``, ``drop``, ``drop_where`` and ``clear`` advances a write epoch. A miss
     records the epoch, then loads without holding the lock. The loaded value is
     installed only when no write landed meanwhile, so a load of a value a write
     replaced or dropped is returned to its caller but never cached. The epoch is
@@ -115,6 +120,12 @@ class ReadThroughLruCache(Generic[K, V]):
         with self._lock:
             self._write_epoch += 1
             self._entries.drop(key)
+
+    def drop_where(self, matches: Callable[[K], bool]) -> None:
+        """Forget every value whose key ``matches``, after a write those values predate."""
+        with self._lock:
+            self._write_epoch += 1
+            self._entries.drop_where(matches)
 
     def reset_load_calls(self) -> None:
         """Reset the load counter without dropping entries (tests/diagnostics)."""

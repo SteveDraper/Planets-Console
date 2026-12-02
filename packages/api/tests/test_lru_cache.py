@@ -64,6 +64,16 @@ def _load_overlapping(
     return filled[0]
 
 
+def test_lru_drop_where_removes_matching_keys() -> None:
+    cache: LruCache[tuple[int, int], str] = LruCache(4)
+    cache.put((1, 1), "a")
+    cache.put((1, 2), "b")
+    cache.put((2, 1), "c")
+    cache.drop_where(lambda key: key[0] == 1)
+    assert len(cache) == 1
+    assert cache.get((2, 1)) == "c"
+
+
 def test_read_through_hit_skips_load() -> None:
     cache: ReadThroughLruCache[str, str] = ReadThroughLruCache(4)
     assert cache.get_or_load("a", lambda: "x") == "x"
@@ -83,6 +93,16 @@ def test_read_through_fill_overlapping_drop_is_returned_not_cached(write_key: st
     cache: ReadThroughLruCache[str, str] = ReadThroughLruCache(4)
 
     assert _load_overlapping(cache, lambda: cache.drop(write_key)) == "stale"
+    assert cache.get_or_load("a", lambda: "fresh") == "fresh"
+
+
+@pytest.mark.parametrize("dropped_key", ["a", "other"])
+def test_read_through_fill_overlapping_drop_where_is_not_cached(dropped_key: str) -> None:
+    cache: ReadThroughLruCache[str, str] = ReadThroughLruCache(4)
+
+    assert _load_overlapping(cache, lambda: cache.drop_where(lambda key: key == dropped_key)) == (
+        "stale"
+    )
     assert cache.get_or_load("a", lambda: "fresh") == "fresh"
 
 

@@ -662,6 +662,26 @@ def test_turn_info_cache_drop_forces_reload(sample_turn) -> None:
     assert loads == [5, 5]
 
 
+def test_turn_info_cache_drop_game_forgets_only_that_game(sample_turn) -> None:
+    loads: list[tuple[int, int]] = []
+
+    def load_for(game_id: int):
+        def counting_load(turn_number: int):
+            loads.append((game_id, turn_number))
+            return sample_turn
+
+        return counting_load
+
+    cache = TurnInfoCache()
+    for game_id, perspective, turn_number in ((628580, 1, 5), (628580, 2, 6), (700000, 1, 5)):
+        cache.get(game_id, perspective, turn_number, load_turn=load_for(game_id))
+    cache.drop_game(628580)
+    for game_id, perspective, turn_number in ((628580, 1, 5), (628580, 2, 6), (700000, 1, 5)):
+        cache.get(game_id, perspective, turn_number, load_turn=load_for(game_id))
+
+    assert loads == [(628580, 5), (628580, 6), (700000, 5), (628580, 5), (628580, 6)]
+
+
 def test_turn_info_cache_fill_overlapping_drop_is_not_cached(sample_turn) -> None:
     import threading
 

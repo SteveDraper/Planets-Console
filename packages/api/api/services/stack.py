@@ -104,6 +104,7 @@ def build_service_stack(storage: StorageBackend) -> ServiceStack:
         previous: GameInfo | None,
         updated: GameInfo,
     ) -> None:
+        stored_turns.record_game_info_write(game_id)
         if previous is None:
             return
         if homeworld_settings_fingerprint(previous.settings) == homeworld_settings_fingerprint(

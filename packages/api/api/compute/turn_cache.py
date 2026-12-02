@@ -36,8 +36,8 @@ class TurnInfoCache:
 
     Callers supply a fill ``load_turn`` on miss; hits never invoke it.
     Fill functions load a stored turn. Fleet observation legs do not fill this cache.
-    A fill that overlaps a turn write (``put`` or ``drop``) is returned but not
-    cached.
+    A fill that overlaps a write (``put``, ``drop`` or ``drop_game``) is returned
+    but not cached.
     """
 
     maxsize: int = _DEFAULT_MAXSIZE
@@ -112,6 +112,10 @@ class TurnInfoCache:
     def drop(self, game_id: int, perspective: int, turn_number: int) -> None:
         """Forget a cached turn after that turn document is written without a TurnInfo."""
         self._cache.drop((game_id, perspective, turn_number))
+
+    def drop_game(self, game_id: int) -> None:
+        """Forget every cached turn of one game after a write its decodes depend on."""
+        self._cache.drop_where(lambda key: key[0] == game_id)
 
     def reset_fill_calls(self) -> None:
         """Reset the fill counter without dropping entries (tests/diagnostics)."""

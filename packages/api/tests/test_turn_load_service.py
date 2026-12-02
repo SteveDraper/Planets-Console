@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
+from api.compute.turn_cache import TurnInfoCache
 from api.errors import (
     LoginCredentialsRequiredError,
     NotFoundError,
@@ -598,3 +599,52 @@ class TestStoredTurnSettings:
 
         assert reader.settings(628580, 1, 111).turn == 111
         assert storage.get.call_count == 2
+
+    def test_game_info_write_rebuilds_backfilled_turn_and_settings(self, historical_backend):
+        turn_info_cache = TurnInfoCache()
+        reader = StoredTurnInfoReader(historical_backend, lambda: turn_info_cache)
+        games = GameService(
+            historical_backend,
+            on_game_info_refreshed=lambda game_id, _previous, _updated: (
+                reader.record_game_info_write(game_id)
+            ),
+        )
+        assert reader.get_turn_info(628580, 1, 50).settings.allplanetsvisible is False
+        assert reader.settings(628580, 1, 50).allplanetsvisible is False
+
+        _refresh_with_all_planets_visible(games, historical_backend)
+
+        assert reader.get_turn_info(628580, 1, 50).settings.allplanetsvisible is True
+        assert reader.settings(628580, 1, 50).allplanetsvisible is True
+
+    def test_stack_game_info_refresh_rebuilds_backfilled_turn(self, historical_backend):
+        games, turns, _, _, _, _, _ = build_service_stack(historical_backend)
+        assert turns.get_turn_info(628580, 1, 50).settings.allplanetsvisible is False
+
+        _refresh_with_all_planets_visible(games, historical_backend)
+
+        assert turns.get_turn_info(628580, 1, 50).settings.allplanetsvisible is True
+
+
+@pytest.fixture
+def historical_backend(turn_rst) -> MemoryAssetBackend:
+    """Game 628580 info hiding all planets, and a turn-50 snapshot missing that setting."""
+    with open(ASSETS_DIR / "game_info_sample.json") as f:
+        game_info = json.load(f)
+    game_info["settings"]["allplanetsvisible"] = False
+    backend = MemoryAssetBackend(initial={})
+    backend.put("games/628580/info", game_info)
+    historical = copy.deepcopy(turn_rst)
+    del historical["settings"]["allplanetsvisible"]
+    backend.put("games/628580/1/turns/50", historical)
+    return backend
+
+
+def _refresh_with_all_planets_visible(games: GameService, backend: MemoryAssetBackend) -> None:
+    refreshed = copy.deepcopy(backend.get("games/628580/info"))
+    refreshed["settings"]["allplanetsvisible"] = True
+    games.refresh_game_info(
+        628580,
+        RefreshGameInfoParams(username="player1", password="secret"),
+        FakePlanetsNu(refreshed),
+    )
