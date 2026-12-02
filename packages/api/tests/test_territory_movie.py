@@ -23,7 +23,7 @@ from api.errors import UpstreamPlanetsError, ValidationError
 from api.planets_nu import PlanetsNuClient
 from api.serialization.game import game_info_from_json, game_info_to_json
 from api.serialization.turn import turn_info_to_json
-from api.services.turn_load_service import TurnLoadService
+from api.services.stored_turn_info_reader import turn_store_key
 from api.storage_factory import clear_backend_cache, get_storage
 from fastapi.testclient import TestClient
 
@@ -261,7 +261,7 @@ def _store_span(
     storage.put(f"games/{game_id}/info", game_info_to_json(info))
     for turn in stored_turns:
         storage.put(
-            TurnLoadService.turn_store_key(game_id, _PERSPECTIVE, turn.settings.turn),
+            turn_store_key(game_id, _PERSPECTIVE, turn.settings.turn),
             turn_info_to_json(turn),
         )
     return game_id

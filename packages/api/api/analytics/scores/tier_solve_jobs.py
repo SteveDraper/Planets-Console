@@ -30,7 +30,7 @@ from api.errors import NotFoundError
 from api.models.game import TurnInfo
 from api.serialization.turn import turn_info_from_json
 from api.services.storage_json import require_dict
-from api.services.turn_load_service import TurnLoadService
+from api.services.stored_turn_info_reader import turn_store_key
 from api.storage.base import StorageBackend
 
 SCORES_SOLVE_GAME_ID = 683364
@@ -263,7 +263,7 @@ def _load_turn(
     turn_number: int,
 ) -> TurnInfo:
     raw = require_dict(
-        storage.get(TurnLoadService.turn_store_key(game_id, perspective, turn_number)),
+        storage.get(turn_store_key(game_id, perspective, turn_number)),
         f"turn {turn_number} of game {game_id} perspective {perspective}",
     )
     settings_defaults = _settings_defaults(storage, game_id)

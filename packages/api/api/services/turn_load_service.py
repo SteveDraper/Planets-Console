@@ -52,11 +52,9 @@ class TurnLoadService:
             error_prefix="Loadall archive turn rst payload did not match the expected shape",
         )
 
-    turn_store_key = staticmethod(turn_store_key)
-
     def is_turn_stored(self, game_id: int, perspective: int, turn_number: int) -> bool:
         try:
-            self._storage.get(self.turn_store_key(game_id, perspective, turn_number))
+            self._storage.get(turn_store_key(game_id, perspective, turn_number))
             return True
         except NotFoundError:
             return False
@@ -117,7 +115,7 @@ class TurnLoadService:
         inside the hook and from anything the hook starts: a dependency-chain
         fill that triggered the write never fetches the same turn again.
         """
-        self._storage.put(self.turn_store_key(game_id, perspective, turn_number), rst)
+        self._storage.put(turn_store_key(game_id, perspective, turn_number), rst)
         self._stored_turns.record_turn_write(game_id, perspective, turn_number, turn)
         if self._on_turn_stored is not None:
             self._on_turn_stored(

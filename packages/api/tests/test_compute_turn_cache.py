@@ -34,6 +34,7 @@ from api.compute import (
 from api.compute.turn_cache import TurnInfoCache
 from api.models.turn_write import TurnWrite
 from api.serialization.turn import turn_info_from_json, turn_info_to_json
+from api.services.stored_turn_info_reader import turn_store_key
 
 from tests.compute_orchestrator_fixtures import (
     StubPersistencePolicy,
@@ -502,7 +503,6 @@ def test_scores_turn_load_hits_cache_on_second_get(sample_turn) -> None:
     from unittest.mock import MagicMock
 
     from api.compute.turn_cache import clear_process_turn_info_cache
-    from api.services.turn_load_service import TurnLoadService
 
     clear_process_turn_info_cache()
     storage = MagicMock()
@@ -516,9 +516,7 @@ def test_scores_turn_load_hits_cache_on_second_get(sample_turn) -> None:
     second = turns.get_turn_info(game_id, perspective, turn_number)
 
     assert first is second
-    storage.get.assert_called_once_with(
-        TurnLoadService.turn_store_key(game_id, perspective, turn_number)
-    )
+    storage.get.assert_called_once_with(turn_store_key(game_id, perspective, turn_number))
 
 
 def _turn_load_with_cache(storage, cache: TurnInfoCache, *, on_turn_stored=None):
@@ -541,8 +539,6 @@ def _turn_load_with_cache(storage, cache: TurnInfoCache, *, on_turn_stored=None)
 def test_storing_turn_document_puts_deserialized_turn(sample_turn) -> None:
     from unittest.mock import MagicMock
 
-    from api.services.turn_load_service import TurnLoadService
-
     cache = TurnInfoCache()
     storage = MagicMock()
     on_turn_stored = MagicMock()
@@ -559,7 +555,7 @@ def test_storing_turn_document_puts_deserialized_turn(sample_turn) -> None:
     assert cache.underlying_load_calls == 0
     storage.get.assert_not_called()
     storage.put.assert_called_once_with(
-        TurnLoadService.turn_store_key(game_id, perspective, turn_number),
+        turn_store_key(game_id, perspective, turn_number),
         rst,
     )
     on_turn_stored.assert_called_once_with(
@@ -602,8 +598,6 @@ def test_storing_turn_document_replaces_stale_cached_turn(sample_turn) -> None:
 def test_storing_turn_document_without_turn_drops_cached_turn(sample_turn) -> None:
     from unittest.mock import MagicMock
 
-    from api.services.turn_load_service import TurnLoadService
-
     cache = TurnInfoCache()
     storage = MagicMock()
     storage.get.return_value = turn_info_to_json(sample_turn)
@@ -625,7 +619,7 @@ def test_storing_turn_document_without_turn_drops_cached_turn(sample_turn) -> No
     assert cache.underlying_load_calls == 2
     assert storage.get.call_count == 2
     storage.put.assert_called_once_with(
-        TurnLoadService.turn_store_key(game_id, perspective, turn_number),
+        turn_store_key(game_id, perspective, turn_number),
         rst,
     )
     on_turn_stored.assert_called_once_with(

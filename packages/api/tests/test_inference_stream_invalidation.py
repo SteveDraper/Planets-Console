@@ -42,7 +42,7 @@ from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.serialization.turn import turn_info_from_json, turn_info_to_json
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
-from api.services.stored_turn_info_reader import StoredTurnInfoReader
+from api.services.stored_turn_info_reader import StoredTurnInfoReader, turn_store_key
 from api.services.turn_stored_fan_out import TurnStoredFanOut
 from api.storage.memory_asset import MemoryAssetBackend
 from api.streaming.table_stream.controller_base import AdmissionInstallMode
@@ -147,10 +147,6 @@ def _wait_until(
     raise AssertionError("condition not met before timeout")
 
 
-def _turn_store_key(*, game_id: int, perspective: int, turn_number: int) -> str:
-    return f"games/{game_id}/{perspective}/turns/{turn_number}"
-
-
 def _put_turn_in_storage(
     backend: MemoryAssetBackend,
     turn: TurnInfo,
@@ -159,7 +155,7 @@ def _put_turn_in_storage(
     perspective: int = 1,
 ) -> None:
     backend.put(
-        _turn_store_key(game_id=game_id, perspective=perspective, turn_number=turn.settings.turn),
+        turn_store_key(game_id, perspective, turn.settings.turn),
         turn_info_to_json(turn),
     )
 
@@ -172,11 +168,7 @@ def _reload_host_turn_from_storage(
     turn_number: int,
 ) -> Callable[[], TurnInfo]:
     def reload_host_turn() -> TurnInfo:
-        store_key = _turn_store_key(
-            game_id=game_id,
-            perspective=perspective,
-            turn_number=turn_number,
-        )
+        store_key = turn_store_key(game_id, perspective, turn_number)
         data = backend.get(store_key)
         return turn_info_from_json(data)
 

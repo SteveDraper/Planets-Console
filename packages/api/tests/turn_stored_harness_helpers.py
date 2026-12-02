@@ -22,7 +22,7 @@ from api.models.turn_write import TurnWrite
 from api.planets_nu import PlanetsNuClient
 from api.serialization.turn import turn_info_to_json
 from api.services.stack import ServiceStack, build_service_stack
-from api.services.turn_load_service import TurnLoadService
+from api.services.stored_turn_info_reader import turn_store_key
 from api.services.turn_stored_fan_out import TurnStoredFanOut
 from api.storage.memory_asset import MemoryAssetBackend
 from api.transport.game_info_update import RefreshGameInfoParams
@@ -100,7 +100,7 @@ class TurnSource:
     def store(self, storage: MemoryAssetBackend, turn_numbers) -> None:
         for turn_number in turn_numbers:
             storage.put(
-                TurnLoadService.turn_store_key(GAME_ID, PERSPECTIVE, turn_number),
+                turn_store_key(GAME_ID, PERSPECTIVE, turn_number),
                 turn_info_to_json(self.turn_at(turn_number)),
             )
 
@@ -161,9 +161,7 @@ class StoredGame:
         """Remove stored turns, so a fill or a store must fetch them again."""
         for turn_number in turn_numbers:
             if self.stack.turns.is_turn_stored(GAME_ID, PERSPECTIVE, turn_number):
-                self.storage.delete(
-                    TurnLoadService.turn_store_key(GAME_ID, PERSPECTIVE, turn_number)
-                )
+                self.storage.delete(turn_store_key(GAME_ID, PERSPECTIVE, turn_number))
         clear_process_turn_info_cache()
 
     def store_turn_outside_any_root_plan(self, turn_number: int) -> None:

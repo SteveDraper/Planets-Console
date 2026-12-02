@@ -17,7 +17,7 @@ from api.services.credential_service import CredentialService
 from api.services.game_service import GameService
 from api.services.load_all_archive import ArchiveTurnFile
 from api.services.stack import build_service_stack
-from api.services.stored_turn_info_reader import StoredTurnInfoReader
+from api.services.stored_turn_info_reader import StoredTurnInfoReader, turn_store_key
 from api.services.turn_load_service import TurnLoadService
 from api.storage.memory_asset import MemoryAssetBackend
 from api.transport.game_info_update import RefreshGameInfoParams
@@ -190,7 +190,7 @@ class TestGetPlanetFromTurn:
 
 class TestTurnStoreKeyAndIsTurnStored:
     def test_turn_store_key_format(self) -> None:
-        assert TurnLoadService.turn_store_key(628580, 1, 111) == "games/628580/1/turns/111"
+        assert turn_store_key(628580, 1, 111) == "games/628580/1/turns/111"
 
     def test_is_turn_stored_false_when_missing(self, turn_load_service) -> None:
         assert turn_load_service.is_turn_stored(628580, 1, 999) is False
