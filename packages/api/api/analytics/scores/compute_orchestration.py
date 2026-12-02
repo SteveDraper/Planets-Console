@@ -511,20 +511,6 @@ class ScoresPersistencePolicy:
         if decision.retire_after_write:
             apply_scores_row_lifecycle(RowLifecycleOp.RETIRE, run_id)
 
-    def invalidate(self, ctx: AnalyticQueryContext, scope: ComputeScope) -> None:
-        export_scope = _export_scope_for_compute(scope)
-        if export_scope is None:
-            return
-        services = resolve_scores_services(ctx)
-        if services.persistence is None or export_scope.player_id is None:
-            return
-        services.persistence.delete_row(
-            export_scope.game_id,
-            export_scope.perspective,
-            export_scope.turn,
-            export_scope.player_id,
-        )
-
     def invalidation_generation(self, ctx: AnalyticQueryContext, scope: ComputeScope) -> int:
         return current_scores_epoch(ctx, scope)
 

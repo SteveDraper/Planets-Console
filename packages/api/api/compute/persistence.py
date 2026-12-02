@@ -66,7 +66,7 @@ class PersistDeferredError(Exception):
 
 
 class PersistencePolicy(Protocol):
-    """Analytic-owned cache schema, write gates, merge, and invalidation."""
+    """Analytic-owned cache schema, write gates, merge, and invalidation generation."""
 
     def is_satisfied(self, ctx: AnalyticQueryContext, scope: ComputeScope) -> bool:
         """Return whether the scope already has a durable satisfied result."""
@@ -108,10 +108,6 @@ class PersistencePolicy(Protocol):
         complete until a dependency is recreated; the orchestrator demotes
         the node to ``waiting_deps`` and applies ``recovery`` generically.
         """
-        ...
-
-    def invalidate(self, ctx: AnalyticQueryContext, scope: ComputeScope) -> None:
-        """Drop or bump cached state for one compute scope."""
         ...
 
     def invalidation_generation(self, ctx: AnalyticQueryContext, scope: ComputeScope) -> int:

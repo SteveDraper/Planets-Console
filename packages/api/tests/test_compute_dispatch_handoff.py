@@ -155,7 +155,7 @@ def _epoch_bumping_inline_orchestrator(ctx, scope) -> ComputeOrchestrator:
     def run_step(job):
         if is_first_run[0]:
             is_first_run[0] = False
-            persistence.invalidate(ctx, scope)
+            persistence.bump_generation()
         return {"result": job["scope"]}
 
     registration = replace(

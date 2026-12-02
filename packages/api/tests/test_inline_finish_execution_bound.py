@@ -109,7 +109,7 @@ class _InlineHarness:
     def abort_and_bump_epoch(self) -> None:
         """What a bump's settle does to this execution while its step runs."""
         self.orchestrator.abort_scope(self.scope, _ABORT)
-        self.persistence.invalidate(self.ctx, self.scope)
+        self.persistence.bump_generation()
 
     def submit(self):
         return self.orchestrator.submit(ComputeRequest(ctx=self.ctx, scope=self.scope))

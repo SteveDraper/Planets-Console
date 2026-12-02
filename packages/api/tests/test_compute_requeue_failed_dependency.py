@@ -74,7 +74,7 @@ def _abort_shared_while_branch_runs(setup: RunningBranch) -> None:
 
 
 def _finish_branch_step_epoch_stale(setup: RunningBranch) -> None:
-    setup.branch_policy.invalidate(setup.ctx, setup.branch)
+    setup.branch_policy.bump_generation()
     complete_running_pool_step(setup.orchestrator, setup.branch, result_wire={"result": "stale"})
 
 

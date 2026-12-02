@@ -124,7 +124,7 @@ def hold_background_lane(close_background_lane_at_teardown) -> Iterator[HoldBack
 
 
 class StubPersistencePolicy:
-    """A persistence policy that is never satisfied, persists nothing and never invalidates."""
+    """A persistence policy that is never satisfied, persists nothing and keeps generation 0."""
 
     def is_satisfied(self, _ctx, _scope) -> bool:
         return False
@@ -133,9 +133,6 @@ class StubPersistencePolicy:
         return None
 
     def persist(self, _ctx, _scope, _result_wire) -> None:
-        return None
-
-    def invalidate(self, _ctx, _scope) -> None:
         return None
 
     def invalidation_generation(self, _ctx, _scope) -> int:
@@ -177,9 +174,9 @@ def submit_while_dispatch_held(
 
 
 class RecordingPersistencePolicy:
-    """A persistence policy that records persists and whose ``invalidate`` moves the generation.
+    """A persistence policy that records persists and whose generation a test can bump.
 
-    Calling ``invalidate`` while a step runs makes that step epoch-stale when
+    Calling ``bump_generation`` while a step runs makes that step epoch-stale when
     it finishes. One instance shares one generation across every scope it
     serves, so give each analytic its own instance when only one should go
     stale.
@@ -198,7 +195,7 @@ class RecordingPersistencePolicy:
     def persist(self, _ctx, scope, result_wire) -> None:
         self.persist_calls.append((scope, result_wire))
 
-    def invalidate(self, _ctx, _scope) -> None:
+    def bump_generation(self) -> None:
         self.generation += 1
 
     def invalidation_generation(self, _ctx, _scope) -> int:
@@ -353,7 +350,7 @@ def persist_once_then_abandon(
             super().persist(persist_ctx, persist_scope, result_wire)
             callback = write()
             if abandon == "stale_epoch":
-                self.invalidate(persist_ctx, persist_scope)
+                self.bump_generation()
             elif abandon == "cancel":
                 orchestrator.abort_scope(
                     persist_scope, ComputeScopeAbortedError("cancelled after the write")

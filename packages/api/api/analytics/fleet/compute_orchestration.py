@@ -644,20 +644,6 @@ class FleetPersistencePolicy:
         result_wire[PERSISTED_LEDGER_WIRE_FIELD] = persisted_fleet_ledger_to_json(put_result.stored)
         return put_result.deferred_notification
 
-    def invalidate(self, ctx: AnalyticQueryContext, scope: ComputeScope) -> None:
-        if scope.player_id == WILDCARD or not isinstance(scope.player_id, int):
-            return
-        if scope.turn == WILDCARD or not isinstance(scope.turn, int):
-            return
-        services = resolve_fleet_services(ctx)
-        services.persistence.invalidate_player_ledgers_from_turn(
-            scope.game_id,
-            scope.perspective,
-            scope.turn,
-            scope.player_id,
-            durable=True,
-        )
-
     def invalidation_generation(self, ctx: AnalyticQueryContext, scope: ComputeScope) -> int:
         if scope.player_id == WILDCARD or not isinstance(scope.player_id, int):
             return 0

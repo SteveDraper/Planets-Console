@@ -143,7 +143,7 @@ def test_malformed_result_of_an_inline_step_fails_its_node_and_dependents(
 
 def test_malformed_result_of_an_epoch_stale_step_is_retried(sample_turn):
     orchestrator, ctx, scope, persistence, _handle = _running_pool_node(sample_turn)
-    persistence.invalidate(ctx, scope)
+    persistence.bump_generation()
 
     complete_running_pool_step(orchestrator, scope, result_wire=_MALFORMED_RESULT)
 

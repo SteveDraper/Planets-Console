@@ -55,7 +55,6 @@ def _check_persistence_policy(policy: object, *, analytic_id: str) -> None:
         "is_satisfied",
         "satisfied_result_wire",
         "persist",
-        "invalidate",
         "invalidation_generation",
     ):
         if not callable(getattr(policy, hook, None)):
