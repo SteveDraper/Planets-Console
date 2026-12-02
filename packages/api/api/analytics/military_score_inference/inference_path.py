@@ -4,16 +4,16 @@ from __future__ import annotations
 
 from enum import Enum
 
-from api.analytics.military_score_inference.accelerated_start import (
-    AcceleratedInferenceSegment,
-    accelerated_inference_segments,
-    accelerated_turn_count,
-    scoreboard_host_turn,
-)
+from api.analytics.military_score_inference.accelerated_start import scoreboard_host_turn
 from api.analytics.military_score_inference.actions import ActionCatalog
 from api.analytics.military_score_inference.inference_target import (
     ScoreboardTurnLoader,
     load_accelerated_backfill_source_for_host_turn,
+)
+from api.concepts.accelerated_scoreboard import (
+    AcceleratedInferenceSegment,
+    accelerated_inference_segments,
+    accelerated_turn_count,
 )
 from api.models.game import TurnInfo
 from api.models.player import Score

@@ -1,12 +1,14 @@
 """Scaled military-score contribution helpers for build inference."""
 
+from api.concepts.accelerated_scoreboard import (
+    PLANET_DEFENSE_POST_SCORE_DELTA_2X,
+    STARBASE_DEFENSE_POST_SCORE_DELTA_2X,
+    STARBASE_FIGHTER_SCORE_DELTA_2X,
+)
 from api.concepts.ship_build_military import construction_value
 
 LOADED_SHIP_FIGHTER_SCORE_DELTA_2X = 250
 LOADED_TORPEDO_AMMO_MINERALS = 3
-STARBASE_FIGHTER_SCORE_DELTA_2X = 125
-STARBASE_DEFENSE_POST_SCORE_DELTA_2X = 15
-PLANET_DEFENSE_POST_SCORE_DELTA_2X = 11
 
 
 def loaded_ship_fighter_score_delta_2x(count: int = 1) -> int:

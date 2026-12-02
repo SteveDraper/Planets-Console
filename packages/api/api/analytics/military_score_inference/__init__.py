@@ -21,9 +21,6 @@ from api.analytics.military_score_inference.models import (
 from api.analytics.military_score_inference.scoring import (
     LOADED_SHIP_FIGHTER_SCORE_DELTA_2X,
     LOADED_TORPEDO_AMMO_MINERALS,
-    PLANET_DEFENSE_POST_SCORE_DELTA_2X,
-    STARBASE_DEFENSE_POST_SCORE_DELTA_2X,
-    STARBASE_FIGHTER_SCORE_DELTA_2X,
     loaded_ship_fighter_score_delta_2x,
     loaded_ship_torpedo_score_delta_2x,
     planet_defense_post_score_delta_2x,
@@ -45,9 +42,6 @@ from api.concepts.ship_build_military import (
 __all__ = [
     "LOADED_SHIP_FIGHTER_SCORE_DELTA_2X",
     "LOADED_TORPEDO_AMMO_MINERALS",
-    "PLANET_DEFENSE_POST_SCORE_DELTA_2X",
-    "STARBASE_DEFENSE_POST_SCORE_DELTA_2X",
-    "STARBASE_FIGHTER_SCORE_DELTA_2X",
     "STATUS_EXACT",
     "STATUS_INVALID_PROBLEM",
     "STATUS_NO_EXACT_SOLUTION",

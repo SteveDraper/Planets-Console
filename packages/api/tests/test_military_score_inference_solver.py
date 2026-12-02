@@ -9,11 +9,7 @@ from api.analytics.military_score_inference.models import (
     ProbabilityBucket,
     ShipBuildCombo,
 )
-from api.analytics.military_score_inference.scoring import (
-    LOADED_SHIP_FIGHTER_SCORE_DELTA_2X,
-    PLANET_DEFENSE_POST_SCORE_DELTA_2X,
-    STARBASE_FIGHTER_SCORE_DELTA_2X,
-)
+from api.analytics.military_score_inference.scoring import LOADED_SHIP_FIGHTER_SCORE_DELTA_2X
 from api.analytics.military_score_inference.ship_build_combos import GENERIC_FREIGHTER_COMBO_ID
 from api.analytics.military_score_inference.solver import (
     STATUS_EXACT,
@@ -21,6 +17,10 @@ from api.analytics.military_score_inference.solver import (
     STATUS_NO_EXACT_SOLUTION,
     STATUS_TIME_LIMITED,
     solve_inference_problem,
+)
+from api.concepts.accelerated_scoreboard import (
+    PLANET_DEFENSE_POST_SCORE_DELTA_2X,
+    STARBASE_FIGHTER_SCORE_DELTA_2X,
 )
 
 from tests.fixtures.military_score_inference_prior_weights import (

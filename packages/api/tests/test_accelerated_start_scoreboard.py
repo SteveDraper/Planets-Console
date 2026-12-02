@@ -1,26 +1,15 @@
 """Tests for accelerated-start scoreboard reconstruction."""
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 from api.analytics.military_score_inference.accelerated_start import (
-    ACCEL_WINDOW_SEGMENT_ID,
-    HOMEBASE_STARTING_FREIGHTERS,
-    REPORTED_HOST_TURN_SEGMENT_ID,
     SCOREBOARD_MILITARY_PARTITION_SLACK_2X,
-    accelerated_inference_segments,
     accelerated_window_military_change,
-    accelerated_window_military_delta_2x,
-    cumulative_military_delta_2x,
     effective_prior_score_row,
-    homeworld_baseline_military_2x,
-    infer_accelerated_window_ship_builds,
-    is_first_reliable_scoreboard_turn,
     observation_deltas_from_score,
-    reported_host_military_delta_2x,
-    starting_scoreboard_snapshot,
-    synthetic_scoreboard_before_reported_deltas,
 )
 from api.analytics.military_score_inference.analytic import (
     build_inference_observation,
@@ -31,7 +20,21 @@ from api.analytics.military_score_inference.analytic import (
 from api.analytics.military_score_inference.inference_api_payload import (
     STATUS_NO_PRIOR_TURN,
 )
-from api.concepts.accelerated_scoreboard import is_unreliable_accelerated_scoreboard_turn
+from api.concepts.accelerated_scoreboard import (
+    ACCEL_WINDOW_SEGMENT_ID,
+    HOMEBASE_STARTING_FREIGHTERS,
+    REPORTED_HOST_TURN_SEGMENT_ID,
+    accelerated_inference_segments,
+    accelerated_window_military_delta_2x,
+    cumulative_military_delta_2x,
+    homeworld_baseline_military_2x,
+    infer_accelerated_window_ship_builds,
+    is_first_reliable_scoreboard_turn,
+    is_unreliable_accelerated_scoreboard_turn,
+    reported_host_military_delta_2x,
+    starting_scoreboard_snapshot,
+    synthetic_scoreboard_before_reported_deltas,
+)
 from api.serialization.game import game_info_from_json
 from api.serialization.turn import turn_info_from_json
 
@@ -155,6 +158,14 @@ def test_accelerated_window_residual_matches_cumulative_minus_reported_delta():
     assert segments[0].military_delta_2x == cumulative_2x - reported_2x
     assert segments[0].military_delta_2x == 110
     assert segments[0].freighter_delta == 1
+
+
+def test_effective_prior_row_carries_prior_planet_count():
+    turn = load_turn_fixture("628580/1/turns/3.json")
+    score = replace(next(s for s in turn.scores if s.ownerid == 1), planets=5, planetchange=2)
+    prior_row = effective_prior_score_row(score_at_reliable_turn=score, turn_at_reliable_turn=turn)
+    assert prior_row.planets == 3
+    assert prior_row.planetchange == 0
 
 
 @pytest.mark.skipif(not DATA_ROOT.joinpath("4.json").is_file(), reason="local store only")

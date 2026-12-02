@@ -17,12 +17,12 @@ from api.analytics.military_score_inference.models import (
     InferenceObservation,
     InferenceProblem,
 )
-from api.analytics.military_score_inference.scoring import STARBASE_FIGHTER_SCORE_DELTA_2X
 from api.analytics.military_score_inference.solver import (
     STATUS_EXACT,
     STATUS_NO_EXACT_SOLUTION,
     solve_inference_problem,
 )
+from api.concepts.accelerated_scoreboard import STARBASE_FIGHTER_SCORE_DELTA_2X
 
 
 def _fighter_transfer_actions(*, upper_bound: int = 4) -> tuple[CandidateAction, CandidateAction]:

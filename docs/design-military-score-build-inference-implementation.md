@@ -52,7 +52,7 @@ Start with a small Core API subpackage so the solver and scoring model do not cr
 ```text
 packages/api/api/analytics/military_score_inference/
 |-- __init__.py
-|-- accelerated_start.py    # accelerated scoreboard baselines, segment split, observation deltas
+|-- accelerated_start.py    # observation deltas, backfill gate, synthetic prior row
 |-- actions.py              # aggregate noisy actions (defense, ammo load, transfers)
 |-- ship_build_combos.py    # eligible hull/engine/beam/torp combos (Phase 1G+)
 |-- component_eligibility.py # hull/component id resolution for policy filters and catalog build
@@ -71,7 +71,7 @@ packages/api/api/analytics/military_score_inference/
 
 Phase 1F shipped an interim flat `build_{hull}_{preset}` catalog in `actions.py`. Phase 1G moves ship builds into `ship_build_combos.py` and leaves aggregate actions in `actions.py`.
 
-### 3.1 Accelerated start scoreboard (`accelerated_start.py`)
+### 3.1 Accelerated start scoreboard (`concepts/accelerated_scoreboard.py`, `accelerated_start.py`)
 
 **Domain rules:** [design-military-score-build-inference.md](design-military-score-build-inference.md) section 3.3.
 
@@ -100,7 +100,9 @@ When `settings.acceleratedturns = N` with `N > 0`:
 - **Turn 1** -- no prior host turn (`diagnostics.reason`: `first_turn`).
 - **Unreliable accelerated row** (`turn < N`) when backfill cannot run: no `load_scoreboard_turn`, first reliable turn not stored, player missing on source turn, or no segment for the target host turn (`diagnostics.reason`: `accelerated_backfill_unavailable`).
 
-**Homeworld baseline:** `starting_scoreboard_snapshot(settings)` derives turn-1 military totals from Starmap flags (e.g. `homeworldhasstarbase`, standard homeworld starbase fighters and defense posts, one starting freighter). Shared homeworld constants live in this module.
+**Module split:** `api/concepts/accelerated_scoreboard.py` owns the game rules shared with the fleet analytic: homeworld baseline constants, `ScoreboardSnapshot`, `AcceleratedInferenceSegment` and the first reliable row's segment split. `accelerated_start.py` keeps the scores-analytic reading of score rows: `observation_deltas_from_score`, `needs_accelerated_backfill`, `effective_prior_score_row` and the partition slack.
+
+**Homeworld baseline:** `starting_scoreboard_snapshot(settings)` in `concepts/accelerated_scoreboard.py` derives turn-1 military totals from Starmap flags (e.g. `homeworldhasstarbase`, standard homeworld starbase fighters and defense posts, one starting freighter, one planet).
 
 **Diagnostics (not solver inputs):**
 

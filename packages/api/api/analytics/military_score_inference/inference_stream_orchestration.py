@@ -5,10 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 
 from api.analytics.fleet.types import CounterpartyFleetLoader, FleetShipRecord
-from api.analytics.military_score_inference.accelerated_start import (
-    AcceleratedInferenceSegment,
-    scoreboard_host_turn,
-)
+from api.analytics.military_score_inference.accelerated_start import scoreboard_host_turn
 from api.analytics.military_score_inference.actions import ActionCatalog
 from api.analytics.military_score_inference.fleet_torp_overlay import FleetTorpOverlay
 from api.analytics.military_score_inference.hopeless_classifier import (
@@ -45,6 +42,7 @@ from api.analytics.military_score_inference.ship_first_overshoot import (
 )
 from api.analytics.military_score_inference.solver import STATUS_TIME_LIMITED
 from api.analytics.military_score_inference.tier_policy import resolve_tier_policies
+from api.concepts.accelerated_scoreboard import AcceleratedInferenceSegment
 from api.models.game import TurnInfo
 from api.models.player import Score
 

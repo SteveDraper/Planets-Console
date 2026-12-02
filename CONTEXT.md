@@ -1413,7 +1413,7 @@ A **game concept** that does not depend on loaded game state (e.g. flare-point o
 _Avoid_: static lookup, catalog endpoint
 
 **Race-specific game concept**:
-Planets.nu mechanics that depend on **`raceid`** (Evil Empire free starbase fighters, Fascist-only hull rules, and similar). Consolidated in **`packages/api/api/concepts/races.py`** -- constants, helpers, and settings-aware formulas. **Turn analytics** and inference catalogs import from there; they do not define new race ids or race-only numbers locally. Game-wide defaults (homeworld starting inventory, accelerated-start scoreboard baselines) stay in the module that owns that cross-race behavior (e.g. `accelerated_start.py`), not in `races.py`.
+Planets.nu mechanics that depend on **`raceid`** (Evil Empire free starbase fighters, Fascist-only hull rules, and similar). Consolidated in **`packages/api/api/concepts/races.py`** -- constants, helpers, and settings-aware formulas. **Turn analytics** and inference catalogs import from there; they do not define new race ids or race-only numbers locally. Game-wide defaults (homeworld starting inventory, accelerated-start scoreboard baselines) stay in the module that owns that cross-race behavior (`concepts/accelerated_scoreboard.py`), not in `races.py`.
 _Avoid_: scattering `raceid == 8` in `analytics/`, duplicating race tables per feature
 
 **Connections engine**:

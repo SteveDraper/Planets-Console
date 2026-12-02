@@ -1,6 +1,5 @@
 """Tests for military score inference ranking heuristics (issue #85)."""
 
-from api.analytics.military_score_inference.accelerated_start import accelerated_inference_segments
 from api.analytics.military_score_inference.inference_accelerated import (
     run_accelerated_segment_policy_ladder,
 )
@@ -26,12 +25,7 @@ from api.analytics.military_score_inference.ranking_heuristics import (
     ranking_penalty_from_marginal_weight,
     ship_build_objective_coefficient,
 )
-from api.analytics.military_score_inference.scoring import (
-    LOADED_SHIP_FIGHTER_SCORE_DELTA_2X,
-    PLANET_DEFENSE_POST_SCORE_DELTA_2X,
-    STARBASE_DEFENSE_POST_SCORE_DELTA_2X,
-    STARBASE_FIGHTER_SCORE_DELTA_2X,
-)
+from api.analytics.military_score_inference.scoring import LOADED_SHIP_FIGHTER_SCORE_DELTA_2X
 from api.analytics.military_score_inference.solver import (
     STATUS_EXACT,
     STATUS_NO_EXACT_SOLUTION,
@@ -42,6 +36,12 @@ from api.analytics.military_score_inference.tier_policy import (
     aggregate_bin_bounds_for_key,
     compute_aggregate_admission_caps,
     resolve_tier_policies,
+)
+from api.concepts.accelerated_scoreboard import (
+    PLANET_DEFENSE_POST_SCORE_DELTA_2X,
+    STARBASE_DEFENSE_POST_SCORE_DELTA_2X,
+    STARBASE_FIGHTER_SCORE_DELTA_2X,
+    accelerated_inference_segments,
 )
 from ortools.sat.python import cp_model
 
