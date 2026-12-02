@@ -19,6 +19,7 @@ from api.analytics.fleet.types import (
 from api.config import ApiConfig
 from api.errors import NotFoundError
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
+from api.services.player_scores_row_sweep import RowsSupersededPartially
 from api.services.stored_turn_info_reader import turn_store_key
 from api.storage.base import StorageBackend
 from api.storage.file import FileStorageBackend
@@ -429,3 +430,46 @@ def test_dry_run_lists_pre_n_fleet_ledgers_without_deleting(
         assert fleet.get_ledger(628580, 11, turn, 8) is not None
     scores = InferenceRowPersistenceService(storage)
     assert sorted(scores.player_row_keys(628580, 11, 8)) == [3, 5]
+
+
+class _InjectedStorageFailure(Exception):
+    """The storage failure a test injects into one delete."""
+
+
+@pytest.mark.parametrize(
+    ("player_id", "expected_error"),
+    [(None, RowsSupersededPartially), (8, _InjectedStorageFailure)],
+    ids=["all-players", "one-player"],
+)
+def test_clear_failing_after_row_n_still_deletes_pre_n_fleet_ledgers(
+    storage: MemoryAssetBackend,
+    monkeypatch: pytest.MonkeyPatch,
+    player_id: int | None,
+    expected_error: type[Exception],
+) -> None:
+    fleet = _put_row_n_and_pre_n_ledgers(storage)
+    scores = InferenceRowPersistenceService(storage)
+    failing_key = scores.host_turn_document_key(628580, 11, 5)
+    delete = storage.delete
+
+    def delete_failing_after_row_n(key: str) -> None:
+        if key == failing_key:
+            raise _InjectedStorageFailure(key)
+        delete(key)
+
+    monkeypatch.setattr(storage, "delete", delete_failing_after_row_n)
+
+    with pytest.raises(expected_error):
+        clear_analytic_persistence(
+            storage,
+            game_id=628580,
+            perspective=11,
+            player_id=player_id,
+            analytic_ids=frozenset({"scores"}),
+        )
+
+    assert scores.player_row_keys(628580, 11, 8) == {}
+    for turn in (2, 3, 4):
+        assert fleet.get_ledger(628580, 11, turn, 8) is None
+    assert fleet.get_ledger(628580, 11, 5, 8) is not None
+    assert fleet.get_ledger(628580, 11, 3, 9) is not None
