@@ -32,6 +32,7 @@ from api.compute import (
     build_compute_registry,
 )
 from api.compute.turn_cache import TurnInfoCache
+from api.models.game import TurnInfo
 from api.models.turn_write import TurnWrite
 from api.serialization.turn import turn_info_from_json, turn_info_to_json
 from api.services.stored_turn_info_reader import turn_store_key
@@ -658,6 +659,42 @@ def test_turn_info_cache_drop_forces_reload(sample_turn) -> None:
     cache.drop(628580, 1, 5)
     cache.get(628580, 1, 5, load_turn=counting_load)
 
+    assert loads == [5, 5]
+
+
+def test_turn_info_cache_fill_overlapping_drop_is_not_cached(sample_turn) -> None:
+    import threading
+
+    stale = turn_info_from_json(turn_info_to_json(sample_turn))
+    fill_started = threading.Event()
+    drop_done = threading.Event()
+    loads: list[int] = []
+
+    def stale_load(turn_number: int):
+        loads.append(turn_number)
+        fill_started.set()
+        assert drop_done.wait(timeout=5)
+        return stale
+
+    cache = TurnInfoCache()
+    filled: list[TurnInfo | None] = []
+    filler = threading.Thread(
+        target=lambda: filled.append(cache.get(628580, 1, 5, load_turn=stale_load))
+    )
+    filler.start()
+    assert fill_started.wait(timeout=5)
+    cache.drop(628580, 1, 5)
+    drop_done.set()
+    filler.join(timeout=5)
+
+    def fresh_load(turn_number: int):
+        loads.append(turn_number)
+        return sample_turn
+
+    reloaded = cache.get(628580, 1, 5, load_turn=fresh_load)
+
+    assert filled == [stale]
+    assert reloaded is sample_turn
     assert loads == [5, 5]
 
 

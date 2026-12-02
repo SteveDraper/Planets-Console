@@ -1,6 +1,10 @@
 """Unit tests for the shared OrderedDict LRU."""
 
-from api.lru_cache import LruCache
+import threading
+from collections.abc import Callable
+
+import pytest
+from api.lru_cache import LruCache, ReadThroughLruCache
 
 
 def test_lru_evicts_least_recently_used() -> None:
@@ -36,3 +40,62 @@ def test_lru_drop_and_clear() -> None:
     cache.clear()
     assert len(cache) == 0
     assert "b" not in cache
+
+
+def _load_overlapping(
+    cache: ReadThroughLruCache[str, str], write: Callable[[], None]
+) -> str | None:
+    """Fill key "a" with "stale" while ``write`` runs between the miss and the install."""
+    load_started = threading.Event()
+    write_done = threading.Event()
+    filled: list[str | None] = []
+
+    def stale_load() -> str:
+        load_started.set()
+        assert write_done.wait(timeout=5)
+        return "stale"
+
+    filler = threading.Thread(target=lambda: filled.append(cache.get_or_load("a", stale_load)))
+    filler.start()
+    assert load_started.wait(timeout=5)
+    write()
+    write_done.set()
+    filler.join(timeout=5)
+    return filled[0]
+
+
+def test_read_through_hit_skips_load() -> None:
+    cache: ReadThroughLruCache[str, str] = ReadThroughLruCache(4)
+    assert cache.get_or_load("a", lambda: "x") == "x"
+    assert cache.get_or_load("a", lambda: "y") == "x"
+    assert cache.load_calls == 1
+
+
+def test_read_through_none_is_not_cached() -> None:
+    cache: ReadThroughLruCache[str, str] = ReadThroughLruCache(4)
+    assert cache.get_or_load("a", lambda: None) is None
+    assert cache.get_or_load("a", lambda: "x") == "x"
+    assert cache.load_calls == 2
+
+
+@pytest.mark.parametrize("write_key", ["a", "other"])
+def test_read_through_fill_overlapping_drop_is_returned_not_cached(write_key: str) -> None:
+    cache: ReadThroughLruCache[str, str] = ReadThroughLruCache(4)
+
+    assert _load_overlapping(cache, lambda: cache.drop(write_key)) == "stale"
+    assert cache.get_or_load("a", lambda: "fresh") == "fresh"
+
+
+def test_read_through_fill_overlapping_put_returns_written_value() -> None:
+    cache: ReadThroughLruCache[str, str] = ReadThroughLruCache(4)
+
+    assert _load_overlapping(cache, lambda: cache.put("a", "written")) == "written"
+    assert cache.get_or_load("a", lambda: "fresh") == "written"
+
+
+def test_read_through_fill_overlapping_clear_is_not_cached() -> None:
+    cache: ReadThroughLruCache[str, str] = ReadThroughLruCache(4)
+
+    assert _load_overlapping(cache, cache.clear) == "stale"
+    assert cache.get_or_load("a", lambda: "fresh") == "fresh"
+    assert cache.load_calls == 1

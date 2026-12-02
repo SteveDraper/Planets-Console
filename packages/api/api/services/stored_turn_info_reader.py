@@ -15,7 +15,6 @@ turn that is not stored raises ``NotFoundError`` and is never cached.
 
 from __future__ import annotations
 
-import threading
 from collections.abc import Callable
 from typing import Protocol
 
@@ -23,7 +22,7 @@ from dacite.exceptions import DaciteError, MissingValueError
 
 from api.analytics.persistence_paths import perspective_turns_prefix
 from api.errors import NotFoundError, ValidationError
-from api.lru_cache import LruCache
+from api.lru_cache import ReadThroughLruCache
 from api.models.game import GameSettings, TurnInfo
 from api.serialization.codecs import dataclass_deserialization_detail
 from api.serialization.turn import turn_info_from_json
@@ -91,11 +90,9 @@ class StoredTurnInfoReader:
         self._storage = storage
         self._turn_info_cache = turn_info_cache
         self._settings_defaults_by_game: dict[int, dict | None] = {}
-        self._settings_lock = threading.Lock()
-        self._settings_by_turn: LruCache[StoredTurnKey, GameSettings] = LruCache(
-            _SETTINGS_CACHE_MAXSIZE
+        self._settings_by_turn: ReadThroughLruCache[StoredTurnKey, GameSettings] = (
+            ReadThroughLruCache(_SETTINGS_CACHE_MAXSIZE)
         )
-        self._turn_writes = 0
 
     def _read_through_turn_info_cache(self) -> TurnInfoReadThroughCache | None:
         """Return the live cache from the injected provider, or None."""
@@ -176,17 +173,10 @@ class StoredTurnInfoReader:
         A fill that overlaps any turn write is returned but not cached, so a
         decode of the replaced document never outlives the write's eviction.
         """
-        key: StoredTurnKey = (game_id, perspective, turn_number)
-        with self._settings_lock:
-            cached = self._settings_by_turn.get(key)
-            if cached is not None:
-                return cached
-            writes_before_fill = self._turn_writes
-        settings = self.get_turn_info(game_id, perspective, turn_number).settings
-        with self._settings_lock:
-            if self._turn_writes == writes_before_fill:
-                self._settings_by_turn.put(key, settings)
-        return settings
+        return self._settings_by_turn.get_or_load(
+            (game_id, perspective, turn_number),
+            lambda: self.get_turn_info(game_id, perspective, turn_number).settings,
+        )
 
     def record_turn_write(
         self,
@@ -206,6 +196,4 @@ class StoredTurnInfoReader:
                 cache.put(game_id, perspective, turn_number, turn)
             else:
                 cache.drop(game_id, perspective, turn_number)
-        with self._settings_lock:
-            self._turn_writes += 1
-            self._settings_by_turn.drop((game_id, perspective, turn_number))
+        self._settings_by_turn.drop((game_id, perspective, turn_number))
