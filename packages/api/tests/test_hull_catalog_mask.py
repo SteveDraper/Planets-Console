@@ -158,10 +158,23 @@ def _fixture_backend_with_turn3() -> tuple[MemoryAssetBackend, int, int, int, in
     perspective = 1
     turn_number = 3
     backend.put(f"games/{game_id}/info", json.loads(FIXTURE_INFO_PATH.read_text()))
-    turn_json = json.loads(FIXTURE_TURN3_PATH.read_text())
-    backend.put(f"games/{game_id}/{perspective}/turns/{turn_number}", turn_json)
+    turn_json = _store_fixture_turn(backend, game_id, perspective, turn_number)
     player_id = turn_json["scores"][0]["ownerid"]
     return backend, game_id, perspective, turn_number, player_id
+
+
+def _store_fixture_turn(
+    backend: MemoryAssetBackend, game_id: int, perspective: int, turn_number: int
+) -> dict:
+    """Store the corpus turn 3 document as ``turn_number`` of ``perspective``.
+
+    The scores epoch and the fleet ledger callback read a stored turn's settings.
+    """
+    turn_json = json.loads(FIXTURE_TURN3_PATH.read_text())
+    turn_json["settings"]["turn"] = turn_number
+    turn_json["game"]["turn"] = turn_number
+    backend.put(f"games/{game_id}/{perspective}/turns/{turn_number}", turn_json)
+    return turn_json
 
 
 def test_each_service_stack_owns_one_hull_mask_store():
@@ -201,6 +214,7 @@ def test_a_mask_change_through_the_stack_moves_the_scores_epoch_its_bundles_read
         turn=turn_number + 4,
         player_id=player_id,
     )
+    _store_fixture_turn(backend, game_id, scope.perspective, scope.turn)
     before = SCORES_PERSISTENCE_POLICY.invalidation_generation(ctx, scope)
     initial = analytics.get_inference_hull_catalog_mask(
         game_id, perspective, turn_number, player_id
@@ -275,6 +289,7 @@ def test_a_mask_save_bumps_another_perspective_from_its_earliest_swept_turn_and_
     fleet = fleet_persistence(analytics.export_query_context(game_id, perspective, turn_number))
     ledger_turns = (swept_turns[0] - 1, swept_turns[0], swept_turns[1])
     for ledger_turn in ledger_turns:
+        _store_fixture_turn(backend, game_id, other_perspective, ledger_turn)
         fleet.put_ledger(
             game_id, other_perspective, ledger_turn, player_id, _final_fleet_ledger(player_id)
         )

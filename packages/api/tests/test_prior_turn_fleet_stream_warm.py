@@ -45,15 +45,16 @@ from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.military_score_inference.tier_policy import resolve_tier_policies
 from api.analytics.scores.tier_row_run_registry import get_row_run
 from api.compute.orchestrator_observers import OrchestratorObservers
+from api.models.game import TurnInfo
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.services.stored_turn_info_reader import StoredTurnInfoReader
 
 from tests.export_chain_test_fixtures import (
-    NO_STORED_TURNS,
     PROCESS_SCOPE_NODE_VIEWS,
     enable_backfill_earlier_turns,
     export_chain_query_context,
+    turn_settings_from,
 )
 from tests.fleet_chain_test_turns import HOST_TURN
 from tests.fleet_exports_helpers import host_turn_at
@@ -84,12 +85,14 @@ def _wire_fleet_scores_invalidation(
     inference_persistence,
     fleet_persistence: FleetSnapshotPersistenceService,
     scheduler: InferenceRowScheduler,
+    *,
+    load_turn: Callable[[int], TurnInfo | None],
 ) -> InferenceInvalidationService:
     invalidation = InferenceInvalidationService(
         inference_persistence,
         scheduler=scheduler,
         fleet_persistence=fleet_persistence,
-        turn_settings=NO_STORED_TURNS,
+        turn_settings=turn_settings_from(load_turn),
     )
     invalidation.wire_scores_invalidation_to_fleet_persistence()
     return invalidation
@@ -398,7 +401,9 @@ def test_fleet_persist_at_prior_turn_invalidates_scores_stream_rows(
 
     fleet_persistence = ctx.export_services["fleet"].persistence
     inference_persistence = persistence
-    _wire_fleet_scores_invalidation(inference_persistence, fleet_persistence, scheduler)
+    _wire_fleet_scores_invalidation(
+        inference_persistence, fleet_persistence, scheduler, load_turn=ctx.load_turn
+    )
 
     for player_id in player_ids:
         inference_persistence.put_row_without_notify(
@@ -567,7 +572,9 @@ def test_stream_recompute_reschedules_after_fleet_overlay_lands(
     fleet_persistence.delete_snapshot(ctx.game_id, ctx.perspective, prior_turn)
 
     inference_persistence = persistence
-    _wire_fleet_scores_invalidation(inference_persistence, fleet_persistence, scheduler)
+    _wire_fleet_scores_invalidation(
+        inference_persistence, fleet_persistence, scheduler, load_turn=ctx.load_turn
+    )
 
     scope = InferenceStreamScope(
         game_id=ctx.game_id,

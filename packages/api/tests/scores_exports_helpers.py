@@ -282,6 +282,17 @@ def first_turn_from(sample_turn):
     )
 
 
+def first_reliable_turn_from(sample_turn):
+    """``sample_turn`` as its accelerated game's first reliable scoreboard turn N."""
+    first_reliable_turn = sample_turn.settings.acceleratedturns
+    assert first_reliable_turn > 1
+    return replace(
+        sample_turn,
+        settings=replace(sample_turn.settings, turn=first_reliable_turn),
+        game=replace(sample_turn.game, turn=first_reliable_turn),
+    )
+
+
 def prior_turn_ensure_context(
     sample_turn,
     persistence: InferenceRowPersistenceService,

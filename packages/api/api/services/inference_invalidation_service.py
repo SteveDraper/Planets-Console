@@ -29,6 +29,7 @@ from api.callback_containment import FailureCollector
 from api.compute.in_flight_settle import PlayerWork
 from api.compute.orchestrator import ComputeOrchestrator
 from api.compute.scope import ComputeScope
+from api.concepts.accelerated_scoreboard import prior_chain_turn
 from api.models.turn_write import TurnWrite
 from api.services.evidence_bump import (
     BumpRecompute,
@@ -406,6 +407,12 @@ class InferenceInvalidationService:
     def on_fleet_ledger_persisted(self, event: FleetLedgerPersistedEvent) -> None:
         """Drop one player's scores@N inference row when fleet@(N-1) is persisted.
 
+        Only a fleet turn that is scores@N's prior chain turn
+        (``prior_chain_turn``) reaches it: at the first reliable scoreboard turn
+        of an accelerated game scores@N reads no fleet ledger, so the persist
+        leaves its row alone. The fleet turn's settings decide; a turn that is
+        not stored raises ``NotFoundError``.
+
         Own-DAG elision (#204): when scores is already a non-terminal dependent of
         that fleet scope on the same orchestrator DAG, skip wipe and reschedule.
 
@@ -414,6 +421,9 @@ class InferenceInvalidationService:
         orchestrator's background lane, so it runs after the delete.
         """
         host_turn = event.fleet_turn + 1
+        settings = self._turn_settings(event.game_id, event.perspective, event.fleet_turn)
+        if prior_chain_turn(settings, host_turn) != event.fleet_turn:
+            return
         scope = self._scope(event.game_id, event.perspective, host_turn)
         scheduler = self._scheduler_instance()
         should_reschedule = scheduler.should_reschedule_scores_row_after_fleet_persist(

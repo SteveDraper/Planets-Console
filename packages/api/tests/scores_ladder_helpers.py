@@ -7,8 +7,9 @@ finishes one tier of the run's ladder; one that completes the row finishes the
 ladder.
 
 The ``ladder`` fixture is that ladder for the sample turn's inference target
-player. The ``no_scores_row_runs`` fixture clears every scores RowRun and
-scheduler claim before and after a test; a module opts in with
+player; ``first_reliable_turn_ladder`` is the same player's ladder at the sample
+game's first reliable scoreboard turn. The ``no_scores_row_runs`` fixture clears
+every scores RowRun and scheduler claim before and after a test; a module opts in with
 ``pytest.mark.usefixtures``. ``conftest`` loads this module as a plugin so every
 test module shares both fixtures.
 """
@@ -63,7 +64,12 @@ from api.compute.wire import DependencyOutputs
 
 from tests.compute_pool_test_helpers import complete_running_pool_step
 from tests.export_chain_test_fixtures import export_chain_query_context
-from tests.scores_exports_helpers import GAME_ID, inference_target_player_id, perspective
+from tests.scores_exports_helpers import (
+    GAME_ID,
+    first_reliable_turn_from,
+    inference_target_player_id,
+    perspective,
+)
 from tests.submission_open_helpers import explicit_submission_open, live_execution
 from tests.table_stream_test_helpers import end_stream_inline
 
@@ -368,6 +374,18 @@ def ladder(
     sample_turn, persistence, make_inference_scheduler, close_background_lane_at_teardown
 ) -> ShellLadder:
     ladder = ShellLadder(sample_turn, persistence, make_inference_scheduler)
+    close_background_lane_at_teardown(ladder.orchestrator)
+    return ladder
+
+
+@pytest.fixture
+def first_reliable_turn_ladder(
+    sample_turn, persistence, make_inference_scheduler, close_background_lane_at_teardown
+) -> ShellLadder:
+    """The shell ladder at the sample game's first reliable scoreboard turn N."""
+    ladder = ShellLadder(
+        first_reliable_turn_from(sample_turn), persistence, make_inference_scheduler
+    )
     close_background_lane_at_teardown(ladder.orchestrator)
     return ladder
 
