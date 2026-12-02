@@ -29,7 +29,6 @@ from api.analytics.fleet.types import (
     STAMP_CURRENT_EVIDENCE_MARK,
     FleetEvidenceMark,
     FleetLedgerWriteIntent,
-    FleetMaterializationProvenance,
     FleetTurnSnapshot,
     PersistedFleetLedger,
     StampCurrentEvidenceMark,
@@ -43,7 +42,6 @@ from api.serialization.backfill_earlier_turns import read_backfill_earlier_turns
 from api.storage.base import StorageBackend
 from api.storage.operations import delete_if_present, list_int_segments
 
-OnSnapshotPersistedCallback = Callable[[int, int, int], None]
 OnLedgerPersistedCallback = Callable[[FleetLedgerPersistedEvent], None]
 
 
@@ -218,12 +216,10 @@ class FleetSnapshotPersistenceService:
         self,
         storage: StorageBackend,
         *,
-        on_snapshot_persisted: OnSnapshotPersistedCallback | None = None,
         on_ledger_persisted: OnLedgerPersistedCallback | None = None,
         on_fleet_age_identity_changed: OnFleetAgeIdentityChangedCallback | None = None,
     ) -> None:
         self._storage = storage
-        self._on_snapshot_persisted = on_snapshot_persisted
         self._on_ledger_persisted = on_ledger_persisted
         self._on_fleet_age_identity_changed = on_fleet_age_identity_changed
         # Player-scoped: fleet compute / gap-fill coherence across turns.
@@ -562,41 +558,6 @@ class FleetSnapshotPersistenceService:
         """Return whether any usable fleet ledger is stored for this turn."""
         return self.get_snapshot(game_id, perspective, turn_number) is not None
 
-    def put_snapshot(
-        self,
-        game_id: int,
-        perspective: int,
-        turn_number: int,
-        snapshot: FleetTurnSnapshot,
-    ) -> None:
-        snapshot.materialization_version = FLEET_MATERIALIZATION_VERSION
-        if snapshot.game_id != game_id:
-            raise ValidationError(
-                f"fleet snapshot game_id {snapshot.game_id} does not match key game_id {game_id}"
-            )
-        if snapshot.perspective != perspective:
-            raise ValidationError(
-                "fleet snapshot perspective "
-                f"{snapshot.perspective} does not match key perspective {perspective}"
-            )
-        if snapshot.turn != turn_number:
-            raise ValidationError(
-                f"fleet snapshot turn {snapshot.turn} does not match key turn_number {turn_number}"
-            )
-        for player_ledger in snapshot.players:
-            self.put_ledger(
-                game_id,
-                perspective,
-                turn_number,
-                player_ledger.player_id,
-                PersistedFleetLedger(
-                    ledger=player_ledger,
-                    provenance=FleetMaterializationProvenance(),
-                    materialization_version=FLEET_MATERIALIZATION_VERSION,
-                ),
-            )
-        self._notify_snapshot_persisted_legacy(game_id, perspective, turn_number)
-
     def delete_snapshot(
         self,
         game_id: int,
@@ -822,26 +783,6 @@ class FleetSnapshotPersistenceService:
                 evidence_generation=persisted.evidence_generation,
             )
         )
-
-    def _notify_snapshot_persisted_legacy(
-        self,
-        game_id: int,
-        perspective: int,
-        turn_number: int,
-    ) -> None:
-        """Invoke legacy roster-level callback after explicit ``put_snapshot`` only."""
-        if self._on_snapshot_persisted is None:
-            return
-        self._on_snapshot_persisted(game_id, perspective, turn_number)
-
-    @property
-    def on_snapshot_persisted(self) -> OnSnapshotPersistedCallback | None:
-        """Legacy roster-level callback; production wiring uses ``on_ledger_persisted``."""
-        return self._on_snapshot_persisted
-
-    @on_snapshot_persisted.setter
-    def on_snapshot_persisted(self, callback: OnSnapshotPersistedCallback | None) -> None:
-        self._on_snapshot_persisted = callback
 
     @property
     def on_ledger_persisted(self) -> OnLedgerPersistedCallback | None:

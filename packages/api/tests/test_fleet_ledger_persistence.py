@@ -119,24 +119,6 @@ def test_put_ledger_loads_document_once(memory_backend, sample_ledger):
     assert counts.list_calls == 0
 
 
-def test_put_snapshot_stamps_non_final_provenance_per_ledger(persistence, sample_ledger):
-    snapshot = FleetTurnSnapshot(
-        analytic_id="fleet",
-        game_id=628580,
-        perspective=1,
-        turn=111,
-        materialization_version=FLEET_MATERIALIZATION_VERSION,
-        players=[sample_ledger],
-    )
-    persistence.put_snapshot(628580, 1, 111, snapshot)
-
-    loaded = persistence.get_ledger(628580, 1, 111, 8)
-    assert loaded is not None
-    assert loaded.ledger == sample_ledger
-    assert loaded.provenance.is_final is False
-    assert persistence.has_final_ledger(628580, 1, 111, 8) is False
-
-
 def test_has_final_ledger_requires_both_provenance_flags(persistence, sample_ledger):
     partial = PersistedFleetLedger(
         ledger=sample_ledger,
@@ -382,43 +364,6 @@ def test_delete_last_ledger_prunes_empty_dirs_on_file_backend(tmp_path, sample_l
     assert not parent_document.exists()
     with pytest.raises(NotFoundError):
         backend.list(prefix)
-
-
-def test_put_ledger_does_not_invoke_on_snapshot_persisted(persistence, sample_ledger):
-    callback_turns: list[int] = []
-
-    def on_snapshot_persisted(_game_id: int, _perspective: int, turn_number: int) -> None:
-        callback_turns.append(turn_number)
-
-    persistence.on_snapshot_persisted = on_snapshot_persisted
-    final = PersistedFleetLedger(
-        ledger=sample_ledger,
-        provenance=FleetMaterializationProvenance(
-            turn_evidence_at_n=True,
-            prior_ledger_at_n_minus_1=True,
-        ),
-    )
-    persistence.put_ledger(628580, 1, 111, 8, final)
-    assert callback_turns == []
-
-
-def test_put_snapshot_still_supports_legacy_snapshot_callback(persistence, sample_ledger):
-    callback_turns: list[int] = []
-
-    def on_snapshot_persisted(_game_id: int, _perspective: int, turn_number: int) -> None:
-        callback_turns.append(turn_number)
-
-    persistence.on_snapshot_persisted = on_snapshot_persisted
-    snapshot = FleetTurnSnapshot(
-        analytic_id="fleet",
-        game_id=628580,
-        perspective=1,
-        turn=111,
-        materialization_version=FLEET_MATERIALIZATION_VERSION,
-        players=[sample_ledger],
-    )
-    persistence.put_snapshot(628580, 1, 111, snapshot)
-    assert callback_turns == [111]
 
 
 def _final_provenance() -> FleetMaterializationProvenance:

@@ -46,6 +46,7 @@ from tests.export_chain_test_fixtures import (
     memory_fleet_persistence,
     turn_settings_from,
 )
+from tests.fleet_fixtures import put_non_final_snapshot
 from tests.fleet_table_stream_test_helpers import (
     fleet_orchestrator_run,
     listener_stream_binding,
@@ -675,7 +676,7 @@ def test_orchestrator_node_complete_emits_complete_after_progress_when_session_c
 
     turn_110 = load_turn(110)
     assert turn_110 is not None
-    persistence.put_snapshot(628580, 1, 110, ensure_fleet_baseline(628580, 1, turn_110))
+    put_non_final_snapshot(persistence, ensure_fleet_baseline(628580, 1, turn_110))
 
     turn_112 = load_turn(112)
     assert turn_112 is not None

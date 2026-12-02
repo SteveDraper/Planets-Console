@@ -26,6 +26,7 @@ from api.services.inference_row_persistence_service import InferenceRowPersisten
 from api.storage.memory_asset import MemoryAssetBackend
 
 from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, turn_settings_from
+from tests.fleet_fixtures import put_non_final_snapshot
 from tests.scores_exports_helpers import (
     inference_solution,
     schedule_row_with_ladder,
@@ -375,10 +376,8 @@ def test_gap_fill_persists_intermediate_turn_per_player(persistence, load_turn):
     assert turn is not None
     player_id = turn.scores[0].ownerid
 
-    persistence.put_snapshot(
-        628580,
-        1,
-        110,
+    put_non_final_snapshot(
+        persistence,
         ensure_fleet_baseline(628580, 1, turn_110),
     )
 

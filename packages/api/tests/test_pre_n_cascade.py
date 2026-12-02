@@ -384,6 +384,27 @@ def test_a_recompute_of_host_turn_n_cascades_then_wakes_after_its_re_admit(casca
 
 
 @pytest.mark.allows_contained_callback_errors
+def test_a_mask_change_whose_bump_step_raises_still_posts_the_cascade_wake(cascade, monkeypatch):
+    cascade.put_rows((PERSPECTIVE, FIRST_RELIABLE_TURN, PLAYER_ID))
+    cascade.put_final_ledgers(PERSPECTIVE, PLAYER_ID, BACKFILL_TURNS)
+    backfill_row = _open_fleet_row(PERSPECTIVE, 2)
+
+    def fail(*_args, **_kwargs):
+        raise RuntimeError("bump selection failed")
+
+    monkeypatch.setattr("api.services.inference_invalidation_service.mask_change_bumps", fail)
+    swept = cascade.rows.delete_player_rows(GAME_ID, PLAYER_ID)
+
+    with pytest.raises(RuntimeError, match="bump selection failed"):
+        cascade.invalidation.on_hull_mask_changed(
+            GAME_ID, PERSPECTIVE, FIRST_RELIABLE_TURN, PLAYER_ID, deleted=swept
+        )
+
+    assert cascade.ledger_turns(PERSPECTIVE, PLAYER_ID) == frozenset()
+    assert backfill_row.rescheduled_player_ids == [PLAYER_ID]
+
+
+@pytest.mark.allows_contained_callback_errors
 def test_a_failed_persist_cascade_still_runs_the_durable_bump_then_raises(cascade, monkeypatch):
     cascade.put_rows((PERSPECTIVE, FIRST_RELIABLE_TURN, PLAYER_ID))
     mark = cascade.fleet.evidence_mark(GAME_ID, PERSPECTIVE, PLAYER_ID)

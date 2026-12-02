@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.fleet.serialization import fleet_acquisition_ledger_to_json
 from api.analytics.fleet.storage_migration import upgrade_legacy_fleet_turn_document
 from api.analytics.fleet.types import (
@@ -113,6 +114,21 @@ def legacy_fleet_players_document(snapshot: FleetTurnSnapshot) -> dict[str, Any]
 def legacy_fleet_ledgers_document(snapshot: FleetTurnSnapshot) -> dict[str, Any]:
     """Shared-turn ``ledgers`` map from upgrading the monolithic ``players`` document."""
     return upgrade_legacy_fleet_turn_document(legacy_fleet_players_document(snapshot))
+
+
+def put_non_final_snapshot(
+    persistence: FleetSnapshotPersistenceService,
+    snapshot: FleetTurnSnapshot,
+) -> None:
+    """Store each player ledger of ``snapshot`` at its turn, not ensure-final."""
+    for ledger in snapshot.players:
+        persistence.put_ledger(
+            snapshot.game_id,
+            snapshot.perspective,
+            snapshot.turn,
+            ledger.player_id,
+            PersistedFleetLedger(ledger=ledger, provenance=FleetMaterializationProvenance()),
+        )
 
 
 def ledger_for_player(snapshot: FleetTurnSnapshot, player_id: int) -> FleetAcquisitionLedger:

@@ -405,7 +405,6 @@ class InferenceInvalidationService:
         """Register per-player scores row invalidation on fleet ledger persist callbacks."""
         if self._fleet_persistence is None:
             return
-        self._fleet_persistence.on_snapshot_persisted = None
         self._fleet_persistence.on_ledger_persisted = self.on_fleet_ledger_persisted
 
     def on_scores_row_persisted(
@@ -551,23 +550,6 @@ class InferenceInvalidationService:
         if failures.first_error is not None:
             raise failures.first_error
 
-    def on_fleet_snapshot_persisted(
-        self,
-        game_id: int,
-        perspective: int,
-        fleet_turn: int,
-    ) -> None:
-        """Legacy roster-level invalidation after explicit ``put_snapshot`` only.
-
-        Production scores coupling uses ``on_fleet_ledger_persisted`` per player.
-        """
-        host_turn = fleet_turn + 1
-        self._persistence.delete_host_turn_document(game_id, perspective, host_turn)
-        reschedule_all_inference_rows(
-            self._scope(game_id, perspective, host_turn),
-            force_schedule=True,
-        )
-
     def bind_scheduler(self, scheduler: InferenceRowScheduler) -> None:
         self._scheduler = scheduler
 
@@ -584,7 +566,8 @@ class InferenceInvalidationService:
 
         The change's sweep already deleted the player's stored scores rows;
         ``deleted`` names them. :meth:`cascade_superseded` runs on them first,
-        and its wake is posted to the background lane after the bumps. One
+        and its wake is posted to the background lane after the bumps, even
+        when the live-row scan or the bump selection raises. One
         lock-free scan of the player's live rows in this game
         (:func:`player_game_live_walk_rows`) and
         :func:`mask_change_bumps` choose the perspectives and their turns: those
@@ -600,26 +583,28 @@ class InferenceInvalidationService:
         """
         failures = FailureCollector()
         cascade_wake = self.cascade_superseded(deleted, failures)
-        bumps = mask_change_bumps(
-            deleted,
-            player_game_live_walk_rows(game_id, player_id),
-            player_id=player_id,
-            request_perspective=perspective,
-            request_turn=host_turn,
-        )
-        for bump_perspective, bump_turn in bumps.items():
-            failures.run(
-                partial(
-                    self.on_inference_evidence_updated,
-                    game_id,
-                    bump_perspective,
-                    bump_turn,
-                    player_id,
-                    durable=True,
-                ),
-                "Hull mask bump",
+        try:
+            bumps = mask_change_bumps(
+                deleted,
+                player_game_live_walk_rows(game_id, player_id),
+                player_id=player_id,
+                request_perspective=perspective,
+                request_turn=host_turn,
             )
-        self._post_wake(cascade_wake)
+            for bump_perspective, bump_turn in bumps.items():
+                failures.run(
+                    partial(
+                        self.on_inference_evidence_updated,
+                        game_id,
+                        bump_perspective,
+                        bump_turn,
+                        player_id,
+                        durable=True,
+                    ),
+                    "Hull mask bump",
+                )
+        finally:
+            self._post_wake(cascade_wake)
         if failures.first_error is not None:
             raise failures.first_error
 
