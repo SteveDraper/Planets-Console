@@ -187,18 +187,17 @@ class InferenceRowScheduler(
         self,
         scope: InferenceStreamScope,
         event: FleetLedgerPersistedEvent,
-        *,
-        invalidate_row: Callable[[], None],
     ) -> bool:
-        """Return whether scores@N should wipe+reschedule after one fleet ledger persist.
+        """Return whether scores@N's row is rescheduled after one fleet ledger persist.
 
-        Own-DAG elision (``is_fleet_persist_elided``) skips **both** the durable
-        wipe and the in-place reschedule for a scores@N dependent that has not
-        dispatched, when the write is its own fleet node's. Elision peeks the
-        stream binding's orchestrator when a scores stream is open, otherwise the
-        process compute orchestrator (cold export-ensure DAG with no stream).
-        Every other persist wipes then reschedules (reschedule is a no-op without
-        a stream controller).
+        The caller has already deleted the row; this answers only the reschedule.
+        Own-DAG elision (``is_fleet_persist_elided``) skips it for a scores@N
+        dependent that has not dispatched, when the write is its own fleet
+        node's: that dependent dispatches anyway and, with no stored row, computes
+        from the new ledger. Elision peeks the stream binding's orchestrator when
+        a scores stream is open, otherwise the process compute orchestrator (cold
+        export-ensure DAG with no stream). Every other persist reschedules (a
+        no-op without a stream controller).
 
         Orchestrator peeks run outside the scheduler lock so adapters never read
         the live ``nodes`` map under that lock.
@@ -214,17 +213,12 @@ class InferenceRowScheduler(
         if orchestrator is None:
             orchestrator = get_compute_orchestrator()
 
-        if is_fleet_persist_elided(
+        return not is_fleet_persist_elided(
             event,
             scores_view=orchestrator.peek_scope_view(scores_scope),
             fleet_scope=fleet_scope,
             fleet_view=orchestrator.peek_scope_view(fleet_scope),
-        ):
-            return False
-
-        with self._lock:
-            invalidate_row()
-        return True
+        )
 
     def _stream_binding_for_scope_locked(
         self,

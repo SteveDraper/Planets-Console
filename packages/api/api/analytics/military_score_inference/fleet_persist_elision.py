@@ -1,4 +1,4 @@
-"""Own-DAG elision: when a fleet@(N-1) ledger persist leaves scores@N's row alone."""
+"""Own-DAG elision: when a fleet@(N-1) ledger persist skips scores@N's row reschedule."""
 
 from __future__ import annotations
 
@@ -22,7 +22,10 @@ def is_fleet_persist_elided(
     fleet_scope: ComputeScope,
     fleet_view: ScopeNodeView | None,
 ) -> bool:
-    """Return whether this fleet ledger persist skips scores@N's row wipe and reschedule.
+    """Return whether this fleet ledger persist skips scores@N's row reschedule.
+
+    The row is deleted either way. An elided dependent dispatches anyway and,
+    with no stored row, computes from the fleet node's ledger.
 
     Elision holds only when both are true:
 
@@ -30,14 +33,14 @@ def is_fleet_persist_elided(
       that has not dispatched (``waiting_deps`` or ``ready``). Its first run
       reads the fleet node's ledger, so it holds nothing built from an earlier
       one. A ``running`` or ``parked`` dependent has already read its prior,
-      and a row it writes from that prior must be deleted.
+      so it must be rescheduled to read the new ledger.
     - the write is the fleet node's own: the node is ``complete`` and the ledger
       it published carries the event's evidence generation and materialization
       version (a wire with no version stamp matches any version). A write at
       another generation, such as a later-file refresh or another DAG's
       persist, is not what the dependent will read.
 
-    Every other persist wipes the row and reschedules it. Two writes at the same
+    Every other persist reschedules the row. Two writes at the same
     generation and version are taken to carry the same content.
     """
     if scores_view is None or scores_view.state not in _UNDISPATCHED_DEPENDENT_STATES:

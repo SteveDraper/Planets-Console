@@ -413,31 +413,23 @@ class InferenceInvalidationService:
         leaves its row alone. The fleet turn's settings decide; a turn that is
         not stored raises ``NotFoundError``.
 
-        Own-DAG elision (``is_fleet_persist_elided``) skips wipe and reschedule
-        only for a scores dependent of that fleet scope on the same orchestrator
-        DAG that has not dispatched, and only for that fleet node's own write.
+        The row is always deleted. Own-DAG elision (``is_fleet_persist_elided``)
+        skips only the reschedule, for a scores dependent of that fleet scope on
+        the same orchestrator DAG that has not dispatched, and only for that
+        fleet node's own write.
 
-        The check and the row delete run on the persisting thread. The row's
-        re-admit, whose submit may fetch missing chain turns, is posted to the
-        orchestrator's background lane, so it runs after the delete.
+        The row delete and the elision check run on the persisting thread. The
+        row's re-admit, whose submit may fetch missing chain turns, is posted to
+        the orchestrator's background lane, so it runs after the delete.
         """
         host_turn = event.fleet_turn + 1
         settings = self._turn_settings(event.game_id, event.perspective, event.fleet_turn)
         if prior_chain_turn(settings, host_turn) != event.fleet_turn:
             return
+        self._persistence.delete_row(event.game_id, event.perspective, host_turn, event.player_id)
         scope = self._scope(event.game_id, event.perspective, host_turn)
         scheduler = self._scheduler_instance()
-        should_reschedule = scheduler.should_reschedule_scores_row_after_fleet_persist(
-            scope,
-            event,
-            invalidate_row=lambda: self._persistence.delete_row(
-                event.game_id,
-                event.perspective,
-                host_turn,
-                event.player_id,
-            ),
-        )
-        if not should_reschedule:
+        if not scheduler.should_reschedule_scores_row_after_fleet_persist(scope, event):
             return
         self._current_orchestrator().run_in_background_lane(
             partial(reschedule_inference_row, scope, event.player_id)

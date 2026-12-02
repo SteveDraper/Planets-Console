@@ -1,4 +1,4 @@
-"""Own-DAG elision of the scores@N row wipe after a fleet@(N-1) ledger persist."""
+"""Own-DAG elision of the scores@N row reschedule after a fleet@(N-1) ledger persist."""
 
 from __future__ import annotations
 
@@ -133,7 +133,7 @@ def _seed_complete_row(
     host_turn: int,
     player_id: int,
 ) -> None:
-    """Store a complete scores row that a fleet persist would wipe unless elided."""
+    """Store a complete scores row that a fleet@(N-1) ledger persist deletes."""
     inference_persistence.put_row_without_notify(
         SAMPLE_GAME_ID,
         SAMPLE_PERSPECTIVE,
@@ -149,14 +149,43 @@ def _seed_complete_row(
     )
 
 
+def _persist_fleet_ledger_over_stored_row(monkeypatch, scheduler, event) -> tuple[bool, list[int]]:
+    """Run ``on_fleet_ledger_persisted`` over a stored scores@N row.
+
+    Returns whether the row is still stored afterwards and the rescheduled players.
+    """
+    backend = memory_backend_with_sample_turns()
+    inference_persistence = InferenceRowPersistenceService(backend)
+    host_turn = event.fleet_turn + 1
+    _seed_complete_row(inference_persistence, host_turn=host_turn, player_id=event.player_id)
+    rescheduled_players: list[int] = []
+    monkeypatch.setattr(
+        "api.services.inference_invalidation_service.reschedule_inference_row",
+        lambda _scope, player_id: rescheduled_players.append(player_id),
+    )
+    InferenceInvalidationService(
+        inference_persistence,
+        scheduler=scheduler,
+        fleet_persistence=FleetSnapshotPersistenceService(backend),
+        turn_settings=StoredTurnInfoReader(backend).settings,
+    ).on_fleet_ledger_persisted(event)
+    row = inference_persistence.get_row(
+        event.game_id, event.perspective, host_turn, event.player_id
+    )
+    return row is not None, rescheduled_players
+
+
 def test_fleet_ledger_persist_skips_reschedule_when_stream_dep_delivers_matching_ledger(
     monkeypatch,
 ):
-    """Own-DAG elision: skip wipe and reschedule when scores waits on matching fleet."""
+    """Own-DAG elision skips the reschedule, but the stored scores@N row is deleted.
+
+    A row another writer stored before the fleet@(N-1) persist would otherwise
+    satisfy the waiting dependent at dispatch, so it would never read the new
+    ledger.
+    """
     from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 
-    backend = memory_backend_with_sample_turns()
-    inference_persistence = InferenceRowPersistenceService(backend)
     scheduler = InferenceRowScheduler(worker_count=0)
     _scope, event = _bind_own_dag_fleet_persist(
         scheduler,
@@ -164,25 +193,12 @@ def test_fleet_ledger_persist_skips_reschedule_when_stream_dep_delivers_matching
         depends_on_fleet=True,
     )
 
-    rescheduled_players: list[int] = []
-    monkeypatch.setattr(
-        "api.services.inference_invalidation_service.reschedule_inference_row",
-        lambda _scope, player_id: rescheduled_players.append(player_id) or True,
+    is_row_stored, rescheduled_players = _persist_fleet_ledger_over_stored_row(
+        monkeypatch, scheduler, event
     )
 
-    _seed_complete_row(inference_persistence, host_turn=112, player_id=8)
-    assert inference_persistence.get_row(628580, 1, 112, 8) is not None
-
-    invalidation = InferenceInvalidationService(
-        inference_persistence,
-        scheduler=scheduler,
-        fleet_persistence=FleetSnapshotPersistenceService(backend),
-        turn_settings=StoredTurnInfoReader(backend).settings,
-    )
-    invalidation.on_fleet_ledger_persisted(event)
-
+    assert not is_row_stored
     assert rescheduled_players == []
-    assert inference_persistence.get_row(628580, 1, 112, 8) is not None
 
 
 def test_fleet_ledger_persist_skips_reschedule_for_cold_own_dag_without_stream(
@@ -255,21 +271,13 @@ def test_fleet_ledger_persist_skips_reschedule_for_cold_own_dag_without_stream(
         materialization_version=FLEET_MATERIALIZATION_VERSION,
         evidence_generation=0,
     )
-    wipe_calls = 0
-
-    def _count_wipe() -> None:
-        nonlocal wipe_calls
-        wipe_calls += 1
-
     assert (
         scheduler.should_reschedule_scores_row_after_fleet_persist(
             scope,
             event,
-            invalidate_row=_count_wipe,
         )
         is False
     )
-    assert wipe_calls == 0
 
 
 def test_fleet_ledger_persist_reschedules_for_external_persist_while_waiting_on_fleet():
@@ -323,21 +331,13 @@ def test_fleet_ledger_persist_reschedules_for_external_persist_while_waiting_on_
         materialization_version=FLEET_MATERIALIZATION_VERSION,
         evidence_generation=0,
     )
-    wipe_calls = 0
-
-    def _count_wipe() -> None:
-        nonlocal wipe_calls
-        wipe_calls += 1
-
     assert (
         scheduler.should_reschedule_scores_row_after_fleet_persist(
             scope,
             event,
-            invalidate_row=_count_wipe,
         )
         is True
     )
-    assert wipe_calls == 1
 
 
 @pytest.mark.parametrize(
@@ -351,40 +351,33 @@ def test_fleet_ledger_persist_reschedules_for_external_persist_while_waiting_on_
     ),
 )
 def test_fleet_ledger_persist_own_dag_elision(
+    monkeypatch,
     scores_state,
     depends_on_fleet,
     expect_reschedule,
 ):
-    """Own-DAG elision skips the wipe only for a dependent that has not dispatched.
+    """The row is always deleted; elision skips only an undispatched dependent's reschedule.
 
-    A ``waiting_deps`` or ``ready`` scores@N reads the completed fleet@(N-1)
-    node's ledger when it runs, so that node's own write leaves it alone. A
-    ``running`` or ``parked`` scores@N has already read its prior, and scores
-    with no edge to this fleet node is external: both wipe and reschedule.
+    A ``waiting_deps`` or ``ready`` scores@N dispatches anyway and reads the
+    completed fleet@(N-1) node's ledger. A ``running`` or ``parked`` scores@N
+    has already read its prior, and scores with no edge to this fleet node is
+    external: both are rescheduled.
     """
     from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 
     scheduler = InferenceRowScheduler(worker_count=0)
-    scope, event = _bind_own_dag_fleet_persist(
+    _scope, event = _bind_own_dag_fleet_persist(
         scheduler,
         scores_state=scores_state,
         depends_on_fleet=depends_on_fleet,
     )
-    wipe_calls = 0
 
-    def _count_wipe() -> None:
-        nonlocal wipe_calls
-        wipe_calls += 1
-
-    assert (
-        scheduler.should_reschedule_scores_row_after_fleet_persist(
-            scope,
-            event,
-            invalidate_row=_count_wipe,
-        )
-        is expect_reschedule
+    is_row_stored, rescheduled_players = _persist_fleet_ledger_over_stored_row(
+        monkeypatch, scheduler, event
     )
-    assert wipe_calls == (1 if expect_reschedule else 0)
+
+    assert not is_row_stored
+    assert rescheduled_players == ([8] if expect_reschedule else [])
 
 
 def test_fleet_ledger_persist_reschedules_when_stream_fleet_version_differs():
@@ -402,7 +395,6 @@ def test_fleet_ledger_persist_reschedules_when_stream_fleet_version_differs():
         scheduler.should_reschedule_scores_row_after_fleet_persist(
             scope,
             event,
-            invalidate_row=lambda: None,
         )
         is True
     )
@@ -484,7 +476,6 @@ def test_fleet_ledger_persist_skips_when_stream_wire_lacks_version_stamp():
         scheduler.should_reschedule_scores_row_after_fleet_persist(
             scope,
             event,
-            invalidate_row=lambda: None,
         )
         is False
     )
@@ -552,38 +543,29 @@ def test_fleet_ledger_persist_reschedules_for_external_persist_while_stream_flee
         scheduler.should_reschedule_scores_row_after_fleet_persist(
             scope,
             event,
-            invalidate_row=lambda: None,
         )
         is True
     )
 
 
-def test_fleet_ledger_persist_reschedules_ready_dependent_for_another_generation():
-    """A write at another evidence generation is not the fleet node's own, so it wipes."""
+def test_fleet_ledger_persist_reschedules_ready_dependent_for_another_generation(monkeypatch):
+    """A write at another evidence generation is not the fleet node's own, so it reschedules."""
     from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 
     scheduler = InferenceRowScheduler(worker_count=0)
-    scope, event = _bind_own_dag_fleet_persist(
+    _scope, event = _bind_own_dag_fleet_persist(
         scheduler,
         scores_state="ready",
         depends_on_fleet=True,
         event_evidence_generation=1,
     )
-    wipe_calls = 0
 
-    def _count_wipe() -> None:
-        nonlocal wipe_calls
-        wipe_calls += 1
-
-    assert (
-        scheduler.should_reschedule_scores_row_after_fleet_persist(
-            scope,
-            event,
-            invalidate_row=_count_wipe,
-        )
-        is True
+    is_row_stored, rescheduled_players = _persist_fleet_ledger_over_stored_row(
+        monkeypatch, scheduler, event
     )
-    assert wipe_calls == 1
+
+    assert not is_row_stored
+    assert rescheduled_players == [8]
 
 
 def test_later_refresh_write_drops_the_row_of_a_running_own_dag_dependent(monkeypatch):
