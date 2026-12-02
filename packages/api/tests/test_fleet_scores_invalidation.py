@@ -137,6 +137,7 @@ def _bind_own_dag_fleet_persist(
         fleet_turn=111,
         player_id=8,
         materialization_version=FLEET_MATERIALIZATION_VERSION,
+        evidence_generation=0,
     )
     return scope, event
 
@@ -390,6 +391,7 @@ def test_fleet_ledger_persisted_invalidates_scores_row_for_player_only(
             fleet_turn=111,
             player_id=player_p,
             materialization_version=FLEET_MATERIALIZATION_VERSION,
+            evidence_generation=0,
         )
     )
 
@@ -518,6 +520,7 @@ def test_fleet_ledger_persist_skips_reschedule_for_cold_own_dag_without_stream(
         fleet_turn=111,
         player_id=8,
         materialization_version=FLEET_MATERIALIZATION_VERSION,
+        evidence_generation=0,
     )
     wipe_calls = 0
 
@@ -587,6 +590,7 @@ def test_fleet_ledger_persist_reschedules_for_external_persist_while_waiting_on_
         fleet_turn=111,
         player_id=8,
         materialization_version=FLEET_MATERIALIZATION_VERSION,
+        evidence_generation=0,
     )
     wipe_calls = 0
 
@@ -744,6 +748,7 @@ def test_fleet_ledger_persist_skips_when_stream_wire_lacks_version_stamp(
         fleet_turn=111,
         player_id=8,
         materialization_version=FLEET_MATERIALIZATION_VERSION,
+        evidence_generation=0,
     )
     assert (
         scheduler.should_reschedule_scores_row_after_fleet_persist(
@@ -813,6 +818,7 @@ def test_fleet_ledger_persist_reschedules_for_external_persist_while_stream_flee
         fleet_turn=111,
         player_id=8,
         materialization_version=FLEET_MATERIALIZATION_VERSION,
+        evidence_generation=0,
     )
     assert (
         scheduler.should_reschedule_scores_row_after_fleet_persist(

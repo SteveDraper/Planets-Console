@@ -215,6 +215,7 @@ def test_a_fleet_ledger_persist_reaches_the_next_scores_row_only_past_the_accele
             fleet_turn=fleet_turn,
             player_id=player_id,
             materialization_version=FLEET_MATERIALIZATION_VERSION,
+            evidence_generation=0,
         )
     )
 

@@ -14,6 +14,7 @@ class FleetLedgerPersistedEvent:
     fleet_turn: int
     player_id: int
     materialization_version: int
+    evidence_generation: int
 
 
 @dataclass(frozen=True)

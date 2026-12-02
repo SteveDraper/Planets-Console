@@ -1249,14 +1249,14 @@ def test_scores_invalidation_generation_tracks_fleet_epoch(sample_turn, persiste
         player_id=player_id,
     )
 
-    assert policy.invalidation_generation(ctx, scope) == 0
+    gen_after_put = policy.invalidation_generation(ctx, scope)
     fleet_services.persistence.invalidate_player_ledgers_from_turn(
         ctx.game_id,
         ctx.perspective,
         HOST_TURN - 1,
         player_id,
     )
-    assert policy.invalidation_generation(ctx, scope) == 1
+    assert policy.invalidation_generation(ctx, scope) == gen_after_put + 1
 
     # Same-player activity on an unrelated turn (or player-scoped only) must not
     # advance scores@N's prior-fleet epoch.

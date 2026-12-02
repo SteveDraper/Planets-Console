@@ -21,6 +21,7 @@ from api.analytics.fleet.compute_services import build_ephemeral_fleet_compute_s
 from api.analytics.fleet.held_solutions import FleetInferenceSupport
 from api.analytics.fleet.inferred_acquisition_ingest import ingest_turn_inferred_acquisitions
 from api.analytics.fleet.serialization import (
+    evidence_generation_from_fleet_compute_result_wire,
     persisted_fleet_ledger_from_json,
     persisted_fleet_ledger_to_json,
 )
@@ -669,3 +670,17 @@ def test_persist_refuses_when_scores_turn_evidence_open(sample_turn):
         )
         is None
     )
+
+
+@pytest.mark.parametrize(
+    ("result_wire", "expected"),
+    [
+        ({"persistedLedgerWire": {"evidenceGeneration": 3}}, 3),
+        ({"persistedLedgerWire": {"materializationVersion": 1}}, None),
+        ({"persistedLedgerWire": None}, None),
+        ({}, None),
+        (None, None),
+    ],
+)
+def test_evidence_generation_is_read_from_the_persisted_ledger_wire(result_wire, expected):
+    assert evidence_generation_from_fleet_compute_result_wire(result_wire) == expected

@@ -596,3 +596,54 @@ def test_a_bump_waits_for_a_held_turn_generation(persistence):
     worker.join(timeout=5)
     assert bumped.is_set()
     assert persistence.turn_invalidation_generation(628580, 1, 8, 110) == 2
+
+
+def test_a_superseding_final_write_bumps_only_its_turn_generation(persistence, sample_ledger):
+    events = []
+    persistence.on_ledger_persisted = events.append
+    persistence.invalidate_player_ledgers_from_turn(628580, 1, 111, 8, durable=True)
+    player_epoch = persistence.player_invalidation_generation(628580, 1, 8)
+    turn_generation = persistence.turn_invalidation_generation(628580, 1, 8, 111)
+
+    put_result = persistence.put_ledger(
+        628580,
+        1,
+        111,
+        8,
+        PersistedFleetLedger(ledger=sample_ledger, provenance=_final_provenance()),
+    )
+
+    assert persistence.turn_invalidation_generation(628580, 1, 8, 111) == turn_generation + 1
+    assert persistence.turn_invalidation_generation(628580, 1, 8, 110) == 0
+    assert persistence.player_invalidation_generation(628580, 1, 8) == player_epoch
+    assert [event.evidence_generation for event in events] == [
+        put_result.stored.evidence_generation
+    ]
+    assert put_result.stored.evidence_generation == 1
+
+
+def test_a_non_final_write_leaves_the_turn_generation_unchanged(persistence, sample_ledger):
+    persistence.put_ledger(
+        628580,
+        1,
+        111,
+        8,
+        PersistedFleetLedger(
+            ledger=sample_ledger,
+            provenance=FleetMaterializationProvenance(turn_evidence_at_n=True),
+        ),
+    )
+
+    assert persistence.turn_invalidation_generation(628580, 1, 8, 111) == 0
+
+
+def test_a_non_superseding_final_rewrite_leaves_the_turn_generation_unchanged(
+    persistence, sample_ledger
+):
+    final = PersistedFleetLedger(ledger=sample_ledger, provenance=_final_provenance())
+    persistence.put_ledger(628580, 1, 111, 8, final)
+    turn_generation = persistence.turn_invalidation_generation(628580, 1, 8, 111)
+
+    persistence.put_ledger(628580, 1, 111, 8, final)
+
+    assert persistence.turn_invalidation_generation(628580, 1, 8, 111) == turn_generation

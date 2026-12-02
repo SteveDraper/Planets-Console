@@ -63,6 +63,28 @@ def _ledger_evidence_generation(
 DeferredNotification = Callable[[], None]
 
 
+def _supersedes_final_ledger(
+    prior: PersistedFleetLedger | None,
+    *,
+    prior_was_ensure_final: bool,
+    persisted: PersistedFleetLedger,
+) -> bool:
+    """Return whether writing ``persisted`` over ``prior`` supersedes the final ledger.
+
+    The write is final, and the prior was not an ensure-final ledger at the
+    same evidence generation and materialization version. A final rewrite at
+    the same generation and version is taken to carry the same content.
+    """
+    if not persisted.provenance.is_final:
+        return False
+    if not prior_was_ensure_final or prior is None:
+        return True
+    return (
+        prior.evidence_generation != persisted.evidence_generation
+        or prior.materialization_version != persisted.materialization_version
+    )
+
+
 @dataclass(frozen=True)
 class PutLedgerResult:
     """Ledger file written by ``put_ledger``, plus an optional deferred notify.
@@ -172,7 +194,9 @@ class FleetSnapshotPersistenceService:
     **Invalidation generation:** Each ``(game_id, perspective, player_id)`` scope
     has an in-memory counter bumped when that player's fleet work must abort.
     Gap-fill coordinators record it at chain start. Turn-scoped counters let
-    ``scores@N`` track ``fleet@(N-1)`` only. ``put_ledger`` does not bump them.
+    ``scores@N`` track ``fleet@(N-1)`` only. ``put_ledger`` bumps the written
+    turn's counter, never the player's, when the write supersedes the prior final
+    ledger.
     """
 
     def __init__(
@@ -253,6 +277,13 @@ class FleetSnapshotPersistenceService:
         epoch. The compare and the generation written on the file happen under
         the generation lock. A mismatch raises ``DiscardedWorkRefused`` and does
         not write. Callers that are not an in-flight fleet job omit it.
+
+        The prior ledger is read, and the file written, in one generation-lock
+        hold. When the write supersedes the prior final ledger, the same hold
+        bumps that turn's generation, the fleet term of ``scores@(N+1)``'s
+        epoch: a scores persist guard holding that generation finishes its write
+        before this one, and a scores write claimed earlier is refused after it.
+        Only a superseding write notifies ``on_ledger_persisted``.
         """
         with _fleet_ledger_write(game_id, perspective, turn_number, player_id):
             if persisted.ledger.player_id != player_id:
@@ -260,8 +291,8 @@ class FleetSnapshotPersistenceService:
                     "persisted fleet ledger player_id "
                     f"{persisted.ledger.player_id} does not match key player_id {player_id}",
                 )
-            prior = self._read_player_ledger(game_id, perspective, turn_number, player_id)
             with self._generation_lock:
+                prior = self._read_player_ledger(game_id, perspective, turn_number, player_id)
                 if expected_player_epoch is not None:
                     if isinstance(expected_player_epoch, bool) or not isinstance(
                         expected_player_epoch, int
@@ -302,14 +333,19 @@ class FleetSnapshotPersistenceService:
                         turn_number,
                         to_store.evidence_generation,
                     )
-            notification = self._ledger_persisted_notification_if_needed(
-                game_id,
-                perspective,
-                turn_number,
-                player_id,
-                prior=prior,
-                prior_was_ensure_final=prior_was_ensure_final,
-                persisted=to_store,
+                supersedes_final_ledger = _supersedes_final_ledger(
+                    prior,
+                    prior_was_ensure_final=prior_was_ensure_final,
+                    persisted=to_store,
+                )
+                if supersedes_final_ledger:
+                    self._bump_turn_invalidations(game_id, perspective, player_id, (turn_number,))
+            notification = (
+                self._ledger_persisted_notification(
+                    game_id, perspective, turn_number, player_id, persisted=to_store
+                )
+                if supersedes_final_ledger
+                else None
             )
             notify_fleet_age_identity_if_changed(
                 self._on_fleet_age_identity_changed,
@@ -624,6 +660,17 @@ class FleetSnapshotPersistenceService:
             self._invalidation_generation[player_key] = (
                 self._invalidation_generation.get(player_key, 0) + 1
             )
+            self._bump_turn_invalidations(game_id, perspective, player_id, turns)
+
+    def _bump_turn_invalidations(
+        self,
+        game_id: int,
+        perspective: int,
+        player_id: int,
+        turns: Iterable[int],
+    ) -> None:
+        """Bump each turn epoch under the generation lock. The player epoch is unchanged."""
+        with self._generation_lock:
             for turn in turns:
                 turn_key = (game_id, perspective, player_id, turn)
                 self._turn_invalidation_generation[turn_key] = (
@@ -638,29 +685,17 @@ class FleetSnapshotPersistenceService:
         """Remove every evidence mark for one perspective. Return deleted keys."""
         return self._evidence_mark_store.delete_all(game_id, perspective)
 
-    def _ledger_persisted_notification_if_needed(
+    def _ledger_persisted_notification(
         self,
         game_id: int,
         perspective: int,
         turn_number: int,
         player_id: int,
         *,
-        prior: PersistedFleetLedger | None,
-        prior_was_ensure_final: bool,
         persisted: PersistedFleetLedger,
     ) -> DeferredNotification | None:
-        callback = self._on_ledger_persisted
-        if callback is None:
-            return None
-        if not persisted.provenance.is_final:
-            return None
-        generation_changed = (
-            prior is not None and prior.evidence_generation != persisted.evidence_generation
-        )
-        version_changed = (
-            prior is not None and prior.materialization_version != persisted.materialization_version
-        )
-        if prior_was_ensure_final and not generation_changed and not version_changed:
+        """The ensure-final notification for a superseding write; None with no listener."""
+        if self._on_ledger_persisted is None:
             return None
         return lambda: self._dispatch_ledger_persisted(
             game_id,
@@ -689,6 +724,7 @@ class FleetSnapshotPersistenceService:
                 fleet_turn=turn_number,
                 player_id=player_id,
                 materialization_version=persisted.materialization_version,
+                evidence_generation=persisted.evidence_generation,
             )
         )
 

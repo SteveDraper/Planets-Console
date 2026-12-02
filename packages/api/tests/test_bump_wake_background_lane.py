@@ -334,6 +334,7 @@ def test_a_fleet_ledger_persist_on_a_worker_deletes_the_row_there_and_re_admits_
         fleet_turn=host_turn - 1,
         player_id=bumped.player_id,
         materialization_version=FLEET_MATERIALIZATION_VERSION,
+        evidence_generation=0,
     )
 
     def persist_drained_on_a_worker() -> None:

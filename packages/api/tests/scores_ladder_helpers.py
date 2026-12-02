@@ -342,20 +342,46 @@ class ShellLadder:
             GAME_ID, self.scope.perspective, self.player_id, (self.scope.turn - 1,)
         )
 
-    def start_prior_fleet_bump(self) -> tuple[threading.Thread, threading.Event]:
-        """Start ``bump_prior_fleet_turn`` on a worker thread.
+    def superseding_prior_fleet_ledger_write(self) -> Callable[[], None]:
+        """Read the player's final fleet@(N-1) ledger now; return the write that supersedes it.
 
-        Returns the started worker and an event set once the bump has landed.
+        The write puts that ledger back at the next evidence generation, so it
+        moves the ladder's fleet term. Reading first leaves the returned write
+        with no generation-lock wait before ``put_ledger``.
         """
-        bumped = threading.Event()
+        fleet = resolve_fleet_services(self.ctx).persistence
+        fleet_turn = self.scope.turn - 1
+        prior = fleet.get_ledger(GAME_ID, self.scope.perspective, fleet_turn, self.player_id)
+        assert prior is not None and prior.provenance.is_final, "no seeded final fleet@(N-1)"
 
-        def bump() -> None:
-            self.bump_prior_fleet_turn()
-            bumped.set()
+        def write() -> None:
+            fleet.put_ledger(
+                GAME_ID,
+                self.scope.perspective,
+                fleet_turn,
+                self.player_id,
+                prior,
+                evidence_generation=prior.evidence_generation + 1,
+            )
 
-        worker = threading.Thread(target=bump)
+        return write
+
+    def start_on_worker(
+        self, action: Callable[[], None]
+    ) -> tuple[threading.Thread, threading.Event]:
+        """Start ``action`` on a worker thread.
+
+        Returns the started worker and an event set once ``action`` has returned.
+        """
+        done = threading.Event()
+
+        def run() -> None:
+            action()
+            done.set()
+
+        worker = threading.Thread(target=run)
         worker.start()
-        return worker, bumped
+        return worker, done
 
     def fleet_term(self) -> int:
         """The fleet@(N-1) term of the ladder's scores epoch: the epoch less its mask revision."""
