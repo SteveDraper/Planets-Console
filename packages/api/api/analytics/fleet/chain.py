@@ -33,7 +33,7 @@ from api.analytics.fleet.types import (
 )
 from api.analytics.turn_roster import iter_turn_players
 from api.concepts.accelerated_scoreboard import accelerated_ensure_floor
-from api.errors import ConflictError, NotFoundError, ValidationError
+from api.errors import ConflictError, DiscardedWorkRefused, NotFoundError, ValidationError
 from api.models.game import TurnInfo
 
 if TYPE_CHECKING:
@@ -124,7 +124,15 @@ def emit_gap_fill_leg_progress(
 
 @dataclass
 class _GapFillCoherence:
-    """Guard gap-fill puts against concurrent fleet snapshot invalidation."""
+    """Write one player's gap-fill ledgers under the player epoch taken at chain start.
+
+    Each put carries ``generation`` as ``expected_player_epoch``, so
+    ``put_ledger`` compares it under the generation lock and refuses a write
+    once the epoch has moved (an invalidation or ``delete_player_ledgers``).
+    A refusal, or an epoch move seen after a write, raises
+    ``_FleetSnapshotInvalidated``. The put notifies immediately; nothing is
+    deferred.
+    """
 
     persistence: FleetSnapshotPersistenceService
     game_id: int
@@ -137,29 +145,20 @@ class _GapFillCoherence:
         turn_number: int,
         persisted: PersistedFleetLedger,
     ) -> PersistedFleetLedger:
-        self._assert_unchanged()
-        # Immediate notify (N1'): orchestrator also fires per final persist after
-        # complete; leaf must not batch via gap_fill_deferred_notifications.
-        self.persistence.put_ledger(
-            self.game_id,
-            self.perspective,
-            turn_number,
-            self.player_id,
-            persisted,
-        )
-        self._assert_unchanged()
-        stored = self.persistence.get_ledger(
-            self.game_id,
-            self.perspective,
-            turn_number,
-            self.player_id,
-        )
-        if stored is None:
-            raise ConflictError(
-                f"fleet snapshot chain for game {self.game_id} perspective {self.perspective} "
-                f"player {self.player_id} turn {turn_number} did not store a ledger"
+        """Write one ledger and return the stamped ledger stored on disk."""
+        try:
+            put_result = self.persistence.put_ledger(
+                self.game_id,
+                self.perspective,
+                turn_number,
+                self.player_id,
+                persisted,
+                expected_player_epoch=self.generation,
             )
-        return stored
+        except DiscardedWorkRefused as exc:
+            raise _FleetSnapshotInvalidated() from exc
+        self._assert_unchanged()
+        return put_result.stored
 
     def _assert_unchanged(self) -> None:
         if (

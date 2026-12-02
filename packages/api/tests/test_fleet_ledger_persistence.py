@@ -748,3 +748,104 @@ def test_replace_non_final_put_refuses_an_ensure_final_ledger(persistence, sampl
 
     assert persistence.get_ledger(628580, 1, 111, 8) == before
     assert persistence.turn_invalidation_generation(628580, 1, 8, 111) == turn_generation
+
+
+def test_delete_player_ledgers_deletes_and_bumps_in_one_hold(persistence, sample_ledger):
+    for turn in (110, 111):
+        persistence.put_ledger(
+            628580,
+            1,
+            turn,
+            8,
+            PersistedFleetLedger(ledger=sample_ledger, provenance=_final_provenance()),
+        )
+    old_generation = persistence.turn_invalidation_generation(628580, 1, 8, 111)
+    old_player_epoch = persistence.player_invalidation_generation(628580, 1, 8)
+    untouched_generation = persistence.turn_invalidation_generation(628580, 1, 8, 110)
+    ledger_unlinked = threading.Event()
+    reader_done = threading.Event()
+    observed: list[tuple[int, bool]] = []
+    unlink_player_ledger = persistence._unlink_player_ledger
+    bump_player_and_turn_invalidations = persistence.bump_player_and_turn_invalidations
+
+    def unlink_then_signal(*args) -> bool:
+        removed = unlink_player_ledger(*args)
+        ledger_unlinked.set()
+        return removed
+
+    def bump_once_the_reader_could_run(*args) -> None:
+        # The reader can finish first only if this bump runs outside the hold.
+        reader_done.wait(timeout=0.2)
+        bump_player_and_turn_invalidations(*args)
+
+    def read_generation_and_ledger() -> None:
+        assert ledger_unlinked.wait(timeout=5)
+        with persistence.held_turn_generation(628580, 1, 8, 111) as generation:
+            observed.append((generation, persistence.has_ledger(628580, 1, 111, 8)))
+        reader_done.set()
+
+    reader = threading.Thread(target=read_generation_and_ledger)
+    reader.start()
+    with (
+        patch.object(persistence, "_unlink_player_ledger", unlink_then_signal),
+        patch.object(
+            persistence,
+            "bump_player_and_turn_invalidations",
+            bump_once_the_reader_could_run,
+        ),
+    ):
+        deleted = persistence.delete_player_ledgers(628580, 1, 8, (111, 112))
+    reader.join(timeout=5)
+
+    assert not reader.is_alive()
+    assert observed == [(old_generation + 1, False)]
+    assert deleted.turns == frozenset({111})
+    assert persistence.has_ledger(628580, 1, 110, 8)
+    assert persistence.player_invalidation_generation(628580, 1, 8) == old_player_epoch + 1
+    assert persistence.turn_invalidation_generation(628580, 1, 8, 112) == 1
+    assert persistence.turn_invalidation_generation(628580, 1, 8, 110) == untouched_generation
+
+
+def test_delete_player_ledgers_defers_the_fleet_age_notification(persistence, sample_ledger):
+    events: list[tuple[int, int]] = []
+    persistence.on_fleet_age_identity_changed = lambda event: events.append(
+        (event.turn, event.player_id)
+    )
+    for turn in (110, 111):
+        persistence.put_ledger(628580, 1, turn, 8, PersistedFleetLedger(ledger=sample_ledger))
+    events.clear()
+
+    deleted = persistence.delete_player_ledgers(628580, 1, 8, (110, 111, 112))
+
+    assert events == []
+    assert deleted.deferred_notification is not None
+    deleted.deferred_notification()
+    assert events == [(110, 8), (111, 8)]
+
+
+def test_delete_player_ledgers_has_no_notification_when_nothing_was_removed(persistence):
+    persistence.on_fleet_age_identity_changed = lambda _event: None
+
+    deleted = persistence.delete_player_ledgers(628580, 1, 8, (110,))
+
+    assert deleted.turns == frozenset()
+    assert deleted.deferred_notification is None
+    assert persistence.player_invalidation_generation(628580, 1, 8) == 1
+    assert persistence.turn_invalidation_generation(628580, 1, 8, 110) == 1
+
+
+def test_unlink_player_ledgers_deletes_without_bumps_or_notification(persistence, sample_ledger):
+    events = []
+    persistence.on_fleet_age_identity_changed = events.append
+    for turn in (110, 111):
+        persistence.put_ledger(628580, 1, turn, 8, PersistedFleetLedger(ledger=sample_ledger))
+    events.clear()
+
+    removed = persistence.unlink_player_ledgers(628580, 1, 8, (110, 112))
+
+    assert removed == frozenset({110})
+    assert not persistence.has_ledger(628580, 1, 110, 8)
+    assert persistence.has_ledger(628580, 1, 111, 8)
+    assert events == []
+    assert persistence.player_invalidation_generation(628580, 1, 8) == 0
+    assert persistence.turn_invalidation_generation(628580, 1, 8, 110) == 0

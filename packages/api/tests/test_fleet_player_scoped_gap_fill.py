@@ -601,3 +601,42 @@ def test_gap_fill_stream_emits_incremental_ledger_updates_before_complete(
     assert len(first_records) > 0
     complete_index = player_events.index(complete_events[0])
     assert all(player_events.index(event) < complete_index for event in ledger_updates)
+
+
+def test_a_gap_fill_put_with_an_epoch_taken_before_delete_player_ledgers_is_refused(
+    persistence, load_turn
+):
+    from api.analytics.fleet.chain import _FleetSnapshotInvalidated, _GapFillCoherence
+    from api.analytics.fleet.persistence import register_fleet_ledger_write_listener
+
+    (turn_111,) = require_turns(load_turn, 111)
+    player_p = roster_ids(turn_111)[0]
+    coherence = _GapFillCoherence(
+        persistence,
+        628580,
+        1,
+        player_p,
+        persistence.player_invalidation_generation(628580, 1, player_p),
+    )
+
+    def delete_as_the_put_starts(_notice):
+        persistence.delete_player_ledgers(628580, 1, player_p, (110,))
+        return lambda: None
+
+    unregister = register_fleet_ledger_write_listener(delete_as_the_put_starts)
+    try:
+        with pytest.raises(_FleetSnapshotInvalidated):
+            coherence.put_ledger(
+                111,
+                PersistedFleetLedger(
+                    ledger=ensure_fleet_baseline_for_player(628580, 1, turn_111, player_p),
+                    provenance=FleetMaterializationProvenance(
+                        turn_evidence_at_n=True,
+                        prior_ledger_at_n_minus_1=True,
+                    ),
+                ),
+            )
+    finally:
+        unregister()
+
+    assert not persistence.has_ledger(628580, 1, 111, player_p)

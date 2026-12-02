@@ -102,6 +102,19 @@ class PutLedgerResult:
 
 
 @dataclass(frozen=True)
+class DeletedLedgers:
+    """Ledger files removed by ``delete_player_ledgers``, plus the deferred notify.
+
+    ``turns`` are the named turns whose file was present. Run
+    ``deferred_notification`` with no lock held: it sends one fleet-age removal
+    per deleted file, and is None when no file was removed or no listener is wired.
+    """
+
+    turns: frozenset[int]
+    deferred_notification: DeferredNotification | None = None
+
+
+@dataclass(frozen=True)
 class FleetLedgerWriteNotice:
     """One player's ledger write attempt has started.
 
@@ -197,7 +210,8 @@ class FleetSnapshotPersistenceService:
     Gap-fill coordinators record it at chain start. Turn-scoped counters let
     ``scores@N`` track ``fleet@(N-1)`` only. ``put_ledger`` bumps the written
     turn's counter, never the player's, when the write supersedes the prior final
-    ledger.
+    ledger. ``delete_player_ledgers`` deletes named turns and bumps the player's
+    counter and those turns' counters in one hold.
     """
 
     def __init__(
@@ -438,6 +452,75 @@ class FleetSnapshotPersistenceService:
             turn=turn_number,
             player_id=player_id,
         )
+
+    def delete_player_ledgers(
+        self,
+        game_id: int,
+        perspective: int,
+        player_id: int,
+        turns: Iterable[int],
+    ) -> DeletedLedgers:
+        """Delete one player's ledgers at ``turns`` and bump its epochs in one hold.
+
+        One generation-lock hold deletes the files, bumps the player epoch and
+        bumps each named turn's generation, whether or not that turn had a file.
+        A fleet write for this player that carries an earlier player epoch is
+        then refused at ``put_ledger``, so no write built before the delete
+        lands after it. The fleet-age removal notification is returned deferred.
+        """
+        named_turns = frozenset(turns)
+        with self._generation_lock:
+            removed = self.unlink_player_ledgers(game_id, perspective, player_id, named_turns)
+            self.bump_player_and_turn_invalidations(game_id, perspective, player_id, named_turns)
+        return DeletedLedgers(
+            turns=removed,
+            deferred_notification=self._ledgers_removed_notification(
+                game_id, perspective, player_id, removed
+            ),
+        )
+
+    def unlink_player_ledgers(
+        self,
+        game_id: int,
+        perspective: int,
+        player_id: int,
+        turns: Iterable[int],
+    ) -> frozenset[int]:
+        """Delete one player's ledger files at ``turns``. Return the turns that had one.
+
+        Delete only: no epoch moves and nothing is notified. This is the path for
+        a process that holds no in-memory fleet state, such as the clear script.
+        """
+        removed: set[int] = set()
+        for turn_number in turns:
+            if self._unlink_player_ledger(game_id, perspective, turn_number, player_id):
+                removed.add(turn_number)
+            self._forget_ledger_turn(game_id, perspective, player_id, turn_number)
+        return frozenset(removed)
+
+    def _ledgers_removed_notification(
+        self,
+        game_id: int,
+        perspective: int,
+        player_id: int,
+        turns: frozenset[int],
+    ) -> DeferredNotification | None:
+        """One fleet-age removal per deleted turn; None with nothing to send."""
+        callback = self._on_fleet_age_identity_changed
+        if callback is None or not turns:
+            return None
+
+        def notify() -> None:
+            for turn_number in sorted(turns):
+                notify_fleet_age_identity_removed(
+                    callback,
+                    game_id=game_id,
+                    perspective=perspective,
+                    turn=turn_number,
+                    player_id=player_id,
+                )
+
+        return notify
 
     def list_ledger_player_ids(
         self,
