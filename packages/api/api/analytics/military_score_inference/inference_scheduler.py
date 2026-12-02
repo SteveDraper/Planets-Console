@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from api.analytics.export_context import AnalyticQueryContext
 from api.analytics.fleet.compute_scope import fleet_compute_scope
 from api.analytics.fleet.ledger_persisted_event import FleetLedgerPersistedEvent
+from api.analytics.military_score_inference.fleet_persist_elision import is_fleet_persist_elided
 from api.analytics.military_score_inference.inference_row_runner import (
     InferenceTierJobCallbacks,
     solve_context,
@@ -191,14 +192,13 @@ class InferenceRowScheduler(
     ) -> bool:
         """Return whether scores@N should wipe+reschedule after one fleet ledger persist.
 
-        Own-DAG elision (#204): when scores is already a non-terminal dependent of
-        this fleet scope on the same orchestrator DAG (``waiting_deps``, ``ready``,
-        ``running``, or ``parked``), skip **both** durable wipe and in-place
-        reschedule -- first-pass dataflow is DependencyOutputs. Elision peeks the
+        Own-DAG elision (``is_fleet_persist_elided``) skips **both** the durable
+        wipe and the in-place reschedule for a scores@N dependent that has not
+        dispatched, when the write is its own fleet node's. Elision peeks the
         stream binding's orchestrator when a scores stream is open, otherwise the
         process compute orchestrator (cold export-ensure DAG with no stream).
-        Ambient / external consumers still wipe then reschedule (reschedule is a
-        no-op without a stream controller).
+        Every other persist wipes then reschedules (reschedule is a no-op without
+        a stream controller).
 
         Orchestrator peeks run outside the scheduler lock so adapters never read
         the live ``nodes`` map under that lock.
@@ -214,45 +214,17 @@ class InferenceRowScheduler(
         if orchestrator is None:
             orchestrator = get_compute_orchestrator()
 
-        if self._should_skip_reschedule_for_fleet_persist(
-            orchestrator,
-            scores_scope,
-            fleet_scope,
+        if is_fleet_persist_elided(
             event,
+            scores_view=orchestrator.peek_scope_view(scores_scope),
+            fleet_scope=fleet_scope,
+            fleet_view=orchestrator.peek_scope_view(fleet_scope),
         ):
             return False
 
         with self._lock:
             invalidate_row()
         return True
-
-    def _should_skip_reschedule_for_fleet_persist(
-        self,
-        orchestrator: ComputeOrchestrator,
-        scores_scope: ComputeScope,
-        fleet_scope: ComputeScope,
-        event: FleetLedgerPersistedEvent,
-    ) -> bool:
-        """Return whether to skip wipe+reschedule for this fleet persist notification.
-
-        Own-DAG fleet persist notifications fire only after the fleet node is
-        ``complete`` (deferred until after ``_complete_node``). Skip when scores is
-        a non-terminal dependent of that fleet scope and the completed fleet
-        node's materialization version matches the notification. A persist while
-        fleet is still non-terminal, or scores that does not depend on this fleet
-        node, is treated as external and must wipe+reschedule.
-        """
-        scores_view = orchestrator.peek_scope_view(scores_scope)
-        if scores_view is None or scores_view.is_terminal:
-            return False
-        if fleet_scope not in scores_view.dependency_scopes:
-            return False
-
-        fleet_view = orchestrator.peek_scope_view(fleet_scope)
-        if fleet_view is None or fleet_view.state != "complete":
-            return False
-
-        return not self._fleet_versions_conflict(fleet_view.result_wire, event)
 
     def _stream_binding_for_scope_locked(
         self,
@@ -276,20 +248,6 @@ class InferenceRowScheduler(
             turn=event.fleet_turn,
             player_id=event.player_id,
         )
-
-    @staticmethod
-    def _fleet_versions_conflict(
-        fleet_result_wire: object | None,
-        event: FleetLedgerPersistedEvent,
-    ) -> bool:
-        from api.analytics.fleet.serialization import (
-            materialization_version_from_fleet_compute_result_wire,
-        )
-
-        stream_version = materialization_version_from_fleet_compute_result_wire(fleet_result_wire)
-        if stream_version is None:
-            return False
-        return stream_version != event.materialization_version
 
     def row_run_for_player(
         self,

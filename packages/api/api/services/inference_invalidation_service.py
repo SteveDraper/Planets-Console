@@ -413,8 +413,9 @@ class InferenceInvalidationService:
         leaves its row alone. The fleet turn's settings decide; a turn that is
         not stored raises ``NotFoundError``.
 
-        Own-DAG elision (#204): when scores is already a non-terminal dependent of
-        that fleet scope on the same orchestrator DAG, skip wipe and reschedule.
+        Own-DAG elision (``is_fleet_persist_elided``) skips wipe and reschedule
+        only for a scores dependent of that fleet scope on the same orchestrator
+        DAG that has not dispatched, and only for that fleet node's own write.
 
         The check and the row delete run on the persisting thread. The row's
         re-admit, whose submit may fetch missing chain turns, is posted to the

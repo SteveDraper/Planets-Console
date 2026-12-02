@@ -777,11 +777,15 @@ def fleet_materialization_version_from_json(data: dict[str, Any]) -> int:
     return raw
 
 
+# The fleet orchestrator result-wire field holding the stored ledger's JSON.
+PERSISTED_LEDGER_WIRE_FIELD = "persistedLedgerWire"
+
+
 def _persisted_ledger_wire_with(result_wire: object | None, field: str) -> dict[str, Any] | None:
     """The ``persistedLedgerWire`` of one fleet orchestrator result wire, when it has ``field``."""
     if not isinstance(result_wire, dict):
         return None
-    persisted_wire = result_wire.get("persistedLedgerWire")
+    persisted_wire = result_wire.get(PERSISTED_LEDGER_WIRE_FIELD)
     if not isinstance(persisted_wire, dict) or field not in persisted_wire:
         return None
     return persisted_wire
