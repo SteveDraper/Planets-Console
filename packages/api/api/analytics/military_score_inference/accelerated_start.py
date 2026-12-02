@@ -9,11 +9,8 @@ from dataclasses import replace
 from api.concepts.accelerated_scoreboard import (
     OPENING_BASELINE_DELTA_SOURCE,
     ReportedScoreboardDeltas,
-    ScoreboardSnapshot,
     accelerated_backfill_scoreboard_turns,
-    accelerated_window_military_delta_2x,
     reported_scoreboard_deltas,
-    synthetic_scoreboard_before_reported_deltas,
 )
 from api.models.game import GameSettings, TurnInfo
 from api.models.player import Score
@@ -36,16 +33,6 @@ def scoreboard_host_turn(scoreboard_turn: int) -> int | None:
 def needs_accelerated_backfill(scoreboard_turn: int, settings: GameSettings) -> bool:
     """Whether this unreliable accelerated row should be filled from the first reliable split."""
     return scoreboard_turn in accelerated_backfill_scoreboard_turns(settings)
-
-
-def effective_prior_score_row(
-    *,
-    score_at_reliable_turn: Score,
-    turn_at_reliable_turn: TurnInfo,
-) -> Score:
-    """Synthetic host-turn N-1 row derived from the first reliable scoreboard turn N."""
-    snapshot = synthetic_scoreboard_before_reported_deltas(score_at_reliable_turn)
-    return _apply_snapshot(score_at_reliable_turn, snapshot)
 
 
 def _build_deltas_are_zero(deltas: ReportedScoreboardDeltas) -> bool:
@@ -100,28 +87,4 @@ def observation_deltas_from_score(
         freighter_delta=freighter_delta,
         priority_point_delta=priority_point_delta,
         delta_source=PRIOR_ROW_TOTAL_DIFF_DELTA_SOURCE,
-    )
-
-
-def accelerated_window_military_change(score: Score, turn: TurnInfo) -> int:
-    """Military score increase in the accelerated window before the reported host turn (1x)."""
-    return accelerated_window_military_delta_2x(score, turn) // 2
-
-
-def _apply_snapshot(score: Score, snapshot: ScoreboardSnapshot) -> Score:
-    return replace(
-        score,
-        militaryscore=snapshot.militaryscore,
-        capitalships=snapshot.capitalships,
-        freighters=snapshot.freighters,
-        starbases=snapshot.starbases,
-        planets=snapshot.planets,
-        prioritypoints=snapshot.prioritypoints,
-        militarychange=0,
-        shipchange=0,
-        freighterchange=0,
-        starbasechange=0,
-        prioritypointchange=0,
-        inventorychange=0,
-        planetchange=0,
     )

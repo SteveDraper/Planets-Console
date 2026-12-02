@@ -17,7 +17,7 @@ from api.analytics.military_score_inference.scoring import (
     starbase_defense_post_score_delta_2x,
     starbase_fighter_score_delta_2x,
 )
-from api.concepts.accelerated_scoreboard import STARBASE_FIGHTER_SCORE_DELTA_2X
+from api.concepts.military_score import STARBASE_FIGHTER_SCORE_DELTA_2X
 
 SHIP_TORPS_LOADED_ACTION_PREFIX = "ship_torps_loaded_"
 

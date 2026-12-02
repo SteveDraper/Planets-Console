@@ -60,6 +60,7 @@ Planets.nu mechanics that depend on **`raceid`** belong in **`packages/api/api/c
 |--------------|----------------|
 | Per-race ids, caps, and formulas | `api/concepts/races.py` |
 | Game-wide homeworld / accelerated-start baselines | `api/concepts/accelerated_scoreboard.py` |
+| Military score deltas for starbase fighters and defense posts | `api/concepts/military_score.py` |
 | Geometry / reachability shared across features | Other `api/concepts/` modules (`warp_well`, `flare_points`, …) |
 
 See [CONTEXT.md](../CONTEXT.md) (**Race-specific game concept**) and [design-adding-a-turn-analytic.md](design-adding-a-turn-analytic.md) (reuse game concepts).

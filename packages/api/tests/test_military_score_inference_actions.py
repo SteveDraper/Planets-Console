@@ -21,7 +21,7 @@ from api.analytics.military_score_inference.prior_weights_resolve import (
     resolve_prior_weights_catalog,
 )
 from api.analytics.military_score_inference.tier_policy import resolve_tier_policies
-from api.concepts.accelerated_scoreboard import STARBASE_FIGHTER_SCORE_DELTA_2X
+from api.concepts.military_score import STARBASE_FIGHTER_SCORE_DELTA_2X
 from api.concepts.races import (
     EVIL_EMPIRE_RACE_ID,
     SOLAR_FEDERATION_RACE_ID,
@@ -132,7 +132,6 @@ def test_residual_count_bound_applies_scoreboard_partition_slack():
     from api.analytics.military_score_inference.accelerated_start import (
         SCOREBOARD_MILITARY_PARTITION_SLACK_2X,
     )
-    from api.concepts.accelerated_scoreboard import STARBASE_FIGHTER_SCORE_DELTA_2X
 
     observation = _observation(
         military_delta_2x=624,

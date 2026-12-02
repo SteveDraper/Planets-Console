@@ -100,7 +100,7 @@ When `settings.acceleratedturns = N` with `N > 0`:
 - **Turn 1** -- no prior host turn (`diagnostics.reason`: `first_turn`).
 - **Unreliable accelerated row** (`turn < N`) when backfill cannot run: no `load_scoreboard_turn`, first reliable turn not stored, player missing on source turn, or no segment for the target host turn (`diagnostics.reason`: `accelerated_backfill_unavailable`).
 
-**Module split:** `api/concepts/accelerated_scoreboard.py` owns the game rules shared with the fleet analytic: homeworld baseline constants, `ScoreboardSnapshot`, `AcceleratedInferenceSegment` and the first reliable row's segment split. `accelerated_start.py` keeps the scores-analytic reading of score rows: `observation_deltas_from_score`, `needs_accelerated_backfill`, `effective_prior_score_row` and the partition slack.
+**Module split:** `api/concepts/accelerated_scoreboard.py` owns the game rules shared with the fleet analytic: homeworld baseline constants, `ScoreboardSnapshot`, `AcceleratedInferenceSegment` and the first reliable row's segment split. `accelerated_start.py` keeps the scores-analytic reading of score rows: `observation_deltas_from_score`, `needs_accelerated_backfill` and the partition slack. The scaled military score deltas for starbase fighters and starbase and planet defense posts live in `api/concepts/military_score.py`.
 
 **Homeworld baseline:** `starting_scoreboard_snapshot(settings)` in `concepts/accelerated_scoreboard.py` derives turn-1 military totals from Starmap flags (e.g. `homeworldhasstarbase`, standard homeworld starbase fighters and defense posts, one starting freighter, one planet).
 

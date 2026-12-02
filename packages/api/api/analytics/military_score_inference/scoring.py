@@ -1,6 +1,6 @@
 """Scaled military-score contribution helpers for build inference."""
 
-from api.concepts.accelerated_scoreboard import (
+from api.concepts.military_score import (
     PLANET_DEFENSE_POST_SCORE_DELTA_2X,
     STARBASE_DEFENSE_POST_SCORE_DELTA_2X,
     STARBASE_FIGHTER_SCORE_DELTA_2X,

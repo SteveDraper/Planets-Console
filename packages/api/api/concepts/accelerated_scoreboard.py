@@ -28,6 +28,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from api.concepts.military_score import (
+    PLANET_DEFENSE_POST_SCORE_DELTA_2X,
+    STARBASE_DEFENSE_POST_SCORE_DELTA_2X,
+    STARBASE_FIGHTER_SCORE_DELTA_2X,
+)
 from api.concepts.races import is_horwasp
 from api.models.game import GameSettings, TurnInfo
 from api.models.player import Score
@@ -50,10 +55,6 @@ REPORTED_CHANGE_FIELDS_DELTA_SOURCE = "reported_change_fields"
 
 ACCEL_WINDOW_SEGMENT_ID = "accel_window"
 REPORTED_HOST_TURN_SEGMENT_ID = "reported_host_turn"
-
-STARBASE_FIGHTER_SCORE_DELTA_2X = 125
-STARBASE_DEFENSE_POST_SCORE_DELTA_2X = 15
-PLANET_DEFENSE_POST_SCORE_DELTA_2X = 11
 
 
 @dataclass(frozen=True)

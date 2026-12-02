@@ -7,8 +7,6 @@ from pathlib import Path
 import pytest
 from api.analytics.military_score_inference.accelerated_start import (
     SCOREBOARD_MILITARY_PARTITION_SLACK_2X,
-    accelerated_window_military_change,
-    effective_prior_score_row,
     observation_deltas_from_score,
 )
 from api.analytics.military_score_inference.analytic import (
@@ -120,8 +118,6 @@ def test_synthetic_prior_from_turn3_matches_subtracted_totals():
     snapshot = synthetic_scoreboard_before_reported_deltas(score)
     assert snapshot.militaryscore == 6440 - 4275
     assert snapshot.capitalships == 0
-    prior_row = effective_prior_score_row(score_at_reliable_turn=score, turn_at_reliable_turn=turn)
-    assert prior_row.militaryscore == snapshot.militaryscore
 
 
 @pytest.mark.skipif(not DATA_ROOT.joinpath("3.json").is_file(), reason="local store only")
@@ -147,9 +143,6 @@ def test_accelerated_window_residual_matches_cumulative_minus_reported_delta():
     reported_2x = reported_host_military_delta_2x(score)
     assert cumulative_2x == 2 * (score.militaryscore - baseline.militaryscore)
     assert accelerated_window_military_delta_2x(score, turn) == cumulative_2x - reported_2x
-    assert accelerated_window_military_change(score, turn) == (
-        score.militaryscore - baseline.militaryscore - score.militarychange
-    )
     segments = accelerated_inference_segments(score, turn)
     assert segments is not None
     assert segments[-1].segment_id == REPORTED_HOST_TURN_SEGMENT_ID
@@ -160,12 +153,10 @@ def test_accelerated_window_residual_matches_cumulative_minus_reported_delta():
     assert segments[0].freighter_delta == 1
 
 
-def test_effective_prior_row_carries_prior_planet_count():
+def test_synthetic_prior_carries_prior_planet_count():
     turn = load_turn_fixture("628580/1/turns/3.json")
     score = replace(next(s for s in turn.scores if s.ownerid == 1), planets=5, planetchange=2)
-    prior_row = effective_prior_score_row(score_at_reliable_turn=score, turn_at_reliable_turn=turn)
-    assert prior_row.planets == 3
-    assert prior_row.planetchange == 0
+    assert synthetic_scoreboard_before_reported_deltas(score).planets == 3
 
 
 @pytest.mark.skipif(not DATA_ROOT.joinpath("4.json").is_file(), reason="local store only")

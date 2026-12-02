@@ -37,11 +37,11 @@ from api.analytics.military_score_inference.tier_policy import (
     compute_aggregate_admission_caps,
     resolve_tier_policies,
 )
-from api.concepts.accelerated_scoreboard import (
+from api.concepts.accelerated_scoreboard import accelerated_inference_segments
+from api.concepts.military_score import (
     PLANET_DEFENSE_POST_SCORE_DELTA_2X,
     STARBASE_DEFENSE_POST_SCORE_DELTA_2X,
     STARBASE_FIGHTER_SCORE_DELTA_2X,
-    accelerated_inference_segments,
 )
 from ortools.sat.python import cp_model
 
