@@ -40,6 +40,7 @@ from api.compute.scope import ComputeScope
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
+from api.services.player_scores_row_sweep import RowsSuperseded
 from api.storage.memory_asset import MemoryAssetBackend
 
 from tests.compute_orchestrator_fixtures import BACKGROUND_LANE_WAIT_SECONDS
@@ -120,6 +121,7 @@ class _BumpedShell:
             BUMP_TURN,
             self.player_id,
             on_walk=False,
+            superseded=RowsSuperseded.empty(self.ctx.game_id),
         )
         with orchestrator.observers.condition:
             orchestrator.observers.schedule_post_lock(persist)

@@ -34,6 +34,7 @@ from api.serialization.backfill_earlier_turns import (
 )
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
+from api.services.player_scores_row_sweep import RowsSuperseded
 from api.storage.memory_asset import MemoryAssetBackend
 
 from tests.export_chain_test_fixtures import fixed_turn_settings
@@ -120,7 +121,12 @@ def test_open_at_40_stays_the_open_when_41_has_a_live_stream(sample_turn):
             turn_settings=fixed_turn_settings(sample_turn.settings),
         )
         invalidation.on_scores_row_persisted(
-            ctx.game_id, ctx.perspective, 40, player_id, on_walk=False
+            ctx.game_id,
+            ctx.perspective,
+            40,
+            player_id,
+            on_walk=False,
+            superseded=RowsSuperseded.empty(ctx.game_id),
         )
         assert persistence.evidence_mark(ctx.game_id, ctx.perspective, player_id) == (
             FleetEvidenceMark(evidence_generation=3, applies_from_turn=40)
@@ -275,7 +281,14 @@ def test_cancelled_open_does_not_classify_a_later_lower_turn_as_a_hop(sample_tur
         orchestrator=lambda: orchestrator,
         turn_settings=fixed_turn_settings(sample_turn.settings),
     )
-    invalidation.on_scores_row_persisted(ctx.game_id, ctx.perspective, 39, player_id, on_walk=False)
+    invalidation.on_scores_row_persisted(
+        ctx.game_id,
+        ctx.perspective,
+        39,
+        player_id,
+        on_walk=False,
+        superseded=RowsSuperseded.empty(ctx.game_id),
+    )
 
     assert persistence.evidence_mark(ctx.game_id, ctx.perspective, player_id) == (
         FleetEvidenceMark(evidence_generation=4, applies_from_turn=38)

@@ -14,6 +14,7 @@ import logging
 import pytest
 from api.compute import ComputeOrchestrator, build_compute_registry
 from api.models.turn_write import TurnWrite
+from api.services.player_scores_row_sweep import RowsSuperseded
 from api.services.turn_stored_fan_out import TurnStoredFanOut, TurnStoredInvalidationError
 
 from tests.compute_orchestrator_fixtures import RecordingPoolSubmitter
@@ -39,8 +40,9 @@ class _RecordingScores:
         if name in self._failing:
             raise _InjectedFailure(name)
 
-    def invalidate_for_turn_write(self, write: TurnWrite) -> None:
+    def invalidate_for_turn_write(self, write: TurnWrite) -> RowsSuperseded:
         self._record("scores delete", write)
+        return RowsSuperseded.empty(write.game_id)
 
     def cancel_for_turn_write(self, write: TurnWrite) -> None:
         self._record("scores cancel", write)

@@ -94,7 +94,7 @@ def test_an_admitted_write_lands_inside_the_hold_and_notifies_after_it():
     guard = _RecordingGuard(admits=True)
     notified: list[tuple[int, int, int, int, bool]] = []
 
-    def on_row_persisted(game_id, perspective, host_turn, player_id, *, on_walk):
+    def on_row_persisted(game_id, perspective, host_turn, player_id, *, on_walk, superseded):
         guard.events.append("notify")
         notified.append((game_id, perspective, host_turn, player_id, on_walk))
 

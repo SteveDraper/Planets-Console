@@ -29,6 +29,7 @@ from api.callback_containment import FailureCollector
 from api.errors import CoreAPIError
 from api.models.turn_write import TurnWrite
 from api.services.in_flight_orchestrator import OrchestratorResolver, in_flight_orchestrator
+from api.services.player_scores_row_sweep import RowsSuperseded
 
 TurnWriteCallback: TypeAlias = Callable[[TurnWrite], None]
 
@@ -36,7 +37,7 @@ TurnWriteCallback: TypeAlias = Callable[[TurnWrite], None]
 class ScoresTurnWriteConsumer(Protocol):
     """The scores consumer of a stored turn, split so only its re-admit is held."""
 
-    def invalidate_for_turn_write(self, write: TurnWrite) -> None: ...
+    def invalidate_for_turn_write(self, write: TurnWrite) -> RowsSuperseded: ...
 
     def cancel_for_turn_write(self, write: TurnWrite) -> None: ...
 

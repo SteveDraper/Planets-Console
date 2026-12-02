@@ -49,20 +49,21 @@ from api.services.in_flight_orchestrator import (
     in_flight_orchestrator,
 )
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
-from api.services.player_scores_row_sweep import PlayerRowsDeleted
+from api.services.player_scores_row_sweep import RowsSuperseded
 from api.services.stored_turn_info_reader import TurnSettingsReader
 
 
 def mask_change_bumps(
-    deleted: PlayerRowsDeleted,
+    deleted: RowsSuperseded,
     live_rows: Iterable[LiveWalkShell],
     *,
+    player_id: int,
     request_perspective: int,
     request_turn: int,
 ) -> dict[int, int]:
     """The perspectives a hull mask change bumps, each with the turn to bump from.
 
-    A perspective is affected when the sweep deleted the player's rows there,
+    A perspective is affected when the sweep deleted rows of ``player_id`` there,
     when ``live_rows`` (the player's live rows in this game) hold a
     scoreboard row there, or when it is the request perspective (at
     ``request_turn``). Its bump turn is the earliest of its affected turns.
@@ -72,8 +73,8 @@ def mask_change_bumps(
     affected = [(request_perspective, request_turn)]
     affected.extend(
         (perspective, host_turn)
-        for perspective, host_turns in deleted.turns_by_perspective.items()
-        for host_turn in host_turns
+        for perspective, by_player in deleted.rows.items()
+        for host_turn in by_player.get(player_id, ())
     )
     affected.extend(
         (row.key.perspective, row.key.turn)
@@ -127,9 +128,9 @@ class InferenceInvalidationService:
             turn_number=host_turn,
         )
 
-    def invalidate_for_turn_write(self, write: TurnWrite) -> None:
-        """Delete the scores rows a stored turn invalidates, at its host turns."""
-        self._persistence.invalidate_for_turn_write(write)
+    def invalidate_for_turn_write(self, write: TurnWrite) -> RowsSuperseded:
+        """Delete the scores rows a stored turn invalidates, at its host turns; report them."""
+        return self._persistence.invalidate_for_turn_write(write)
 
     def cancel_for_turn_write(self, write: TurnWrite) -> None:
         """Cancel the open streams' row runs at the stored turn's host turns.
@@ -337,6 +338,7 @@ class InferenceInvalidationService:
         player_id: int,
         *,
         on_walk: bool,
+        superseded: RowsSuperseded,
     ) -> None:
         """Durable scores evidence: stamp the mark, or bump it and wake.
 
@@ -348,6 +350,7 @@ class InferenceInvalidationService:
         ``on_walk`` is the producing execution's walk membership, carried on
         its persist payload, so a persist whose node ended after the write was
         admitted still stamps for its walk. The live node is not read.
+        ``superseded`` names the stored row the persist overwrote.
 
         The carried submission choice on an unconsumed root at this host turn
         classifies stamp versus bump, and that root is consumed under one
@@ -462,7 +465,7 @@ class InferenceInvalidationService:
         host_turn: int,
         player_id: int,
         *,
-        deleted: PlayerRowsDeleted,
+        deleted: RowsSuperseded,
     ) -> None:
         """Bump the player's fleet evidence on every perspective the change affects.
 
@@ -483,6 +486,7 @@ class InferenceInvalidationService:
         bumps = mask_change_bumps(
             deleted,
             player_game_live_walk_rows(game_id, player_id),
+            player_id=player_id,
             request_perspective=perspective,
             request_turn=host_turn,
         )

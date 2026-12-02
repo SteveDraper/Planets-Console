@@ -11,7 +11,7 @@ from api.analytics.military_score_inference.hull_catalog_mask import (
 )
 from api.analytics.scores.hull_mask_overrides import HullMaskOverrides
 from api.errors import ValidationError
-from api.services.player_scores_row_sweep import PlayerRowsDeleted
+from api.services.player_scores_row_sweep import RowsSuperseded
 from api.services.turn_load_service import TurnLoadService
 
 
@@ -20,7 +20,7 @@ class HullMaskChange:
     """A saved or reset mask: the player's mask payload after it, and the rows its sweep deleted."""
 
     payload: dict[str, object]
-    deleted: PlayerRowsDeleted
+    deleted: RowsSuperseded
 
 
 class InferenceHullCatalogService:

@@ -32,6 +32,7 @@ from api.errors import ConflictError, NotFoundError, ValidationError
 from api.serialization.turn import turn_info_from_json
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
+from api.services.player_scores_row_sweep import RowsSuperseded
 from api.services.stack import build_service_stack
 from api.services.stored_turn_info_reader import StoredTurnInfoReader
 from api.storage.memory_asset import MemoryAssetBackend
@@ -552,7 +553,9 @@ def test_inference_evidence_updated_preserves_other_players_ledgers(memory_backe
             solutions=[],
         ),
     )
-    inference_persistence.on_row_persisted(628580, 1, 111, 8, on_walk=False)
+    inference_persistence.on_row_persisted(
+        628580, 1, 111, 8, on_walk=False, superseded=RowsSuperseded.empty(628580)
+    )
     assert fleet_persistence.get_ledger(628580, 1, 111, 8) is not None
     assert fleet_persistence.get_ledger(628580, 1, 112, 8) is not None
     assert fleet_persistence.has_final_ledger(628580, 1, 111, 8) is False
@@ -797,7 +800,9 @@ def test_inference_row_persisted_invalidates_cached_fleet_for_refinement(
             ],
         ),
     )
-    inference_persistence.on_row_persisted(628580, 1, 111, 8, on_walk=False)
+    inference_persistence.on_row_persisted(
+        628580, 1, 111, 8, on_walk=False, superseded=RowsSuperseded.empty(628580)
+    )
     assert fleet_persistence.get_ledger(628580, 1, 111, 8) is not None
     assert not fleet_persistence.has_final_ledger(628580, 1, 111, 8)
     assert fleet_persistence.evidence_mark(628580, 1, 8) == FleetEvidenceMark(

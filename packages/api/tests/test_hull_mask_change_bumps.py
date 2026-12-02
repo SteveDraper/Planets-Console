@@ -15,7 +15,7 @@ from api.services.inference_invalidation_service import (
     mask_change_bumps,
 )
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
-from api.services.player_scores_row_sweep import PlayerRowsDeleted
+from api.services.player_scores_row_sweep import RowsSuperseded, ScoresRowLocation
 from api.storage.memory_asset import MemoryAssetBackend
 
 from tests.export_chain_test_fixtures import NO_STORED_TURNS
@@ -24,7 +24,7 @@ from tests.on_walk_live_helpers import attach_stream
 GAME_ID = 10
 PLAYER_ID = 4
 OTHER_PLAYER_ID = 5
-NOTHING_SWEPT = PlayerRowsDeleted(turns_by_perspective={})
+NOTHING_SWEPT = RowsSuperseded.empty(GAME_ID)
 
 
 pytestmark = pytest.mark.usefixtures("no_live_streams")
@@ -50,19 +50,29 @@ def _open_fleet_stream(perspective: int, turn: int) -> None:
     )
 
 
-def _bumps(deleted: PlayerRowsDeleted, *, request_perspective: int = 1, request_turn: int = 9):
+def _swept(*rows: tuple[int, int, int]) -> RowsSuperseded:
+    """The sweep report naming each (perspective, host turn, player) row."""
+    return RowsSuperseded.from_listing(GAME_ID, (ScoresRowLocation(*row) for row in rows))
+
+
+def _bumps(deleted: RowsSuperseded, *, request_perspective: int = 1, request_turn: int = 9):
     return mask_change_bumps(
         deleted,
         player_game_live_walk_rows(GAME_ID, PLAYER_ID),
+        player_id=PLAYER_ID,
         request_perspective=request_perspective,
         request_turn=request_turn,
     )
 
 
 def test_each_perspective_with_swept_rows_bumps_from_its_earliest_swept_turn():
-    deleted = PlayerRowsDeleted(turns_by_perspective={2: (5, 8), 3: (12,)})
+    deleted = _swept((2, 5, PLAYER_ID), (2, 8, PLAYER_ID), (3, 12, PLAYER_ID))
 
     assert _bumps(deleted) == {1: 9, 2: 5, 3: 12}
+
+
+def test_swept_rows_of_another_player_bump_nothing():
+    assert _bumps(_swept((2, 5, OTHER_PLAYER_ID))) == {1: 9}
 
 
 def test_a_live_scoreboard_row_of_the_player_bumps_its_perspective_from_its_turn():
@@ -77,7 +87,7 @@ def test_a_live_scoreboard_row_lowers_the_swept_turn_and_a_live_fleet_row_does_n
     _open_fleet_stream(2, 3)
     _open_fleet_stream(4, 3)
 
-    assert _bumps(PlayerRowsDeleted(turns_by_perspective={2: (8,)})) == {1: 9, 2: 6}
+    assert _bumps(_swept((2, 8, PLAYER_ID))) == {1: 9, 2: 6}
 
 
 def test_live_rows_of_another_player_or_game_bump_nothing():
@@ -90,7 +100,7 @@ def test_live_rows_of_another_player_or_game_bump_nothing():
 def test_the_request_perspective_bumps_from_the_earlier_of_its_turn_and_its_swept_turns():
     assert _bumps(NOTHING_SWEPT, request_perspective=2, request_turn=6) == {2: 6}
     assert _bumps(
-        PlayerRowsDeleted(turns_by_perspective={2: (4, 7)}),
+        _swept((2, 4, PLAYER_ID), (2, 7, PLAYER_ID)),
         request_perspective=2,
         request_turn=6,
     ) == {2: 4}
@@ -119,7 +129,7 @@ def test_every_bump_runs_after_a_failing_one_and_the_first_failure_is_raised(mon
             2,
             9,
             PLAYER_ID,
-            deleted=PlayerRowsDeleted(turns_by_perspective={1: (5,), 3: (7,)}),
+            deleted=_swept((1, 5, PLAYER_ID), (3, 7, PLAYER_ID)),
         )
 
     assert bumped == [(1, 5), (2, 9), (3, 7)]
