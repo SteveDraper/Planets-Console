@@ -132,7 +132,8 @@ class FleetGapFillEpochInvalidated(CoreAPIError):
 class DiscardedWorkRefused(CoreAPIError):
     """In-flight work must not persist or stamp the new evidence mark.
 
-    The mark moved, or a bump discarded the step before it could stamp. The
+    The mark moved, a bump discarded the step before it could stamp, or the
+    write would replace a stored result its write intent may not replace. The
     write does not land and the worker does not stamp the new generation.
     """
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from enum import Enum
 from typing import Literal
 
 from api.analytics.fleet.constants import ANALYTIC_ID
@@ -248,6 +249,19 @@ class StampCurrentEvidenceMark:
 
 
 STAMP_CURRENT_EVIDENCE_MARK = StampCurrentEvidenceMark()
+
+
+class FleetLedgerWriteIntent(Enum):
+    """Which stored ledger a fleet ledger put may replace.
+
+    ``REPLACE_ANY`` replaces whatever is stored. ``REPLACE_NON_FINAL`` replaces
+    only a missing ledger or one that is not ensure-final under the player's
+    current evidence mark: a refresh derived from an earlier turn's ledger
+    must not overwrite a final result computed for that turn.
+    """
+
+    REPLACE_ANY = "replace_any"
+    REPLACE_NON_FINAL = "replace_non_final"
 
 
 @dataclass

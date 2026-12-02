@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+
 import pytest
 from api.analytics.fleet.approximate_fleet import (
     pending_on_walk_hop_predicate,
@@ -263,3 +265,65 @@ def test_refresh_stops_at_the_first_pending_on_walk_hop(
     )
 
     assert _refreshed_turns(services, player_id, later_turns) == refreshed
+
+
+def test_refresh_put_does_not_replace_an_ensure_final_ledger_stored_after_its_check(
+    monkeypatch,
+) -> None:
+    """A final ledger stored between the target check and the put stays; the walk stops."""
+    later_turns = (6, 7)
+    services, player_id, _turn5 = _bind_with_stale_later_files(*later_turns)
+    _put(services, player_id, 5, _prior(player_id, [_record("kept-ship", ship_id=11)]))
+    persistence = services.persistence
+    real_put_ledger = persistence.put_ledger
+    walk_reached_put = threading.Event()
+    final_stored = threading.Event()
+
+    def put_after_off_walk_final(*args, **kwargs):
+        walk_reached_put.set()
+        assert final_stored.wait(timeout=5)
+        return real_put_ledger(*args, **kwargs)
+
+    def off_walk_final_persist() -> None:
+        assert walk_reached_put.wait(timeout=5)
+        real_put_ledger(
+            services.game_id,
+            services.perspective,
+            6,
+            player_id,
+            _prior(player_id, [_record("closed-ship", ship_id=77)], final=True),
+        )
+        final_stored.set()
+
+    monkeypatch.setattr(persistence, "put_ledger", put_after_off_walk_final)
+    off_walk_node = threading.Thread(target=off_walk_final_persist)
+    off_walk_node.start()
+
+    refresh_following_approximate_fleets(
+        persistence=persistence,
+        game_id=services.game_id,
+        perspective=services.perspective,
+        player_id=player_id,
+        saved_turn=5,
+        player_invalidation_generation=persistence.player_invalidation_generation(
+            services.game_id,
+            services.perspective,
+            player_id,
+        ),
+        load_turn=services.load_turn,
+        inference_materialization=None,
+        stop_after_turn=None,
+        is_pending_on_walk_hop=_never_pending_on_walk_hop,
+    )
+    off_walk_node.join(timeout=5)
+
+    stored = _stored(services, player_id, 6)
+    assert {record.record_id for record in stored.ledger.records} == {"closed-ship"}
+    assert persistence.ledger_is_ensure_final(
+        services.game_id,
+        services.perspective,
+        6,
+        player_id,
+        stored,
+    )
+    assert _refreshed_turns(services, player_id, (7,)) == set()

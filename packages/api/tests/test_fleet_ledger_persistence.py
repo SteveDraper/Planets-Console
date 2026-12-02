@@ -19,13 +19,14 @@ from api.analytics.fleet.storage_migration import (
 from api.analytics.fleet.types import (
     FleetAcquisitionLedger,
     FleetFieldKnown,
+    FleetLedgerWriteIntent,
     FleetMaterializationProvenance,
     FleetShipRecord,
     FleetShipRecordFields,
     FleetTurnSnapshot,
     PersistedFleetLedger,
 )
-from api.errors import NotFoundError
+from api.errors import DiscardedWorkRefused, NotFoundError
 from api.storage.breakpoint_backend import BreakpointDocumentBackend
 from api.storage.memory_asset import MemoryAssetBackend, MemoryDocumentStore
 from api.storage.migrations import DEFAULT_STORAGE_FORMAT, open_store
@@ -702,3 +703,48 @@ def test_no_reader_sees_a_superseding_final_ledger_with_the_old_turn_generation(
 
     assert not reader.is_alive()
     assert observed == [(old_generation + 1, True)]
+
+
+@pytest.mark.parametrize("has_non_final_prior", [False, True], ids=["missing", "non-final"])
+def test_replace_non_final_put_writes_over_a_missing_or_non_final_ledger(
+    persistence, sample_ledger, has_non_final_prior
+):
+    if has_non_final_prior:
+        persistence.put_ledger(
+            628580, 1, 111, 8, PersistedFleetLedger(ledger=replace(sample_ledger, records=[]))
+        )
+
+    persistence.put_ledger(
+        628580,
+        1,
+        111,
+        8,
+        PersistedFleetLedger(ledger=sample_ledger),
+        intent=FleetLedgerWriteIntent.REPLACE_NON_FINAL,
+    )
+
+    stored = persistence.get_ledger(628580, 1, 111, 8)
+    assert stored is not None
+    assert stored.ledger.records == sample_ledger.records
+
+
+def test_replace_non_final_put_refuses_an_ensure_final_ledger(persistence, sample_ledger):
+    final = PersistedFleetLedger(
+        ledger=replace(sample_ledger, records=[]), provenance=_final_provenance()
+    )
+    persistence.put_ledger(628580, 1, 111, 8, final)
+    before = persistence.get_ledger(628580, 1, 111, 8)
+    turn_generation = persistence.turn_invalidation_generation(628580, 1, 8, 111)
+
+    with pytest.raises(DiscardedWorkRefused):
+        persistence.put_ledger(
+            628580,
+            1,
+            111,
+            8,
+            PersistedFleetLedger(ledger=sample_ledger),
+            intent=FleetLedgerWriteIntent.REPLACE_NON_FINAL,
+        )
+
+    assert persistence.get_ledger(628580, 1, 111, 8) == before
+    assert persistence.turn_invalidation_generation(628580, 1, 8, 111) == turn_generation

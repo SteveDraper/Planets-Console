@@ -28,6 +28,7 @@ from api.analytics.fleet.stored_documents import read_json_object
 from api.analytics.fleet.types import (
     STAMP_CURRENT_EVIDENCE_MARK,
     FleetEvidenceMark,
+    FleetLedgerWriteIntent,
     FleetMaterializationProvenance,
     FleetTurnSnapshot,
     PersistedFleetLedger,
@@ -266,6 +267,7 @@ class FleetSnapshotPersistenceService:
         defer_ledger_persisted_notification: bool = False,
         evidence_generation: int | StampCurrentEvidenceMark = STAMP_CURRENT_EVIDENCE_MARK,
         expected_player_epoch: int | None = None,
+        intent: FleetLedgerWriteIntent = FleetLedgerWriteIntent.REPLACE_ANY,
     ) -> PutLedgerResult:
         """Write one player's ledger and bracket a ledger-write notice around the attempt.
 
@@ -277,6 +279,10 @@ class FleetSnapshotPersistenceService:
         epoch. The compare and the generation written on the file happen under
         the generation lock. A mismatch raises ``DiscardedWorkRefused`` and does
         not write. Callers that are not an in-flight fleet job omit it.
+
+        ``intent`` says which stored ledger the write may replace. Under
+        ``REPLACE_NON_FINAL``, a prior that is ensure-final under the mark read
+        in the hold raises ``DiscardedWorkRefused`` and does not write.
 
         The prior ledger is read, and the file written, in one generation-lock
         hold. When the write supersedes the prior final ledger, the same hold
@@ -311,17 +317,23 @@ class FleetSnapshotPersistenceService:
                             "in-flight work cannot stamp the new mark"
                         )
                 mark = self.evidence_mark(game_id, perspective, player_id)
+                prior_was_ensure_final = prior is not None and fleet_ledger_is_ensure_final(
+                    prior,
+                    turn_number=turn_number,
+                    mark=mark,
+                )
+                if prior_was_ensure_final and intent is FleetLedgerWriteIntent.REPLACE_NON_FINAL:
+                    raise DiscardedWorkRefused(
+                        f"fleet persist refused for game {game_id} perspective {perspective} "
+                        f"player {player_id} turn {turn_number}: "
+                        "the stored ledger is ensure-final"
+                    )
                 stored_generation = _ledger_evidence_generation(evidence_generation, mark)
                 to_store = PersistedFleetLedger(
                     ledger=persisted.ledger,
                     provenance=persisted.provenance,
                     materialization_version=FLEET_MATERIALIZATION_VERSION,
                     evidence_generation=stored_generation,
-                )
-                prior_was_ensure_final = prior is not None and fleet_ledger_is_ensure_final(
-                    prior,
-                    turn_number=turn_number,
-                    mark=mark,
                 )
                 self._write_player_ledger(game_id, perspective, turn_number, player_id, to_store)
                 self._remember_ledger_turn(game_id, perspective, player_id, turn_number)
