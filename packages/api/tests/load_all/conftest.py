@@ -17,6 +17,7 @@ from api.services.turn_load_service import TurnLoadService
 from api.storage_factory import clear_backend_cache, get_storage
 from api.transport.game_info_update import RefreshGameInfoParams
 from api.transport.load_all_turns import LoadAllTurnsResponse
+from tests.game_info_test_helpers import stored_turn_stub_json
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent.parent / "api" / "storage" / "assets"
 
@@ -70,12 +71,10 @@ def load_services():
 
 
 def put_minimal_turn(storage, game_id: int, perspective: int, turn_number: int) -> None:
+    """Store a turn stub of a game whose info is already stored (``stored_turn_stub_json``)."""
     storage.put(
         f"games/{game_id}/{perspective}/turns/{turn_number}",
-        {
-            "settings": {"turn": turn_number},
-            "game": {"id": game_id, "turn": turn_number},
-        },
+        stored_turn_stub_json(storage.get(f"games/{game_id}/info"), turn_number),
     )
 
 

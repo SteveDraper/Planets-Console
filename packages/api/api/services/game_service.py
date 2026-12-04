@@ -24,6 +24,7 @@ from api.serialization.codecs import dataclass_deserialization_detail
 from api.serialization.game import game_info_from_json
 from api.services.credential_service import CredentialService
 from api.services.storage_json import require_dict
+from api.services.stored_game_info import read_stored_game_info
 from api.storage.base import StorageBackend
 from api.storage.operations import list_segments
 from api.transport.game_info_update import GameInfoUpdateRequest, RefreshGameInfoParams
@@ -213,15 +214,7 @@ class GameService:
         return title
 
     def get_game_info(self, game_id: int) -> GameInfo:
-        data = self._storage.get(f"games/{game_id}/info")
-        try:
-            return game_info_from_json(require_dict(data, f"game info {game_id}"))
-        except DaciteError as err:
-            raise ValidationError(
-                dataclass_deserialization_detail(
-                    "Stored game info did not match the expected shape", err
-                )
-            ) from err
+        return read_stored_game_info(self._storage, game_id)
 
     def get_backfill_earlier_turns(self, game_id: int) -> bool:
         """Return the game-wide Backfill earlier turns choice.

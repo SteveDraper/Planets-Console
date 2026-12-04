@@ -191,7 +191,11 @@ class InferenceRowPersistenceService:
         return RowsSuperseded.from_listing(game_id, deleted)
 
     def player_row_keys(self, game_id: int, perspective: int, player_id: int) -> dict[int, str]:
-        """Store keys of the player's stored rows on ``perspective``, by host turn, ascending."""
+        """Store keys of the player's stored rows on ``perspective``, by host turn, ascending.
+
+        The host turns come from the raw storage listing, which keeps a superseded
+        pre-host turn N, so a row at N stays reachable for deletion.
+        """
         keys: dict[int, str] = {}
         for host_turn in list_int_segments(
             self._storage,

@@ -15,6 +15,7 @@ from api.analytics.military_score_inference.inference_scheduler import (
     reset_inference_row_scheduler_for_tests,
 )
 from api.config import ApiConfig, set_config
+from api.serialization.turn import turn_info_from_json
 from api.services.credential_service import CredentialService
 from api.services.game_service import GameService
 from api.services.stack import build_game_credential_services, build_service_stack
@@ -163,7 +164,7 @@ def test_scores_bundle_and_invalidation_read_settings_through_the_turn_reader():
 
     rewritten = copy.deepcopy(turn_rst)
     rewritten["settings"]["acceleratedturns"] = accelerated + 7
-    stack.turns._store_turn_rst(628580, 1, 111, rewritten)
+    stack.turns._store_turn_rst(628580, 1, 111, rewritten, turn=turn_info_from_json(rewritten))
 
     assert scores_settings(628580, 1, 111).acceleratedturns == accelerated + 7
     assert invalidation_settings(628580, 1, 111).acceleratedturns == accelerated + 7

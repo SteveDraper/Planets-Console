@@ -1,0 +1,225 @@
+"""A superseded pre-host turn N is hidden from turn-content reads, not from settings reads.
+
+Game 628580 reshaped to N=5. Pre-host turn N has ``game.turn`` 1; the host-processed
+turn N has ``game.turn`` N. Turns 2..N-1 are pre-host forever and never hidden.
+"""
+
+from __future__ import annotations
+
+import pytest
+from api.compute.turn_cache import TurnInfoCache
+from api.errors import NotFoundError
+from api.serialization.turn import turn_info_from_json
+from api.services.stored_turn_info_reader import StoredTurnInfoReader, turn_store_key
+from api.storage.memory_asset import MemoryAssetBackend
+
+from tests.game_info_test_helpers import (
+    accelerated_game_info_json,
+    accelerated_turn_json,
+    load_turn_sample_json,
+)
+
+GAME_ID = 628580
+PERSPECTIVE = 1
+N = 5
+INFO_KEY = f"games/{GAME_ID}/info"
+
+
+class CountingBackend(MemoryAssetBackend):
+    """A memory backend that records every key it is asked for."""
+
+    def __init__(self) -> None:
+        super().__init__(initial={})
+        self.gets: list[str] = []
+
+    def get(self, key: str):
+        self.gets.append(key)
+        return super().get(key)
+
+
+def _info(*, is_closed: bool, accelerated_turns: int = N) -> dict:
+    game_turn = accelerated_turns + 2 if is_closed else 1
+    return accelerated_game_info_json(
+        accelerated_turns=accelerated_turns, game_turn=game_turn, player_turns=(N, N, N)
+    )
+
+
+def _turn(turn_number: int, *, game_turn: int, accelerated_turns: int = N) -> dict:
+    return accelerated_turn_json(
+        load_turn_sample_json(),
+        turn_number=turn_number,
+        game_turn=game_turn,
+        accelerated_turns=accelerated_turns,
+    )
+
+
+def _store_turn(backend: MemoryAssetBackend, turn_number: int, *, game_turn: int) -> None:
+    backend.put(
+        turn_store_key(GAME_ID, PERSPECTIVE, turn_number), _turn(turn_number, game_turn=game_turn)
+    )
+
+
+def _accelerated_game(*, is_closed: bool) -> CountingBackend:
+    """Info, turn 1, history turns 2..N-1 and the pre-host turn N."""
+    backend = CountingBackend()
+    backend.put(INFO_KEY, _info(is_closed=is_closed))
+    for turn_number in range(1, N + 1):
+        _store_turn(backend, turn_number, game_turn=1)
+    return backend
+
+
+@pytest.fixture
+def turn_info_cache() -> TurnInfoCache:
+    return TurnInfoCache()
+
+
+def _reader(backend, cache: TurnInfoCache) -> StoredTurnInfoReader:
+    return StoredTurnInfoReader(backend, lambda: cache)
+
+
+class TestClosedGameHidesPreHostTurnN:
+    def test_get_raises_not_found_and_caches_nothing(self, turn_info_cache) -> None:
+        reader = _reader(_accelerated_game(is_closed=True), turn_info_cache)
+
+        with pytest.raises(NotFoundError, match="superseded pre-host turn"):
+            reader.get_turn_info(GAME_ID, PERSPECTIVE, N)
+
+        assert turn_info_cache.peek(GAME_ID, PERSPECTIVE, N) is None
+
+    def test_stored_check_and_listings_leave_it_out(self, turn_info_cache) -> None:
+        reader = _reader(_accelerated_game(is_closed=True), turn_info_cache)
+
+        assert reader.is_stored(GAME_ID, PERSPECTIVE, N) is False
+        assert reader.list_stored_turn_numbers(GAME_ID, PERSPECTIVE) == list(range(1, N))
+        assert reader.list_stored_turn_perspectives(GAME_ID, N) == []
+
+    def test_settings_stay_readable(self, turn_info_cache) -> None:
+        reader = _reader(_accelerated_game(is_closed=True), turn_info_cache)
+
+        assert reader.settings(GAME_ID, PERSPECTIVE, N).turn == N
+        assert turn_info_cache.peek(GAME_ID, PERSPECTIVE, N) is None
+        with pytest.raises(NotFoundError):
+            reader.get_turn_info(GAME_ID, PERSPECTIVE, N)
+
+    def test_history_turns_with_game_turn_one_are_never_hidden(self, turn_info_cache) -> None:
+        reader = _reader(_accelerated_game(is_closed=True), turn_info_cache)
+
+        for turn_number in range(2, N):
+            assert reader.get_turn_info(GAME_ID, PERSPECTIVE, turn_number).game.turn == 1
+            assert reader.is_stored(GAME_ID, PERSPECTIVE, turn_number) is True
+
+    def test_host_processed_turn_n_is_visible(self, turn_info_cache) -> None:
+        backend = _accelerated_game(is_closed=True)
+        _store_turn(backend, N, game_turn=N)
+        reader = _reader(backend, turn_info_cache)
+
+        assert reader.get_turn_info(GAME_ID, PERSPECTIVE, N).game.turn == N
+        assert reader.is_stored(GAME_ID, PERSPECTIVE, N) is True
+        assert reader.list_stored_turn_perspectives(GAME_ID, N) == [PERSPECTIVE]
+
+
+class TestOpenGameShowsPreHostTurnN:
+    def test_get_stored_check_and_listings_include_it(self, turn_info_cache) -> None:
+        reader = _reader(_accelerated_game(is_closed=False), turn_info_cache)
+
+        assert reader.get_turn_info(GAME_ID, PERSPECTIVE, N).game.turn == 1
+        assert reader.is_stored(GAME_ID, PERSPECTIVE, N) is True
+        assert reader.list_stored_turn_numbers(GAME_ID, PERSPECTIVE) == list(range(1, N + 1))
+        assert reader.list_stored_turn_perspectives(GAME_ID, N) == [PERSPECTIVE]
+
+    def test_game_info_write_that_closes_the_game_hides_it(self, turn_info_cache) -> None:
+        backend = _accelerated_game(is_closed=False)
+        reader = _reader(backend, turn_info_cache)
+        assert reader.get_turn_info(GAME_ID, PERSPECTIVE, N).game.turn == 1
+        assert reader.is_stored(GAME_ID, PERSPECTIVE, N) is True
+
+        backend.put(INFO_KEY, _info(is_closed=True))
+        reader.record_game_info_write(GAME_ID)
+
+        assert reader.is_stored(GAME_ID, PERSPECTIVE, N) is False
+        with pytest.raises(NotFoundError):
+            reader.get_turn_info(GAME_ID, PERSPECTIVE, N)
+
+    def test_game_with_no_stored_info_shows_it(self, turn_info_cache) -> None:
+        backend = _accelerated_game(is_closed=True)
+        backend.delete(INFO_KEY)
+        reader = _reader(backend, turn_info_cache)
+
+        assert reader.get_turn_info(GAME_ID, PERSPECTIVE, N).game.turn == 1
+        assert reader.is_stored(GAME_ID, PERSPECTIVE, N) is True
+
+
+class TestGameInfoReads:
+    def test_game_without_accelerated_start_never_reads_info_on_turn_reads(
+        self, turn_info_cache
+    ) -> None:
+        backend = CountingBackend()
+        backend.put(INFO_KEY, _info(is_closed=True, accelerated_turns=0))
+        for turn_number in (1, 2, 3):
+            backend.put(
+                turn_store_key(GAME_ID, PERSPECTIVE, turn_number),
+                _turn(turn_number, game_turn=turn_number, accelerated_turns=0),
+            )
+        reader = _reader(backend, turn_info_cache)
+
+        for turn_number in (1, 2, 3):
+            reader.get_turn_info(GAME_ID, PERSPECTIVE, turn_number)
+            reader.settings(GAME_ID, PERSPECTIVE, turn_number)
+
+        assert INFO_KEY not in backend.gets
+
+    def test_closed_game_reads_info_once_for_turn_n_reads(self, turn_info_cache) -> None:
+        backend = _accelerated_game(is_closed=True)
+        reader = _reader(backend, turn_info_cache)
+
+        for _ in range(3):
+            with pytest.raises(NotFoundError):
+                reader.get_turn_info(GAME_ID, PERSPECTIVE, N)
+            reader.is_stored(GAME_ID, PERSPECTIVE, N)
+        reader.get_turn_info(GAME_ID, PERSPECTIVE, 2)
+
+        assert backend.gets.count(INFO_KEY) == 1
+
+    def test_listing_reads_only_the_turn_n_document(self, turn_info_cache) -> None:
+        backend = _accelerated_game(is_closed=True)
+        reader = _reader(backend, turn_info_cache)
+
+        assert reader.list_stored_turn_numbers(GAME_ID, PERSPECTIVE) == list(range(1, N))
+
+        assert [key for key in backend.gets if key != INFO_KEY] == [
+            turn_store_key(GAME_ID, PERSPECTIVE, N)
+        ]
+
+
+class TestRecordTurnWrite:
+    def test_pre_host_document_is_not_cached(self, turn_info_cache) -> None:
+        backend = _accelerated_game(is_closed=False)
+        reader = _reader(backend, turn_info_cache)
+
+        reader.record_turn_write(
+            GAME_ID, PERSPECTIVE, N, turn_info_from_json(_turn(N, game_turn=1))
+        )
+
+        assert turn_info_cache.peek(GAME_ID, PERSPECTIVE, N) is None
+
+    def test_host_processed_document_is_cached(self, turn_info_cache) -> None:
+        backend = _accelerated_game(is_closed=True)
+        written = turn_info_from_json(_turn(N, game_turn=N))
+        backend.put(turn_store_key(GAME_ID, PERSPECTIVE, N), _turn(N, game_turn=N))
+        reader = _reader(backend, turn_info_cache)
+
+        reader.record_turn_write(GAME_ID, PERSPECTIVE, N, written)
+
+        assert reader.get_turn_info(GAME_ID, PERSPECTIVE, N) is written
+
+    def test_drops_the_header_of_the_replaced_document(self, turn_info_cache) -> None:
+        backend = _accelerated_game(is_closed=True)
+        reader = _reader(backend, turn_info_cache)
+        assert reader.is_stored(GAME_ID, PERSPECTIVE, N) is False
+
+        backend.put(turn_store_key(GAME_ID, PERSPECTIVE, N), _turn(N, game_turn=N))
+        reader.record_turn_write(
+            GAME_ID, PERSPECTIVE, N, turn_info_from_json(_turn(N, game_turn=N))
+        )
+
+        assert reader.is_stored(GAME_ID, PERSPECTIVE, N) is True

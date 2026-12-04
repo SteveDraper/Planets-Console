@@ -11,6 +11,7 @@ from api.services.load_all_completeness import (
     is_finished_game_load_all_complete_for_prior_mining,
 )
 
+from tests.game_info_test_helpers import stored_turn_stub_json
 from tests.inference_corpus.storage_loader import (
     configure_file_storage,
     make_game_service,
@@ -37,14 +38,10 @@ def _minimal_game_info_payload() -> dict:
     return payload
 
 
-def _minimal_turn_payload(turn_number: int) -> dict:
-    return {"settings": {"turn": turn_number}, "game": {"turn": turn_number}}
-
-
 def _put_turn(storage, game_id: int, perspective: int, turn_number: int) -> None:
     storage.put(
         f"games/{game_id}/{perspective}/turns/{turn_number}",
-        _minimal_turn_payload(turn_number),
+        stored_turn_stub_json(storage.get(f"games/{game_id}/info"), turn_number),
     )
 
 

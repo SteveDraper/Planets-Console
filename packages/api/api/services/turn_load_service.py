@@ -2,11 +2,11 @@
 
 from collections.abc import Callable
 
-from api.analytics.persistence_paths import game_storage_prefix, perspective_turns_prefix
 from api.concepts.accelerated_start_turns import turnless_latest_turn
 from api.errors import (
     LoginCredentialsRequiredError,
     NotFoundError,
+    PreHostTurnRejectedError,
     UpstreamPlanetsError,
     ValidationError,
 )
@@ -19,7 +19,6 @@ from api.services.game_service import GameService
 from api.services.load_all_archive import ArchiveTurnFile
 from api.services.stored_turn_info_reader import StoredTurnInfoReader, turn_store_key
 from api.storage.base import StorageBackend
-from api.storage.operations import list_int_segments, list_segments
 from api.transport.game_info_update import RefreshGameInfoParams
 
 
@@ -27,7 +26,8 @@ class TurnLoadService:
     """Load ``TurnInfo`` from storage or Planets.nu upstream.
 
     Stored turns decode through ``stored_turns``, which every turn write
-    updates before the turn-stored hook runs.
+    updates before the turn-stored hook runs. Stored checks and listings go through
+    it too, so a superseded pre-host turn N reads as not stored.
     """
 
     def __init__(
@@ -54,11 +54,8 @@ class TurnLoadService:
         )
 
     def is_turn_stored(self, game_id: int, perspective: int, turn_number: int) -> bool:
-        try:
-            self._storage.get(turn_store_key(game_id, perspective, turn_number))
-            return True
-        except NotFoundError:
-            return False
+        """True when the turn is stored and not a superseded pre-host turn N."""
+        return self._stored_turns.is_stored(game_id, perspective, turn_number)
 
     @staticmethod
     def _rst_turn_mismatch(
@@ -88,15 +85,23 @@ class TurnLoadService:
         turn_number: int,
         rst: dict,
         *,
-        turn: TurnInfo | None = None,
+        turn: TurnInfo,
     ) -> None:
-        """Store ``rst`` as the turn, then report the write to the turn-stored hook.
+        """Store ``rst`` (decoded as ``turn``), then report the write to the turn-stored hook.
+
+        A pre-host turn N of a game whose accelerated start has closed, by the stored
+        game info at this moment, raises ``PreHostTurnRejectedError`` and is not stored.
 
         The storage put and the stored-turn reader's cache update both finish
         before the hook runs, so the turn and its settings are current from
         inside the hook and from anything the hook starts: a dependency-chain
         fill that triggered the write never fetches the same turn again.
         """
+        if self._stored_turns.is_superseded_document(game_id, turn_number, turn):
+            raise PreHostTurnRejectedError(
+                f"Turn {turn_number} of game {game_id} perspective {perspective} is the "
+                "pre-host turn, superseded by the host-processed turn."
+            )
         self._storage.put(turn_store_key(game_id, perspective, turn_number), rst)
         self._stored_turns.record_turn_write(game_id, perspective, turn_number, turn)
         if self._on_turn_stored is not None:
@@ -124,14 +129,8 @@ class TurnLoadService:
         return True
 
     def list_stored_turn_perspectives(self, game_id: int, turn_number: int) -> list[int]:
-        """Return sorted perspective slots (0 or 1-based) with turn data already in storage."""
-        turn_label = str(turn_number)
-        return [
-            perspective
-            for perspective in list_int_segments(self._storage, game_storage_prefix(game_id))
-            if turn_label
-            in list_segments(self._storage, perspective_turns_prefix(game_id, perspective))
-        ]
+        """Return sorted perspective slots (0 or 1-based) with the turn visible in storage."""
+        return self._stored_turns.list_stored_turn_perspectives(game_id, turn_number)
 
     def get_turn_info(self, game_id: int, perspective: int, turn_number: int) -> TurnInfo:
         return self._stored_turns.get_turn_info(game_id, perspective, turn_number)
@@ -157,8 +156,9 @@ class TurnLoadService:
         explicitly. Requesting that turn omits ``turn``: an explicit number for it fails
         upstream (the spectator's current turn, and a player's current accelerated-start
         turn). When stored game info is stale, the turnless load can return a newer turn
-        than ``turn_number``; ``ensure_turn_loaded`` then retries once with an explicit
-        ``turn_number``, which succeeds for turns that are no longer current.
+        than ``turn_number``, or a pre-host turn N the host has since replaced;
+        ``ensure_turn_loaded`` then retries once with an explicit ``turn_number``, which
+        succeeds for turns that are no longer current.
         """
         if turn_number == turnless_turn:
             return None
@@ -201,23 +201,26 @@ class TurnLoadService:
         )
         return rst, turn
 
-    @staticmethod
     def _should_retry_turnless_with_explicit_turn(
+        self,
         upstream_turn: int | None,
         game_id: int,
         turn_number: int,
         turn: TurnInfo,
     ) -> bool:
-        """True when a turnless load of ``game_id`` returned a turn other than ``turn_number``.
+        """True when a turnless load of ``game_id`` did not return a storable ``turn_number``.
 
-        Stored game info was stale, so the requested turn is no longer current and an
-        explicit load returns it.
+        Either it returned another turn, or it returned the pre-host ``turn_number``
+        that the store guard rejects. Stored game info was stale, so the requested turn
+        is no longer current and an explicit load returns it.
         """
         if upstream_turn is not None:
             return False
         if turn.game.id != game_id:
             return False
-        return turn.settings.turn != turn_number
+        return turn.settings.turn != turn_number or self._stored_turns.is_superseded_document(
+            game_id, turn_number, turn
+        )
 
     def ensure_turn_loaded(
         self,
@@ -230,8 +233,12 @@ class TurnLoadService:
         """Return turn data from storage, fetching from Planets.nu via loadturn when missing.
 
         The perspective's turnless latest turn (``turnless_latest_turn``) is fetched
-        without an explicit ``turn``, and every other turn explicitly. The fetched rst
-        must be ``turn_number`` of ``game_id`` by ``settings.turn`` and ``game.id``.
+        without an explicit ``turn``, and every other turn explicitly. A turnless load
+        that returns another turn, or a pre-host turn N the store guard rejects because
+        the first full host ran after the load started, is retried once explicitly. The
+        fetched rst must be ``turn_number`` of ``game_id`` by ``settings.turn`` and
+        ``game.id``. A superseded pre-host turn N reads as not stored, so it is fetched
+        and overwritten.
         """
         if self.is_turn_stored(game_id, perspective, turn_number):
             return self.get_turn_info(game_id, perspective, turn_number)
@@ -279,11 +286,5 @@ class TurnLoadService:
         return turn
 
     def list_stored_turn_numbers(self, game_id: int, perspective: int) -> list[int]:
-        """Return sorted turn numbers already stored for a perspective."""
-        return [
-            turn_number
-            for turn_number in list_int_segments(
-                self._storage, perspective_turns_prefix(game_id, perspective)
-            )
-            if turn_number >= 1
-        ]
+        """Return sorted turn numbers visible in storage for a perspective."""
+        return self._stored_turns.list_stored_turn_numbers(game_id, perspective)

@@ -83,7 +83,7 @@ Turn blobs live in **Core storage** (`games/{gameId}/{perspective}/turns/{turn}`
 - **`turnDataReady`** is `turnEnsureEnabled && ensureQuery.isSuccess` so it is never true when the query is disabled or has not finished successfully.
 - Tabular and map **analytic** queries use `enabled: analyticScope != null && turnDataReady` (via `analyticFetchEnabled`). They **do not** run while the ensure query is pending or before it succeeds, so the BFF/Core never serves analytics for a turn that is still missing from storage.
 
-**Backend idempotency:** `GameService.ensure_turn_loaded` returns immediately if the turn path already exists; otherwise it calls Planets.nu and writes **`rst`**. Repeating ensure for the same turn is safe.
+**Backend idempotency:** `TurnLoadService.ensure_turn_loaded` returns immediately if the turn is already stored; otherwise it calls Planets.nu and writes **`rst`**. A **superseded pre-host turn** N reads as not stored, so ensure fetches it and overwrites it. Repeating ensure for the same turn is safe.
 
 ### Map display retention
 

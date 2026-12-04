@@ -6,39 +6,59 @@ game's stored info, and goes through the process ``TurnInfo`` read-through
 cache when one is wired. Upstream and archive turn payloads decode through the
 same path before they are stored.
 
-It also holds a bounded LRU of each stored turn's ``GameSettings``, so a
-settings read on a hot path is a dict lookup once filled. The turn loader
-reports every turn write through :meth:`StoredTurnInfoReader.record_turn_write`
-before anything reacts to the write, which drops the turn's settings entry. A
-turn that is not stored raises ``NotFoundError`` and is never cached.
+Stored turns are read in two layers:
+
+- **Unchecked decode** feeds a bounded LRU of each stored turn's
+  ``StoredTurnHeader`` (settings and host turn) and so every settings read. It
+  reuses a cached ``TurnInfo`` but never fills that cache.
+- **Checked visible fill** (``get_turn_info``) is the only path that fills the
+  ``TurnInfo`` cache. A **superseded pre-host turn** -- a pre-host document at
+  turn N of a game whose accelerated start has closed -- raises ``NotFoundError``
+  there, reads as not stored, and is left out of the listings, so every load
+  path refetches it and the next ensure overwrites it. Its settings stay
+  readable, so a stored analytic row at N always has readable settings.
+
+Whether a game's accelerated start has closed comes from a per-game
+``AcceleratedStartFacts`` LRU over the game's stored info. It is read only for
+a turn N: a game without accelerated start never reads its info on a turn read.
+
+The turn loader reports every turn write through
+:meth:`StoredTurnInfoReader.record_turn_write` before anything reacts to the
+write, which drops the turn's header entry. A turn that is not stored raises
+``NotFoundError`` and is never cached.
 
 The backfill defaults come from a bounded LRU of each game's stored settings.
 Every write of a game's stored info is reported through
 :meth:`StoredTurnInfoReader.record_game_info_write`, which drops that game's
-defaults, decoded turns and turn settings, so nothing decoded with the old
-defaults outlives the write.
+defaults, accelerated-start facts, decoded turns and turn headers, so nothing
+derived from the old info outlives the write.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Protocol
 
 from dacite.exceptions import DaciteError, MissingValueError
 
-from api.analytics.persistence_paths import perspective_turns_prefix
+from api.analytics.persistence_paths import game_storage_prefix, perspective_turns_prefix
+from api.concepts.accelerated_scoreboard import is_first_reliable_scoreboard_turn
+from api.concepts.accelerated_start_turns import StoredTurnHeader, superseded_pre_host_turn
 from api.errors import NotFoundError, ValidationError
 from api.lru_cache import ReadThroughLruCache
 from api.models.game import GameSettings, TurnInfo
 from api.serialization.codecs import dataclass_deserialization_detail
 from api.serialization.turn import turn_info_from_json
 from api.services.storage_json import require_dict
+from api.services.stored_game_info import read_stored_game_info
 from api.storage.base import StorageBackend
+from api.storage.operations import list_int_segments, list_segments
 
-# Settings for every turn of a few dozen shells (game, perspective); entries are small.
-_SETTINGS_CACHE_MAXSIZE = 4096
-# Stored game-info settings of the games in active use.
-_SETTINGS_DEFAULTS_CACHE_MAXSIZE = 64
+# Headers of every turn of a few dozen shells (game, perspective); entries are small.
+_HEADER_CACHE_MAXSIZE = 4096
+# Stored game-info settings, and accelerated-start facts, of the games in active use.
+_GAME_CACHE_MAXSIZE = 64
 
 StoredTurnKey = tuple[int, int, int]  # (game_id, perspective, turn)
 
@@ -54,6 +74,8 @@ class TurnInfoReadThroughCache(Protocol):
         *,
         load_turn: Callable[[int], TurnInfo | None],
     ) -> TurnInfo | None: ...
+
+    def peek(self, game_id: int, perspective: int, turn_number: int) -> TurnInfo | None: ...
 
     def put(
         self,
@@ -71,10 +93,22 @@ class TurnInfoReadThroughCache(Protocol):
 class TurnSettingsReader(Protocol):
     """The settings of one stored turn; a turn that is not stored raises ``NotFoundError``.
 
+    Settings stay readable at a superseded pre-host turn N, which turn-content reads
+    hide, so a stored row at a turn always has readable settings there.
     Production passes :meth:`StoredTurnInfoReader.settings`.
     """
 
     def __call__(self, game_id: int, perspective: int, turn_number: int, /) -> GameSettings: ...
+
+
+@dataclass(frozen=True)
+class AcceleratedStartFacts:
+    """What one game's stored info says about its accelerated start.
+
+    ``superseded_turn`` is N when the game is accelerated (N >= 2) and closed, else None.
+    """
+
+    superseded_turn: int | None
 
 
 def turn_store_key(game_id: int, perspective: int, turn_number: int) -> str:
@@ -90,7 +124,7 @@ def _is_missing_settings_field(err: DaciteError) -> bool:
 
 
 class StoredTurnInfoReader:
-    """Decode stored turns, through the process ``TurnInfo`` cache, and cache their settings."""
+    """Decode stored turns, through the process ``TurnInfo`` cache, and cache their headers."""
 
     def __init__(
         self,
@@ -100,10 +134,13 @@ class StoredTurnInfoReader:
         self._storage = storage
         self._turn_info_cache = turn_info_cache
         self._settings_defaults_by_game: ReadThroughLruCache[int, dict] = ReadThroughLruCache(
-            _SETTINGS_DEFAULTS_CACHE_MAXSIZE
+            _GAME_CACHE_MAXSIZE
         )
-        self._settings_by_turn: ReadThroughLruCache[StoredTurnKey, GameSettings] = (
-            ReadThroughLruCache(_SETTINGS_CACHE_MAXSIZE)
+        self._accelerated_start_facts_by_game: ReadThroughLruCache[int, AcceleratedStartFacts] = (
+            ReadThroughLruCache(_GAME_CACHE_MAXSIZE)
+        )
+        self._header_by_turn: ReadThroughLruCache[StoredTurnKey, StoredTurnHeader] = (
+            ReadThroughLruCache(_HEADER_CACHE_MAXSIZE)
         )
 
     def _read_through_turn_info_cache(self) -> TurnInfoReadThroughCache | None:
@@ -132,6 +169,53 @@ class StoredTurnInfoReader:
             return None
         settings = info.get("settings")
         return settings if isinstance(settings, dict) else None
+
+    def _superseded_turn(self, game_id: int) -> int | None:
+        """The game's superseded pre-host turn N, or None.
+
+        A game with no stored info has not closed accelerated start as far as storage
+        knows; that answer is not cached, so the game's first stored info is read.
+        """
+        facts = self._accelerated_start_facts_by_game.get_or_load(
+            game_id, lambda: self._load_accelerated_start_facts(game_id)
+        )
+        return None if facts is None else facts.superseded_turn
+
+    def _load_accelerated_start_facts(self, game_id: int) -> AcceleratedStartFacts | None:
+        try:
+            info = read_stored_game_info(self._storage, game_id)
+        except NotFoundError:
+            return None
+        return AcceleratedStartFacts(superseded_turn=superseded_pre_host_turn(info))
+
+    def _is_superseded(self, game_id: int, turn_number: int, header: StoredTurnHeader) -> bool:
+        """True when ``header`` is a pre-host turn N of a game whose accelerated start closed.
+
+        The game's facts are read only for a pre-host document at its own turn N.
+        """
+        return (
+            header.is_pre_host
+            and is_first_reliable_scoreboard_turn(turn_number, header.settings)
+            and self._superseded_turn(game_id) == turn_number
+        )
+
+    def is_superseded_document(self, game_id: int, turn_number: int, turn: TurnInfo) -> bool:
+        """True when ``turn``, as turn ``turn_number`` of the game, would be hidden on read.
+
+        Checked against the game's current stored info.
+        """
+        return self._is_superseded(game_id, turn_number, StoredTurnHeader.of(turn))
+
+    def _is_hidden_stored_turn(
+        self, game_id: int, perspective: int, turn_number: int, *, superseded_turn: int | None
+    ) -> bool:
+        """True when the stored turn is the game's ``superseded_turn`` and is pre-host.
+
+        Only that turn decodes the stored document.
+        """
+        return turn_number == superseded_turn and self._is_superseded(
+            game_id, turn_number, self._header(game_id, perspective, turn_number)
+        )
 
     def deserialize_turn_json(self, game_id: int, data: dict, *, error_prefix: str) -> TurnInfo:
         """Decode one turn payload, backfilling missing settings from the game's stored info."""
@@ -165,14 +249,38 @@ class StoredTurnInfoReader:
             error_prefix="Stored turn payload did not match the expected shape",
         )
 
+    def _decode_stored_turn(self, game_id: int, perspective: int, turn_number: int) -> TurnInfo:
+        """The stored document, hidden or not: a cached ``TurnInfo`` or a decode never cached."""
+        cache = self._read_through_turn_info_cache()
+        if cache is not None:
+            cached = cache.peek(game_id, perspective, turn_number)
+            if cached is not None:
+                return cached
+        return self._load_turn_info_from_storage(game_id, perspective, turn_number)
+
+    def _header(self, game_id: int, perspective: int, turn_number: int) -> StoredTurnHeader:
+        def load() -> StoredTurnHeader:
+            return StoredTurnHeader.of(self._decode_stored_turn(game_id, perspective, turn_number))
+
+        return self._header_by_turn.get_or_load((game_id, perspective, turn_number), load)
+
+    def _load_visible_turn(self, game_id: int, perspective: int, turn_number: int) -> TurnInfo:
+        turn = self._load_turn_info_from_storage(game_id, perspective, turn_number)
+        if self.is_superseded_document(game_id, turn_number, turn):
+            raise NotFoundError(
+                f"Turn {turn_number} of game {game_id} perspective {perspective} is a "
+                "superseded pre-host turn."
+            )
+        return turn
+
     def get_turn_info(self, game_id: int, perspective: int, turn_number: int) -> TurnInfo:
-        """One stored turn; a turn that is not stored raises ``NotFoundError``."""
+        """One stored turn; a turn that is not stored, or is hidden, raises ``NotFoundError``."""
         cache = self._read_through_turn_info_cache()
         if cache is None:
-            return self._load_turn_info_from_storage(game_id, perspective, turn_number)
+            return self._load_visible_turn(game_id, perspective, turn_number)
 
         def load(_turn_number: int) -> TurnInfo | None:
-            return self._load_turn_info_from_storage(game_id, perspective, turn_number)
+            return self._load_visible_turn(game_id, perspective, turn_number)
 
         turn = cache.get(game_id, perspective, turn_number, load_turn=load)
         if turn is None:
@@ -183,45 +291,83 @@ class StoredTurnInfoReader:
         return turn
 
     def settings(self, game_id: int, perspective: int, turn_number: int) -> GameSettings:
-        """One stored turn's settings, cached until that turn is written again.
+        """One stored turn's settings, hidden or not, cached until that turn is written again.
 
         A fill that overlaps any turn write is returned but not cached, so a
         decode of the replaced document never outlives the write's eviction.
         """
-        return self._settings_by_turn.get_or_load(
-            (game_id, perspective, turn_number),
-            lambda: self.get_turn_info(game_id, perspective, turn_number).settings,
+        return self._header(game_id, perspective, turn_number).settings
+
+    def is_stored(self, game_id: int, perspective: int, turn_number: int) -> bool:
+        """True when the turn is stored and not hidden."""
+        try:
+            self._storage.get(turn_store_key(game_id, perspective, turn_number))
+        except NotFoundError:
+            return False
+        return not self._is_hidden_stored_turn(
+            game_id, perspective, turn_number, superseded_turn=self._superseded_turn(game_id)
         )
+
+    def list_stored_turn_numbers(self, game_id: int, perspective: int) -> list[int]:
+        """Sorted turn numbers stored for a perspective, without a hidden turn."""
+        superseded_turn = self._superseded_turn(game_id)
+        return [
+            turn_number
+            for turn_number in list_int_segments(
+                self._storage, perspective_turns_prefix(game_id, perspective)
+            )
+            if turn_number >= 1
+            and not self._is_hidden_stored_turn(
+                game_id, perspective, turn_number, superseded_turn=superseded_turn
+            )
+        ]
+
+    def list_stored_turn_perspectives(self, game_id: int, turn_number: int) -> list[int]:
+        """Sorted perspective slots (0 or 1-based) storing the turn, without a hidden turn."""
+        turn_label = str(turn_number)
+        superseded_turn = self._superseded_turn(game_id)
+        return [
+            perspective
+            for perspective in list_int_segments(self._storage, game_storage_prefix(game_id))
+            if turn_label
+            in list_segments(self._storage, perspective_turns_prefix(game_id, perspective))
+            and not self._is_hidden_stored_turn(
+                game_id, perspective, turn_number, superseded_turn=superseded_turn
+            )
+        ]
 
     def record_turn_write(
         self,
         game_id: int,
         perspective: int,
         turn_number: int,
-        turn: TurnInfo | None,
+        turn: TurnInfo,
     ) -> None:
         """Bring the caches up to date with a turn document just written to storage.
 
-        The ``TurnInfo`` cache takes ``turn``, or forgets the turn when the
-        write had no decoded turn. The turn's settings entry is dropped.
+        The ``TurnInfo`` cache takes ``turn``, or forgets the turn when it is
+        pre-host: only the checked fill installs a pre-host turn. The turn's header
+        entry is dropped.
         """
         cache = self._read_through_turn_info_cache()
         if cache is not None:
-            if turn is not None:
-                cache.put(game_id, perspective, turn_number, turn)
-            else:
+            if StoredTurnHeader.of(turn).is_pre_host:
                 cache.drop(game_id, perspective, turn_number)
-        self._settings_by_turn.drop((game_id, perspective, turn_number))
+            else:
+                cache.put(game_id, perspective, turn_number, turn)
+        self._header_by_turn.drop((game_id, perspective, turn_number))
 
     def record_game_info_write(self, game_id: int) -> None:
         """Bring the caches up to date with the game's stored info just written.
 
-        Drops the game's settings defaults first, then its decoded turns, then
-        its turn settings: a fill that starts after a drop reads through the
-        caches already dropped, and a fill that overlaps a drop is not cached.
+        Drops the game's settings defaults and accelerated-start facts first, then
+        its decoded turns, then its turn headers: a fill that starts after a drop
+        reads through the caches already dropped, and a fill that overlaps a drop
+        is not cached.
         """
         self._settings_defaults_by_game.drop(game_id)
+        self._accelerated_start_facts_by_game.drop(game_id)
         cache = self._read_through_turn_info_cache()
         if cache is not None:
             cache.drop_game(game_id)
-        self._settings_by_turn.drop_where(lambda key: key[0] == game_id)
+        self._header_by_turn.drop_where(lambda key: key[0] == game_id)

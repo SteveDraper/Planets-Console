@@ -915,4 +915,8 @@ class FleetSnapshotPersistenceService:
                 yield stored_turn
 
     def _stored_turn_numbers(self, game_id: int, perspective: int) -> list[int]:
+        """The raw storage listing, which keeps a superseded pre-host turn N.
+
+        Analytics stored at N therefore stay reachable for deletion.
+        """
         return list_int_segments(self._storage, perspective_turns_prefix(game_id, perspective))

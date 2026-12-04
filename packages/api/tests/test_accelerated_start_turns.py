@@ -1,8 +1,11 @@
 """Accelerated-start turn rules over GameInfo."""
 
+from dataclasses import replace
+
 import pytest
 from api.concepts.accelerated_start_turns import (
     PerspectiveLatestTurn,
+    StoredTurnHeader,
     is_accelerated_start_open,
     latest_turns_by_perspective,
     superseded_pre_host_turn,
@@ -82,6 +85,19 @@ class TestTurnlessLatestTurn:
         assert turnless_latest_turn(info, 1) is None
 
 
+class TestStoredTurnHeader:
+    @pytest.mark.parametrize(
+        ("turn_number", "game_turn", "is_pre_host"),
+        [(1, 1, False), (3, 1, True), (5, 1, True), (5, 5, False), (111, 111, False)],
+    )
+    def test_pre_host_while_game_turn_trails_settings_turn(
+        self, turn_number: int, game_turn: int, is_pre_host: bool
+    ) -> None:
+        settings = replace(CLOSED_GAME.settings, turn=turn_number)
+        header = StoredTurnHeader(settings=settings, game_turn=game_turn)
+        assert header.is_pre_host is is_pre_host
+
+
 class TestSupersededPreHostTurn:
     def test_closed_accelerated_game_supersedes_turn_n(self) -> None:
         assert superseded_pre_host_turn(CLOSED_GAME) == 3
@@ -92,6 +108,10 @@ class TestSupersededPreHostTurn:
 
     def test_open_game_supersedes_nothing(self) -> None:
         assert superseded_pre_host_turn(OPEN_GAME) is None
+
+    def test_game_with_one_accelerated_turn_supersedes_nothing(self) -> None:
+        info = accelerated_game_info(accelerated_turns=1, game_turn=7, player_turns=(1,))
+        assert superseded_pre_host_turn(info) is None
 
     def test_game_without_accelerated_start_supersedes_nothing(self) -> None:
         info = accelerated_game_info(accelerated_turns=0, game_turn=7, player_turns=(1,))

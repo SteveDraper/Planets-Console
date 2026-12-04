@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 from api.concepts.accelerated_scoreboard import first_reliable_accelerated_scoreboard_turn
 from api.concepts.perspective import SPECTATOR_PERSPECTIVE
-from api.models.game import GameInfo
+from api.models.game import GameInfo, GameSettings, TurnInfo
 
 
 @dataclass(frozen=True)
@@ -25,6 +25,27 @@ class PerspectiveLatestTurn:
 
     perspective: int
     turn: int
+
+
+@dataclass(frozen=True)
+class StoredTurnHeader:
+    """The settings and host turn of one turn document."""
+
+    settings: GameSettings
+    game_turn: int
+
+    @classmethod
+    def of(cls, turn: TurnInfo) -> StoredTurnHeader:
+        return cls(settings=turn.settings, game_turn=turn.game.turn)
+
+    @property
+    def is_pre_host(self) -> bool:
+        """True when no host has processed this turn yet: ``game.turn`` trails ``settings.turn``.
+
+        Turns 2..N-1 of accelerated start always are; turn N is until the first full host
+        runs, which replaces it with the host-processed turn N.
+        """
+        return self.game_turn < self.settings.turn
 
 
 def is_accelerated_start_open(info: GameInfo) -> bool:
@@ -70,8 +91,10 @@ def superseded_pre_host_turn(info: GameInfo) -> int | None:
     """Turn N of an accelerated game whose accelerated start has closed, else None.
 
     A pre-host document stored at this turn is superseded by the host-processed turn N.
+    With N of 1 there is no pre-host turn, since turn 1 is never pre-host, so this is
+    None too.
     """
     accelerated_turns = first_reliable_accelerated_scoreboard_turn(info.settings)
-    if accelerated_turns is None or is_accelerated_start_open(info):
+    if accelerated_turns is None or accelerated_turns < 2 or is_accelerated_start_open(info):
         return None
     return accelerated_turns
