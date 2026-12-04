@@ -157,8 +157,9 @@ class TurnLoadService:
         upstream (the spectator's current turn, and a player's current accelerated-start
         turn). When stored game info is stale, the turnless load can return a newer turn
         than ``turn_number``, or a pre-host turn N the host has since replaced;
-        ``ensure_turn_loaded`` then retries once with an explicit ``turn_number``, which
-        succeeds for turns that are no longer current.
+        ``_store_turnless_load`` then declines it and ``ensure_turn_loaded`` retries once
+        with an explicit ``turn_number``, which succeeds for turns that are no longer
+        current.
         """
         if turn_number == turnless_turn:
             return None
@@ -201,26 +202,33 @@ class TurnLoadService:
         )
         return rst, turn
 
-    def _should_retry_turnless_with_explicit_turn(
-        self,
-        upstream_turn: int | None,
-        game_id: int,
-        turn_number: int,
-        turn: TurnInfo,
-    ) -> bool:
-        """True when a turnless load of ``game_id`` did not return a storable ``turn_number``.
+    def _store_loaded_turn(
+        self, game_id: int, perspective: int, turn_number: int, rst: dict, turn: TurnInfo
+    ) -> None:
+        """Validate an upstream load as turn ``turn_number`` of ``game_id``, then store it."""
+        mismatch = self._rst_turn_mismatch(turn, game_id, turn_number, "Load turn response")
+        if mismatch is not None:
+            raise UpstreamPlanetsError(mismatch)
+        self._store_turn_rst(game_id, perspective, turn_number, rst, turn=turn)
 
-        Either it returned another turn, or it returned the pre-host ``turn_number``
-        that the store guard rejects. Stored game info was stale, so the requested turn
-        is no longer current and an explicit load returns it.
+    def _store_turnless_load(
+        self, game_id: int, perspective: int, turn_number: int, rst: dict, turn: TurnInfo
+    ) -> bool:
+        """Store a turnless load as ``turn_number``; False when an explicit load must replace it.
+
+        When stored game info is stale, a turnless load of ``game_id`` returns another
+        turn, or the pre-host ``turn_number`` that the store guard rejects because the
+        first full host ran after the load started. Either way the requested turn is no
+        longer current, so an explicit load returns it. A load of another game fails
+        validation.
         """
-        if upstream_turn is not None:
+        if turn.game.id == game_id and turn.settings.turn != turn_number:
             return False
-        if turn.game.id != game_id:
+        try:
+            self._store_loaded_turn(game_id, perspective, turn_number, rst, turn)
+        except PreHostTurnRejectedError:
             return False
-        return turn.settings.turn != turn_number or self._stored_turns.is_superseded_document(
-            game_id, turn_number, turn
-        )
+        return True
 
     def ensure_turn_loaded(
         self,
@@ -235,7 +243,8 @@ class TurnLoadService:
         The perspective's turnless latest turn (``turnless_latest_turn``) is fetched
         without an explicit ``turn``, and every other turn explicitly. A turnless load
         that returns another turn, or a pre-host turn N the store guard rejects because
-        the first full host ran after the load started, is retried once explicitly. The
+        the first full host ran after the load started, is retried once explicitly, and
+        the explicit load is stored or rejected with no further retry. The
         fetched rst must be ``turn_number`` of ``game_id`` by ``settings.turn`` and
         ``game.id``. A superseded pre-host turn N reads as not stored, so it is fetched
         and overwritten.
@@ -258,31 +267,22 @@ class TurnLoadService:
             params.username, params.password, planets
         )
 
-        rst, turn = self._load_turn_from_planets_upstream(
-            game_id=game_id,
-            player_id=player_id,
-            upstream_turn=upstream_turn,
-            api_key=api_key,
-            planets=planets,
-            username=params.username,
-        )
-        if self._should_retry_turnless_with_explicit_turn(
-            upstream_turn, game_id, turn_number, turn
-        ):
-            rst, turn = self._load_turn_from_planets_upstream(
+        def load(upstream: int | None) -> tuple[dict, TurnInfo]:
+            return self._load_turn_from_planets_upstream(
                 game_id=game_id,
                 player_id=player_id,
-                upstream_turn=turn_number,
+                upstream_turn=upstream,
                 api_key=api_key,
                 planets=planets,
                 username=params.username,
             )
 
-        mismatch = self._rst_turn_mismatch(turn, game_id, turn_number, "Load turn response")
-        if mismatch is not None:
-            raise UpstreamPlanetsError(mismatch)
-
-        self._store_turn_rst(game_id, perspective, turn_number, rst, turn=turn)
+        rst, turn = load(upstream_turn)
+        if upstream_turn is None:
+            if self._store_turnless_load(game_id, perspective, turn_number, rst, turn):
+                return turn
+            rst, turn = load(turn_number)
+        self._store_loaded_turn(game_id, perspective, turn_number, rst, turn)
         return turn
 
     def list_stored_turn_numbers(self, game_id: int, perspective: int) -> list[int]:

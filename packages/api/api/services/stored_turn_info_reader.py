@@ -19,8 +19,11 @@ Stored turns are read in two layers:
   readable, so a stored analytic row at N always has readable settings.
 
 Whether a game's accelerated start has closed comes from a per-game
-``AcceleratedStartFacts`` LRU over the game's stored info. It is read only for
-a turn N: a game without accelerated start never reads its info on a turn read.
+``AcceleratedStartFacts`` LRU over the game's decoded stored info. It is read
+only for a pre-host document at turn N. Stored checks and listings take N from
+the raw stored settings, so only turn N decodes its document and the game info:
+a game without accelerated start never decodes its info on a turn read, and a
+stored info that does not decode affects only reads of turn N.
 
 The turn loader reports every turn write through
 :meth:`StoredTurnInfoReader.record_turn_write` before anything reacts to the
@@ -44,7 +47,11 @@ from dacite.exceptions import DaciteError, MissingValueError
 
 from api.analytics.persistence_paths import game_storage_prefix, perspective_turns_prefix
 from api.concepts.accelerated_scoreboard import is_first_reliable_scoreboard_turn
-from api.concepts.accelerated_start_turns import StoredTurnHeader, superseded_pre_host_turn
+from api.concepts.accelerated_start_turns import (
+    StoredTurnHeader,
+    supersedable_pre_host_turn,
+    superseded_pre_host_turn,
+)
 from api.errors import NotFoundError, ValidationError
 from api.lru_cache import ReadThroughLruCache
 from api.models.game import GameSettings, TurnInfo
@@ -170,6 +177,18 @@ class StoredTurnInfoReader:
         settings = info.get("settings")
         return settings if isinstance(settings, dict) else None
 
+    def _supersedable_turn(self, game_id: int) -> int | None:
+        """Turn N from the game's raw stored settings, or None when it has no pre-host turn N.
+
+        Read without decoding the game info, so a stored info that does not decode
+        still answers for every game and turn.
+        """
+        defaults = self._game_settings_defaults(game_id)
+        accelerated_turns = None if defaults is None else defaults.get("acceleratedturns")
+        if not isinstance(accelerated_turns, int):
+            return None
+        return supersedable_pre_host_turn(accelerated_turns)
+
     def _superseded_turn(self, game_id: int) -> int | None:
         """The game's superseded pre-host turn N, or None.
 
@@ -207,13 +226,14 @@ class StoredTurnInfoReader:
         return self._is_superseded(game_id, turn_number, StoredTurnHeader.of(turn))
 
     def _is_hidden_stored_turn(
-        self, game_id: int, perspective: int, turn_number: int, *, superseded_turn: int | None
+        self, game_id: int, perspective: int, turn_number: int, *, supersedable_turn: int | None
     ) -> bool:
-        """True when the stored turn is the game's ``superseded_turn`` and is pre-host.
+        """True when the stored turn is the game's ``supersedable_turn`` N and is superseded.
 
-        Only that turn decodes the stored document.
+        Only turn N decodes the stored document, and only a pre-host one there reads
+        the game's accelerated-start facts.
         """
-        return turn_number == superseded_turn and self._is_superseded(
+        return turn_number == supersedable_turn and self._is_superseded(
             game_id, turn_number, self._header(game_id, perspective, turn_number)
         )
 
@@ -305,12 +325,12 @@ class StoredTurnInfoReader:
         except NotFoundError:
             return False
         return not self._is_hidden_stored_turn(
-            game_id, perspective, turn_number, superseded_turn=self._superseded_turn(game_id)
+            game_id, perspective, turn_number, supersedable_turn=self._supersedable_turn(game_id)
         )
 
     def list_stored_turn_numbers(self, game_id: int, perspective: int) -> list[int]:
         """Sorted turn numbers stored for a perspective, without a hidden turn."""
-        superseded_turn = self._superseded_turn(game_id)
+        supersedable_turn = self._supersedable_turn(game_id)
         return [
             turn_number
             for turn_number in list_int_segments(
@@ -318,21 +338,21 @@ class StoredTurnInfoReader:
             )
             if turn_number >= 1
             and not self._is_hidden_stored_turn(
-                game_id, perspective, turn_number, superseded_turn=superseded_turn
+                game_id, perspective, turn_number, supersedable_turn=supersedable_turn
             )
         ]
 
     def list_stored_turn_perspectives(self, game_id: int, turn_number: int) -> list[int]:
         """Sorted perspective slots (0 or 1-based) storing the turn, without a hidden turn."""
         turn_label = str(turn_number)
-        superseded_turn = self._superseded_turn(game_id)
+        supersedable_turn = self._supersedable_turn(game_id)
         return [
             perspective
             for perspective in list_int_segments(self._storage, game_storage_prefix(game_id))
             if turn_label
             in list_segments(self._storage, perspective_turns_prefix(game_id, perspective))
             and not self._is_hidden_stored_turn(
-                game_id, perspective, turn_number, superseded_turn=superseded_turn
+                game_id, perspective, turn_number, supersedable_turn=supersedable_turn
             )
         ]
 

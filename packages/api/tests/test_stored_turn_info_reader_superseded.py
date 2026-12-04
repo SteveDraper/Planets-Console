@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import pytest
 from api.compute.turn_cache import TurnInfoCache
-from api.errors import NotFoundError
+from api.errors import NotFoundError, ValidationError
 from api.serialization.turn import turn_info_from_json
+from api.services import stored_turn_info_reader
 from api.services.stored_turn_info_reader import StoredTurnInfoReader, turn_store_key
 from api.storage.memory_asset import MemoryAssetBackend
 
@@ -168,7 +169,8 @@ class TestGameInfoReads:
 
         assert INFO_KEY not in backend.gets
 
-    def test_closed_game_reads_info_once_for_turn_n_reads(self, turn_info_cache) -> None:
+    def test_closed_game_reads_info_twice_for_turn_n_reads(self, turn_info_cache) -> None:
+        """Once raw for N and once decoded for the facts, however often turn N is read."""
         backend = _accelerated_game(is_closed=True)
         reader = _reader(backend, turn_info_cache)
 
@@ -178,7 +180,7 @@ class TestGameInfoReads:
             reader.is_stored(GAME_ID, PERSPECTIVE, N)
         reader.get_turn_info(GAME_ID, PERSPECTIVE, 2)
 
-        assert backend.gets.count(INFO_KEY) == 1
+        assert backend.gets.count(INFO_KEY) == 2
 
     def test_listing_reads_only_the_turn_n_document(self, turn_info_cache) -> None:
         backend = _accelerated_game(is_closed=True)
@@ -189,6 +191,87 @@ class TestGameInfoReads:
         assert [key for key in backend.gets if key != INFO_KEY] == [
             turn_store_key(GAME_ID, PERSPECTIVE, N)
         ]
+
+
+@pytest.fixture
+def game_info_decodes(monkeypatch) -> list[int]:
+    """Game ids whose stored info the reader decodes, in call order."""
+    decoded: list[int] = []
+    decode = stored_turn_info_reader.read_stored_game_info
+
+    def spy(storage, game_id: int):
+        decoded.append(game_id)
+        return decode(storage, game_id)
+
+    monkeypatch.setattr(stored_turn_info_reader, "read_stored_game_info", spy)
+    return decoded
+
+
+def _undecodable_info(backend: MemoryAssetBackend) -> None:
+    """Keep the stored info's settings but break the rest of its shape."""
+    info = backend.get(INFO_KEY)
+    del info["game"]
+    backend.put(INFO_KEY, info)
+
+
+class TestStoredChecksDecodeGameInfoOnlyAtTurnN:
+    def test_game_without_accelerated_start_never_decodes_info(
+        self, turn_info_cache, game_info_decodes
+    ) -> None:
+        backend = CountingBackend()
+        backend.put(INFO_KEY, _info(is_closed=True, accelerated_turns=0))
+        for turn_number in (1, 2, 3):
+            backend.put(
+                turn_store_key(GAME_ID, PERSPECTIVE, turn_number),
+                _turn(turn_number, game_turn=turn_number, accelerated_turns=0),
+            )
+        reader = _reader(backend, turn_info_cache)
+
+        assert reader.list_stored_turn_numbers(GAME_ID, PERSPECTIVE) == [1, 2, 3]
+        for turn_number in (1, 2, 3):
+            assert reader.is_stored(GAME_ID, PERSPECTIVE, turn_number) is True
+            assert reader.list_stored_turn_perspectives(GAME_ID, turn_number) == [PERSPECTIVE]
+
+        assert game_info_decodes == []
+
+    def test_closed_game_decodes_info_only_for_turn_n(
+        self, turn_info_cache, game_info_decodes
+    ) -> None:
+        reader = _reader(_accelerated_game(is_closed=True), turn_info_cache)
+
+        for turn_number in range(1, N):
+            assert reader.is_stored(GAME_ID, PERSPECTIVE, turn_number) is True
+            assert reader.list_stored_turn_perspectives(GAME_ID, turn_number) == [PERSPECTIVE]
+        assert game_info_decodes == []
+
+        assert reader.is_stored(GAME_ID, PERSPECTIVE, N) is False
+        assert game_info_decodes == [GAME_ID]
+
+    def test_undecodable_info_still_answers_for_turns_other_than_n(self, turn_info_cache) -> None:
+        backend = _accelerated_game(is_closed=True)
+        _undecodable_info(backend)
+        reader = _reader(backend, turn_info_cache)
+
+        for turn_number in range(1, N):
+            assert reader.is_stored(GAME_ID, PERSPECTIVE, turn_number) is True
+            assert reader.list_stored_turn_perspectives(GAME_ID, turn_number) == [PERSPECTIVE]
+        with pytest.raises(ValidationError, match="Stored game info"):
+            reader.is_stored(GAME_ID, PERSPECTIVE, N)
+
+    def test_undecodable_info_of_game_without_accelerated_start_answers_everything(
+        self, turn_info_cache
+    ) -> None:
+        backend = CountingBackend()
+        backend.put(INFO_KEY, _info(is_closed=True, accelerated_turns=0))
+        backend.put(
+            turn_store_key(GAME_ID, PERSPECTIVE, 2), _turn(2, game_turn=2, accelerated_turns=0)
+        )
+        _undecodable_info(backend)
+        reader = _reader(backend, turn_info_cache)
+
+        assert reader.is_stored(GAME_ID, PERSPECTIVE, 2) is True
+        assert reader.list_stored_turn_numbers(GAME_ID, PERSPECTIVE) == [2]
+        assert reader.list_stored_turn_perspectives(GAME_ID, 2) == [PERSPECTIVE]
 
 
 class TestRecordTurnWrite:

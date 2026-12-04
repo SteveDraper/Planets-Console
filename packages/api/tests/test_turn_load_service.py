@@ -696,6 +696,50 @@ class TestSupersededPreHostTurnN:
             ACCELERATED_TURNS
         )
 
+    def test_turnless_store_guard_checks_supersession_once_per_store(
+        self, turn_rst, monkeypatch
+    ) -> None:
+        backend, turns, reader = _turns_over_info(_open_accelerated_game_info())
+        rst = _accelerated_turn_rst(turn_rst, ACCELERATED_TURNS)
+        checked: list[int] = []
+        is_superseded_document = reader.is_superseded_document
+
+        def spy(game_id: int, turn_number: int, turn) -> bool:
+            checked.append(turn_number)
+            return is_superseded_document(game_id, turn_number, turn)
+
+        monkeypatch.setattr(reader, "is_superseded_document", spy)
+        planets = FakePlanetsNuWithTurnByUpstreamTurn({}, {None: rst})
+
+        turns.ensure_turn_loaded(GAME_ID, 3, ACCELERATED_TURNS, self.params, planets)
+
+        assert checked == [ACCELERATED_TURNS]
+        assert planets.load_turn_calls == [(GAME_ID, None, 3)]
+        assert backend.get(f"games/{GAME_ID}/3/turns/{ACCELERATED_TURNS}")["game"]["turn"] == 1
+
+    def test_explicit_retry_that_is_still_pre_host_is_rejected_without_another_retry(
+        self, turn_rst
+    ) -> None:
+        backend, turns, reader = _turns_over_info(_open_accelerated_game_info())
+        pre_host = _accelerated_turn_rst(turn_rst, ACCELERATED_TURNS)
+
+        class HostRunsDuringTheLoad(FakePlanetsNu):
+            def load_turn(self, *, game_id, turn, player_id, api_key=None):
+                self.load_turn_calls.append((game_id, turn, player_id))
+                if turn is None:
+                    backend.put(f"games/{GAME_ID}/info", _closed_accelerated_info())
+                    reader.record_game_info_write(GAME_ID)
+                return {"success": True, "rst": copy.deepcopy(pre_host)}
+
+        planets = HostRunsDuringTheLoad({})
+
+        with pytest.raises(PreHostTurnRejectedError, match="pre-host"):
+            turns.ensure_turn_loaded(GAME_ID, 3, ACCELERATED_TURNS, self.params, planets)
+
+        assert planets.load_turn_calls == [(GAME_ID, None, 3), (GAME_ID, ACCELERATED_TURNS, 3)]
+        with pytest.raises(NotFoundError):
+            backend.get(f"games/{GAME_ID}/3/turns/{ACCELERATED_TURNS}")
+
     def test_overwriting_a_hidden_n_fires_the_hook_with_the_new_document_present(
         self, turn_rst
     ) -> None:

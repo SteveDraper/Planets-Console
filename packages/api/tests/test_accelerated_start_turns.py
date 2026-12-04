@@ -8,6 +8,7 @@ from api.concepts.accelerated_start_turns import (
     StoredTurnHeader,
     is_accelerated_start_open,
     latest_turns_by_perspective,
+    supersedable_pre_host_turn,
     superseded_pre_host_turn,
     turnless_latest_turn,
 )
@@ -96,6 +97,16 @@ class TestStoredTurnHeader:
         settings = replace(CLOSED_GAME.settings, turn=turn_number)
         header = StoredTurnHeader(settings=settings, game_turn=game_turn)
         assert header.is_pre_host is is_pre_host
+
+
+class TestSupersedablePreHostTurn:
+    @pytest.mark.parametrize("accelerated_turns", [-1, 0, 1])
+    def test_no_pre_host_turn_below_two(self, accelerated_turns: int) -> None:
+        assert supersedable_pre_host_turn(accelerated_turns) is None
+
+    @pytest.mark.parametrize("accelerated_turns", [2, 5])
+    def test_turn_n_from_two(self, accelerated_turns: int) -> None:
+        assert supersedable_pre_host_turn(accelerated_turns) == accelerated_turns
 
 
 class TestSupersededPreHostTurn:

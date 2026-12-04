@@ -87,14 +87,21 @@ def turnless_latest_turn(info: GameInfo, perspective: int) -> int | None:
     return _latest_turn(info, perspective, is_open=is_open)
 
 
+def supersedable_pre_host_turn(accelerated_turns: int) -> int | None:
+    """The turn N, from ``settings.acceleratedturns``, whose pre-host document can be superseded.
+
+    None when N is below 2: turn 1 is never pre-host, so a game without accelerated
+    start, or with N of 1, has no pre-host turn N.
+    """
+    return accelerated_turns if accelerated_turns >= 2 else None
+
+
 def superseded_pre_host_turn(info: GameInfo) -> int | None:
     """Turn N of an accelerated game whose accelerated start has closed, else None.
 
     A pre-host document stored at this turn is superseded by the host-processed turn N.
-    With N of 1 there is no pre-host turn, since turn 1 is never pre-host, so this is
-    None too.
     """
-    accelerated_turns = first_reliable_accelerated_scoreboard_turn(info.settings)
-    if accelerated_turns is None or accelerated_turns < 2 or is_accelerated_start_open(info):
+    supersedable_turn = supersedable_pre_host_turn(info.settings.acceleratedturns)
+    if supersedable_turn is None or is_accelerated_start_open(info):
         return None
-    return accelerated_turns
+    return supersedable_turn
