@@ -5,11 +5,6 @@ from __future__ import annotations
 from dataclasses import replace
 
 from api.analytics.fleet.types import FleetAcquisitionLedger
-from api.analytics.military_score_inference.accelerated_start import (
-    ACCEL_WINDOW_SEGMENT_ID,
-    REPORTED_HOST_TURN_SEGMENT_ID,
-    AcceleratedInferenceSegment,
-)
 from api.analytics.military_score_inference.actions import ActionCatalog
 from api.analytics.military_score_inference.analytic import _run_corpus_prebuilt_inference
 from api.analytics.military_score_inference.count_lattice import (
@@ -67,6 +62,11 @@ from api.analytics.military_score_inference.uncharacterized_roster_types import 
     UnknownLossBoundLeftover,
 )
 from api.analytics.scores.tier_row_run_registry import new_tier_row_run
+from api.concepts.accelerated_scoreboard import (
+    ACCEL_WINDOW_SEGMENT_ID,
+    REPORTED_HOST_TURN_SEGMENT_ID,
+    AcceleratedInferenceSegment,
+)
 
 from tests.fixtures.military_score_inference import _observation, without_player_minefields
 from tests.fixtures.pp_gap_transfer import (

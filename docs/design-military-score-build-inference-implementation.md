@@ -52,7 +52,7 @@ Start with a small Core API subpackage so the solver and scoring model do not cr
 ```text
 packages/api/api/analytics/military_score_inference/
 |-- __init__.py
-|-- accelerated_start.py    # accelerated scoreboard baselines, segment split, observation deltas
+|-- accelerated_start.py    # observation deltas, backfill gate, synthetic prior row
 |-- actions.py              # aggregate noisy actions (defense, ammo load, transfers)
 |-- ship_build_combos.py    # eligible hull/engine/beam/torp combos (Phase 1G+)
 |-- component_eligibility.py # hull/component id resolution for policy filters and catalog build
@@ -71,7 +71,7 @@ packages/api/api/analytics/military_score_inference/
 
 Phase 1F shipped an interim flat `build_{hull}_{preset}` catalog in `actions.py`. Phase 1G moves ship builds into `ship_build_combos.py` and leaves aggregate actions in `actions.py`.
 
-### 3.1 Accelerated start scoreboard (`accelerated_start.py`)
+### 3.1 Accelerated start scoreboard (`concepts/accelerated_scoreboard.py`, `accelerated_start.py`)
 
 **Domain rules:** [design-military-score-build-inference.md](design-military-score-build-inference.md) section 3.3.
 
@@ -100,7 +100,9 @@ When `settings.acceleratedturns = N` with `N > 0`:
 - **Turn 1** -- no prior host turn (`diagnostics.reason`: `first_turn`).
 - **Unreliable accelerated row** (`turn < N`) when backfill cannot run: no `load_scoreboard_turn`, first reliable turn not stored, player missing on source turn, or no segment for the target host turn (`diagnostics.reason`: `accelerated_backfill_unavailable`).
 
-**Homeworld baseline:** `starting_scoreboard_snapshot(settings)` derives turn-1 military totals from Starmap flags (e.g. `homeworldhasstarbase`, standard homeworld starbase fighters and defense posts, one starting freighter). Shared homeworld constants live in this module.
+**Module split:** `api/concepts/accelerated_scoreboard.py` owns the game rules shared with the fleet analytic: homeworld baseline constants, `ScoreboardSnapshot`, `AcceleratedInferenceSegment` and the first reliable row's segment split. `accelerated_start.py` keeps the scores-analytic reading of score rows: `observation_deltas_from_score`, `needs_accelerated_backfill` and the partition slack. The scaled military score deltas for starbase fighters and starbase and planet defense posts live in `api/concepts/military_score.py`.
+
+**Homeworld baseline:** `starting_scoreboard_snapshot(settings)` in `concepts/accelerated_scoreboard.py` derives turn-1 military totals from Starmap flags (e.g. `homeworldhasstarbase`, standard homeworld starbase fighters and defense posts, one starting freighter, one planet).
 
 **Diagnostics (not solver inputs):**
 
@@ -825,7 +827,7 @@ Follow-on to #87. Per-axis fleet ceiling = max catalog `techlevel` over mass-thr
 
 **Background warm:** on table-stream connect, `schedule_background_prior_turn_fleet_warm` kicks off non-blocking gap-fill for `fleet@(host_turn - 1)` when that snapshot is missing. Warm routes through the same `get_or_materialize_fleet_snapshot` entry point as other callers; see [design-fleet-analytic.md](design-fleet-analytic.md) section 5.1 for concurrent gap-fill behavior and Phase 1/2 mitigation.
 
-**Invalidation reschedule:** when a player's ensure-final `fleet@(N - 1)` ledger is persisted, that player's scores inference row at host turn *N* is dropped and their open table-stream row is rescheduled (`force_schedule`) so overlay input can move from provisional to authoritative without a full stream reconnect. Coupling is per-player via `on_ledger_persisted`, not roster-level snapshot persist.
+**Invalidation reschedule:** when a player's ensure-final `fleet@(N - 1)` ledger is persisted, that player's scores inference row at host turn *N* is dropped and their open table-stream row is rescheduled (`force_schedule`) so overlay input can move from provisional to authoritative without a full stream reconnect. Coupling is per-player via `on_ledger_persisted`, not roster-level snapshot persist. A final `fleet@(N - 1)` write that supersedes the stored final ledger (a new ledger, or a new evidence generation or materialization version) also bumps that turn's generation inside the same fleet generation-lock hold as the file write. That generation is the fleet term of scores@*N*'s epoch, and the scores persist guard holds the same lock from its epoch compare through its row write, so a scores@*N* write the guard already admitted lands before the ledger write and is then dropped by the reschedule, and a scores@*N* write claimed before the ledger write is refused. Only a superseding write notifies; a final rewrite at the same generation and version does neither.
 
 **Wire diagnostics (`complete` events):**
 

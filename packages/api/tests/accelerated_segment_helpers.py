@@ -5,14 +5,14 @@ The split solves an accel window segment, then the reported host turn segment.
 
 from __future__ import annotations
 
-from api.analytics.military_score_inference.accelerated_start import (
-    ACCEL_WINDOW_SEGMENT_ID,
-    REPORTED_HOST_TURN_SEGMENT_ID,
-    AcceleratedInferenceSegment,
-)
 from api.analytics.military_score_inference.inference_path import InferencePath
 from api.analytics.military_score_inference.inference_stream_orchestration import (
     InferenceStreamOrchestration,
+)
+from api.concepts.accelerated_scoreboard import (
+    ACCEL_WINDOW_SEGMENT_ID,
+    REPORTED_HOST_TURN_SEGMENT_ID,
+    AcceleratedInferenceSegment,
 )
 from api.models.player import Score
 

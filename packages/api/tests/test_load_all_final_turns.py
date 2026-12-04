@@ -13,6 +13,7 @@ from api.services.load_all_final_turns import (
     FinalTurnLoadResult,
     iter_final_turn_load_progress,
 )
+from api.services.stored_turn_info_reader import StoredTurnInfoReader
 from api.services.turn_load_service import TurnLoadService
 from api.storage_factory import clear_backend_cache, get_storage
 from api.transport.game_info_update import RefreshGameInfoParams
@@ -41,7 +42,9 @@ def _load_turns() -> tuple[TurnLoadService, CredentialService]:
     storage = get_storage()
     credentials = CredentialService(storage)
     games = GameService(storage, credentials)
-    return TurnLoadService(storage, credentials, games), credentials
+    return TurnLoadService(
+        storage, credentials, games, stored_turns=StoredTurnInfoReader(storage)
+    ), credentials
 
 
 def _put_minimal_turn(game_id: int, perspective: int, turn_number: int) -> None:

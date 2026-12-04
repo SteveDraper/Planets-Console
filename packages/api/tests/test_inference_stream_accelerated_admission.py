@@ -5,11 +5,6 @@ from __future__ import annotations
 from dataclasses import replace
 
 import pytest
-from api.analytics.military_score_inference.accelerated_start import (
-    ACCEL_WINDOW_SEGMENT_ID,
-    REPORTED_HOST_TURN_SEGMENT_ID,
-    AcceleratedInferenceSegment,
-)
 from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.analytics.military_score_inference.hull_catalog_mask import ResolvedHullCatalogMask
 from api.analytics.military_score_inference.inference_accelerated import (
@@ -46,6 +41,11 @@ from api.analytics.military_score_inference.models import (
 )
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.scores.tier_row_run_registry import new_tier_row_run
+from api.concepts.accelerated_scoreboard import (
+    ACCEL_WINDOW_SEGMENT_ID,
+    REPORTED_HOST_TURN_SEGMENT_ID,
+    AcceleratedInferenceSegment,
+)
 from api.transport.inference_stream_wire import (
     domain_event_to_wire_events,
     row_complete_to_complete_wire_event,

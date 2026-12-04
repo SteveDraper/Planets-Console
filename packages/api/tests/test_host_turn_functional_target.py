@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-from api.analytics.military_score_inference.accelerated_start import (
-    AcceleratedInferenceSegment,
-)
 from api.analytics.military_score_inference.analytic import infer_military_score_build
 from api.analytics.military_score_inference.host_turn_targets import (
     HostTurnFunctionalTarget,
@@ -43,6 +40,7 @@ from api.analytics.scores.host_turn_export import (
     functional_target_for_host_turn,
     host_turn_targets_from_persisted_row,
 )
+from api.concepts.accelerated_scoreboard import AcceleratedInferenceSegment
 from api.concepts.hulls import UNKNOWN_MILITARY_SHIP_SENTINEL_HULL_ID
 from api.serialization.inference_row_persistence import (
     INFERENCE_ROW_PERSISTENCE_VERSION,

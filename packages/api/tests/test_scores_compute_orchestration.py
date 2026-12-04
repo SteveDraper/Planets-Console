@@ -81,6 +81,7 @@ from tests.export_chain_test_fixtures import (
     PROCESS_SCOPE_NODE_VIEWS,
     enable_backfill_earlier_turns,
     export_chain_query_context,
+    fixed_turn_settings,
     memory_fleet_persistence,
 )
 from tests.fleet_chain_test_turns import HOST_TURN
@@ -255,6 +256,7 @@ def test_scores_tier_solve_wire_ensure_schedules_row_run_when_missing(
                 fleet_persistence=None,
                 persistence=InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
                 scheduler=scheduler,
+                turn_settings=fixed_turn_settings(sample_turn.settings),
             )
         },
         game_id=sample_turn.game.id,
@@ -1247,14 +1249,14 @@ def test_scores_invalidation_generation_tracks_fleet_epoch(sample_turn, persiste
         player_id=player_id,
     )
 
-    assert policy.invalidation_generation(ctx, scope) == 0
+    gen_after_put = policy.invalidation_generation(ctx, scope)
     fleet_services.persistence.invalidate_player_ledgers_from_turn(
         ctx.game_id,
         ctx.perspective,
         HOST_TURN - 1,
         player_id,
     )
-    assert policy.invalidation_generation(ctx, scope) == 1
+    assert policy.invalidation_generation(ctx, scope) == gen_after_put + 1
 
     # Same-player activity on an unrelated turn (or player-scoped only) must not
     # advance scores@N's prior-fleet epoch.
@@ -1279,7 +1281,9 @@ def test_scores_persistence_policy_persist_delegates_to_inference_service(
         TurnAnalyticsOptions(),
         export_services={
             SCORES_ANALYTIC_ID: scores_export_context(
-                fleet_persistence=None, persistence=row_persistence
+                fleet_persistence=None,
+                persistence=row_persistence,
+                turn_settings=fixed_turn_settings(sample_turn.settings),
             )
         },
         game_id=sample_turn.game.id,
@@ -1342,7 +1346,11 @@ def test_orchestrator_runs_registered_tier_solve_step(sample_turn) -> None:
         sample_turn,
         TurnAnalyticsOptions(),
         export_registry={**EXPORT_REGISTRY, "scores-tier-probe": tier_catalog},
-        export_services={SCORES_ANALYTIC_ID: scores_export_context(fleet_persistence=None)},
+        export_services={
+            SCORES_ANALYTIC_ID: scores_export_context(
+                fleet_persistence=None, turn_settings=fixed_turn_settings(sample_turn.settings)
+            )
+        },
         game_id=sample_turn.game.id,
         perspective=sample_turn.player.id,
         read_backfill_earlier_turns=backfill_earlier_turns_disabled,
@@ -1464,6 +1472,7 @@ def test_stream_query_context_plans_prior_turn_fleet_dependency(
         fleet_persistence=fleet_persistence,
         persistence=persistence,
         scheduler=scheduler,
+        turn_settings=fixed_turn_settings(sample_turn.settings),
     )
     fleet_services = build_ephemeral_fleet_compute_services(
         host_turn,

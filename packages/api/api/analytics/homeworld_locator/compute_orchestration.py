@@ -296,17 +296,6 @@ class HomeworldLocatorPersistencePolicy:
             floor,
         )
 
-    def invalidate(self, ctx: AnalyticQueryContext, scope: ComputeScope) -> None:
-        export_scope = _export_scope_for_compute(scope)
-        if export_scope is None:
-            return
-        services = resolve_homeworld_services(ctx)
-        services.persistence.invalidate_evidence_from_turn(
-            export_scope.game_id,
-            export_scope.perspective,
-            export_scope.turn,
-        )
-
     def invalidation_generation(self, ctx: AnalyticQueryContext, scope: ComputeScope) -> int:
         export_scope = _export_scope_for_compute(scope)
         if export_scope is None:

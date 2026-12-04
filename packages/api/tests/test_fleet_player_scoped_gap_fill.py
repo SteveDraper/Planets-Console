@@ -29,7 +29,7 @@ from api.serialization.turn import turn_info_from_json
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.storage.memory_asset import MemoryAssetBackend
 
-from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
+from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, turn_settings_from
 from tests.fleet_player_scoped_gap_fill_helpers import (
     ensure_fleet_export_gap_fill_context,
     require_turns,
@@ -322,6 +322,7 @@ def test_per_player_prior_turn_materializes_while_other_scores_inference_in_prog
     invalidation = InferenceInvalidationService(
         inference_persistence,
         fleet_persistence=persistence,
+        turn_settings=turn_settings_from(load_turn),
     )
     invalidation.wire_scores_invalidation_to_fleet_persistence()
     # Terminal scores@111 closes turn evidence so fleet@111 is final and may
@@ -397,6 +398,7 @@ def test_per_player_leaf_emits_scores_invalidation_for_player(
     invalidation = InferenceInvalidationService(
         inference_persistence,
         fleet_persistence=persistence,
+        turn_settings=turn_settings_from(load_turn),
     )
     invalidation.wire_scores_invalidation_to_fleet_persistence()
     # Terminal scores@111 required for final fleet@111 -> scores@112 invalidation.
@@ -545,7 +547,9 @@ def test_gap_fill_stream_emits_incremental_ledger_updates_before_complete(
 
     inference_persistence = InferenceRowPersistenceService(memory_backend)
     scores_services = scores_export_context(
-        fleet_persistence=persistence, persistence=inference_persistence
+        fleet_persistence=persistence,
+        persistence=inference_persistence,
+        turn_settings=turn_settings_from(load_turn),
     )
     for turn_number in (111, 112):
         put_persisted_row(
@@ -597,3 +601,42 @@ def test_gap_fill_stream_emits_incremental_ledger_updates_before_complete(
     assert len(first_records) > 0
     complete_index = player_events.index(complete_events[0])
     assert all(player_events.index(event) < complete_index for event in ledger_updates)
+
+
+def test_a_gap_fill_put_with_an_epoch_taken_before_delete_player_ledgers_is_refused(
+    persistence, load_turn
+):
+    from api.analytics.fleet.chain import _FleetSnapshotInvalidated, _GapFillCoherence
+    from api.analytics.fleet.persistence import register_fleet_ledger_write_listener
+
+    (turn_111,) = require_turns(load_turn, 111)
+    player_p = roster_ids(turn_111)[0]
+    coherence = _GapFillCoherence(
+        persistence,
+        628580,
+        1,
+        player_p,
+        persistence.player_invalidation_generation(628580, 1, player_p),
+    )
+
+    def delete_as_the_put_starts(_notice):
+        persistence.delete_player_ledgers(628580, 1, player_p, (110,))
+        return lambda: None
+
+    unregister = register_fleet_ledger_write_listener(delete_as_the_put_starts)
+    try:
+        with pytest.raises(_FleetSnapshotInvalidated):
+            coherence.put_ledger(
+                111,
+                PersistedFleetLedger(
+                    ledger=ensure_fleet_baseline_for_player(628580, 1, turn_111, player_p),
+                    provenance=FleetMaterializationProvenance(
+                        turn_evidence_at_n=True,
+                        prior_ledger_at_n_minus_1=True,
+                    ),
+                ),
+            )
+    finally:
+        unregister()
+
+    assert not persistence.has_ledger(628580, 1, 111, player_p)

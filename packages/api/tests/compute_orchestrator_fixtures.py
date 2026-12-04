@@ -7,7 +7,8 @@ Registrations here are minimal single-step analytics keyed by row scope
 :class:`ArmableRootPlanHook` lands test actions inside one later submission.
 ``close_background_lane_at_teardown`` closes the background lane of an
 orchestrator a test builds directly, and ``hold_background_lane`` keeps a
-lane busy until the test releases it or ends.
+lane busy until the test releases it or ends. ``persist_once_then_abandon``
+runs one persist and then abandons its node.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ import threading
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import pytest
 from api.analytics.catalog import TurnAnalyticCatalogEntry
@@ -25,27 +26,37 @@ from api.analytics.exports.empty import empty_export_catalog_for
 from api.analytics.registration import TurnAnalyticRegistration
 from api.compute import (
     AnalyticComputeProfile,
+    ComputeHandle,
     ComputeOrchestrator,
     ComputeRequest,
     ComputeScope,
     ComputeStepSpec,
     ScopeKeySpec,
+    build_compute_registry,
     normalize_export_scope_to_compute_scope,
 )
+from api.compute.errors import ComputeScopeAbortedError
 from api.compute.profile import ComputeBackend
 from api.compute.root_plan import RootPlan, open_ignored_root_plan
 from api.compute.submission_open import SubmissionOpen
 from api.compute.wire import BuildStepJobWireFn, RunStepFn
 
 from tests.compute_pool_test_helpers import (
+    complete_running_pool_step,
     run_interpreter_materialize,
     run_process_materialize,
 )
-from tests.fixtures.export_framework.harness import first_player_id
+from tests.fixtures.export_framework.diamond_exports import SHARED_ID
+from tests.fixtures.export_framework.harness import (
+    DIAMOND_FIXTURE_EXPORT_REGISTRY,
+    first_player_id,
+    make_fixture_query_context,
+)
 
 if TYPE_CHECKING:
     from api.analytics.export_context import AnalyticQueryContext
     from api.compute.dag import PlannedComputeNode
+    from api.models.game import TurnInfo
 
 ROW_SCOPE_KEY = ScopeKeySpec(axes=("perspective", "turn", "player_id"))
 
@@ -113,7 +124,7 @@ def hold_background_lane(close_background_lane_at_teardown) -> Iterator[HoldBack
 
 
 class StubPersistencePolicy:
-    """A persistence policy that is never satisfied, persists nothing and never invalidates."""
+    """A persistence policy that is never satisfied, persists nothing and keeps generation 0."""
 
     def is_satisfied(self, _ctx, _scope) -> bool:
         return False
@@ -122,9 +133,6 @@ class StubPersistencePolicy:
         return None
 
     def persist(self, _ctx, _scope, _result_wire) -> None:
-        return None
-
-    def invalidate(self, _ctx, _scope) -> None:
         return None
 
     def invalidation_generation(self, _ctx, _scope) -> int:
@@ -166,9 +174,9 @@ def submit_while_dispatch_held(
 
 
 class RecordingPersistencePolicy:
-    """A persistence policy that records persists and whose ``invalidate`` moves the generation.
+    """A persistence policy that records persists and whose generation a test can bump.
 
-    Calling ``invalidate`` while a step runs makes that step epoch-stale when
+    Calling ``bump_generation`` while a step runs makes that step epoch-stale when
     it finishes. One instance shares one generation across every scope it
     serves, so give each analytic its own instance when only one should go
     stale.
@@ -187,7 +195,7 @@ class RecordingPersistencePolicy:
     def persist(self, _ctx, scope, result_wire) -> None:
         self.persist_calls.append((scope, result_wire))
 
-    def invalidate(self, _ctx, _scope) -> None:
+    def bump_generation(self) -> None:
         self.generation += 1
 
     def invalidation_generation(self, _ctx, _scope) -> int:
@@ -317,6 +325,51 @@ class RecordingPoolSubmitter:
         if self.raise_on_submit is not None:
             raise self.raise_on_submit
         self.submissions.append((node.scope, step.step_kind))
+
+
+PersistAbandon = Literal["stale_epoch", "cancel"] | None
+
+
+def persist_once_then_abandon(
+    turn: TurnInfo,
+    write: Callable[[], Callable[[], None] | None],
+    abandon: PersistAbandon,
+) -> ComputeHandle:
+    """Run one pool step whose persist calls ``write`` and then abandons the node.
+
+    ``write`` stands in for the analytic write and returns its post-lock
+    callback. After it, ``stale_epoch`` moves the scope's invalidation
+    generation and ``cancel`` aborts the scope; with None the node completes.
+    Returns the handle of the finished step's node.
+    """
+    ctx = make_fixture_query_context(turn, registry=DIAMOND_FIXTURE_EXPORT_REGISTRY)
+    scope = make_compute_scope(SHARED_ID, make_export_scope(turn))
+
+    class WriteThenAbandonPolicy(RecordingPersistencePolicy):
+        def persist(self, persist_ctx, persist_scope, result_wire):
+            super().persist(persist_ctx, persist_scope, result_wire)
+            callback = write()
+            if abandon == "stale_epoch":
+                self.bump_generation()
+            elif abandon == "cancel":
+                orchestrator.abort_scope(
+                    persist_scope, ComputeScopeAbortedError("cancelled after the write")
+                )
+            return callback
+
+    orchestrator = ComputeOrchestrator(
+        compute_registry=build_compute_registry(
+            (
+                pool_compute_registration(
+                    SHARED_ID, backend="thread", persistence_policy=WriteThenAbandonPolicy()
+                ),
+            )
+        ),
+        pool_submitter=RecordingPoolSubmitter(),
+    )
+    handle = orchestrator.submit(ComputeRequest(ctx=ctx, scope=scope))
+    complete_running_pool_step(orchestrator, scope, result_wire={"result": SHARED_ID})
+    return handle
 
 
 RootPlanAction = Callable[[], None]

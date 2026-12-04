@@ -12,9 +12,6 @@ from api.analytics.fleet.types import (
     FleetShipRecord,
     FleetShipRecordFields,
 )
-from api.analytics.military_score_inference.accelerated_start import (
-    AcceleratedInferenceSegment,
-)
 from api.analytics.military_score_inference.host_turn_targets import (
     HostTurnFunctionalTarget,
     functional_host_turn_target_from_segment_payload,
@@ -35,6 +32,7 @@ from api.analytics.military_score_inference.uncharacterized_roster_types import 
     ExactSetPinRecord,
     PlaceholderDeparture,
 )
+from api.concepts.accelerated_scoreboard import AcceleratedInferenceSegment
 from api.concepts.hulls import UNKNOWN_MILITARY_SHIP_SENTINEL_HULL_ID
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.serialization.uncharacterized_roster import (
@@ -45,6 +43,7 @@ from api.serialization.uncharacterized_roster import (
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.memory_asset import MemoryAssetBackend
 
+from tests.export_chain_test_fixtures import fixed_turn_settings
 from tests.fixtures.military_score_inference import _observation
 from tests.fleet_fixtures import ledger_for_player, single_ship_turn
 from tests.scores_exports_helpers import scores_export_context
@@ -135,7 +134,9 @@ def _apply_fleet(
         inference_materialization=FleetInferenceMaterialization(
             inference=FleetInferenceSupport(
                 scores_services=scores_export_context(
-                    fleet_persistence=None, persistence=persistence
+                    fleet_persistence=None,
+                    persistence=persistence,
+                    turn_settings=fixed_turn_settings(turn.settings),
                 ),
             ),
             load_turn=lambda _turn_number: turn,

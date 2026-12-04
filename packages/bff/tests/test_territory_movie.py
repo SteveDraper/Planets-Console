@@ -13,7 +13,7 @@ from api.config import ApiConfig
 from api.config import set_config as set_api_config
 from api.serialization.game import game_info_from_json, game_info_to_json
 from api.serialization.turn import turn_info_from_json, turn_info_to_json
-from api.services.turn_load_service import TurnLoadService
+from api.services.stored_turn_info_reader import turn_store_key
 from api.storage_factory import clear_backend_cache, get_storage
 from bff.app import app
 from bff.config import BffConfig
@@ -65,7 +65,7 @@ def _store_turn(*, game_turn: int) -> int:
     storage = get_storage()
     storage.put(f"games/{game_id}/info", game_info_to_json(info))
     storage.put(
-        TurnLoadService.turn_store_key(game_id, _PERSPECTIVE, 1),
+        turn_store_key(game_id, _PERSPECTIVE, 1),
         turn_info_to_json(turn),
     )
     return game_id

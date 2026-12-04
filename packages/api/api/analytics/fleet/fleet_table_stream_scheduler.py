@@ -25,7 +25,10 @@ from api.analytics.fleet.persistence import (
     FleetSnapshotPersistenceService,
     register_fleet_ledger_write_listener,
 )
-from api.analytics.fleet.serialization import persisted_fleet_ledger_from_json
+from api.analytics.fleet.serialization import (
+    PERSISTED_LEDGER_WIRE_FIELD,
+    persisted_fleet_ledger_from_json,
+)
 from api.analytics.fleet.types import PersistedFleetLedger
 from api.compute.orchestrator import ComputeOrchestrator, ComputeRequest
 from api.compute.orchestrator_observers import ScopeLifecycleSnapshot
@@ -550,7 +553,7 @@ def _persisted_ledger_from_result_wire_or_storage(
     it is ensure-final.
     """
     if isinstance(result_wire, dict):
-        persisted_wire = result_wire.get("persistedLedgerWire")
+        persisted_wire = result_wire.get(PERSISTED_LEDGER_WIRE_FIELD)
         if isinstance(persisted_wire, dict):
             return persisted_fleet_ledger_from_json(persisted_wire)
     if scope.player_id == "*" or not isinstance(scope.player_id, int):

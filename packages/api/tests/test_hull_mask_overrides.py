@@ -11,7 +11,7 @@ from api.analytics.scores.hull_mask_overrides import (
 )
 from api.errors import NotFoundError
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
-from api.services.player_scores_row_sweep import PlayerRowsDeleted
+from api.services.player_scores_row_sweep import RowsSuperseded, ScoresRowLocation
 from api.storage.base import StorageBackend
 from api.storage.memory_asset import MemoryAssetBackend
 
@@ -50,15 +50,22 @@ class _CountingBackend(MemoryAssetBackend):
 class _RecordingSweep:
     """A row sweep that records its calls and returns a fixed result."""
 
-    def __init__(self, deleted: PlayerRowsDeleted | None = None) -> None:
-        self.deleted = deleted or PlayerRowsDeleted(turns_by_perspective={})
+    def __init__(self, deleted: RowsSuperseded | None = None) -> None:
+        self.deleted = deleted or RowsSuperseded.empty(GAME_ID)
         self.calls: list[tuple[int, int]] = []
         self.on_sweep = lambda: None
 
-    def delete_player_rows(self, game_id: int, player_id: int) -> PlayerRowsDeleted:
+    def delete_player_rows(self, game_id: int, player_id: int) -> RowsSuperseded:
         self.calls.append((game_id, player_id))
         self.on_sweep()
         return self.deleted
+
+
+def _player_rows(*rows: tuple[int, int]) -> RowsSuperseded:
+    """The report naming PLAYER_ID's row at each (perspective, host turn)."""
+    return RowsSuperseded.from_listing(
+        GAME_ID, (ScoresRowLocation(perspective, turn, PLAYER_ID) for perspective, turn in rows)
+    )
 
 
 def _overrides(storage: StorageBackend) -> HullMaskOverrides:
@@ -277,7 +284,7 @@ def test_the_row_sweep_runs_inside_the_hold_before_the_mask_write():
 
 
 def test_change_returns_the_sweep_result():
-    deleted = PlayerRowsDeleted(turns_by_perspective={1: (3, 4), 2: (4,)})
+    deleted = _player_rows((1, 3), (1, 4), (2, 4))
     store = HullMaskOverrides(MemoryAssetBackend(initial={}), stored_rows=_RecordingSweep(deleted))
 
     assert store.change(GAME_ID, PLAYER_ID, frozenset({1})) == deleted
@@ -314,7 +321,7 @@ def test_a_change_sweeps_the_players_rows_at_every_turn_and_perspective():
 
     deleted = store.change(GAME_ID, PLAYER_ID, frozenset({1}))
 
-    assert deleted == PlayerRowsDeleted(turns_by_perspective={1: (3, 7), 2: (5,)})
+    assert deleted == _player_rows((1, 3), (1, 7), (2, 5))
     assert rows.get_row(GAME_ID, 1, 3, PLAYER_ID) is None
     assert rows.get_row(GAME_ID, 1, 7, PLAYER_ID) is None
     assert rows.get_row(GAME_ID, 2, 5, PLAYER_ID) is None

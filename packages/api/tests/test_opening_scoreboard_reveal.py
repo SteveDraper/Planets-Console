@@ -10,15 +10,13 @@ from api.analytics.fleet.scoreboard_placeholder_targets import (
     ScoreboardPlaceholderTarget,
     scoreboard_placeholder_targets,
 )
-from api.analytics.military_score_inference.accelerated_start import (
-    accelerated_inference_segments,
-)
 from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.analytics.military_score_inference.ship_transfer_families import (
     public_scoreboard_rows_from_scores,
 )
 from api.concepts.accelerated_scoreboard import (
     OPENING_BASELINE_DELTA_SOURCE,
+    accelerated_inference_segments,
     homeworld_baseline_military_2x,
     reported_scoreboard_deltas,
     starting_scoreboard_snapshot,

@@ -12,7 +12,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from api.analytics.fleet.types import FleetShipRecord
-from api.analytics.military_score_inference.accelerated_start import AcceleratedInferenceSegment
 from api.analytics.military_score_inference.actions import (
     DEFAULT_INFERENCE_TIME_LIMIT_SECONDS,
     ActionCatalog,
@@ -57,6 +56,7 @@ from api.analytics.military_score_inference.solver import (
     STATUS_NO_EXACT_SOLUTION,
     STATUS_TIME_LIMITED,
 )
+from api.concepts.accelerated_scoreboard import AcceleratedInferenceSegment
 from api.models.game import TurnInfo
 from api.models.player import Score
 

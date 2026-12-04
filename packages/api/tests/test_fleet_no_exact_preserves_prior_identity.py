@@ -44,6 +44,7 @@ from api.serialization.inference_row_persistence import PersistedInferenceRow
 
 from tests.export_chain_test_fixtures import (
     PROCESS_SCOPE_NODE_VIEWS,
+    fixed_turn_settings,
     memory_fleet_persistence,
     scheduler_inference_support,
 )
@@ -229,7 +230,9 @@ def test_no_exact_scores_turn_preserves_prior_record_ids_and_option_sets(sample_
         ],
     )
     fleet_persistence = memory_fleet_persistence()
-    inference = scheduler_inference_support(scheduler, fleet_persistence)
+    inference = scheduler_inference_support(
+        scheduler, fleet_persistence, turn_settings=fixed_turn_settings(sample_turn.settings)
+    )
     _close_scores(
         inference,
         turn_floor,
@@ -346,7 +349,9 @@ def test_stale_dependency_prior_must_not_override_final_disk_ledger(sample_turn)
     turn_n1 = _turn_for_player(sample_turn, player_id=player_id, turn_number=5, shipchange=1)
 
     fleet_persistence = memory_fleet_persistence()
-    inference = scheduler_inference_support(scheduler, fleet_persistence)
+    inference = scheduler_inference_support(
+        scheduler, fleet_persistence, turn_settings=fixed_turn_settings(sample_turn.settings)
+    )
     schedule_row_with_ladder(
         scheduler,
         turn_floor,

@@ -1,9 +1,6 @@
 """Turn document reads, enumeration, and Planets.nu ensure."""
 
 from collections.abc import Callable
-from typing import Protocol
-
-from dacite.exceptions import DaciteError, MissingValueError
 
 from api.analytics.persistence_paths import game_storage_prefix, perspective_turns_prefix
 from api.errors import (
@@ -16,42 +13,21 @@ from api.models.game import TurnInfo
 from api.models.planet import Planet
 from api.models.turn_write import TurnWrite
 from api.planets_nu import PlanetsNuClient
-from api.serialization.codecs import dataclass_deserialization_detail
-from api.serialization.turn import turn_info_from_json
 from api.services.credential_service import CredentialService
 from api.services.game_service import GameService
 from api.services.load_all_archive import ArchiveTurnFile
-from api.services.storage_json import require_dict
+from api.services.stored_turn_info_reader import StoredTurnInfoReader, turn_store_key
 from api.storage.base import StorageBackend
 from api.storage.operations import list_int_segments, list_segments
 from api.transport.game_info_update import RefreshGameInfoParams
 
 
-class TurnInfoReadThroughCache(Protocol):
-    """Compute-plane TurnInfo LRU; storage stays JSONValue-only."""
-
-    def get(
-        self,
-        game_id: int,
-        perspective: int,
-        turn_number: int,
-        *,
-        load_turn: Callable[[int], TurnInfo | None],
-    ) -> TurnInfo | None: ...
-
-    def put(
-        self,
-        game_id: int,
-        perspective: int,
-        turn_number: int,
-        turn: TurnInfo,
-    ) -> None: ...
-
-    def drop(self, game_id: int, perspective: int, turn_number: int) -> None: ...
-
-
 class TurnLoadService:
-    """Load ``TurnInfo`` from storage or Planets.nu upstream."""
+    """Load ``TurnInfo`` from storage or Planets.nu upstream.
+
+    Stored turns decode through ``stored_turns``, which every turn write
+    updates before the turn-stored hook runs.
+    """
 
     def __init__(
         self,
@@ -59,94 +35,26 @@ class TurnLoadService:
         credentials: CredentialService,
         games: GameService,
         *,
+        stored_turns: StoredTurnInfoReader,
         on_turn_stored: Callable[[TurnWrite], None] | None = None,
-        turn_info_cache: Callable[[], TurnInfoReadThroughCache] | None = None,
     ) -> None:
         self._storage = storage
         self._credentials = credentials
         self._games = games
+        self._stored_turns = stored_turns
         self._on_turn_stored = on_turn_stored
-        self._turn_info_cache = turn_info_cache
-        self._settings_defaults_by_game: dict[int, dict | None] = {}
-
-    def _read_through_turn_info_cache(self) -> TurnInfoReadThroughCache | None:
-        """Return the live cache from the injected provider, or None."""
-        source = self._turn_info_cache
-        if source is None:
-            return None
-        return source()
-
-    @staticmethod
-    def _missing_settings_field_error(err: DaciteError) -> bool:
-        if not isinstance(err, MissingValueError):
-            return False
-        path = err.field_path or ""
-        return path == "settings" or path.startswith("settings.")
-
-    def _game_settings_defaults(self, game_id: int) -> dict | None:
-        """Settings from stored game info, used to backfill historical turn snapshots."""
-        if game_id in self._settings_defaults_by_game:
-            return self._settings_defaults_by_game[game_id]
-        try:
-            info = self._storage.get(f"games/{game_id}/info")
-        except NotFoundError:
-            defaults = None
-        else:
-            if not isinstance(info, dict):
-                defaults = None
-            else:
-                settings = info.get("settings")
-                defaults = settings if isinstance(settings, dict) else None
-        self._settings_defaults_by_game[game_id] = defaults
-        return defaults
-
-    def _deserialize_turn_json(
-        self,
-        game_id: int,
-        data: dict,
-        *,
-        settings_defaults: dict | None = None,
-        error_prefix: str,
-    ) -> TurnInfo:
-        try:
-            return turn_info_from_json(data, settings_defaults=settings_defaults)
-        except DaciteError as first_err:
-            if settings_defaults is not None or not self._missing_settings_field_error(first_err):
-                raise ValidationError(
-                    dataclass_deserialization_detail(error_prefix, first_err)
-                ) from first_err
-            defaults = self._game_settings_defaults(game_id)
-            if defaults is None:
-                raise ValidationError(
-                    dataclass_deserialization_detail(error_prefix, first_err)
-                ) from first_err
-            try:
-                return turn_info_from_json(data, settings_defaults=defaults)
-            except DaciteError as err:
-                raise ValidationError(dataclass_deserialization_detail(error_prefix, err)) from err
-
-    def _turn_info_from_stored_json(self, game_id: int, data: dict) -> TurnInfo:
-        return self._deserialize_turn_json(
-            game_id,
-            data,
-            error_prefix="Stored turn payload did not match the expected shape",
-        )
 
     def deserialize_archive_turn_rst(self, game_id: int, rst: dict) -> TurnInfo:
         """Deserialize and validate a loadall archive turn rst before storage."""
-        return self._deserialize_turn_json(
+        return self._stored_turns.deserialize_turn_json(
             game_id,
             rst,
             error_prefix="Loadall archive turn rst payload did not match the expected shape",
         )
 
-    @staticmethod
-    def turn_store_key(game_id: int, perspective: int, turn_number: int) -> str:
-        return f"{perspective_turns_prefix(game_id, perspective)}/{turn_number}"
-
     def is_turn_stored(self, game_id: int, perspective: int, turn_number: int) -> bool:
         try:
-            self._storage.get(self.turn_store_key(game_id, perspective, turn_number))
+            self._storage.get(turn_store_key(game_id, perspective, turn_number))
             return True
         except NotFoundError:
             return False
@@ -202,18 +110,13 @@ class TurnLoadService:
     ) -> None:
         """Store ``rst`` as the turn, then report the write to the turn-stored hook.
 
-        The storage put and the turn-info cache update both finish before the
-        hook runs, so the turn is readable from inside the hook and from
-        anything the hook starts: a dependency-chain fill that triggered the
-        write never fetches the same turn again.
+        The storage put and the stored-turn reader's cache update both finish
+        before the hook runs, so the turn and its settings are current from
+        inside the hook and from anything the hook starts: a dependency-chain
+        fill that triggered the write never fetches the same turn again.
         """
-        self._storage.put(self.turn_store_key(game_id, perspective, turn_number), rst)
-        cache = self._read_through_turn_info_cache()
-        if cache is not None:
-            if turn is not None:
-                cache.put(game_id, perspective, turn_number, turn)
-            else:
-                cache.drop(game_id, perspective, turn_number)
+        self._storage.put(turn_store_key(game_id, perspective, turn_number), rst)
+        self._stored_turns.record_turn_write(game_id, perspective, turn_number, turn)
         if self._on_turn_stored is not None:
             self._on_turn_stored(
                 TurnWrite(game_id=game_id, perspective=perspective, turn_number=turn_number)
@@ -246,33 +149,8 @@ class TurnLoadService:
             in list_segments(self._storage, perspective_turns_prefix(game_id, perspective))
         ]
 
-    def _load_turn_info_from_storage(
-        self,
-        game_id: int,
-        perspective: int,
-        turn_number: int,
-    ) -> TurnInfo:
-        data = self._storage.get(self.turn_store_key(game_id, perspective, turn_number))
-        return self._turn_info_from_stored_json(
-            game_id,
-            require_dict(data, f"turn {turn_number} of game {game_id} perspective {perspective}"),
-        )
-
     def get_turn_info(self, game_id: int, perspective: int, turn_number: int) -> TurnInfo:
-        cache = self._read_through_turn_info_cache()
-        if cache is None:
-            return self._load_turn_info_from_storage(game_id, perspective, turn_number)
-
-        def load(_turn_number: int) -> TurnInfo | None:
-            return self._load_turn_info_from_storage(game_id, perspective, turn_number)
-
-        turn = cache.get(game_id, perspective, turn_number, load_turn=load)
-        if turn is None:
-            raise RuntimeError(
-                f"TurnInfo cache fill returned None for game {game_id} "
-                f"perspective {perspective} turn {turn_number}"
-            )
-        return turn
+        return self._stored_turns.get_turn_info(game_id, perspective, turn_number)
 
     def get_planet_from_turn(
         self, game_id: int, perspective: int, turn_number: int, planet_id: int
@@ -332,7 +210,7 @@ class TurnLoadService:
             raise UpstreamPlanetsError(
                 "Planets.nu loadturn response did not include an rst object."
             )
-        turn = self._deserialize_turn_json(
+        turn = self._stored_turns.deserialize_turn_json(
             game_id,
             rst,
             error_prefix="Load turn rst payload did not match the expected shape",

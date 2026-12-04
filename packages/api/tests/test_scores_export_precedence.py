@@ -40,6 +40,7 @@ from api.analytics.scores.export_snapshot import ScoresInferenceSnapshot
 from api.analytics.scores.scheduler_ladder_view import CurrentLadder
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 
+from tests.export_chain_test_fixtures import fixed_turn_settings
 from tests.scores_exports_helpers import (
     first_player_id,
     inference_solution,
@@ -480,7 +481,11 @@ def _held_scores_for_turn_two_from_turn_three_row(
         TurnAnalyticsOptions(),
         load_turn=load_turn,
         export_services={
-            "scores": scores_export_context(fleet_persistence=None, persistence=persistence)
+            "scores": scores_export_context(
+                fleet_persistence=None,
+                persistence=persistence,
+                turn_settings=fixed_turn_settings(turn_two.settings),
+            )
         },
         game_id=turn_two.game.id,
         perspective=turn_two.player.id,

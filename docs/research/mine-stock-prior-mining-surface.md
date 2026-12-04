@@ -67,7 +67,7 @@ Mine-stock is a population prior of **how many mines an owner holds at T**, used
 
 Solve-time code treats `TurnInfo.minefields` as **viewpoint RST**. [`max_owner_minefield_units`](../../packages/api/api/analytics/military_score_inference/hopeless_classifier.py) documents "Largest RST `units` among this owner's fields" and filters `field.ownerid == owner_id`. [`CONTEXT.md`](../CONTEXT.md) **Recent minefield observation** is "Viewpoint-RST evidence". That is the fogged document the console has for **other** scoreboard rows.
 
-Finished-game mining already stores **each player's own RST** via `loadall` into `games/{id}/{perspective}/turns/{turn}` ([`loadall_import.py`](../../packages/api/api/analytics/military_score_inference/prior_mining/loadall_import.py); [`TurnLoadService.turn_store_key`](../../packages/api/api/services/turn_load_service.py)). Spectator slot 0 is imported when present (`SPECTATOR_PLAYER_SLOT = 0`) but is **not** in `enumerate_extraction_work_units`.
+Finished-game mining already stores **each player's own RST** via `loadall` into `games/{id}/{perspective}/turns/{turn}` ([`loadall_import.py`](../../packages/api/api/analytics/military_score_inference/prior_mining/loadall_import.py); [`turn_store_key`](../../packages/api/api/services/stored_turn_info_reader.py)). Spectator slot 0 is imported when present (`SPECTATOR_PLAYER_SLOT = 0`) but is **not** in `enumerate_extraction_work_units`.
 
 Measured 2026-09-03 on this workspace's `.data/games` (gitignored; stored RST JSON `minefields` arrays):
 

@@ -1,5 +1,24 @@
 """Accelerated-start scoreboard helpers safe for compute-plane imports.
 
+During accelerated start (``settings.acceleratedturns`` = N), scoreboard rows on
+turns 1..N-1 are not filled in correctly. The first reliable score row is on
+host turn N.
+
+On turn N the row shows **current totals** and **deltas for host turn N-1 only**
+(not cumulative over the accelerated window). Example (N=3, one starting
+freighter): a freighter built on host turn 1 and a warship on host turn 2 appears
+as ``Freighters 2 (+0)``, ``Military 1 (+1)`` -- the ``+0`` is relative to
+inferred turn-2 totals (2 freighters already), while turn-1 freighter construction
+is recovered by comparing inferred turn N-1 counts to the turn-1 baseline.
+
+The first reliable row therefore splits into two inference segments:
+
+1. **Reported host turn** (N-1): ``militarychange`` / ``shipchange`` / ``freighterchange``
+   on the turn N score row.
+2. **Accelerated window** (host turns before N-1): military residual
+   ``(militaryscore - baseline) - militarychange`` plus ship counts from
+   ``infer_accelerated_window_ship_builds()``.
+
 Also owns the non-accelerated opening reveal: turn 2 when ``acceleratedturns``
 is 0. That row's change columns are deltas from an empty turn 1 board, so
 callers subtract the homeworld baseline from the totals.
@@ -9,20 +28,28 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from api.concepts.military_score import (
+    PLANET_DEFENSE_POST_SCORE_DELTA_2X,
+    STARBASE_DEFENSE_POST_SCORE_DELTA_2X,
+    STARBASE_FIGHTER_SCORE_DELTA_2X,
+)
 from api.concepts.races import is_horwasp
 from api.models.game import GameSettings, TurnInfo
 from api.models.player import Score
 
+# Standard Planets.nu homeworld starbase starting inventory when ``homeworldhasstarbase``.
 HOMEBASE_STARBASE_DEFENSE_POSTS = 100
 HOMEBASE_STARBASE_FIGHTERS = 20
 HOMEBASE_PLANET_DEFENSE_POSTS = 20
 HOMEBASE_STARTING_FREIGHTERS = 1
+# Medium Deep Space Freighter (Planets.nu standard homeworld starting ship).
 HOMEBASE_STARTING_FREIGHTER_HULL_ID = 16
 # Nu starter MDSF mounts a Transwarp Drive (tech 10); host engine id is 9.
 HOMEBASE_STARTING_FREIGHTER_ENGINE_ID = 9
 HOMEBASE_STARTING_CAPITAL_SHIPS = 0
 HOMEBASE_STARTING_STARBASES = 1
 HOMEBASE_STARTING_PLANETS = 1
+HOMEBASE_STARTING_PRIORITY_POINTS = 0
 
 OPENING_BASELINE_DELTA_SOURCE = "opening_baseline"
 REPORTED_CHANGE_FIELDS_DELTA_SOURCE = "reported_change_fields"
@@ -30,29 +57,34 @@ REPORTED_CHANGE_FIELDS_DELTA_SOURCE = "reported_change_fields"
 ACCEL_WINDOW_SEGMENT_ID = "accel_window"
 REPORTED_HOST_TURN_SEGMENT_ID = "reported_host_turn"
 
-STARBASE_FIGHTER_SCORE_DELTA_2X = 125
-STARBASE_DEFENSE_POST_SCORE_DELTA_2X = 15
-PLANET_DEFENSE_POST_SCORE_DELTA_2X = 11
-
 
 @dataclass(frozen=True)
 class ScoreboardSnapshot:
+    """Scoreboard totals used as a synthetic prior reference."""
+
     militaryscore: int
     capitalships: int
     freighters: int
     starbases: int
     planets: int
-    prioritypoints: int = 0
+    prioritypoints: int
 
 
 @dataclass(frozen=True)
 class AcceleratedInferenceSegment:
+    """One accelerated-start inference target (accel window or reported host turn)."""
+
     segment_id: str
     host_turn: int
     military_delta_2x: int
     warship_delta: int
     freighter_delta: int
     priority_point_delta: int
+
+    @property
+    def is_streaming_target(self) -> bool:
+        """Whether live solution events apply to this segment (badge N = reported host turn)."""
+        return self.segment_id == REPORTED_HOST_TURN_SEGMENT_ID
 
 
 @dataclass(frozen=True)
@@ -70,6 +102,8 @@ class ReportedScoreboardDeltas:
 
 @dataclass(frozen=True)
 class AcceleratedWindowShipBuilds:
+    """Ship build counts inferred from the first reliable accelerated score row."""
+
     inferred_prior_to_reported_host_turn: ScoreboardSnapshot
     turn_one_baseline: ScoreboardSnapshot
     freighters_built_before_reported_host_turn: int
@@ -103,6 +137,29 @@ def accelerated_ensure_floor(settings: GameSettings, scope_turn: int) -> int:
     return 1
 
 
+def prior_chain_turn(settings: GameSettings, turn: int) -> int | None:
+    """The prior turn a chain scope at ``turn`` reads, or None when it has none.
+
+    The prior is ``turn - 1``, except at or below ``accelerated_ensure_floor``:
+    turn 1, and the first reliable scoreboard turn N of an accelerated game,
+    start their chains. Inside the accelerated window (``turn < N``) the floor
+    is 1, so those turns chain back to turn 1.
+    """
+    if turn <= accelerated_ensure_floor(settings, turn):
+        return None
+    return turn - 1
+
+
+def accelerated_backfill_scoreboard_turns(settings: GameSettings) -> range:
+    """Scoreboard turns whose rows backfill from the first reliable row N.
+
+    These are the unreliable accelerated turns that show a host turn:
+    ``2..N-1``. Row 1 shows no host turn, and a game without an accelerated
+    start has none.
+    """
+    return range(2, accelerated_turn_count(settings))
+
+
 def is_unreliable_accelerated_scoreboard_turn(turn_number: int, settings: GameSettings) -> bool:
     accelerated = accelerated_turn_count(settings)
     return accelerated > 0 and 1 <= turn_number < accelerated
@@ -128,6 +185,7 @@ HORWASP_STARTING_SNAPSHOT = ScoreboardSnapshot(
     freighters=HOMEBASE_STARTING_FREIGHTERS,
     starbases=0,
     planets=HOMEBASE_STARTING_PLANETS,
+    prioritypoints=HOMEBASE_STARTING_PRIORITY_POINTS,
 )
 
 
@@ -230,6 +288,7 @@ def homeworld_seed_counts(score: Score, turn: TurnInfo) -> HomeworldSeedCounts |
 
 
 def homeworld_baseline_military_2x(settings: GameSettings) -> int:
+    """Homeworld starting military score in 2x integer units (no per-component truncation)."""
     if not settings.homeworldhasstarbase:
         return 0
     return (
@@ -240,6 +299,7 @@ def homeworld_baseline_military_2x(settings: GameSettings) -> int:
 
 
 def starting_scoreboard_snapshot(settings: GameSettings) -> ScoreboardSnapshot:
+    """Homeworld baseline totals at game start (turn 1) under normal Starmap settings."""
     if not settings.homeworldhasstarbase:
         return ScoreboardSnapshot(
             militaryscore=0,
@@ -247,6 +307,7 @@ def starting_scoreboard_snapshot(settings: GameSettings) -> ScoreboardSnapshot:
             freighters=0,
             starbases=0,
             planets=HOMEBASE_STARTING_PLANETS,
+            prioritypoints=HOMEBASE_STARTING_PRIORITY_POINTS,
         )
     return ScoreboardSnapshot(
         militaryscore=homeworld_baseline_military_2x(settings) // 2,
@@ -254,18 +315,22 @@ def starting_scoreboard_snapshot(settings: GameSettings) -> ScoreboardSnapshot:
         freighters=HOMEBASE_STARTING_FREIGHTERS,
         starbases=HOMEBASE_STARTING_STARBASES,
         planets=HOMEBASE_STARTING_PLANETS,
+        prioritypoints=HOMEBASE_STARTING_PRIORITY_POINTS,
     )
 
 
 def cumulative_military_delta_2x(score: Score, settings: GameSettings) -> int:
+    """Military score gained since homeworld baseline, in 2x integer units."""
     return 2 * score.militaryscore - homeworld_baseline_military_2x(settings)
 
 
 def reported_host_military_delta_2x(score: Score) -> int:
+    """Reported host-turn military delta on a scoreboard row, in 2x integer units."""
     return 2 * score.militarychange
 
 
 def accelerated_window_military_delta_2x(score: Score, turn: TurnInfo) -> int:
+    """Military score increase in the accelerated window before the reported host turn (2x)."""
     if not is_first_reliable_scoreboard_turn(turn.settings.turn, turn.settings):
         return 0
     return cumulative_military_delta_2x(score, turn.settings) - reported_host_military_delta_2x(
@@ -274,6 +339,7 @@ def accelerated_window_military_delta_2x(score: Score, turn: TurnInfo) -> int:
 
 
 def synthetic_scoreboard_before_reported_deltas(score: Score) -> ScoreboardSnapshot:
+    """Infer scoreboard totals at host turn N-1 from turn N current values and deltas."""
     return ScoreboardSnapshot(
         militaryscore=score.militaryscore - score.militarychange,
         capitalships=score.capitalships - score.shipchange,
@@ -288,6 +354,10 @@ def infer_accelerated_window_ship_builds(
     score: Score,
     turn: TurnInfo,
 ) -> AcceleratedWindowShipBuilds | None:
+    """Split ship builds across the accelerated window vs the reported host turn.
+
+    Only defined on the first reliable scoreboard turn (``turn == acceleratedturns``).
+    """
     if not is_first_reliable_scoreboard_turn(turn.settings.turn, turn.settings):
         return None
 
@@ -311,6 +381,7 @@ def accelerated_inference_segments(
     score: Score,
     turn: TurnInfo,
 ) -> tuple[AcceleratedInferenceSegment, ...] | None:
+    """Split first reliable accelerated row into accel-window and reported-host-turn targets."""
     if not is_first_reliable_scoreboard_turn(turn.settings.turn, turn.settings):
         return None
 

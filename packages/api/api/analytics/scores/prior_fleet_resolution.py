@@ -10,7 +10,10 @@ from api.analytics.fleet.injected_services import (
     lookup_fleet_compute_services,
 )
 from api.analytics.fleet.prior_selection import resolve_fleet_prior_persisted
-from api.analytics.fleet.serialization import persisted_fleet_ledger_from_json
+from api.analytics.fleet.serialization import (
+    PERSISTED_LEDGER_WIRE_FIELD,
+    persisted_fleet_ledger_from_json,
+)
 from api.analytics.fleet.types import FleetTurnSnapshot, PersistedFleetLedger
 from api.analytics.military_score_inference.prior_fleet_walk import prior_fleet_compute_scope
 from api.analytics.military_score_inference.prior_turn_fleet_torp_overlay import (
@@ -122,7 +125,7 @@ def resolve_prior_fleet_for_scores(
         # Satisfaction short-circuit may leave ``{}`` (or a wire without ledger).
         # Treat missing ``persistedLedgerWire`` like an absent prior and reload.
         if isinstance(fleet_result_wire, dict):
-            persisted_wire = fleet_result_wire.get("persistedLedgerWire")
+            persisted_wire = fleet_result_wire.get(PERSISTED_LEDGER_WIRE_FIELD)
             if isinstance(persisted_wire, dict):
                 prior_from_deps = persisted_fleet_ledger_from_json(persisted_wire)
 

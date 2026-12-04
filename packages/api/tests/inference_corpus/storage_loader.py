@@ -6,6 +6,7 @@ from api.config import ApiConfig, set_config
 from api.models.game import GameInfo, TurnInfo
 from api.services.credential_service import CredentialService
 from api.services.game_service import GameService
+from api.services.stored_turn_info_reader import StoredTurnInfoReader
 from api.services.turn_load_service import TurnLoadService
 from api.storage import StorageBackend
 from api.storage_factory import clear_backend_cache, get_storage
@@ -19,7 +20,12 @@ def configure_file_storage(*, storage_root: Path) -> StorageBackend:
 
 
 def make_turn_load_service(storage: StorageBackend) -> TurnLoadService:
-    return TurnLoadService(storage, CredentialService(storage), GameService(storage))
+    return TurnLoadService(
+        storage,
+        CredentialService(storage),
+        GameService(storage),
+        stored_turns=StoredTurnInfoReader(storage),
+    )
 
 
 def make_game_service(storage: StorageBackend) -> GameService:

@@ -17,7 +17,7 @@ from api.analytics.military_score_inference.models import (
     ProbabilityBucket,
 )
 from api.analytics.military_score_inference.prior_weights_catalog import PriorWeightsCatalog
-from api.analytics.military_score_inference.scoring import STARBASE_FIGHTER_SCORE_DELTA_2X
+from api.concepts.military_score import STARBASE_FIGHTER_SCORE_DELTA_2X
 from api.models.components import Torpedo
 
 

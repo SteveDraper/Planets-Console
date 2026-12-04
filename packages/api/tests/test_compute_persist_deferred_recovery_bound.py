@@ -74,7 +74,7 @@ def test_a_moved_generation_lets_the_node_recover_again(sample_turn):
     setup = running_branch(sample_turn)
     recovery = shared_recovery(setup)
     persist_branch_step_deferred(setup, recovery)
-    setup.branch_policy.invalidate(setup.ctx, setup.branch)
+    setup.branch_policy.bump_generation()
     _complete_the_recreated_shared(setup)
 
     persist_branch_step_deferred(setup, recovery)
@@ -122,7 +122,7 @@ def test_an_epoch_retry_between_two_deferrals_moves_the_key(sample_turn):
     recovery = shared_recovery(setup)
     persist_branch_step_deferred(setup, recovery)
     _complete_the_recreated_shared(setup)
-    setup.branch_policy.invalidate(setup.ctx, setup.branch)
+    setup.branch_policy.bump_generation()
     complete_running_pool_step(setup.orchestrator, setup.branch, result_wire={"result": "stale"})
     assert setup.orchestrator.nodes[setup.branch].state == "running"
 

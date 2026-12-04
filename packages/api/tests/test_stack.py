@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import copy
+import json
 import threading
+from pathlib import Path
 
 import pytest
 from api import storage_factory
@@ -14,9 +17,11 @@ from api.analytics.military_score_inference.inference_scheduler import (
 from api.config import ApiConfig, set_config
 from api.services.credential_service import CredentialService
 from api.services.game_service import GameService
-from api.services.stack import build_game_credential_services
+from api.services.stack import build_game_credential_services, build_service_stack
 from api.storage.memory_asset import MemoryAssetBackend
 from api.storage_factory import clear_backend_cache, get_process_service_stack, get_storage
+
+ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
 
 
 @pytest.fixture(autouse=True)
@@ -141,3 +146,25 @@ def test_concurrent_first_use_builds_one_backend_and_one_stack(monkeypatch):
     assert len(backend_opens) == 1
     assert stack_builds == [backend_opens[0]]
     assert get_storage() is backend_opens[0]
+
+
+def test_scores_bundle_and_invalidation_read_settings_through_the_turn_reader():
+    """Both settings readers see a turn store through the stack's turn loader."""
+    with open(ASSETS_DIR / "turn_sample.json") as handle:
+        turn_rst = json.load(handle)
+    storage = MemoryAssetBackend(initial={})
+    storage.put("games/628580/1/turns/111", turn_rst)
+    stack = build_service_stack(storage)
+    scores_settings = stack.analytics._scores_export_context().turn_settings
+    invalidation_settings = stack.analytics._inference_invalidation._turn_settings
+    accelerated = turn_rst["settings"]["acceleratedturns"]
+    assert scores_settings(628580, 1, 111).acceleratedturns == accelerated
+    assert invalidation_settings(628580, 1, 111).acceleratedturns == accelerated
+
+    rewritten = copy.deepcopy(turn_rst)
+    rewritten["settings"]["acceleratedturns"] = accelerated + 7
+    stack.turns._store_turn_rst(628580, 1, 111, rewritten)
+
+    assert scores_settings(628580, 1, 111).acceleratedturns == accelerated + 7
+    assert invalidation_settings(628580, 1, 111).acceleratedturns == accelerated + 7
+    assert scores_settings == invalidation_settings == stack.turns._stored_turns.settings

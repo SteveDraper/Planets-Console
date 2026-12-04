@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from contextlib import AbstractContextManager
 from typing import Protocol
 
@@ -27,7 +28,11 @@ from api.serialization.inference_row_persistence import (
     upgrade_persisted_inference_row,
     wire_complete_from_persisted_row,
 )
-from api.services.player_scores_row_sweep import PlayerRowsDeleted
+from api.services.player_scores_row_sweep import (
+    RowsSuperseded,
+    RowsSupersededPartially,
+    ScoresRowLocation,
+)
 from api.storage.base import StorageBackend
 from api.storage.operations import delete_if_present, list_int_segments, list_segments
 from api.transport.inference_stream_wire import row_complete_to_complete_wire_event
@@ -39,6 +44,8 @@ class OnRowPersistedCallback(Protocol):
     """Told about each scores row a producing execution persisted.
 
     ``on_walk`` is that execution's walk membership, carried from its job wire.
+    ``superseded`` names the stored row the write overwrote, and is empty
+    when the write was the row's first.
     """
 
     def __call__(
@@ -49,6 +56,7 @@ class OnRowPersistedCallback(Protocol):
         player_id: int,
         *,
         on_walk: bool,
+        superseded: RowsSuperseded,
     ) -> None: ...
 
 
@@ -126,7 +134,7 @@ class InferenceRowPersistenceService:
         player_id: int,
         row: PersistedInferenceRow,
     ) -> None:
-        """Store one inference row; the raw write, which never notifies.
+        """Store one inference row; the raw write, which never notifies and reports nothing.
 
         ``persist_row_complete_guarded`` calls it inside its guard's hold and
         tells ``on_row_persisted`` after the hold. Cheap terminals
@@ -158,10 +166,29 @@ class InferenceRowPersistenceService:
         perspective: int,
         host_turn: int,
         player_id: int,
-    ) -> None:
-        delete_if_present(
-            self._storage, self.row_store_key(game_id, perspective, host_turn, player_id)
-        )
+    ) -> RowsSuperseded:
+        """Delete one stored row; the report names it when it was present."""
+        return self._delete_rows(game_id, (ScoresRowLocation(perspective, host_turn, player_id),))
+
+    def _delete_rows(self, game_id: int, locations: Iterable[ScoresRowLocation]) -> RowsSuperseded:
+        """Delete each listed row that is present, and report those.
+
+        A failure while listing or deleting raises
+        :class:`RowsSupersededPartially` with the rows already deleted.
+        """
+        deleted: list[ScoresRowLocation] = []
+        try:
+            for location in locations:
+                row_key = self.row_store_key(
+                    game_id, location.perspective, location.host_turn, location.player_id
+                )
+                if delete_if_present(self._storage, row_key):
+                    deleted.append(location)
+        except Exception as error:
+            raise RowsSupersededPartially(
+                RowsSuperseded.from_listing(game_id, deleted), error
+            ) from error
+        return RowsSuperseded.from_listing(game_id, deleted)
 
     def player_row_keys(self, game_id: int, perspective: int, player_id: int) -> dict[int, str]:
         """Store keys of the player's stored rows on ``perspective``, by host turn, ascending."""
@@ -175,49 +202,68 @@ class InferenceRowPersistenceService:
                 keys[host_turn] = row_key
         return keys
 
-    def delete_player_rows(self, game_id: int, player_id: int) -> PlayerRowsDeleted:
+    def delete_player_rows(self, game_id: int, player_id: int) -> RowsSuperseded:
         """Delete the player's stored rows at every perspective and host turn of the game.
 
         Host-turn documents and other players' rows are left alone.
         """
-        turns_by_perspective: dict[int, tuple[int, ...]] = {}
-        for perspective in list_int_segments(self._storage, game_storage_prefix(game_id)):
-            deleted = tuple(
-                host_turn
-                for host_turn, row_key in self.player_row_keys(
-                    game_id, perspective, player_id
-                ).items()
-                if delete_if_present(self._storage, row_key)
-            )
-            if deleted:
-                turns_by_perspective[perspective] = deleted
-        return PlayerRowsDeleted(turns_by_perspective=turns_by_perspective)
+        return self._delete_rows(
+            game_id,
+            (
+                ScoresRowLocation(perspective, host_turn, player_id)
+                for perspective in list_int_segments(self._storage, game_storage_prefix(game_id))
+                for host_turn in self.player_row_keys(game_id, perspective, player_id)
+            ),
+        )
 
     def row_keys_for_host_turn(self, game_id: int, perspective: int, host_turn: int) -> list[str]:
         """Full store keys for inference rows at this host turn.
 
         Order matches storage listing. Empty when the turn has no row files.
         """
-        document_key = self.host_turn_document_key(game_id, perspective, host_turn)
-        prefix = f"{document_key}/{_INFERENCE_ROWS_KEY}"
+        prefix = self._host_turn_rows_prefix(game_id, perspective, host_turn)
         return [f"{prefix}/{segment}" for segment in list_segments(self._storage, prefix)]
+
+    def _host_turn_rows_prefix(self, game_id: int, perspective: int, host_turn: int) -> str:
+        document_key = self.host_turn_document_key(game_id, perspective, host_turn)
+        return f"{document_key}/{_INFERENCE_ROWS_KEY}"
+
+    def host_turn_player_ids(self, game_id: int, perspective: int, host_turn: int) -> list[int]:
+        """The players with a stored row at this host turn, from one listing, ascending."""
+        return list_int_segments(
+            self._storage, self._host_turn_rows_prefix(game_id, perspective, host_turn)
+        )
 
     def delete_host_turn_document(
         self,
         game_id: int,
         perspective: int,
         host_turn: int,
-    ) -> None:
+    ) -> RowsSuperseded:
         """Remove this turn's inference row files and the shared scores document.
 
         ``.../analytics/scores`` remains a valid writable breakpoint document,
         so a turn clear deletes it with the per-player files and leaves no mix
         of the two layouts. Storage migration removes a shared document on open.
+
+        Reports the row files it deleted. A failure after some were deleted,
+        the shared document's delete included, raises
+        :class:`RowsSupersededPartially` with those rows.
         """
-        document_key = self.host_turn_document_key(game_id, perspective, host_turn)
-        for row_key in self.row_keys_for_host_turn(game_id, perspective, host_turn):
-            delete_if_present(self._storage, row_key)
-        delete_if_present(self._storage, document_key)
+        superseded = self._delete_rows(
+            game_id,
+            (
+                ScoresRowLocation(perspective, host_turn, player_id)
+                for player_id in self.host_turn_player_ids(game_id, perspective, host_turn)
+            ),
+        )
+        try:
+            delete_if_present(
+                self._storage, self.host_turn_document_key(game_id, perspective, host_turn)
+            )
+        except Exception as error:
+            raise RowsSupersededPartially(superseded, error) from error
+        return superseded
 
     @staticmethod
     def host_turns_for_turn_write(write: TurnWrite) -> tuple[int, ...]:
@@ -225,10 +271,24 @@ class InferenceRowPersistenceService:
         turn_number = write.turn_number
         return tuple(host_turn for host_turn in (turn_number, turn_number - 1) if host_turn >= 1)
 
-    def invalidate_for_turn_write(self, write: TurnWrite) -> None:
-        """Delete inference persistence at :meth:`host_turns_for_turn_write`."""
+    def invalidate_for_turn_write(self, write: TurnWrite) -> RowsSuperseded:
+        """Delete inference persistence at :meth:`host_turns_for_turn_write`; report every row.
+
+        A failure at a later host turn raises :class:`RowsSupersededPartially`
+        with the rows of the earlier ones too.
+        """
+        superseded = RowsSuperseded.empty(write.game_id)
         for host_turn in self.host_turns_for_turn_write(write):
-            self.delete_host_turn_document(write.game_id, write.perspective, host_turn)
+            try:
+                deleted = self.delete_host_turn_document(
+                    write.game_id, write.perspective, host_turn
+                )
+            except RowsSupersededPartially as partial:
+                raise RowsSupersededPartially(
+                    superseded.union(partial.report), partial.cause
+                ) from partial.cause
+            superseded = superseded.union(deleted)
+        return superseded
 
     def has_mine_residual_sticky_prior(
         self,
@@ -268,12 +328,14 @@ class InferenceRowPersistenceService:
         ``guard`` refuses a write whose producing work is no longer current
         (raising ``DiscardedWorkRefused``), and otherwise holds what keeps it
         current until the row is written. The row is built from the wire
-        before the hold, so only its scoreboard stamp and the storage write run
-        inside it. ``on_row_persisted`` runs after the hold, with the
-        producing execution's walk membership ``on_walk``, so fleet
-        invalidation classifies stamp versus bump from it and clears ledgers
-        from this host turn on a bump. This is the only write that
-        notifies.
+        before the hold, so only its scoreboard stamp, one listing of the host
+        turn's row files and the storage write run inside it. The listing,
+        never a read of a row, tells an overwrite from a first write.
+        ``on_row_persisted`` runs after the hold, with the producing
+        execution's walk membership ``on_walk``, so fleet invalidation
+        classifies stamp versus bump from it and clears ledgers from this host
+        turn on a bump, and with ``superseded``, which names the overwritten
+        row (empty on a first write). This is the only write that notifies.
         """
         status = event.wire_payload.status
         if not is_durable_turn_evidence_row_status(status):
@@ -282,7 +344,9 @@ class InferenceRowPersistenceService:
             row_complete_to_complete_wire_event(event),
             fleet_torp_input_status=fleet_torp_input_status,  # type: ignore[arg-type]
         )
+        location = ScoresRowLocation(perspective, host_turn, player_id)
         with guard.admitted():
+            is_overwrite = player_id in self.host_turn_player_ids(game_id, perspective, host_turn)
             row = stamp_scoreboard_row_for_context(
                 unstamped_row,
                 query_context,
@@ -291,5 +355,13 @@ class InferenceRowPersistenceService:
                 player_id=player_id,
             )
             self.put_row_without_notify(game_id, perspective, host_turn, player_id, row)
+        superseded = RowsSuperseded.from_listing(game_id, (location,) if is_overwrite else ())
         if self._on_row_persisted is not None:
-            self._on_row_persisted(game_id, perspective, host_turn, player_id, on_walk=on_walk)
+            self._on_row_persisted(
+                game_id,
+                perspective,
+                host_turn,
+                player_id,
+                on_walk=on_walk,
+                superseded=superseded,
+            )

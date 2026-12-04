@@ -41,7 +41,7 @@ from api.analytics.fleet.types import (
     PersistedFleetLedger,
     StampCurrentEvidenceMark,
 )
-from api.concepts.accelerated_scoreboard import accelerated_ensure_floor
+from api.concepts.accelerated_scoreboard import prior_chain_turn
 from api.models.game import GameSettings, TurnInfo
 
 
@@ -178,8 +178,8 @@ def off_mode_prior_relation(
     ledger, a turn before ``appliesFromTurn`` with no stored ledger, or a turn
     that is not stored.
     """
-    prior_turn_number = turn_number - 1
-    if prior_turn_number < accelerated_ensure_floor(settings, turn_number):
+    prior_turn_number = prior_chain_turn(settings, turn_number)
+    if prior_turn_number is None:
         return PriorFleetRelation.STOP
 
     ledger_matches_mark = prior_ledger is not None and ledger_matches_evidence_mark(

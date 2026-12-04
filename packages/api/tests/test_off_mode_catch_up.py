@@ -37,9 +37,11 @@ from api.serialization.backfill_earlier_turns import (
 )
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
+from api.services.player_scores_row_sweep import RowsSuperseded
 from api.storage.memory_asset import MemoryAssetBackend
 
 from tests.compute_orchestrator_fixtures import BACKGROUND_LANE_WAIT_SECONDS
+from tests.export_chain_test_fixtures import NO_STORED_TURNS, fixed_turn_settings
 from tests.fleet_exports_helpers import first_player_id
 from tests.off_mode_catch_up_helpers import (
     FLEET_SCORES_REGISTRY,
@@ -66,6 +68,7 @@ def _invalidation(persistence, orchestrator: ComputeOrchestrator) -> InferenceIn
         InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
         fleet_persistence=persistence,
         orchestrator=lambda: orchestrator,
+        turn_settings=NO_STORED_TURNS,
     )
 
 
@@ -343,9 +346,17 @@ def test_catch_up_scoreboard_stamps_and_new_information_bumps(
         InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
         fleet_persistence=persistence,
         orchestrator=lambda: orchestrator,
+        turn_settings=fixed_turn_settings(sample_turn.settings),
     )
 
-    invalidation.on_scores_row_persisted(ctx.game_id, ctx.perspective, 40, player_id, on_walk=False)
+    invalidation.on_scores_row_persisted(
+        ctx.game_id,
+        ctx.perspective,
+        40,
+        player_id,
+        on_walk=False,
+        superseded=RowsSuperseded.empty(ctx.game_id),
+    )
 
     stamped = persistence.evidence_mark(ctx.game_id, ctx.perspective, player_id)
     assert stamped == FleetEvidenceMark(evidence_generation=3, applies_from_turn=40)
@@ -355,7 +366,14 @@ def test_catch_up_scoreboard_stamps_and_new_information_bumps(
     assert orchestrator.nodes[offscreen].running_step is RunningStepDisposition.CONTINUE
     assert persistence.player_invalidation_generation(ctx.game_id, ctx.perspective, player_id) == 0
 
-    invalidation.on_scores_row_persisted(ctx.game_id, ctx.perspective, 40, player_id, on_walk=False)
+    invalidation.on_scores_row_persisted(
+        ctx.game_id,
+        ctx.perspective,
+        40,
+        player_id,
+        on_walk=False,
+        superseded=RowsSuperseded.empty(ctx.game_id),
+    )
 
     bumped = persistence.evidence_mark(ctx.game_id, ctx.perspective, player_id)
     assert bumped.evidence_generation == 4
@@ -401,9 +419,17 @@ def test_scores_root_backfill_wins_and_a_later_turn_does_not_consume(
         InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
         fleet_persistence=persistence,
         orchestrator=lambda: orchestrator,
+        turn_settings=fixed_turn_settings(sample_turn.settings),
     )
 
-    invalidation.on_scores_row_persisted(ctx.game_id, ctx.perspective, 40, player_id, on_walk=False)
+    invalidation.on_scores_row_persisted(
+        ctx.game_id,
+        ctx.perspective,
+        40,
+        player_id,
+        on_walk=False,
+        superseded=RowsSuperseded.empty(ctx.game_id),
+    )
 
     bumped = persistence.evidence_mark(ctx.game_id, ctx.perspective, player_id)
     assert bumped.evidence_generation == 4
@@ -411,7 +437,14 @@ def test_scores_root_backfill_wins_and_a_later_turn_does_not_consume(
     assert orchestrator.nodes[scores_scope].open_turn_consumed is True
 
     fresh = install_submission_root(orchestrator, ctx.game_id, ctx.perspective, player_id, 42)
-    invalidation.on_scores_row_persisted(ctx.game_id, ctx.perspective, 41, player_id, on_walk=False)
+    invalidation.on_scores_row_persisted(
+        ctx.game_id,
+        ctx.perspective,
+        41,
+        player_id,
+        on_walk=False,
+        superseded=RowsSuperseded.empty(ctx.game_id),
+    )
     assert fresh.open_turn_consumed is False
 
 
@@ -444,7 +477,14 @@ def test_root_bump_consumes_the_root_and_wakes_live_rows_not_the_root(
     row = _open_fleet_row(ctx, player_id, 5)
     invalidation = _invalidation(persistence, orchestrator)
 
-    invalidation.on_scores_row_persisted(ctx.game_id, ctx.perspective, 4, player_id, on_walk=False)
+    invalidation.on_scores_row_persisted(
+        ctx.game_id,
+        ctx.perspective,
+        4,
+        player_id,
+        on_walk=False,
+        superseded=RowsSuperseded.empty(ctx.game_id),
+    )
     _drain_lane(orchestrator)
 
     assert root.open_turn_consumed is True
@@ -464,9 +504,17 @@ def test_first_scoreboard_persist_sets_generation_one(sample_turn):
     invalidation = InferenceInvalidationService(
         InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
         fleet_persistence=persistence,
+        turn_settings=fixed_turn_settings(sample_turn.settings),
     )
 
-    invalidation.on_scores_row_persisted(ctx.game_id, ctx.perspective, 10, player_id, on_walk=False)
+    invalidation.on_scores_row_persisted(
+        ctx.game_id,
+        ctx.perspective,
+        10,
+        player_id,
+        on_walk=False,
+        superseded=RowsSuperseded.empty(ctx.game_id),
+    )
 
     mark = persistence.evidence_mark(ctx.game_id, ctx.perspective, player_id)
     assert mark == FleetEvidenceMark(evidence_generation=1, applies_from_turn=10)
@@ -665,7 +713,12 @@ def test_the_bump_settles_then_publishes_in_one_lock_hold_then_wakes(
 
     def persist_scores(invalidation: InferenceInvalidationService) -> None:
         invalidation.on_scores_row_persisted(
-            ctx.game_id, ctx.perspective, 39, player_id, on_walk=False
+            ctx.game_id,
+            ctx.perspective,
+            39,
+            player_id,
+            on_walk=False,
+            superseded=RowsSuperseded.empty(ctx.game_id),
         )
 
     def update_evidence(invalidation: InferenceInvalidationService) -> None:
@@ -722,6 +775,7 @@ def test_held_admission_leaves_executing_work_for_epoch_retry(
         InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
         fleet_persistence=persistence,
         orchestrator=lambda: orchestrator,
+        turn_settings=fixed_turn_settings(sample_turn.settings),
     )
     epoch_before = persistence.player_invalidation_generation(
         ctx.game_id, ctx.perspective, player_id

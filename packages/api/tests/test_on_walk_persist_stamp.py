@@ -13,9 +13,10 @@ from api.compute.scope import ComputeScope
 from api.compute.submission_open import SubmissionOpen
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
+from api.services.player_scores_row_sweep import RowsSuperseded
 from api.storage.memory_asset import MemoryAssetBackend
 
-from tests.export_chain_test_fixtures import enable_backfill_earlier_turns
+from tests.export_chain_test_fixtures import enable_backfill_earlier_turns, turn_settings_from
 from tests.off_mode_catch_up_helpers import context_at_turn
 from tests.on_walk_helpers import (
     accept_shell,
@@ -55,6 +56,7 @@ def _invalidation(ctx, orchestrator: ComputeOrchestrator) -> InferenceInvalidati
         InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
         fleet_persistence=fleet_persistence(ctx),
         orchestrator=lambda: orchestrator,
+        turn_settings=turn_settings_from(ctx.load_turn),
     )
 
 
@@ -71,21 +73,42 @@ def test_on_walk_scoreboard_persist_stamps_and_a_stray_persist_bumps(
     )
     invalidation = _invalidation(ctx, orchestrator)
 
-    invalidation.on_scores_row_persisted(ctx.game_id, ctx.perspective, 10, player_id, on_walk=True)
+    invalidation.on_scores_row_persisted(
+        ctx.game_id,
+        ctx.perspective,
+        10,
+        player_id,
+        on_walk=True,
+        superseded=RowsSuperseded.empty(ctx.game_id),
+    )
 
     assert (
         persistence.evidence_mark(ctx.game_id, ctx.perspective, player_id).evidence_generation == 1
     )
     assert persistence.player_invalidation_generation(ctx.game_id, ctx.perspective, player_id) == 0
 
-    invalidation.on_scores_row_persisted(ctx.game_id, ctx.perspective, 11, player_id, on_walk=False)
+    invalidation.on_scores_row_persisted(
+        ctx.game_id,
+        ctx.perspective,
+        11,
+        player_id,
+        on_walk=False,
+        superseded=RowsSuperseded.empty(ctx.game_id),
+    )
 
     assert (
         persistence.evidence_mark(ctx.game_id, ctx.perspective, player_id).evidence_generation == 2
     )
     assert persistence.player_invalidation_generation(ctx.game_id, ctx.perspective, player_id) == 1
 
-    invalidation.on_scores_row_persisted(ctx.game_id, ctx.perspective, 10, player_id, on_walk=True)
+    invalidation.on_scores_row_persisted(
+        ctx.game_id,
+        ctx.perspective,
+        10,
+        player_id,
+        on_walk=True,
+        superseded=RowsSuperseded.empty(ctx.game_id),
+    )
 
     assert (
         persistence.evidence_mark(ctx.game_id, ctx.perspective, player_id).evidence_generation == 2
@@ -109,7 +132,12 @@ def test_scoreboard_persist_produced_off_the_walk_bumps_while_an_on_walk_node_is
     assert not orchestrator.nodes[scope].is_terminal
 
     _invalidation(ctx, orchestrator).on_scores_row_persisted(
-        ctx.game_id, ctx.perspective, 10, player_id, on_walk=False
+        ctx.game_id,
+        ctx.perspective,
+        10,
+        player_id,
+        on_walk=False,
+        superseded=RowsSuperseded.empty(ctx.game_id),
     )
 
     assert (
@@ -135,8 +163,22 @@ def test_two_open_turns_stamp_without_discarding_each_other(sample_turn):
     assert opens[10] == SubmissionOpen(open_turn=10, backfill_earlier_turns=True, on_walk=True)
     invalidation = _invalidation(ctx, orchestrator)
 
-    invalidation.on_scores_row_persisted(ctx.game_id, ctx.perspective, 10, player_id, on_walk=True)
-    invalidation.on_scores_row_persisted(ctx.game_id, ctx.perspective, 8, player_id, on_walk=True)
+    invalidation.on_scores_row_persisted(
+        ctx.game_id,
+        ctx.perspective,
+        10,
+        player_id,
+        on_walk=True,
+        superseded=RowsSuperseded.empty(ctx.game_id),
+    )
+    invalidation.on_scores_row_persisted(
+        ctx.game_id,
+        ctx.perspective,
+        8,
+        player_id,
+        on_walk=True,
+        superseded=RowsSuperseded.empty(ctx.game_id),
+    )
 
     assert (
         persistence.evidence_mark(ctx.game_id, ctx.perspective, player_id).evidence_generation == 1
@@ -157,7 +199,12 @@ def test_backfill_scoreboard_persist_that_opened_no_walk_bumps(
     _scores_node(orchestrator, ctx, player_id, 10, open_turn=10, backfill=True)
 
     _invalidation(ctx, orchestrator).on_scores_row_persisted(
-        ctx.game_id, ctx.perspective, 10, player_id, on_walk=False
+        ctx.game_id,
+        ctx.perspective,
+        10,
+        player_id,
+        on_walk=False,
+        superseded=RowsSuperseded.empty(ctx.game_id),
     )
 
     assert (

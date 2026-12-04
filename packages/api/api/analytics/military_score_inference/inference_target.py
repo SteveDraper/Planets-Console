@@ -7,16 +7,16 @@ from dataclasses import dataclass, replace
 
 from api.analytics.military_score_inference.accelerated_start import (
     SCOREBOARD_MILITARY_PARTITION_SLACK_2X,
-    AcceleratedInferenceSegment,
-    accelerated_inference_segments,
-    first_reliable_accelerated_scoreboard_turn,
     needs_accelerated_backfill,
     observation_deltas_from_score,
     scoreboard_host_turn,
 )
 from api.analytics.military_score_inference.models import InferenceObservation
 from api.concepts.accelerated_scoreboard import (
+    AcceleratedInferenceSegment,
     ReportedScoreboardDeltas,
+    accelerated_inference_segments,
+    first_reliable_accelerated_scoreboard_turn,
     reported_scoreboard_deltas,
 )
 from api.models.game import TurnInfo

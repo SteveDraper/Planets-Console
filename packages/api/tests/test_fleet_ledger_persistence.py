@@ -19,13 +19,14 @@ from api.analytics.fleet.storage_migration import (
 from api.analytics.fleet.types import (
     FleetAcquisitionLedger,
     FleetFieldKnown,
+    FleetLedgerWriteIntent,
     FleetMaterializationProvenance,
     FleetShipRecord,
     FleetShipRecordFields,
     FleetTurnSnapshot,
     PersistedFleetLedger,
 )
-from api.errors import NotFoundError
+from api.errors import DiscardedWorkRefused, NotFoundError
 from api.storage.breakpoint_backend import BreakpointDocumentBackend
 from api.storage.memory_asset import MemoryAssetBackend, MemoryDocumentStore
 from api.storage.migrations import DEFAULT_STORAGE_FORMAT, open_store
@@ -116,24 +117,6 @@ def test_put_ledger_loads_document_once(memory_backend, sample_ledger):
     assert counts.get_calls == 1
     assert counts.put_calls == 1
     assert counts.list_calls == 0
-
-
-def test_put_snapshot_stamps_non_final_provenance_per_ledger(persistence, sample_ledger):
-    snapshot = FleetTurnSnapshot(
-        analytic_id="fleet",
-        game_id=628580,
-        perspective=1,
-        turn=111,
-        materialization_version=FLEET_MATERIALIZATION_VERSION,
-        players=[sample_ledger],
-    )
-    persistence.put_snapshot(628580, 1, 111, snapshot)
-
-    loaded = persistence.get_ledger(628580, 1, 111, 8)
-    assert loaded is not None
-    assert loaded.ledger == sample_ledger
-    assert loaded.provenance.is_final is False
-    assert persistence.has_final_ledger(628580, 1, 111, 8) is False
 
 
 def test_has_final_ledger_requires_both_provenance_flags(persistence, sample_ledger):
@@ -383,43 +366,6 @@ def test_delete_last_ledger_prunes_empty_dirs_on_file_backend(tmp_path, sample_l
         backend.list(prefix)
 
 
-def test_put_ledger_does_not_invoke_on_snapshot_persisted(persistence, sample_ledger):
-    callback_turns: list[int] = []
-
-    def on_snapshot_persisted(_game_id: int, _perspective: int, turn_number: int) -> None:
-        callback_turns.append(turn_number)
-
-    persistence.on_snapshot_persisted = on_snapshot_persisted
-    final = PersistedFleetLedger(
-        ledger=sample_ledger,
-        provenance=FleetMaterializationProvenance(
-            turn_evidence_at_n=True,
-            prior_ledger_at_n_minus_1=True,
-        ),
-    )
-    persistence.put_ledger(628580, 1, 111, 8, final)
-    assert callback_turns == []
-
-
-def test_put_snapshot_still_supports_legacy_snapshot_callback(persistence, sample_ledger):
-    callback_turns: list[int] = []
-
-    def on_snapshot_persisted(_game_id: int, _perspective: int, turn_number: int) -> None:
-        callback_turns.append(turn_number)
-
-    persistence.on_snapshot_persisted = on_snapshot_persisted
-    snapshot = FleetTurnSnapshot(
-        analytic_id="fleet",
-        game_id=628580,
-        perspective=1,
-        turn=111,
-        materialization_version=FLEET_MATERIALIZATION_VERSION,
-        players=[sample_ledger],
-    )
-    persistence.put_snapshot(628580, 1, 111, snapshot)
-    assert callback_turns == [111]
-
-
 def _final_provenance() -> FleetMaterializationProvenance:
     return FleetMaterializationProvenance(
         turn_evidence_at_n=True,
@@ -596,3 +542,255 @@ def test_a_bump_waits_for_a_held_turn_generation(persistence):
     worker.join(timeout=5)
     assert bumped.is_set()
     assert persistence.turn_invalidation_generation(628580, 1, 8, 110) == 2
+
+
+def test_a_superseding_final_write_bumps_only_its_turn_generation(persistence, sample_ledger):
+    events = []
+    persistence.on_ledger_persisted = events.append
+    persistence.invalidate_player_ledgers_from_turn(628580, 1, 111, 8, durable=True)
+    player_epoch = persistence.player_invalidation_generation(628580, 1, 8)
+    turn_generation = persistence.turn_invalidation_generation(628580, 1, 8, 111)
+
+    put_result = persistence.put_ledger(
+        628580,
+        1,
+        111,
+        8,
+        PersistedFleetLedger(ledger=sample_ledger, provenance=_final_provenance()),
+    )
+
+    assert persistence.turn_invalidation_generation(628580, 1, 8, 111) == turn_generation + 1
+    assert persistence.turn_invalidation_generation(628580, 1, 8, 110) == 0
+    assert persistence.player_invalidation_generation(628580, 1, 8) == player_epoch
+    assert [event.evidence_generation for event in events] == [
+        put_result.stored.evidence_generation
+    ]
+    assert put_result.stored.evidence_generation == 1
+
+
+def test_a_non_final_write_leaves_the_turn_generation_unchanged(persistence, sample_ledger):
+    persistence.put_ledger(
+        628580,
+        1,
+        111,
+        8,
+        PersistedFleetLedger(
+            ledger=sample_ledger,
+            provenance=FleetMaterializationProvenance(turn_evidence_at_n=True),
+        ),
+    )
+
+    assert persistence.turn_invalidation_generation(628580, 1, 8, 111) == 0
+
+
+def test_a_non_superseding_final_rewrite_leaves_the_turn_generation_unchanged(
+    persistence, sample_ledger
+):
+    final = PersistedFleetLedger(ledger=sample_ledger, provenance=_final_provenance())
+    persistence.put_ledger(628580, 1, 111, 8, final)
+    turn_generation = persistence.turn_invalidation_generation(628580, 1, 8, 111)
+
+    persistence.put_ledger(628580, 1, 111, 8, final)
+
+    assert persistence.turn_invalidation_generation(628580, 1, 8, 111) == turn_generation
+
+
+def test_no_reader_sees_a_superseding_final_ledger_with_the_old_turn_generation(
+    persistence, sample_ledger
+):
+    persistence.put_ledger(
+        628580,
+        1,
+        111,
+        8,
+        PersistedFleetLedger(
+            ledger=sample_ledger,
+            provenance=FleetMaterializationProvenance(turn_evidence_at_n=True),
+        ),
+    )
+    old_generation = persistence.turn_invalidation_generation(628580, 1, 8, 111)
+    ledger_written = threading.Event()
+    reader_done = threading.Event()
+    observed: list[tuple[int, bool]] = []
+    write_player_ledger = persistence._write_player_ledger
+    bump_turn_invalidations = persistence._bump_turn_invalidations
+
+    def write_then_signal(*args) -> None:
+        write_player_ledger(*args)
+        ledger_written.set()
+
+    def bump_once_the_reader_could_run(*args) -> None:
+        # The reader can finish first only if this bump runs outside the hold.
+        reader_done.wait(timeout=0.2)
+        bump_turn_invalidations(*args)
+
+    def read_generation_and_ledger() -> None:
+        assert ledger_written.wait(timeout=5)
+        with persistence.held_turn_generation(628580, 1, 8, 111) as generation:
+            stored = persistence.get_ledger(628580, 1, 111, 8)
+            observed.append((generation, stored is not None and stored.provenance.is_final))
+        reader_done.set()
+
+    reader = threading.Thread(target=read_generation_and_ledger)
+    reader.start()
+    with (
+        patch.object(persistence, "_write_player_ledger", write_then_signal),
+        patch.object(persistence, "_bump_turn_invalidations", bump_once_the_reader_could_run),
+    ):
+        persistence.put_ledger(
+            628580,
+            1,
+            111,
+            8,
+            PersistedFleetLedger(ledger=sample_ledger, provenance=_final_provenance()),
+        )
+    reader.join(timeout=5)
+
+    assert not reader.is_alive()
+    assert observed == [(old_generation + 1, True)]
+
+
+@pytest.mark.parametrize("has_non_final_prior", [False, True], ids=["missing", "non-final"])
+def test_replace_non_final_put_writes_over_a_missing_or_non_final_ledger(
+    persistence, sample_ledger, has_non_final_prior
+):
+    if has_non_final_prior:
+        persistence.put_ledger(
+            628580, 1, 111, 8, PersistedFleetLedger(ledger=replace(sample_ledger, records=[]))
+        )
+
+    persistence.put_ledger(
+        628580,
+        1,
+        111,
+        8,
+        PersistedFleetLedger(ledger=sample_ledger),
+        intent=FleetLedgerWriteIntent.REPLACE_NON_FINAL,
+    )
+
+    stored = persistence.get_ledger(628580, 1, 111, 8)
+    assert stored is not None
+    assert stored.ledger.records == sample_ledger.records
+
+
+def test_replace_non_final_put_refuses_an_ensure_final_ledger(persistence, sample_ledger):
+    final = PersistedFleetLedger(
+        ledger=replace(sample_ledger, records=[]), provenance=_final_provenance()
+    )
+    persistence.put_ledger(628580, 1, 111, 8, final)
+    before = persistence.get_ledger(628580, 1, 111, 8)
+    turn_generation = persistence.turn_invalidation_generation(628580, 1, 8, 111)
+
+    with pytest.raises(DiscardedWorkRefused):
+        persistence.put_ledger(
+            628580,
+            1,
+            111,
+            8,
+            PersistedFleetLedger(ledger=sample_ledger),
+            intent=FleetLedgerWriteIntent.REPLACE_NON_FINAL,
+        )
+
+    assert persistence.get_ledger(628580, 1, 111, 8) == before
+    assert persistence.turn_invalidation_generation(628580, 1, 8, 111) == turn_generation
+
+
+def test_delete_player_ledgers_deletes_and_bumps_in_one_hold(persistence, sample_ledger):
+    for turn in (110, 111):
+        persistence.put_ledger(
+            628580,
+            1,
+            turn,
+            8,
+            PersistedFleetLedger(ledger=sample_ledger, provenance=_final_provenance()),
+        )
+    old_generation = persistence.turn_invalidation_generation(628580, 1, 8, 111)
+    old_player_epoch = persistence.player_invalidation_generation(628580, 1, 8)
+    untouched_generation = persistence.turn_invalidation_generation(628580, 1, 8, 110)
+    ledger_unlinked = threading.Event()
+    reader_done = threading.Event()
+    observed: list[tuple[int, bool]] = []
+    unlink_player_ledger = persistence._unlink_player_ledger
+    bump_player_and_turn_invalidations = persistence.bump_player_and_turn_invalidations
+
+    def unlink_then_signal(*args) -> bool:
+        removed = unlink_player_ledger(*args)
+        ledger_unlinked.set()
+        return removed
+
+    def bump_once_the_reader_could_run(*args) -> None:
+        # The reader can finish first only if this bump runs outside the hold.
+        reader_done.wait(timeout=0.2)
+        bump_player_and_turn_invalidations(*args)
+
+    def read_generation_and_ledger() -> None:
+        assert ledger_unlinked.wait(timeout=5)
+        with persistence.held_turn_generation(628580, 1, 8, 111) as generation:
+            observed.append((generation, persistence.has_ledger(628580, 1, 111, 8)))
+        reader_done.set()
+
+    reader = threading.Thread(target=read_generation_and_ledger)
+    reader.start()
+    with (
+        patch.object(persistence, "_unlink_player_ledger", unlink_then_signal),
+        patch.object(
+            persistence,
+            "bump_player_and_turn_invalidations",
+            bump_once_the_reader_could_run,
+        ),
+    ):
+        deleted = persistence.delete_player_ledgers(628580, 1, 8, (111, 112))
+    reader.join(timeout=5)
+
+    assert not reader.is_alive()
+    assert observed == [(old_generation + 1, False)]
+    assert deleted.turns == frozenset({111})
+    assert persistence.has_ledger(628580, 1, 110, 8)
+    assert persistence.player_invalidation_generation(628580, 1, 8) == old_player_epoch + 1
+    assert persistence.turn_invalidation_generation(628580, 1, 8, 112) == 1
+    assert persistence.turn_invalidation_generation(628580, 1, 8, 110) == untouched_generation
+
+
+def test_delete_player_ledgers_defers_the_fleet_age_notification(persistence, sample_ledger):
+    events: list[tuple[int, int]] = []
+    persistence.on_fleet_age_identity_changed = lambda event: events.append(
+        (event.turn, event.player_id)
+    )
+    for turn in (110, 111):
+        persistence.put_ledger(628580, 1, turn, 8, PersistedFleetLedger(ledger=sample_ledger))
+    events.clear()
+
+    deleted = persistence.delete_player_ledgers(628580, 1, 8, (110, 111, 112))
+
+    assert events == []
+    assert deleted.deferred_notification is not None
+    deleted.deferred_notification()
+    assert events == [(110, 8), (111, 8)]
+
+
+def test_delete_player_ledgers_has_no_notification_when_nothing_was_removed(persistence):
+    persistence.on_fleet_age_identity_changed = lambda _event: None
+
+    deleted = persistence.delete_player_ledgers(628580, 1, 8, (110,))
+
+    assert deleted.turns == frozenset()
+    assert deleted.deferred_notification is None
+    assert persistence.player_invalidation_generation(628580, 1, 8) == 1
+    assert persistence.turn_invalidation_generation(628580, 1, 8, 110) == 1
+
+
+def test_unlink_player_ledgers_deletes_without_bumps_or_notification(persistence, sample_ledger):
+    events = []
+    persistence.on_fleet_age_identity_changed = events.append
+    for turn in (110, 111):
+        persistence.put_ledger(628580, 1, turn, 8, PersistedFleetLedger(ledger=sample_ledger))
+    events.clear()
+
+    removed = persistence.unlink_player_ledgers(628580, 1, 8, (110, 112))
+
+    assert removed == frozenset({110})
+    assert not persistence.has_ledger(628580, 1, 110, 8)
+    assert persistence.has_ledger(628580, 1, 111, 8)
+    assert events == []
+    assert persistence.player_invalidation_generation(628580, 1, 8) == 0
+    assert persistence.turn_invalidation_generation(628580, 1, 8, 110) == 0

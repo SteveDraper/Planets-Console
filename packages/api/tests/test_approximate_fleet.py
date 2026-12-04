@@ -26,7 +26,6 @@ from api.analytics.fleet.fleet_table_stream_scheduler import (
 )
 from api.analytics.fleet.serialization import persisted_fleet_ledger_to_json
 from api.analytics.fleet.types import (
-    STAMP_CURRENT_EVIDENCE_MARK,
     FleetAcquisitionLedger,
     FleetCountDiscrepancy,
     FleetEvidenceEvent,
@@ -600,27 +599,8 @@ def _eliminate(turn, player_id: int):
 def _invalidate_player_after_put(services, player_id: int, turn_number: int) -> None:
     original = services.persistence.put_ledger
 
-    def wrapped(
-        game_id,
-        perspective,
-        stored_turn,
-        stored_player_id,
-        persisted,
-        *,
-        defer_ledger_persisted_notification=False,
-        evidence_generation=STAMP_CURRENT_EVIDENCE_MARK,
-        expected_player_epoch=None,
-    ):
-        result = original(
-            game_id,
-            perspective,
-            stored_turn,
-            stored_player_id,
-            persisted,
-            defer_ledger_persisted_notification=defer_ledger_persisted_notification,
-            evidence_generation=evidence_generation,
-            expected_player_epoch=expected_player_epoch,
-        )
+    def wrapped(game_id, perspective, stored_turn, stored_player_id, persisted, **kwargs):
+        result = original(game_id, perspective, stored_turn, stored_player_id, persisted, **kwargs)
         if stored_turn == turn_number and stored_player_id == player_id:
             services.persistence.invalidate_player_ledgers_from_turn(
                 game_id,

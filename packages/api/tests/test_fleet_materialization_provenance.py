@@ -25,7 +25,8 @@ from api.serialization.turn import turn_info_from_json
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.memory_asset import MemoryAssetBackend
 
-from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
+from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, turn_settings_from
+from tests.fleet_fixtures import put_non_final_snapshot
 from tests.scores_exports_helpers import (
     inference_solution,
     schedule_row_with_ladder,
@@ -79,7 +80,9 @@ def test_partial_scores_closure_persists_non_final_provenance(persistence, load_
     player_id = turn.scores[0].ownerid
     inference_persistence = InferenceRowPersistenceService(persistence._storage)
     scores_services = scores_export_context(
-        fleet_persistence=None, persistence=inference_persistence
+        fleet_persistence=None,
+        persistence=inference_persistence,
+        turn_settings=turn_settings_from(load_turn),
     )
     inference_materialization = FleetInferenceMaterialization(
         inference=FleetInferenceSupport(scores_services=scores_services),
@@ -134,7 +137,10 @@ def test_scheduler_row_run_persists_non_final_fleet_provenance(persistence, load
         game_id=628580,
     )
     scores_services = scores_export_context(
-        fleet_persistence=None, scheduler=scheduler, persistence=None
+        fleet_persistence=None,
+        scheduler=scheduler,
+        persistence=None,
+        turn_settings=turn_settings_from(load_turn),
     )
     inference_materialization = FleetInferenceMaterialization(
         inference=FleetInferenceSupport(scores_services=scores_services),
@@ -196,7 +202,9 @@ def test_complete_scores_closure_persists_final_provenance_when_prior_final(
     player_id = turn_one.scores[0].ownerid
     inference_persistence = InferenceRowPersistenceService(memory_backend)
     scores_services = scores_export_context(
-        fleet_persistence=None, persistence=inference_persistence
+        fleet_persistence=None,
+        persistence=inference_persistence,
+        turn_settings=turn_settings_from(load_turn),
     )
     inference_materialization = FleetInferenceMaterialization(
         inference=FleetInferenceSupport(scores_services=scores_services),
@@ -368,10 +376,8 @@ def test_gap_fill_persists_intermediate_turn_per_player(persistence, load_turn):
     assert turn is not None
     player_id = turn.scores[0].ownerid
 
-    persistence.put_snapshot(
-        628580,
-        1,
-        110,
+    put_non_final_snapshot(
+        persistence,
         ensure_fleet_baseline(628580, 1, turn_110),
     )
 

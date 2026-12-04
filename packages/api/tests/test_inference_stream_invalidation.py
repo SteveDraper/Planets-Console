@@ -42,11 +42,13 @@ from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.serialization.turn import turn_info_from_json, turn_info_to_json
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
+from api.services.stored_turn_info_reader import StoredTurnInfoReader, turn_store_key
 from api.services.turn_stored_fan_out import TurnStoredFanOut
 from api.storage.memory_asset import MemoryAssetBackend
 from api.streaming.table_stream.controller_base import AdmissionInstallMode
 
 from tests.compute_pool_test_helpers import complete_running_pool_step
+from tests.export_chain_test_fixtures import fixed_turn_settings
 from tests.scores_exports_helpers import minimal_stream_query_context
 from tests.scores_row_lifecycle_test_helpers import (
     _patch_scores_dag_without_fleet_deps,
@@ -109,6 +111,7 @@ def _invalidation_with_fleet(
         persistence,
         scheduler=scheduler,
         fleet_persistence=FleetSnapshotPersistenceService(storage),
+        turn_settings=StoredTurnInfoReader(storage).settings,
     )
 
 
@@ -144,10 +147,6 @@ def _wait_until(
     raise AssertionError("condition not met before timeout")
 
 
-def _turn_store_key(*, game_id: int, perspective: int, turn_number: int) -> str:
-    return f"games/{game_id}/{perspective}/turns/{turn_number}"
-
-
 def _put_turn_in_storage(
     backend: MemoryAssetBackend,
     turn: TurnInfo,
@@ -156,7 +155,7 @@ def _put_turn_in_storage(
     perspective: int = 1,
 ) -> None:
     backend.put(
-        _turn_store_key(game_id=game_id, perspective=perspective, turn_number=turn.settings.turn),
+        turn_store_key(game_id, perspective, turn.settings.turn),
         turn_info_to_json(turn),
     )
 
@@ -169,11 +168,7 @@ def _reload_host_turn_from_storage(
     turn_number: int,
 ) -> Callable[[], TurnInfo]:
     def reload_host_turn() -> TurnInfo:
-        store_key = _turn_store_key(
-            game_id=game_id,
-            perspective=perspective,
-            turn_number=turn_number,
-        )
+        store_key = turn_store_key(game_id, perspective, turn_number)
         data = backend.get(store_key)
         return turn_info_from_json(data)
 
@@ -420,7 +415,9 @@ def test_recompute_reschedules_all_rows_while_table_stream_active_cases_1_and_2(
         )
 
     before = _run_ids_for_players(scheduler, player_ids)
-    invalidation = InferenceInvalidationService(persistence, scheduler=scheduler)
+    invalidation = InferenceInvalidationService(
+        persistence, scheduler=scheduler, turn_settings=fixed_turn_settings(sample_turn.settings)
+    )
     invalidation.recompute_host_turn(628580, 1, turn_number)
 
     after = _run_ids_for_players(scheduler, player_ids)
@@ -603,7 +600,9 @@ def test_all_cached_replay_keeps_stream_open_for_recompute_cases_1_and_2_integra
     player_ids = tuple(row.ownerid for row in sample_turn.scores[:2])
     turn_number = sample_turn.settings.turn
     persistence = InferenceRowPersistenceService(memory_backend)
-    invalidation = InferenceInvalidationService(persistence, scheduler=scheduler)
+    invalidation = InferenceInvalidationService(
+        persistence, scheduler=scheduler, turn_settings=fixed_turn_settings(sample_turn.settings)
+    )
     _seed_cached_rows(persistence, turn_number=turn_number, player_ids=player_ids)
 
     stream = iter_scores_table_inference_events(
@@ -658,7 +657,9 @@ def test_turn_invalidation_reschedule_skips_immediate_path_players(
     player_ids = tuple(row.ownerid for row in first_turn.scores[:2])
     turn_number = first_turn.settings.turn
     persistence = InferenceRowPersistenceService(memory_backend)
-    invalidation = InferenceInvalidationService(persistence, scheduler=scheduler)
+    invalidation = InferenceInvalidationService(
+        persistence, scheduler=scheduler, turn_settings=fixed_turn_settings(first_turn.settings)
+    )
 
     stream = iter_scores_table_inference_events(
         first_turn,
@@ -727,7 +728,9 @@ def test_turn_stored_reschedule_uses_refreshed_host_turn(
         turn_number=turn_number,
     )
     persistence = InferenceRowPersistenceService(memory_backend)
-    invalidation = InferenceInvalidationService(persistence, scheduler=scheduler)
+    invalidation = InferenceInvalidationService(
+        persistence, scheduler=scheduler, turn_settings=fixed_turn_settings(sample_turn.settings)
+    )
 
     stream = iter_scores_table_inference_events(
         sample_turn,
@@ -814,7 +817,9 @@ def test_recompute_force_schedules_immediate_path_players(
     assert len(_run_ids_for_players(scheduler, player_ids)) == 0
 
     persistence = InferenceRowPersistenceService(memory_backend)
-    invalidation = InferenceInvalidationService(persistence, scheduler=scheduler)
+    invalidation = InferenceInvalidationService(
+        persistence, scheduler=scheduler, turn_settings=fixed_turn_settings(first_turn.settings)
+    )
     invalidation.recompute_host_turn(628580, 1, turn_number)
 
     assert len(_run_ids_for_players(scheduler, player_ids)) == 0

@@ -24,6 +24,7 @@ from api.analytics.fleet.turn_context import FleetTurnContext
 from api.analytics.fleet.types import (
     FleetAcquisitionLedger,
     FleetCountDiscrepancy,
+    FleetLedgerWriteIntent,
     FleetMaterializationProvenance,
     PersistedFleetLedger,
 )
@@ -205,8 +206,10 @@ def refresh_following_approximate_fleets(
     ``player_invalidation_generation`` is the job epoch for the save that
     started this walk. After each rebuild the walk reads that epoch again and
     re-reads the target, then stops before the put when the epoch no longer
-    matches or the target is missing, eliminated, or ensure-final. The put
-    compares that same epoch and chooses the generation under one lock.
+    matches or the target is missing, eliminated, or ensure-final. Under the
+    generation lock, the put compares that same epoch, refuses to replace an
+    ensure-final target (``FleetLedgerWriteIntent.REPLACE_NON_FINAL``), and
+    chooses the generation, so a final ledger stored after the re-read stays.
     ``DiscardedWorkRefused`` from that put stops the walk. The same file stop
     applies before the rebuild. A stop does not raise and does not roll back
     puts already stored. Does not create the missing turn. A terminal
@@ -287,6 +290,7 @@ def refresh_following_approximate_fleets(
                 player_id,
                 PersistedFleetLedger(ledger=ledger, provenance=provenance),
                 expected_player_epoch=player_invalidation_generation,
+                intent=FleetLedgerWriteIntent.REPLACE_NON_FINAL,
             )
         except DiscardedWorkRefused:
             return

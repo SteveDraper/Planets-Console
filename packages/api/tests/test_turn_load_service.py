@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
+from api.compute.turn_cache import TurnInfoCache
 from api.errors import (
     LoginCredentialsRequiredError,
     NotFoundError,
@@ -17,6 +18,7 @@ from api.services.credential_service import CredentialService
 from api.services.game_service import GameService
 from api.services.load_all_archive import ArchiveTurnFile
 from api.services.stack import build_service_stack
+from api.services.stored_turn_info_reader import StoredTurnInfoReader, turn_store_key
 from api.services.turn_load_service import TurnLoadService
 from api.storage.memory_asset import MemoryAssetBackend
 from api.transport.game_info_update import RefreshGameInfoParams
@@ -65,7 +67,9 @@ class TestListStoredTurnPerspectives:
         ]
         credentials = CredentialService(storage)
         games = GameService(storage, credentials)
-        turns = TurnLoadService(storage, credentials, games)
+        turns = TurnLoadService(
+            storage, credentials, games, stored_turns=StoredTurnInfoReader(storage)
+        )
 
         assert turns.list_stored_turn_perspectives(628580, 111) == [1, 2]
 
@@ -83,7 +87,9 @@ class TestListStoredTurnPerspectives:
         ]
         credentials = CredentialService(storage)
         games = GameService(storage, credentials)
-        turns = TurnLoadService(storage, credentials, games)
+        turns = TurnLoadService(
+            storage, credentials, games, stored_turns=StoredTurnInfoReader(storage)
+        )
 
         assert turns.list_stored_turn_perspectives(628580, 111) == [0, 1]
 
@@ -120,7 +126,9 @@ class TestGetTurnInfo:
         storage.get.return_value = turn_rst
         credentials = CredentialService(storage)
         games = GameService(storage, credentials)
-        turns = TurnLoadService(storage, credentials, games)
+        turns = TurnLoadService(
+            storage, credentials, games, stored_turns=StoredTurnInfoReader(storage)
+        )
 
         turns.get_turn_info(628580, 1, 111)
 
@@ -147,7 +155,9 @@ class TestGetTurnInfo:
         storage.get.side_effect = get_side_effect
         credentials = CredentialService(storage)
         games = GameService(storage, credentials)
-        turns = TurnLoadService(storage, credentials, games)
+        turns = TurnLoadService(
+            storage, credentials, games, stored_turns=StoredTurnInfoReader(storage)
+        )
 
         turns.get_turn_info(628580, 1, 50)
         turns.get_turn_info(628580, 1, 51)
@@ -181,7 +191,7 @@ class TestGetPlanetFromTurn:
 
 class TestTurnStoreKeyAndIsTurnStored:
     def test_turn_store_key_format(self) -> None:
-        assert TurnLoadService.turn_store_key(628580, 1, 111) == "games/628580/1/turns/111"
+        assert turn_store_key(628580, 1, 111) == "games/628580/1/turns/111"
 
     def test_is_turn_stored_false_when_missing(self, turn_load_service) -> None:
         assert turn_load_service.is_turn_stored(628580, 1, 999) is False
@@ -539,3 +549,102 @@ class TestEnsureTurnLoaded:
         assert credentials.probe("player1") is False
         with pytest.raises(NotFoundError):
             backend.get("games/628580/1/turns/111")
+
+
+def _turn_load_over(storage) -> tuple[TurnLoadService, StoredTurnInfoReader]:
+    credentials = CredentialService(storage)
+    reader = StoredTurnInfoReader(storage)
+    turns = TurnLoadService(
+        storage, credentials, GameService(storage, credentials), stored_turns=reader
+    )
+    return turns, reader
+
+
+class TestStoredTurnSettings:
+    def test_settings_cache_hits_once_filled(self, turn_rst):
+        storage = MagicMock()
+        storage.get.return_value = turn_rst
+        reader = StoredTurnInfoReader(storage)
+
+        first = reader.settings(628580, 1, 111)
+        second = reader.settings(628580, 1, 111)
+
+        assert first.turn == 111
+        assert second is first
+        storage.get.assert_called_once_with("games/628580/1/turns/111")
+
+    def test_turn_store_evicts_cached_settings(self, seeded_backend, turn_rst):
+        turns, reader = _turn_load_over(seeded_backend)
+        assert (
+            reader.settings(628580, 1, 111).acceleratedturns
+            == turn_rst["settings"]["acceleratedturns"]
+        )
+        rewritten = copy.deepcopy(turn_rst)
+        rewritten["settings"]["acceleratedturns"] = turn_rst["settings"]["acceleratedturns"] + 7
+
+        turns._store_turn_rst(628580, 1, 111, rewritten)
+
+        assert (
+            reader.settings(628580, 1, 111).acceleratedturns
+            == rewritten["settings"]["acceleratedturns"]
+        )
+
+    def test_not_found_is_not_cached(self, turn_rst):
+        storage = MagicMock()
+        storage.get.side_effect = [NotFoundError("games/628580/1/turns/111"), turn_rst]
+        reader = StoredTurnInfoReader(storage)
+
+        with pytest.raises(NotFoundError):
+            reader.settings(628580, 1, 111)
+
+        assert reader.settings(628580, 1, 111).turn == 111
+        assert storage.get.call_count == 2
+
+    def test_game_info_write_rebuilds_backfilled_turn_and_settings(self, historical_backend):
+        turn_info_cache = TurnInfoCache()
+        reader = StoredTurnInfoReader(historical_backend, lambda: turn_info_cache)
+        games = GameService(
+            historical_backend,
+            on_game_info_refreshed=lambda game_id, _previous, _updated: (
+                reader.record_game_info_write(game_id)
+            ),
+        )
+        assert reader.get_turn_info(628580, 1, 50).settings.allplanetsvisible is False
+        assert reader.settings(628580, 1, 50).allplanetsvisible is False
+
+        _refresh_with_all_planets_visible(games, historical_backend)
+
+        assert reader.get_turn_info(628580, 1, 50).settings.allplanetsvisible is True
+        assert reader.settings(628580, 1, 50).allplanetsvisible is True
+
+    def test_stack_game_info_refresh_rebuilds_backfilled_turn(self, historical_backend):
+        games, turns, _, _, _, _, _ = build_service_stack(historical_backend)
+        assert turns.get_turn_info(628580, 1, 50).settings.allplanetsvisible is False
+
+        _refresh_with_all_planets_visible(games, historical_backend)
+
+        assert turns.get_turn_info(628580, 1, 50).settings.allplanetsvisible is True
+
+
+@pytest.fixture
+def historical_backend(turn_rst) -> MemoryAssetBackend:
+    """Game 628580 info hiding all planets, and a turn-50 snapshot missing that setting."""
+    with open(ASSETS_DIR / "game_info_sample.json") as f:
+        game_info = json.load(f)
+    game_info["settings"]["allplanetsvisible"] = False
+    backend = MemoryAssetBackend(initial={})
+    backend.put("games/628580/info", game_info)
+    historical = copy.deepcopy(turn_rst)
+    del historical["settings"]["allplanetsvisible"]
+    backend.put("games/628580/1/turns/50", historical)
+    return backend
+
+
+def _refresh_with_all_planets_visible(games: GameService, backend: MemoryAssetBackend) -> None:
+    refreshed = copy.deepcopy(backend.get("games/628580/info"))
+    refreshed["settings"]["allplanetsvisible"] = True
+    games.refresh_game_info(
+        628580,
+        RefreshGameInfoParams(username="player1", password="secret"),
+        FakePlanetsNu(refreshed),
+    )

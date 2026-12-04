@@ -15,6 +15,7 @@ from api.analytics.fleet.off_mode_persist import (
     refuse_stale_fleet_epoch,
 )
 from api.analytics.fleet.serialization import (
+    PERSISTED_LEDGER_WIRE_FIELD,
     persisted_fleet_ledger_from_json,
     persisted_fleet_ledger_to_json,
 )
@@ -30,7 +31,7 @@ from api.compute.scope import (
 )
 from api.compute.submission_open import SubmissionOpen
 from api.compute.wire import DependencyOutputs
-from api.concepts.accelerated_scoreboard import accelerated_ensure_floor
+from api.concepts.accelerated_scoreboard import prior_chain_turn
 from api.models.game import GameSettings
 
 if TYPE_CHECKING:
@@ -68,9 +69,7 @@ def _fleet_prior_turn(
     """Turn whose stored ledger is the prior, or None at the ensure baseline."""
     if scope.turn == WILDCARD or not isinstance(scope.turn, int):
         return None
-    if scope.turn <= accelerated_ensure_floor(settings, scope.turn):
-        return None
-    return scope.turn - 1
+    return prior_chain_turn(settings, scope.turn)
 
 
 def build_fleet_observation_leg_job_wire(
@@ -258,7 +257,7 @@ class FleetPersistencePolicy:
             persisted,
         ):
             return None
-        return {"persistedLedgerWire": persisted_fleet_ledger_to_json(persisted)}
+        return {PERSISTED_LEDGER_WIRE_FIELD: persisted_fleet_ledger_to_json(persisted)}
 
     def persist(
         self,
@@ -381,7 +380,7 @@ class FleetPersistencePolicy:
             evidence_generation=observation_merge_generation(services, scope, fields),
             expected_player_epoch=job_epoch,
         )
-        result_wire["persistedLedgerWire"] = persisted_fleet_ledger_to_json(put_result.stored)
+        result_wire[PERSISTED_LEDGER_WIRE_FIELD] = persisted_fleet_ledger_to_json(put_result.stored)
         if eliminated:
             return None
         publish_saved_host_turn_ledger(
@@ -415,9 +414,9 @@ class FleetPersistencePolicy:
 
         if not isinstance(result_wire, dict):
             raise TypeError(f"fleet result wire must be dict, got {type(result_wire).__name__}")
-        persisted_wire = result_wire.get("persistedLedgerWire")
+        persisted_wire = result_wire.get(PERSISTED_LEDGER_WIRE_FIELD)
         if not isinstance(persisted_wire, dict):
-            raise TypeError("fleet result wire missing persistedLedgerWire object")
+            raise TypeError(f"fleet result wire missing {PERSISTED_LEDGER_WIRE_FIELD} object")
         wire_ledger = persisted_fleet_ledger_from_json(persisted_wire)
         services = resolve_fleet_services(ctx)
         if scope.player_id == WILDCARD or not isinstance(scope.player_id, int):
@@ -538,7 +537,7 @@ class FleetPersistencePolicy:
             defer_ledger_persisted_notification=True,
             expected_player_epoch=player_invalidation_generation,
         )
-        result_wire["persistedLedgerWire"] = persisted_fleet_ledger_to_json(put_result.stored)
+        result_wire[PERSISTED_LEDGER_WIRE_FIELD] = persisted_fleet_ledger_to_json(put_result.stored)
         scores_notification = put_result.deferred_notification
         refresh = self._refresh_following_callback(
             services,
@@ -642,22 +641,8 @@ class FleetPersistencePolicy:
             defer_ledger_persisted_notification=True,
             expected_player_epoch=expected_player_epoch,
         )
-        result_wire["persistedLedgerWire"] = persisted_fleet_ledger_to_json(put_result.stored)
+        result_wire[PERSISTED_LEDGER_WIRE_FIELD] = persisted_fleet_ledger_to_json(put_result.stored)
         return put_result.deferred_notification
-
-    def invalidate(self, ctx: AnalyticQueryContext, scope: ComputeScope) -> None:
-        if scope.player_id == WILDCARD or not isinstance(scope.player_id, int):
-            return
-        if scope.turn == WILDCARD or not isinstance(scope.turn, int):
-            return
-        services = resolve_fleet_services(ctx)
-        services.persistence.invalidate_player_ledgers_from_turn(
-            scope.game_id,
-            scope.perspective,
-            scope.turn,
-            scope.player_id,
-            durable=True,
-        )
 
     def invalidation_generation(self, ctx: AnalyticQueryContext, scope: ComputeScope) -> int:
         if scope.player_id == WILDCARD or not isinstance(scope.player_id, int):

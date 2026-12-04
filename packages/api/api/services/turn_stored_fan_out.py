@@ -4,17 +4,20 @@ A stored turn ``t`` makes durable analytic state at host turns from ``t - 1``
 stale. :class:`TurnStoredFanOut` is the one home of the order and failure
 policy for that work:
 
-1. the scores rows at host turns {t, t-1} are deleted, then the open streams'
-   runs there are cancelled (lifecycle CANCEL and a queued abort, which
-   plans, submits and drains nothing);
+1. the scores rows at host turns {t, t-1} are deleted and the fleet ledgers
+   they fed are cascaded (deleted with their epochs bumped; a stored turn N
+   or N+1 removes the first reliable row N, whose backfill-turn ledgers go),
+   then the open streams' runs there are cancelled (lifecycle CANCEL and a
+   queued abort, which plans, submits and drains nothing);
 2. every other invalidator runs (fleet ledgers and epoch, homeworld
    evidence), so work the wake registers sees the bumped epochs;
 3. the scores re-admit, the only part that starts compute, runs with
    ``force_schedule`` through ``run_after_root_plans``: at once when no root
    plan is open on this thread, otherwise once the outermost one closes.
+   The cascade's wake of the deleted ledgers' live rows runs with it.
 
 Nothing here starts work above ``t``: the invalidations only delete and bump,
-and the re-admit reschedules rows at turns ``<= t``. A turn stored while a
+and the wake reschedules rows at turns ``<= t``. A turn stored while a
 submit fills its dependency chain therefore never plans inside that submit's
 root plans, so fetch nesting stays bounded however many turns are missing.
 """

@@ -22,6 +22,7 @@ from api.transport.inference_stream_wire import (
     row_complete_to_complete_wire_event,
 )
 
+from tests.export_chain_test_fixtures import fixed_turn_settings
 from tests.fixtures.military_score_inference import _observation, without_player_minefields
 from tests.fixtures.pp_gap_transfer import birds_row
 from tests.fixtures.ship_transfer_families import _singleton_unknown_hull_warship
@@ -287,7 +288,11 @@ def test_uncharacterized_roster_persist_does_not_unique_fill_next_turn_sat_catal
         ),
     )
     inference = FleetInferenceSupport(
-        scores_services=scores_export_context(fleet_persistence=None, persistence=persistence),
+        scores_services=scores_export_context(
+            fleet_persistence=None,
+            persistence=persistence,
+            turn_settings=fixed_turn_settings(sample_turn.settings),
+        ),
     )
     held = inference.held_inference_for_scoreboard_turn(
         game_id=GAME_ID,

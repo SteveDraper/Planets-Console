@@ -22,6 +22,7 @@ from api.analytics.scores.tier_row_run_registry import get_row_run
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute import ComputeScope
 
+from tests.export_chain_test_fixtures import fixed_turn_settings
 from tests.scores_exports_helpers import GAME_ID, scores_export_context
 from tests.scores_ladder_helpers import durable_row_complete, scripted_tier_job
 
@@ -34,7 +35,9 @@ TURNS = (1, 2, 7)
 
 
 def _scores_only_context(sample_turn):
-    services = scores_export_context(fleet_persistence=None)
+    services = scores_export_context(
+        fleet_persistence=None, turn_settings=fixed_turn_settings(sample_turn.settings)
+    )
     ctx = make_analytic_query_context(
         sample_turn,
         TurnAnalyticsOptions(),

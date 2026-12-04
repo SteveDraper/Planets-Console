@@ -54,6 +54,7 @@ from tests.compute_published_band_helpers import published_band
 from tests.export_chain_test_fixtures import (
     enable_backfill_earlier_turns,
     export_chain_query_context,
+    fixed_turn_settings,
 )
 from tests.fleet_exports_helpers import host_turn_at
 from tests.fleet_player_scoped_gap_fill_helpers import install_mid_chain_put_ledger_gate
@@ -272,6 +273,7 @@ def _quiet_walk_context(sample_turn) -> tuple[AnalyticQueryContext, int]:
         scores_rows,
         fleet_persistence=fleet_persistence(ctx),
         orchestrator=peek_compute_orchestrator,
+        turn_settings=fixed_turn_settings(sample_turn.settings),
     )
     invalidation.wire_fleet_invalidation_to_persistence()
     invalidation.wire_scores_invalidation_to_fleet_persistence()

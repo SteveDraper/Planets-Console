@@ -36,7 +36,7 @@ from api.analytics.scores.exports import _persist_immediate_row_admission
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 
-from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
+from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, fixed_turn_settings
 from tests.scores_exports_helpers import ADMIT_EVERY_WRITE, GAME_ID, scores_export_context
 
 _API_ROOT = Path(__file__).resolve().parents[1] / "api"
@@ -95,7 +95,9 @@ def _context_with_mark(storage, turn, *, player_id: int, mark: int, persistence)
                 scope_views=PROCESS_SCOPE_NODE_VIEWS,
             ),
             "scores": scores_export_context(
-                fleet_persistence=fleet_persistence, persistence=persistence
+                fleet_persistence=fleet_persistence,
+                persistence=persistence,
+                turn_settings=fixed_turn_settings(turn.settings),
             ),
         },
     )
@@ -265,7 +267,11 @@ def test_both_write_paths_call_the_persist_stamp(
         on_walk=False,
     )
     _persist_immediate_row_admission(
-        scores_export_context(fleet_persistence=fleet_persistence, persistence=persistence),
+        scores_export_context(
+            fleet_persistence=fleet_persistence,
+            persistence=persistence,
+            turn_settings=fixed_turn_settings(sample_turn.settings),
+        ),
         ExportScope(game_id=GAME_ID, perspective=1, turn=turn, player_id=immediate_player),
         ImmediateRowAdmission(events=(_dead_complete(),)),
         query_context=context,

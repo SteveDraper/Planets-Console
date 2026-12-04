@@ -48,7 +48,7 @@ from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.memory_asset import MemoryAssetBackend
 
-from tests.export_chain_test_fixtures import scores_export_context
+from tests.export_chain_test_fixtures import fixed_turn_settings, scores_export_context
 from tests.submission_open_helpers import live_execution
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
@@ -209,7 +209,10 @@ def scores_query_context(
 
     scheduler_field = {} if scheduler is None else {"scheduler": scheduler}
     scores_services = scores_export_context(
-        fleet_persistence=None, persistence=persistence, **scheduler_field
+        fleet_persistence=None,
+        persistence=persistence,
+        **scheduler_field,
+        turn_settings=fixed_turn_settings(sample_turn.settings),
     )
 
     return make_analytic_query_context(
@@ -241,7 +244,11 @@ def minimal_stream_query_context(
         TurnAnalyticsOptions(),
         game_id=game_id,
         perspective=perspective,
-        export_services={SCORES_ANALYTIC_ID: scores_export_context(fleet_persistence=None)},
+        export_services={
+            SCORES_ANALYTIC_ID: scores_export_context(
+                fleet_persistence=None, turn_settings=fixed_turn_settings(turn.settings)
+            )
+        },
         read_backfill_earlier_turns=backfill_earlier_turns_disabled,
     )
 
@@ -272,6 +279,17 @@ def first_turn_from(sample_turn):
         sample_turn,
         settings=replace(sample_turn.settings, turn=1),
         game=replace(sample_turn.game, turn=1),
+    )
+
+
+def first_reliable_turn_from(sample_turn):
+    """``sample_turn`` as its accelerated game's first reliable scoreboard turn N."""
+    first_reliable_turn = sample_turn.settings.acceleratedturns
+    assert first_reliable_turn > 1
+    return replace(
+        sample_turn,
+        settings=replace(sample_turn.settings, turn=first_reliable_turn),
+        game=replace(sample_turn.game, turn=first_reliable_turn),
     )
 
 

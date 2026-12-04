@@ -281,9 +281,7 @@ def test_available_ground_truth_action_not_in_catalog_out_of_search_without_expe
 
 
 def test_host2_reported_host_turn_observation_matches_turn_pair_ground_truth():
-    from api.analytics.military_score_inference.accelerated_start import (
-        accelerated_inference_segments,
-    )
+    from api.concepts.accelerated_scoreboard import accelerated_inference_segments
 
     _, cases = load_manifest()
     host2 = next(case for case in cases if case.id == "628580-p1-host2")

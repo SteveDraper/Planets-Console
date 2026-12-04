@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+import threading
+from collections.abc import Callable, Iterable
 from functools import partial
 
 from api.analytics.fleet.compute_orchestration import wake_fleet_scope
@@ -29,6 +30,7 @@ from api.callback_containment import FailureCollector
 from api.compute.in_flight_settle import PlayerWork
 from api.compute.orchestrator import ComputeOrchestrator
 from api.compute.scope import ComputeScope
+from api.concepts.accelerated_scoreboard import prior_chain_turn
 from api.models.turn_write import TurnWrite
 from api.services.evidence_bump import (
     BumpRecompute,
@@ -36,8 +38,10 @@ from api.services.evidence_bump import (
     FleetScopeWake,
     HeldRecompute,
     LiveRowWake,
+    StaleLedgers,
     WakeTarget,
     claim_player_open_roots,
+    ledger_deletes_for,
     player_game_live_walk_rows,
     player_live_walk_rows,
     resolve_durable_scores_evidence,
@@ -48,19 +52,21 @@ from api.services.in_flight_orchestrator import (
     in_flight_orchestrator,
 )
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
-from api.services.player_scores_row_sweep import PlayerRowsDeleted
+from api.services.player_scores_row_sweep import RowsSuperseded, RowsSupersededTally
+from api.services.stored_turn_info_reader import TurnSettingsReader
 
 
 def mask_change_bumps(
-    deleted: PlayerRowsDeleted,
+    deleted: RowsSuperseded,
     live_rows: Iterable[LiveWalkShell],
     *,
+    player_id: int,
     request_perspective: int,
     request_turn: int,
 ) -> dict[int, int]:
     """The perspectives a hull mask change bumps, each with the turn to bump from.
 
-    A perspective is affected when the sweep deleted the player's rows there,
+    A perspective is affected when the sweep deleted rows of ``player_id`` there,
     when ``live_rows`` (the player's live rows in this game) hold a
     scoreboard row there, or when it is the request perspective (at
     ``request_turn``). Its bump turn is the earliest of its affected turns.
@@ -70,8 +76,8 @@ def mask_change_bumps(
     affected = [(request_perspective, request_turn)]
     affected.extend(
         (perspective, host_turn)
-        for perspective, host_turns in deleted.turns_by_perspective.items()
-        for host_turn in host_turns
+        for perspective, by_player in deleted.rows.items()
+        for host_turn in by_player.get(player_id, ())
     )
     affected.extend(
         (row.key.perspective, row.key.turn)
@@ -95,13 +101,19 @@ class InferenceInvalidationService:
         persistence: InferenceRowPersistenceService,
         scheduler: InferenceRowScheduler | None = None,
         *,
+        turn_settings: TurnSettingsReader,
         fleet_persistence: FleetSnapshotPersistenceService | None = None,
         orchestrator: OrchestratorResolver = _no_process_orchestrator,
     ) -> None:
         self._persistence = persistence
         self._scheduler = scheduler
+        self._turn_settings = turn_settings
         self._fleet_persistence = fleet_persistence
         self._resolve_orchestrator = orchestrator
+        # Cascade wake targets of each stored turn, kept by invalidate_for_turn_write
+        # until the wake the fan-out always posts after it (wake_for_turn_write) pops them.
+        self._turn_write_wakes: dict[TurnWrite, tuple[WakeTarget, ...]] = {}
+        self._turn_write_wakes_lock = threading.Lock()
 
     def _current_orchestrator(self) -> InFlightOrchestrator:
         """Process orchestrator for this persist, or a stand-in when none exists.
@@ -123,9 +135,70 @@ class InferenceInvalidationService:
             turn_number=host_turn,
         )
 
+    def cascade_superseded(
+        self,
+        report: RowsSuperseded,
+        failures: FailureCollector,
+    ) -> tuple[WakeTarget, ...]:
+        """Delete the fleet ledgers ``report`` makes stale and bump their epochs; say what to wake.
+
+        :func:`ledger_deletes_for` names the stale ledgers: when a player's
+        first reliable row N is superseded, its ledgers at every backfill turn.
+        Each player's are deleted in one hold with its player-epoch and
+        turn-generation bumps (``delete_player_ledgers``), so a fleet write
+        built before the delete is refused at ``put_ledger``. The fleet-age
+        removal then runs here, with no lock held. The evidence mark, and so
+        ``appliesFromTurn``, never moves.
+
+        Returns the player's live fleet and scoreboard rows at those turns,
+        scanned after the delete: their work was refused, and :meth:`wake`
+        re-submits it when the dispatcher chooses. Each step is contained in
+        ``failures``, so one player's failure leaves the other players'
+        cascade in place; the dispatcher raises the first failure after its
+        own work. Call it with no lock held.
+        """
+        fleet = self._fleet_persistence
+        if fleet is None or not report.rows:
+            return ()
+        stale: list[StaleLedgers] = []
+        failures.run(
+            lambda: stale.extend(ledger_deletes_for(report, self._turn_settings)),
+            "Superseded rows cascade",
+        )
+        targets: list[WakeTarget] = []
+        for ledgers in stale:
+            failures.run(
+                partial(_delete_stale_ledgers, fleet, report.game_id, ledgers, targets),
+                "Superseded rows cascade",
+            )
+        return tuple(targets)
+
+    def _post_wake(self, targets: tuple[WakeTarget, ...]) -> None:
+        """Run :meth:`wake` on the orchestrator's background lane when there is a target."""
+        if targets:
+            self._current_orchestrator().run_in_background_lane(partial(self.wake, targets))
+
     def invalidate_for_turn_write(self, write: TurnWrite) -> None:
-        """Delete the scores rows a stored turn invalidates, at its host turns."""
-        self._persistence.invalidate_for_turn_write(write)
+        """Delete the scores rows a stored turn invalidates, then cascade what they superseded.
+
+        The rows at :meth:`host_turns_for_turn_write` are deleted, and
+        :meth:`cascade_superseded` runs on every row that went, the rows of a
+        delete that failed partway included. Storing turn N or N+1 removes
+        row N, so the cascade's deletes and bumps land here, in the fan-out's
+        invalidator phase, before the scores re-admit. Its wake targets are
+        kept for :meth:`wake_for_turn_write`. Both steps are contained, and
+        the first failure is raised once the targets are kept.
+        """
+        failures = FailureCollector()
+        superseded = _superseded_by(
+            write.game_id, partial(self._persistence.invalidate_for_turn_write, write), failures
+        )
+        targets = self.cascade_superseded(superseded, failures)
+        if targets:
+            with self._turn_write_wakes_lock:
+                self._turn_write_wakes[write] = (*self._turn_write_wakes.get(write, ()), *targets)
+        if failures.first_error is not None:
+            raise failures.first_error
 
     def cancel_for_turn_write(self, write: TurnWrite) -> None:
         """Cancel the open streams' row runs at the stored turn's host turns.
@@ -140,18 +213,25 @@ class InferenceInvalidationService:
             cancel_inference_rows_queued(self._scope(write.game_id, write.perspective, host_turn))
 
     def wake_for_turn_write(self, write: TurnWrite) -> None:
-        """Re-admit every row of the open streams at the stored turn's host turns.
+        """Re-admit the open streams' rows at the stored turn's host turns, then wake the cascade's.
 
         ``force_schedule`` keeps a re-admitted row from painting a cached
         complete over its replaced node. The reschedule's own cancel finds no
         entry for a run :meth:`cancel_for_turn_write` already cancelled, so
-        for those rows it only re-admits.
+        for those rows it only re-admits. The wake targets
+        :meth:`invalidate_for_turn_write` kept for this write are then woken,
+        even when a re-admit raised; they sit below the stored turn.
         """
-        for host_turn in self._persistence.host_turns_for_turn_write(write):
-            reschedule_all_inference_rows(
-                self._scope(write.game_id, write.perspective, host_turn),
-                force_schedule=True,
-            )
+        with self._turn_write_wakes_lock:
+            cascade_wake = self._turn_write_wakes.pop(write, ())
+        try:
+            for host_turn in self._persistence.host_turns_for_turn_write(write):
+                reschedule_all_inference_rows(
+                    self._scope(write.game_id, write.perspective, host_turn),
+                    force_schedule=True,
+                )
+        finally:
+            self.wake(cascade_wake)
 
     def on_inference_evidence_updated(
         self,
@@ -238,7 +318,7 @@ class InferenceInvalidationService:
         them after the callback returns. Every re-admit plans after the
         publish, against the bumped mark and epoch or newer ones. A wake
         target found by the scan may be stale by the time the lane runs it;
-        :meth:`_wake` skips a live row whose stream has ended since.
+        :meth:`wake` skips a live row whose stream has ended since.
 
         A mark write that raises an ``Exception`` is contained and logged; the
         wake of the stopped rows is still posted, then that error is raised as
@@ -282,13 +362,16 @@ class InferenceInvalidationService:
             stopped=stopped,
             live_rows=player_live_walk_rows(game_id, perspective, player_id),
         )
-        orchestrator.run_in_background_lane(partial(self._wake, targets))
+        orchestrator.run_in_background_lane(partial(self.wake, targets))
         if bump_failures.first_error is not None:
             raise bump_failures.first_error
         return known_turns
 
-    def _wake(self, targets: tuple[WakeTarget, ...]) -> None:
-        """Run each wake target; runs on the orchestrator's background lane.
+    def wake(self, targets: tuple[WakeTarget, ...]) -> None:
+        """Run each wake target, on the thread its dispatcher chose.
+
+        A bump and the persist and mask cascades run it on the orchestrator's
+        background lane; a stored turn and a recompute, after open root plans.
 
         A live row reschedules through its own stream while that stream is
         still live. A fleet scope reschedules its open stream's row, or else,
@@ -322,7 +405,6 @@ class InferenceInvalidationService:
         """Register per-player scores row invalidation on fleet ledger persist callbacks."""
         if self._fleet_persistence is None:
             return
-        self._fleet_persistence.on_snapshot_persisted = None
         self._fleet_persistence.on_ledger_persisted = self.on_fleet_ledger_persisted
 
     def on_scores_row_persisted(
@@ -333,8 +415,35 @@ class InferenceInvalidationService:
         player_id: int,
         *,
         on_walk: bool,
+        superseded: RowsSuperseded,
     ) -> None:
-        """Durable scores evidence: stamp the mark, or bump it and wake.
+        """Durable scores evidence: cascade what the write overwrote, then stamp or bump the mark.
+
+        :meth:`cascade_superseded` runs first, on ``superseded`` (the stored row
+        the persist overwrote), so the bump's wake plans against the cascade's
+        bumped epoch and is not refused. Its failure is contained: the
+        classification and any bump still run, the cascade's wake is posted to
+        the background lane, and then the first cascade failure is raised.
+        """
+        failures = FailureCollector()
+        cascade_wake = self.cascade_superseded(superseded, failures)
+        try:
+            self._stamp_or_bump(game_id, perspective, host_turn, player_id, on_walk=on_walk)
+        finally:
+            self._post_wake(cascade_wake)
+        if failures.first_error is not None:
+            raise failures.first_error
+
+    def _stamp_or_bump(
+        self,
+        game_id: int,
+        perspective: int,
+        host_turn: int,
+        player_id: int,
+        *,
+        on_walk: bool,
+    ) -> None:
+        """Stamp the mark for one durable scores persist, or bump it and wake.
 
         ``off_mode_mark_persist`` classifies. A stamp leaves the mark
         unchanged. First persist and bump both advance it: an absent mark
@@ -403,48 +512,43 @@ class InferenceInvalidationService:
     def on_fleet_ledger_persisted(self, event: FleetLedgerPersistedEvent) -> None:
         """Drop one player's scores@N inference row when fleet@(N-1) is persisted.
 
-        Own-DAG elision (#204): when scores is already a non-terminal dependent of
-        that fleet scope on the same orchestrator DAG, skip wipe and reschedule.
+        Only a fleet turn that is scores@N's prior chain turn
+        (``prior_chain_turn``) reaches it: at the first reliable scoreboard turn
+        of an accelerated game scores@N reads no fleet ledger, so the persist
+        leaves its row alone. The fleet turn's settings decide; a turn that is
+        not stored raises ``NotFoundError``.
 
-        The check and the row delete run on the persisting thread. The row's
+        The row is always deleted. Own-DAG elision (``is_fleet_persist_elided``)
+        skips only the reschedule, for a scores dependent of that fleet scope on
+        the same orchestrator DAG that has not dispatched, and only for that
+        fleet node's own write.
+
+        The row delete and the elision check run on the persisting thread. The
+        delete's report is cascaded (:meth:`cascade_superseded`) before the
+        elision check; the deleted row is never row N here, since row N has no
+        prior chain turn, so that cascade deletes nothing. Its failure is
+        contained and raised after the reschedule is posted. The row's
         re-admit, whose submit may fetch missing chain turns, is posted to the
         orchestrator's background lane, so it runs after the delete.
         """
         host_turn = event.fleet_turn + 1
-        scope = self._scope(event.game_id, event.perspective, host_turn)
-        scheduler = self._scheduler_instance()
-        should_reschedule = scheduler.should_reschedule_scores_row_after_fleet_persist(
-            scope,
-            event,
-            invalidate_row=lambda: self._persistence.delete_row(
-                event.game_id,
-                event.perspective,
-                host_turn,
-                event.player_id,
-            ),
-        )
-        if not should_reschedule:
+        settings = self._turn_settings(event.game_id, event.perspective, event.fleet_turn)
+        if prior_chain_turn(settings, host_turn) != event.fleet_turn:
             return
-        self._current_orchestrator().run_in_background_lane(
-            partial(reschedule_inference_row, scope, event.player_id)
+        failures = FailureCollector()
+        superseded = self._persistence.delete_row(
+            event.game_id, event.perspective, host_turn, event.player_id
         )
-
-    def on_fleet_snapshot_persisted(
-        self,
-        game_id: int,
-        perspective: int,
-        fleet_turn: int,
-    ) -> None:
-        """Legacy roster-level invalidation after explicit ``put_snapshot`` only.
-
-        Production scores coupling uses ``on_fleet_ledger_persisted`` per player.
-        """
-        host_turn = fleet_turn + 1
-        self._persistence.delete_host_turn_document(game_id, perspective, host_turn)
-        reschedule_all_inference_rows(
-            self._scope(game_id, perspective, host_turn),
-            force_schedule=True,
-        )
+        self._post_wake(self.cascade_superseded(superseded, failures))
+        scope = self._scope(event.game_id, event.perspective, host_turn)
+        if self._scheduler_instance().should_reschedule_scores_row_after_fleet_persist(
+            scope, event
+        ):
+            self._current_orchestrator().run_in_background_lane(
+                partial(reschedule_inference_row, scope, event.player_id)
+            )
+        if failures.first_error is not None:
+            raise failures.first_error
 
     def bind_scheduler(self, scheduler: InferenceRowScheduler) -> None:
         self._scheduler = scheduler
@@ -456,13 +560,16 @@ class InferenceInvalidationService:
         host_turn: int,
         player_id: int,
         *,
-        deleted: PlayerRowsDeleted,
+        deleted: RowsSuperseded,
     ) -> None:
-        """Bump the player's fleet evidence on every perspective the change affects.
+        """Cascade the change's swept rows, then bump the player's fleet evidence where it matters.
 
         The change's sweep already deleted the player's stored scores rows;
-        ``deleted`` names them. One lock-free scan of the player's live rows in
-        this game (:func:`player_game_live_walk_rows`) and
+        ``deleted`` names them. :meth:`cascade_superseded` runs on them first,
+        and its wake is posted to the background lane after the bumps, even
+        when the live-row scan or the bump selection raises. One
+        lock-free scan of the player's live rows in this game
+        (:func:`player_game_live_walk_rows`) and
         :func:`mask_change_bumps` choose the perspectives and their turns: those
         with swept rows or live scoreboard rows of the player, and the request
         perspective at ``host_turn``. Each gets one durable bump
@@ -471,28 +578,33 @@ class InferenceInvalidationService:
         turn on, and its wake reschedules the player's live rows there from
         that turn on, on the orchestrator's background lane.
 
-        Every bump runs even when an earlier one fails; the first failure is
-        raised after the last bump.
+        The cascade and every bump run even when an earlier step fails; the
+        first failure is raised after the last bump.
         """
-        bumps = mask_change_bumps(
-            deleted,
-            player_game_live_walk_rows(game_id, player_id),
-            request_perspective=perspective,
-            request_turn=host_turn,
-        )
         failures = FailureCollector()
-        for bump_perspective, bump_turn in bumps.items():
-            failures.run(
-                partial(
-                    self.on_inference_evidence_updated,
-                    game_id,
-                    bump_perspective,
-                    bump_turn,
-                    player_id,
-                    durable=True,
-                ),
-                "Hull mask bump",
+        cascade_wake = self.cascade_superseded(deleted, failures)
+        try:
+            bumps = mask_change_bumps(
+                deleted,
+                player_game_live_walk_rows(game_id, player_id),
+                player_id=player_id,
+                request_perspective=perspective,
+                request_turn=host_turn,
             )
+            for bump_perspective, bump_turn in bumps.items():
+                failures.run(
+                    partial(
+                        self.on_inference_evidence_updated,
+                        game_id,
+                        bump_perspective,
+                        bump_turn,
+                        player_id,
+                        durable=True,
+                    ),
+                    "Hull mask bump",
+                )
+        finally:
+            self._post_wake(cascade_wake)
         if failures.first_error is not None:
             raise failures.first_error
 
@@ -502,18 +614,68 @@ class InferenceInvalidationService:
         perspective: int,
         host_turn: int,
     ) -> None:
-        self._persistence.delete_host_turn_document(game_id, perspective, host_turn)
-        if self._fleet_persistence is not None:
-            self._fleet_persistence.invalidate_for_turn_write(
-                game_id,
-                perspective,
-                host_turn,
-            )
-        scope = self._scope(game_id, perspective, host_turn)
-        scheduler = self._scheduler_instance()
-        # Reschedule while still paused, so no cancelled row's tier_solve is
-        # dispatched; then release pause, even when the reschedule raises.
+        """Delete the host turn's scores rows and cascade them, then invalidate and re-admit.
+
+        :meth:`cascade_superseded` runs on every row the delete removed, the
+        rows of a delete that failed partway included, before the fleet
+        invalidation and the re-admit. Its wake goes through
+        ``run_after_root_plans`` after the re-admit, even when that raised. A
+        failed delete or cascade is contained, and raised once the rest has run.
+        """
+        failures = FailureCollector()
+        superseded = _superseded_by(
+            game_id,
+            partial(self._persistence.delete_host_turn_document, game_id, perspective, host_turn),
+            failures,
+        )
+        cascade_wake = self.cascade_superseded(superseded, failures)
         try:
-            reschedule_all_inference_rows(scope, force_schedule=True)
+            if self._fleet_persistence is not None:
+                self._fleet_persistence.invalidate_for_turn_write(
+                    game_id,
+                    perspective,
+                    host_turn,
+                )
+            scope = self._scope(game_id, perspective, host_turn)
+            scheduler = self._scheduler_instance()
+            # Reschedule while still paused, so no cancelled row's tier_solve is
+            # dispatched; then release pause, even when the reschedule raises.
+            try:
+                reschedule_all_inference_rows(scope, force_schedule=True)
+            finally:
+                scheduler.clear_global_pause_for_replaced_rows(scope)
         finally:
-            scheduler.clear_global_pause_for_replaced_rows(scope)
+            if cascade_wake:
+                self._current_orchestrator().run_after_root_plans(partial(self.wake, cascade_wake))
+        if failures.first_error is not None:
+            raise failures.first_error
+
+
+def _superseded_by(
+    game_id: int,
+    mutate: Callable[[], RowsSuperseded],
+    failures: FailureCollector,
+) -> RowsSuperseded:
+    """Run one row mutation contained in ``failures``; what it superseded, even partway."""
+    tally = RowsSupersededTally(RowsSuperseded.empty(game_id))
+    failures.run(partial(tally.record, mutate), "Superseded rows delete")
+    return tally.report
+
+
+def _delete_stale_ledgers(
+    fleet: FleetSnapshotPersistenceService,
+    game_id: int,
+    ledgers: StaleLedgers,
+    targets: list[WakeTarget],
+) -> None:
+    """Delete one player's stale ledgers; add its live rows there to ``targets``, then notify."""
+    deleted = fleet.delete_player_ledgers(
+        game_id, ledgers.perspective, ledgers.player_id, ledgers.turns
+    )
+    targets.extend(
+        LiveRowWake(row=row)
+        for row in player_live_walk_rows(game_id, ledgers.perspective, ledgers.player_id)
+        if row.key.turn in ledgers.turns
+    )
+    if deleted.deferred_notification is not None:
+        deleted.deferred_notification()

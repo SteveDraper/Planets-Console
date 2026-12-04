@@ -11,11 +11,6 @@ import pytest
 from api.analytics.export_types import ExportScope
 from api.analytics.fleet.compute_services import build_ephemeral_fleet_compute_services
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
-from api.analytics.fleet.types import (
-    FleetAcquisitionLedger,
-    FleetMaterializationProvenance,
-    PersistedFleetLedger,
-)
 from api.analytics.homeworld_locator.baseline_ensure import (
     ensure_homeworld_baseline,
     materialize_homeworld_candidate_view,
@@ -70,11 +65,13 @@ from api.errors import ValidationError
 from api.models.game import TurnInfo
 from api.serialization.turn import turn_info_from_json
 from api.services.stack import build_analytic_state_services
+from api.services.stored_turn_info_reader import StoredTurnInfoReader
 from api.services.turn_analytic_service import TurnAnalyticService
 from api.storage.memory_asset import MemoryAssetBackend
 
 from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
 from tests.file_storage_helpers import open_file_storage_backend
+from tests.fleet_fixtures import final_fleet_ledger
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
 
@@ -114,16 +111,6 @@ def _services(
     )
 
 
-def _final_fleet_ledger(player_id: int) -> PersistedFleetLedger:
-    return PersistedFleetLedger(
-        ledger=FleetAcquisitionLedger(player_id=player_id),
-        provenance=FleetMaterializationProvenance(
-            turn_evidence_at_n=True,
-            prior_ledger_at_n_minus_1=True,
-        ),
-    )
-
-
 def _seed_fleet_final_ledgers(
     fleet_services,
     *,
@@ -136,7 +123,7 @@ def _seed_fleet_final_ledgers(
                 fleet_services.perspective,
                 turn_number,
                 player.id,
-                _final_fleet_ledger(player.id),
+                final_fleet_ledger(player.id),
             )
 
 
@@ -562,7 +549,10 @@ def test_turn_analytic_service_wires_ensure_turn_when_username_set(
 
     svc = TurnAnalyticService(
         _Turns(),  # type: ignore[arg-type]
-        build_analytic_state_services(persistence._storage),
+        build_analytic_state_services(
+            persistence._storage,
+            turn_settings=StoredTurnInfoReader(persistence._storage).settings,
+        ),
         orchestrator=peek_compute_orchestrator,
         planets_client_factory=_FakePlanets.from_config,
     )

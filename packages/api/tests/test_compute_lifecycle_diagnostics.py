@@ -284,7 +284,7 @@ def test_epoch_retry_lifecycle_event_reports_canonical_step_index(sample_turn):
     controller.on_shell_context(shell)
 
     orchestrator.submit(ComputeRequest(ctx=ctx, scope=shared_scope))
-    persistence.invalidate(ctx, shared_scope)
+    persistence.bump_generation()
     complete_running_pool_step(orchestrator, shared_scope, result_wire={"result": SHARED_ID})
 
     wire = snapshot_to_wire(controller.snapshot(shell))

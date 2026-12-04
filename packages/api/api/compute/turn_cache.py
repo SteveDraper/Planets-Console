@@ -16,7 +16,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from api.lru_cache import LruCache
+from api.lru_cache import ReadThroughLruCache
 from api.models.game import TurnInfo
 
 if TYPE_CHECKING:
@@ -36,21 +36,20 @@ class TurnInfoCache:
 
     Callers supply a fill ``load_turn`` on miss; hits never invoke it.
     Fill functions load a stored turn. Fleet observation legs do not fill this cache.
+    A fill that overlaps a write (``put``, ``drop`` or ``drop_game``) is returned
+    but not cached.
     """
 
     maxsize: int = _DEFAULT_MAXSIZE
-    _cache: LruCache[TurnCacheKey, TurnInfo] = field(init=False, repr=False)
-    _lock: threading.Lock = field(init=False, repr=False)
-    _underlying_load_calls: int = field(default=0, init=False, repr=False)
+    _cache: ReadThroughLruCache[TurnCacheKey, TurnInfo] = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
-        self._cache = LruCache(self.maxsize)
-        self._lock = threading.Lock()
+        self._cache = ReadThroughLruCache(self.maxsize)
 
     @property
     def underlying_load_calls(self) -> int:
         """Number of calls that reached a wrapped fill function (tests/diagnostics)."""
-        return self._underlying_load_calls
+        return self._cache.load_calls
 
     def get(
         self,
@@ -61,21 +60,9 @@ class TurnInfoCache:
         load_turn: LoadTurnFn,
     ) -> TurnInfo | None:
         """Read-through LRU lookup for one stored turn under a game/perspective shell."""
-        key: TurnCacheKey = (game_id, perspective, turn_number)
-        with self._lock:
-            cached = self._cache.get(key)
-            if cached is not None:
-                return cached
-            self._underlying_load_calls += 1
-        turn = load_turn(turn_number)
-        if turn is None:
-            return None
-        with self._lock:
-            existing = self._cache.get(key)
-            if existing is not None:
-                return existing
-            self._cache.put(key, turn)
-        return turn
+        return self._cache.get_or_load(
+            (game_id, perspective, turn_number), lambda: load_turn(turn_number)
+        )
 
     def prefetch(
         self,
@@ -120,24 +107,23 @@ class TurnInfoCache:
         turn: TurnInfo,
     ) -> None:
         """Insert or replace a cached turn after that turn document is written."""
-        with self._lock:
-            self._cache.put((game_id, perspective, turn_number), turn)
+        self._cache.put((game_id, perspective, turn_number), turn)
 
     def drop(self, game_id: int, perspective: int, turn_number: int) -> None:
         """Forget a cached turn after that turn document is written without a TurnInfo."""
-        with self._lock:
-            self._cache.drop((game_id, perspective, turn_number))
+        self._cache.drop((game_id, perspective, turn_number))
+
+    def drop_game(self, game_id: int) -> None:
+        """Forget every cached turn of one game after a write its decodes depend on."""
+        self._cache.drop_where(lambda key: key[0] == game_id)
 
     def reset_fill_calls(self) -> None:
         """Reset the fill counter without dropping entries (tests/diagnostics)."""
-        with self._lock:
-            self._underlying_load_calls = 0
+        self._cache.reset_load_calls()
 
     def clear(self) -> None:
         """Drop all cached turns (tests / orchestrator shutdown)."""
-        with self._lock:
-            self._cache = LruCache(self.maxsize)
-            self._underlying_load_calls = 0
+        self._cache.clear()
 
     def _prefetch_scope_turn(
         self,

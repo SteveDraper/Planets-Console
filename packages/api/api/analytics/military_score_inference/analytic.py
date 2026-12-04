@@ -2,7 +2,6 @@
 
 from api.analytics.fleet.types import FleetShipRecord
 from api.analytics.military_score_inference.accelerated_start import (
-    AcceleratedInferenceSegment,
     observation_deltas_from_score,
     scoreboard_host_turn,
 )
@@ -71,6 +70,7 @@ from api.analytics.military_score_inference.solver import (
     STATUS_TIME_LIMITED,
     solve_inference_problem,
 )
+from api.concepts.accelerated_scoreboard import AcceleratedInferenceSegment
 from api.models.game import TurnInfo
 from api.models.player import Score
 

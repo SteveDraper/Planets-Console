@@ -30,10 +30,15 @@ from api.serialization.inference_row_persistence import (
 )
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
-from api.services.player_scores_row_sweep import PlayerRowsDeleted
+from api.services.player_scores_row_sweep import RowsSuperseded
 from api.services.stack import build_service_stack
 from api.storage.memory_asset import MemoryAssetBackend
 
+from tests.export_chain_test_fixtures import (
+    NO_STORED_TURNS,
+    fixed_turn_settings,
+    turn_settings_from,
+)
 from tests.file_storage_helpers import open_file_storage_backend
 from tests.scores_exports_helpers import cached_inference_row, scores_export_context
 from tests.scores_ladder_helpers import stamp_run_ladder
@@ -160,8 +165,10 @@ def test_get_row_upgrades_a_legacy_row_in_memory_and_writes_nothing(tmp_path):
 
 def test_put_row_without_notify_skips_on_row_persisted(persistence):
     notified: list[tuple[int, int, int, int, bool]] = []
-    persistence.on_row_persisted = lambda game_id, perspective, host_turn, player_id, *, on_walk: (
-        notified.append((game_id, perspective, host_turn, player_id, on_walk))
+    persistence.on_row_persisted = (
+        lambda game_id, perspective, host_turn, player_id, *, on_walk, superseded: notified.append(
+            (game_id, perspective, host_turn, player_id, on_walk)
+        )
     )
     row = PersistedInferenceRow(
         status=STATUS_EXACT,
@@ -434,48 +441,11 @@ def test_stream_replays_persisted_row_without_scheduler_work(sample_turn, persis
     assert len(scheduler._runs) == 0
 
 
-def _put_rows(
-    persistence: InferenceRowPersistenceService, rows: tuple[tuple[int, int, int], ...]
-) -> None:
-    for perspective, host_turn, player_id in rows:
-        persistence.put_row_without_notify(
-            628580, perspective, host_turn, player_id, cached_inference_row()
-        )
-
-
-def test_player_row_keys_lists_one_perspectives_stored_rows_of_the_player_by_turn(persistence):
-    _put_rows(persistence, ((1, 111, 8), (1, 109, 8), (1, 110, 9), (2, 111, 8)))
-
-    assert persistence.player_row_keys(628580, 1, 8) == {
-        109: persistence.row_store_key(628580, 1, 109, 8),
-        111: persistence.row_store_key(628580, 1, 111, 8),
-    }
-    assert persistence.player_row_keys(628580, 3, 8) == {}
-
-
-def test_delete_player_rows_deletes_every_turn_and_perspective_and_only_that_player(
-    memory_backend, persistence
-):
-    _put_rows(persistence, ((1, 111, 8), (1, 109, 8), (2, 4, 8), (1, 111, 9), (2, 4, 9)))
-
-    deleted = persistence.delete_player_rows(628580, 8)
-
-    assert deleted == PlayerRowsDeleted(turns_by_perspective={1: (109, 111), 2: (4,)})
-    for perspective, host_turn in ((1, 111), (1, 109), (2, 4)):
-        assert persistence.get_row(628580, perspective, host_turn, 8) is None
-    assert persistence.get_row(628580, 1, 111, 9) is not None
-    assert persistence.get_row(628580, 2, 4, 9) is not None
-    assert memory_backend.get("games/628580/1/turns/111")
-    assert persistence.delete_player_rows(628580, 8) == PlayerRowsDeleted(turns_by_perspective={})
-
-
 def test_on_hull_mask_changed_leaves_stored_rows_to_the_sweep(persistence):
-    invalidation = InferenceInvalidationService(persistence)
-    _put_rows(persistence, ((1, 111, 8),))
+    invalidation = InferenceInvalidationService(persistence, turn_settings=NO_STORED_TURNS)
+    persistence.put_row_without_notify(628580, 1, 111, 8, cached_inference_row())
 
-    invalidation.on_hull_mask_changed(
-        628580, 1, 111, 8, deleted=PlayerRowsDeleted(turns_by_perspective={})
-    )
+    invalidation.on_hull_mask_changed(628580, 1, 111, 8, deleted=RowsSuperseded.empty(628580))
 
     assert persistence.get_row(628580, 1, 111, 8) is not None
 
@@ -655,7 +625,11 @@ def test_legacy_v1_upgrade_enables_functional_backfill_without_diagnostics():
         TurnAnalyticsOptions(),
         load_turn=load_turn,
         export_services={
-            "scores": scores_export_context(fleet_persistence=None, persistence=persistence)
+            "scores": scores_export_context(
+                fleet_persistence=None,
+                persistence=persistence,
+                turn_settings=turn_settings_from(load_turn),
+            )
         },
         game_id=turn_two.game.id,
         perspective=turn_two.player.id,
@@ -707,7 +681,11 @@ def test_scores_persistence_policy_persists_exact_terminal_row(sample_turn, memo
         sample_turn,
         TurnAnalyticsOptions(),
         export_services={
-            "scores": scores_export_context(fleet_persistence=None, persistence=persistence)
+            "scores": scores_export_context(
+                fleet_persistence=None,
+                persistence=persistence,
+                turn_settings=fixed_turn_settings(sample_turn.settings),
+            )
         },
         game_id=sample_turn.game.id,
         perspective=sample_turn.player.id,
@@ -793,7 +771,11 @@ def test_scores_persistence_policy_persists_stopped_terminal_row(
         sample_turn,
         TurnAnalyticsOptions(),
         export_services={
-            "scores": scores_export_context(fleet_persistence=None, persistence=persistence)
+            "scores": scores_export_context(
+                fleet_persistence=None,
+                persistence=persistence,
+                turn_settings=fixed_turn_settings(sample_turn.settings),
+            )
         },
         game_id=sample_turn.game.id,
         perspective=sample_turn.player.id,
@@ -869,7 +851,11 @@ def test_scores_persistence_policy_persists_when_rowrun_detached(
         sample_turn,
         TurnAnalyticsOptions(),
         export_services={
-            "scores": scores_export_context(fleet_persistence=None, persistence=persistence)
+            "scores": scores_export_context(
+                fleet_persistence=None,
+                persistence=persistence,
+                turn_settings=fixed_turn_settings(sample_turn.settings),
+            )
         },
         game_id=sample_turn.game.id,
         perspective=sample_turn.player.id,

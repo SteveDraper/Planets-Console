@@ -32,8 +32,10 @@ from api.compute import (
     build_compute_registry,
 )
 from api.compute.turn_cache import TurnInfoCache
+from api.models.game import TurnInfo
 from api.models.turn_write import TurnWrite
 from api.serialization.turn import turn_info_from_json, turn_info_to_json
+from api.services.stored_turn_info_reader import turn_store_key
 
 from tests.compute_orchestrator_fixtures import (
     StubPersistencePolicy,
@@ -41,6 +43,7 @@ from tests.compute_orchestrator_fixtures import (
 from tests.export_chain_test_fixtures import (
     PROCESS_SCOPE_NODE_VIEWS,
     enable_backfill_earlier_turns,
+    fixed_turn_settings,
     memory_fleet_persistence,
 )
 from tests.fixtures.export_framework.harness import build_stored_turn_chain
@@ -112,7 +115,10 @@ def test_fleet_observation_job_wire_omits_turn(sample_turn) -> None:
         load_turn=fleet_services.load_turn,
         export_services={
             _FLEET_ANALYTIC_ID: fleet_services,
-            SCORES_ANALYTIC_ID: scores_export_context(fleet_persistence=fleet_persistence),
+            SCORES_ANALYTIC_ID: scores_export_context(
+                fleet_persistence=fleet_persistence,
+                turn_settings=fixed_turn_settings(sample_turn.settings),
+            ),
         },
         game_id=fleet_services.game_id,
         perspective=fleet_services.perspective,
@@ -156,7 +162,10 @@ def test_observation_job_wire_does_not_embed_the_stored_prior(sample_turn) -> No
         load_turn=fleet_services.load_turn,
         export_services={
             _FLEET_ANALYTIC_ID: fleet_services,
-            SCORES_ANALYTIC_ID: scores_export_context(fleet_persistence=fleet_persistence),
+            SCORES_ANALYTIC_ID: scores_export_context(
+                fleet_persistence=fleet_persistence,
+                turn_settings=fixed_turn_settings(sample_turn.settings),
+            ),
         },
         game_id=fleet_services.game_id,
         perspective=fleet_services.perspective,
@@ -314,7 +323,10 @@ def test_orchestrator_dag_plan_and_wire_build_share_turn_cache(sample_turn) -> N
         load_turn=counting_load,
         export_services={
             _FLEET_ANALYTIC_ID: fleet_services,
-            SCORES_ANALYTIC_ID: scores_export_context(fleet_persistence=fleet_persistence),
+            SCORES_ANALYTIC_ID: scores_export_context(
+                fleet_persistence=fleet_persistence,
+                turn_settings=fixed_turn_settings(sample_turn.settings),
+            ),
         },
         game_id=fleet_services.game_id,
         perspective=fleet_services.perspective,
@@ -357,7 +369,9 @@ def test_pool_fleet_observation_leg_does_not_fill_worker_turn_cache(sample_turn)
     inference_persistence = InferenceRowPersistenceService(MemoryAssetBackend(initial={}))
     fleet_persistence = memory_fleet_persistence()
     scores_services = scores_export_context(
-        fleet_persistence=fleet_persistence, persistence=inference_persistence
+        fleet_persistence=fleet_persistence,
+        persistence=inference_persistence,
+        turn_settings=fixed_turn_settings(sample_turn.settings),
     )
     # Durable closed scores@2 lets finalization refine; observation has no scores ENSURE edge.
     put_persisted_row(
@@ -449,6 +463,7 @@ def _turn_load_wired_to_process_cache(storage):
     from api.compute.turn_cache import get_process_turn_info_cache
     from api.services.credential_service import CredentialService
     from api.services.game_service import GameService
+    from api.services.stored_turn_info_reader import StoredTurnInfoReader
     from api.services.turn_load_service import TurnLoadService
 
     credentials = CredentialService(storage)
@@ -457,7 +472,7 @@ def _turn_load_wired_to_process_cache(storage):
         storage,
         credentials,
         games,
-        turn_info_cache=get_process_turn_info_cache,
+        stored_turns=StoredTurnInfoReader(storage, get_process_turn_info_cache),
     )
 
 
@@ -489,7 +504,6 @@ def test_scores_turn_load_hits_cache_on_second_get(sample_turn) -> None:
     from unittest.mock import MagicMock
 
     from api.compute.turn_cache import clear_process_turn_info_cache
-    from api.services.turn_load_service import TurnLoadService
 
     clear_process_turn_info_cache()
     storage = MagicMock()
@@ -503,14 +517,13 @@ def test_scores_turn_load_hits_cache_on_second_get(sample_turn) -> None:
     second = turns.get_turn_info(game_id, perspective, turn_number)
 
     assert first is second
-    storage.get.assert_called_once_with(
-        TurnLoadService.turn_store_key(game_id, perspective, turn_number)
-    )
+    storage.get.assert_called_once_with(turn_store_key(game_id, perspective, turn_number))
 
 
 def _turn_load_with_cache(storage, cache: TurnInfoCache, *, on_turn_stored=None):
     from api.services.credential_service import CredentialService
     from api.services.game_service import GameService
+    from api.services.stored_turn_info_reader import StoredTurnInfoReader
     from api.services.turn_load_service import TurnLoadService
 
     credentials = CredentialService(storage)
@@ -519,15 +532,13 @@ def _turn_load_with_cache(storage, cache: TurnInfoCache, *, on_turn_stored=None)
         storage,
         credentials,
         games,
+        stored_turns=StoredTurnInfoReader(storage, lambda: cache),
         on_turn_stored=on_turn_stored,
-        turn_info_cache=lambda: cache,
     )
 
 
 def test_storing_turn_document_puts_deserialized_turn(sample_turn) -> None:
     from unittest.mock import MagicMock
-
-    from api.services.turn_load_service import TurnLoadService
 
     cache = TurnInfoCache()
     storage = MagicMock()
@@ -545,7 +556,7 @@ def test_storing_turn_document_puts_deserialized_turn(sample_turn) -> None:
     assert cache.underlying_load_calls == 0
     storage.get.assert_not_called()
     storage.put.assert_called_once_with(
-        TurnLoadService.turn_store_key(game_id, perspective, turn_number),
+        turn_store_key(game_id, perspective, turn_number),
         rst,
     )
     on_turn_stored.assert_called_once_with(
@@ -588,8 +599,6 @@ def test_storing_turn_document_replaces_stale_cached_turn(sample_turn) -> None:
 def test_storing_turn_document_without_turn_drops_cached_turn(sample_turn) -> None:
     from unittest.mock import MagicMock
 
-    from api.services.turn_load_service import TurnLoadService
-
     cache = TurnInfoCache()
     storage = MagicMock()
     storage.get.return_value = turn_info_to_json(sample_turn)
@@ -611,7 +620,7 @@ def test_storing_turn_document_without_turn_drops_cached_turn(sample_turn) -> No
     assert cache.underlying_load_calls == 2
     assert storage.get.call_count == 2
     storage.put.assert_called_once_with(
-        TurnLoadService.turn_store_key(game_id, perspective, turn_number),
+        turn_store_key(game_id, perspective, turn_number),
         rst,
     )
     on_turn_stored.assert_called_once_with(
@@ -650,6 +659,62 @@ def test_turn_info_cache_drop_forces_reload(sample_turn) -> None:
     cache.drop(628580, 1, 5)
     cache.get(628580, 1, 5, load_turn=counting_load)
 
+    assert loads == [5, 5]
+
+
+def test_turn_info_cache_drop_game_forgets_only_that_game(sample_turn) -> None:
+    loads: list[tuple[int, int]] = []
+
+    def load_for(game_id: int):
+        def counting_load(turn_number: int):
+            loads.append((game_id, turn_number))
+            return sample_turn
+
+        return counting_load
+
+    cache = TurnInfoCache()
+    for game_id, perspective, turn_number in ((628580, 1, 5), (628580, 2, 6), (700000, 1, 5)):
+        cache.get(game_id, perspective, turn_number, load_turn=load_for(game_id))
+    cache.drop_game(628580)
+    for game_id, perspective, turn_number in ((628580, 1, 5), (628580, 2, 6), (700000, 1, 5)):
+        cache.get(game_id, perspective, turn_number, load_turn=load_for(game_id))
+
+    assert loads == [(628580, 5), (628580, 6), (700000, 5), (628580, 5), (628580, 6)]
+
+
+def test_turn_info_cache_fill_overlapping_drop_is_not_cached(sample_turn) -> None:
+    import threading
+
+    stale = turn_info_from_json(turn_info_to_json(sample_turn))
+    fill_started = threading.Event()
+    drop_done = threading.Event()
+    loads: list[int] = []
+
+    def stale_load(turn_number: int):
+        loads.append(turn_number)
+        fill_started.set()
+        assert drop_done.wait(timeout=5)
+        return stale
+
+    cache = TurnInfoCache()
+    filled: list[TurnInfo | None] = []
+    filler = threading.Thread(
+        target=lambda: filled.append(cache.get(628580, 1, 5, load_turn=stale_load))
+    )
+    filler.start()
+    assert fill_started.wait(timeout=5)
+    cache.drop(628580, 1, 5)
+    drop_done.set()
+    filler.join(timeout=5)
+
+    def fresh_load(turn_number: int):
+        loads.append(turn_number)
+        return sample_turn
+
+    reloaded = cache.get(628580, 1, 5, load_turn=fresh_load)
+
+    assert filled == [stale]
+    assert reloaded is sample_turn
     assert loads == [5, 5]
 
 

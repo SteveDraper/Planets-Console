@@ -59,7 +59,7 @@ from api.serialization.inference_hull_catalog import (
     inference_hull_catalog_mask_override_from_json,
     inference_hull_catalog_mask_override_to_json,
 )
-from api.services.player_scores_row_sweep import PlayerRowsDeleted, PlayerScoresRowSweep
+from api.services.player_scores_row_sweep import PlayerScoresRowSweep, RowsSuperseded
 from api.storage.base import StorageBackend
 from api.storage.operations import delete_if_present
 
@@ -116,7 +116,7 @@ class HullMaskOverrides:
 
     def change(
         self, game_id: int, player_id: int, override: frozenset[int] | None
-    ) -> PlayerRowsDeleted:
+    ) -> RowsSuperseded:
         """Store ``override`` (None deletes it) and publish it at the next revision, in one hold.
 
         The player's stored scores rows were built under the old mask, so the

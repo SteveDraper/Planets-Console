@@ -40,12 +40,14 @@ from api.compute.scope import ComputeScope
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
+from api.services.player_scores_row_sweep import RowsSuperseded
 from api.storage.memory_asset import MemoryAssetBackend
 
 from tests.compute_orchestrator_fixtures import BACKGROUND_LANE_WAIT_SECONDS
 from tests.export_chain_test_fixtures import (
     enable_backfill_earlier_turns,
     export_chain_query_context,
+    fixed_turn_settings,
 )
 from tests.fleet_exports_helpers import host_turn_at
 from tests.on_walk_helpers import fleet_persistence, shell_scope
@@ -119,6 +121,7 @@ class _BumpedShell:
             BUMP_TURN,
             self.player_id,
             on_walk=False,
+            superseded=RowsSuperseded.empty(self.ctx.game_id),
         )
         with orchestrator.observers.condition:
             orchestrator.observers.schedule_post_lock(persist)
@@ -166,7 +169,10 @@ def _bumped_shell(sample_turn, *, backfill_enabled: bool) -> _BumpedShell:
     shell = open_shell(ctx, player_id, perspective=ctx.perspective, turn=SHELL_TURN)
     rows = InferenceRowPersistenceService(MemoryAssetBackend(initial={}))
     invalidation = InferenceInvalidationService(
-        rows, fleet_persistence=fleet_persistence(ctx), orchestrator=peek_compute_orchestrator
+        rows,
+        fleet_persistence=fleet_persistence(ctx),
+        orchestrator=peek_compute_orchestrator,
+        turn_settings=fixed_turn_settings(sample_turn.settings),
     )
     bumped = _BumpedShell(ctx, player_id, shell, fetches, rows, invalidation, readmits=[])
 
@@ -313,9 +319,9 @@ def test_a_fleet_ledger_persist_on_a_worker_deletes_the_row_there_and_re_admits_
     calls: list[tuple[str, str]] = []
     delete_row = rows.delete_row
 
-    def record_delete(*args) -> None:
+    def record_delete(*args) -> RowsSuperseded:
         calls.append(("delete", threading.current_thread().name))
-        delete_row(*args)
+        return delete_row(*args)
 
     monkeypatch.setattr(rows, "delete_row", record_delete)
     monkeypatch.setattr(
@@ -330,6 +336,7 @@ def test_a_fleet_ledger_persist_on_a_worker_deletes_the_row_there_and_re_admits_
         fleet_turn=host_turn - 1,
         player_id=bumped.player_id,
         materialization_version=FLEET_MATERIALIZATION_VERSION,
+        evidence_generation=0,
     )
 
     def persist_drained_on_a_worker() -> None:

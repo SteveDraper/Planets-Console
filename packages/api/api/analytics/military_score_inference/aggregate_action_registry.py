@@ -11,13 +11,13 @@ from api.analytics.military_score_inference.models import (
     ProbabilityBinBounds,
 )
 from api.analytics.military_score_inference.scoring import (
-    STARBASE_FIGHTER_SCORE_DELTA_2X,
     loaded_ship_fighter_score_delta_2x,
     loaded_ship_torpedo_score_delta_2x,
     planet_defense_post_score_delta_2x,
     starbase_defense_post_score_delta_2x,
     starbase_fighter_score_delta_2x,
 )
+from api.concepts.military_score import STARBASE_FIGHTER_SCORE_DELTA_2X
 
 SHIP_TORPS_LOADED_ACTION_PREFIX = "ship_torps_loaded_"
 

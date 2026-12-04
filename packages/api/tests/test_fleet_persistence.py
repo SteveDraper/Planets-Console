@@ -32,11 +32,13 @@ from api.errors import ConflictError, NotFoundError, ValidationError
 from api.serialization.turn import turn_info_from_json
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
+from api.services.player_scores_row_sweep import RowsSuperseded
 from api.services.stack import build_service_stack
+from api.services.stored_turn_info_reader import StoredTurnInfoReader
 from api.storage.memory_asset import MemoryAssetBackend
 
-from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
-from tests.fleet_fixtures import legacy_fleet_ledgers_document
+from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, turn_settings_from
+from tests.fleet_fixtures import legacy_fleet_ledgers_document, put_non_final_snapshot
 from tests.scores_exports_helpers import scores_export_context
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
@@ -88,64 +90,13 @@ def load_turn(memory_backend):
 
 def test_fleet_snapshot_round_trip(persistence, sample_turn):
     snapshot = ensure_fleet_baseline(628580, 1, sample_turn)
-    persistence.put_snapshot(628580, 1, 111, snapshot)
+    put_non_final_snapshot(persistence, snapshot)
     loaded = persistence.get_snapshot(628580, 1, 111)
     assert loaded is not None
     loaded.players.sort(key=lambda player: player.player_id)
     snapshot.players.sort(key=lambda player: player.player_id)
-    assert loaded == snapshot
-
-
-@pytest.mark.parametrize(
-    ("game_id", "perspective", "turn_number", "snapshot"),
-    [
-        (
-            999,
-            1,
-            111,
-            FleetTurnSnapshot(
-                analytic_id="fleet",
-                game_id=628580,
-                perspective=1,
-                turn=111,
-                players=[],
-            ),
-        ),
-        (
-            628580,
-            2,
-            111,
-            FleetTurnSnapshot(
-                analytic_id="fleet",
-                game_id=628580,
-                perspective=1,
-                turn=111,
-                players=[],
-            ),
-        ),
-        (
-            628580,
-            1,
-            110,
-            FleetTurnSnapshot(
-                analytic_id="fleet",
-                game_id=628580,
-                perspective=1,
-                turn=111,
-                players=[],
-            ),
-        ),
-    ],
-)
-def test_put_snapshot_rejects_metadata_mismatch(
-    persistence,
-    game_id,
-    perspective,
-    turn_number,
-    snapshot,
-):
-    with pytest.raises(ValidationError):
-        persistence.put_snapshot(game_id, perspective, turn_number, snapshot)
+    assert loaded.players == snapshot.players
+    assert loaded.materialization_version == FLEET_MATERIALIZATION_VERSION
 
 
 def test_turn_one_baseline_seeds_from_turn_one_sightings(persistence, load_turn, memory_backend):
@@ -257,10 +208,8 @@ def test_leaf_rejects_multi_turn_gap_without_final_prior(persistence, load_turn,
 def test_chain_raises_when_intermediate_rst_missing(persistence, load_turn, memory_backend):
     turn_110 = load_turn(110)
     assert turn_110 is not None
-    persistence.put_snapshot(
-        628580,
-        1,
-        110,
+    put_non_final_snapshot(
+        persistence,
         ensure_fleet_baseline(628580, 1, turn_110),
     )
     memory_backend.delete("games/628580/1/turns/111")
@@ -368,10 +317,8 @@ def test_leaf_materializes_turn_from_final_prior(persistence, load_turn, sample_
 
 def test_invalidate_for_turn_write_drops_snapshots_at_and_after_turn(persistence):
     for turn_number in (110, 111, 112):
-        persistence.put_snapshot(
-            628580,
-            1,
-            turn_number,
+        put_non_final_snapshot(
+            persistence,
             FleetTurnSnapshot(
                 analytic_id="fleet",
                 game_id=628580,
@@ -551,7 +498,9 @@ def test_inference_evidence_updated_preserves_other_players_ledgers(memory_backe
             solutions=[],
         ),
     )
-    inference_persistence.on_row_persisted(628580, 1, 111, 8, on_walk=False)
+    inference_persistence.on_row_persisted(
+        628580, 1, 111, 8, on_walk=False, superseded=RowsSuperseded.empty(628580)
+    )
     assert fleet_persistence.get_ledger(628580, 1, 111, 8) is not None
     assert fleet_persistence.get_ledger(628580, 1, 112, 8) is not None
     assert fleet_persistence.has_final_ledger(628580, 1, 111, 8) is False
@@ -565,10 +514,8 @@ def test_inference_evidence_updated_preserves_other_players_ledgers(memory_backe
 def test_turn_store_invalidates_fleet_snapshots(memory_backend):
     _, turns, _, _, _, _, _ = build_service_stack(memory_backend)
     persistence = FleetSnapshotPersistenceService(memory_backend)
-    persistence.put_snapshot(
-        628580,
-        1,
-        111,
+    put_non_final_snapshot(
+        persistence,
         FleetTurnSnapshot(
             analytic_id="fleet",
             game_id=628580,
@@ -577,10 +524,8 @@ def test_turn_store_invalidates_fleet_snapshots(memory_backend):
             players=[FleetAcquisitionLedger(player_id=8)],
         ),
     )
-    persistence.put_snapshot(
-        628580,
-        1,
-        112,
+    put_non_final_snapshot(
+        persistence,
         FleetTurnSnapshot(
             analytic_id="fleet",
             game_id=628580,
@@ -665,6 +610,7 @@ def _wired_fleet_inference_services(memory_backend):
         inference_persistence,
         fleet_persistence=fleet_persistence,
         orchestrator=peek_compute_orchestrator,
+        turn_settings=StoredTurnInfoReader(memory_backend).settings,
     )
     invalidation.wire_fleet_invalidation_to_persistence()
     from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
@@ -716,15 +662,14 @@ def test_inference_row_persisted_invalidates_cached_fleet_for_refinement(
         fleet_persistence=fleet_persistence,
         persistence=inference_persistence,
         scheduler=scheduler,
+        turn_settings=turn_settings_from(load_turn),
     )
     inference_materialization = FleetInferenceMaterialization(
         inference=FleetInferenceSupport(scores_services=scores_services),
         load_turn=load_turn_fn,
     )
-    fleet_persistence.put_snapshot(
-        628580,
-        1,
-        110,
+    put_non_final_snapshot(
+        fleet_persistence,
         ensure_fleet_baseline(628580, 1, turn_110),
     )
 
@@ -794,7 +739,9 @@ def test_inference_row_persisted_invalidates_cached_fleet_for_refinement(
             ],
         ),
     )
-    inference_persistence.on_row_persisted(628580, 1, 111, 8, on_walk=False)
+    inference_persistence.on_row_persisted(
+        628580, 1, 111, 8, on_walk=False, superseded=RowsSuperseded.empty(628580)
+    )
     assert fleet_persistence.get_ledger(628580, 1, 111, 8) is not None
     assert not fleet_persistence.has_final_ledger(628580, 1, 111, 8)
     assert fleet_persistence.evidence_mark(628580, 1, 8) == FleetEvidenceMark(
@@ -837,10 +784,8 @@ def test_held_solutions_scheduler_callback_invalidates_cached_fleet_snapshot(
     fleet_persistence, _, _, scheduler = _wired_fleet_inference_services(memory_backend)
     player_id = 8
     turn_number = sample_turn.settings.turn
-    fleet_persistence.put_snapshot(
-        628580,
-        1,
-        turn_number,
+    put_non_final_snapshot(
+        fleet_persistence,
         FleetTurnSnapshot(
             analytic_id="fleet",
             game_id=628580,
@@ -1185,7 +1130,9 @@ def _inference_materialization_for_fleet(memory_backend, load_turn, fleet_persis
 
     inference_persistence = InferenceRowPersistenceService(memory_backend)
     scores_services = scores_export_context(
-        fleet_persistence=fleet_persistence, persistence=inference_persistence
+        fleet_persistence=fleet_persistence,
+        persistence=inference_persistence,
+        turn_settings=turn_settings_from(load_turn),
     )
     return (
         inference_persistence,
@@ -1404,18 +1351,6 @@ def test_get_or_materialize_fleet_ledger_for_player_raises_on_epoch_abort(
         GAME_ID, perspective(sample_turn), turn_number, player_id
     )
     assert is_fleet_export_ensure_satisfied(ctx, scope) is False
-
-
-def test_put_snapshot_stamps_current_materialization_version(persistence, load_turn):
-    turn = load_turn(111)
-    assert turn is not None
-    snapshot = ensure_fleet_baseline(628580, 1, turn)
-    assert snapshot.materialization_version == 0
-    persistence.put_snapshot(628580, 1, 111, snapshot)
-    assert snapshot.materialization_version == FLEET_MATERIALIZATION_VERSION
-    stored = persistence.get_snapshot(628580, 1, 111)
-    assert stored is not None
-    assert stored.materialization_version == FLEET_MATERIALIZATION_VERSION
 
 
 def test_stale_materialization_version_is_deleted_on_read(persistence, load_turn, memory_backend):

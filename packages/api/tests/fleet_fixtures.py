@@ -6,9 +6,15 @@ import json
 from pathlib import Path
 from typing import Any
 
+from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.fleet.serialization import fleet_acquisition_ledger_to_json
 from api.analytics.fleet.storage_migration import upgrade_legacy_fleet_turn_document
-from api.analytics.fleet.types import FleetAcquisitionLedger, FleetTurnSnapshot
+from api.analytics.fleet.types import (
+    FleetAcquisitionLedger,
+    FleetMaterializationProvenance,
+    FleetTurnSnapshot,
+    PersistedFleetLedger,
+)
 from api.models.game import TurnInfo
 from api.serialization.turn import turn_info_from_json
 
@@ -110,8 +116,34 @@ def legacy_fleet_ledgers_document(snapshot: FleetTurnSnapshot) -> dict[str, Any]
     return upgrade_legacy_fleet_turn_document(legacy_fleet_players_document(snapshot))
 
 
+def put_non_final_snapshot(
+    persistence: FleetSnapshotPersistenceService,
+    snapshot: FleetTurnSnapshot,
+) -> None:
+    """Store each player ledger of ``snapshot`` at its turn, not ensure-final."""
+    for ledger in snapshot.players:
+        persistence.put_ledger(
+            snapshot.game_id,
+            snapshot.perspective,
+            snapshot.turn,
+            ledger.player_id,
+            PersistedFleetLedger(ledger=ledger, provenance=FleetMaterializationProvenance()),
+        )
+
+
 def ledger_for_player(snapshot: FleetTurnSnapshot, player_id: int) -> FleetAcquisitionLedger:
     for ledger in snapshot.players:
         if ledger.player_id == player_id:
             return ledger
     raise AssertionError(f"missing player ledger {player_id}")
+
+
+def final_fleet_ledger(player_id: int) -> PersistedFleetLedger:
+    """An empty ensure-final ledger of one player."""
+    return PersistedFleetLedger(
+        ledger=FleetAcquisitionLedger(player_id=player_id),
+        provenance=FleetMaterializationProvenance(
+            turn_evidence_at_n=True,
+            prior_ledger_at_n_minus_1=True,
+        ),
+    )

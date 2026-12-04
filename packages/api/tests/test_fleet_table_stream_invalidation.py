@@ -34,7 +34,7 @@ from api.services.inference_row_persistence_service import InferenceRowPersisten
 from api.storage.memory_asset import MemoryAssetBackend
 from api.transport.fleet_table_stream import fleet_complete_event
 
-from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
+from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, fixed_turn_settings
 from tests.fleet_table_stream_test_helpers import (
     query_context_for_fleet_services,
     registration_submitting_nothing,
@@ -182,7 +182,9 @@ def test_all_cached_replay_keeps_stream_open_for_evidence_invalidation_integrati
     inference_persistence = InferenceRowPersistenceService(memory_backend)
     fleet_persistence = FleetSnapshotPersistenceService(memory_backend)
     scores_services = scores_export_context(
-        fleet_persistence=fleet_persistence, persistence=inference_persistence
+        fleet_persistence=fleet_persistence,
+        persistence=inference_persistence,
+        turn_settings=fixed_turn_settings(sample_turn.settings),
     )
     for player_id in player_ids:
         put_persisted_row(
@@ -220,6 +222,7 @@ def test_all_cached_replay_keeps_stream_open_for_evidence_invalidation_integrati
         inference_persistence,
         fleet_persistence=fleet_persistence,
         orchestrator=peek_compute_orchestrator,
+        turn_settings=fixed_turn_settings(sample_turn.settings),
     )
     for player_id in player_ids:
         fleet_persistence.put_ledger(
@@ -358,7 +361,9 @@ def test_evidence_invalidation_reschedules_player_on_open_stream_integration(
     inference_persistence = InferenceRowPersistenceService(memory_backend)
     fleet_persistence = FleetSnapshotPersistenceService(memory_backend)
     scores_services = scores_export_context(
-        fleet_persistence=fleet_persistence, persistence=inference_persistence
+        fleet_persistence=fleet_persistence,
+        persistence=inference_persistence,
+        turn_settings=fixed_turn_settings(sample_turn.settings),
     )
     for player_id in player_ids:
         put_persisted_row(
@@ -396,6 +401,7 @@ def test_evidence_invalidation_reschedules_player_on_open_stream_integration(
         inference_persistence,
         fleet_persistence=fleet_persistence,
         orchestrator=peek_compute_orchestrator,
+        turn_settings=fixed_turn_settings(sample_turn.settings),
     )
     for player_id in player_ids:
         fleet_persistence.put_ledger(
@@ -512,7 +518,9 @@ def test_scores_evidence_invalidation_rematerializes_orchestrator_completed_flee
     inference_persistence = InferenceRowPersistenceService(memory_backend)
     fleet_persistence = FleetSnapshotPersistenceService(memory_backend)
     scores_services = scores_export_context(
-        fleet_persistence=fleet_persistence, persistence=inference_persistence
+        fleet_persistence=fleet_persistence,
+        persistence=inference_persistence,
+        turn_settings=fixed_turn_settings(sample_turn.settings),
     )
     put_persisted_row(
         inference_persistence,
@@ -562,6 +570,7 @@ def test_scores_evidence_invalidation_rematerializes_orchestrator_completed_flee
         inference_persistence,
         fleet_persistence=fleet_persistence,
         orchestrator=peek_compute_orchestrator,
+        turn_settings=fixed_turn_settings(sample_turn.settings),
     )
     fleet_persistence.put_ledger(
         628580,

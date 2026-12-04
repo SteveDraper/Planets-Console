@@ -34,8 +34,10 @@ from api.serialization.backfill_earlier_turns import (
 )
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
+from api.services.player_scores_row_sweep import RowsSuperseded
 from api.storage.memory_asset import MemoryAssetBackend
 
+from tests.export_chain_test_fixtures import turn_settings_from
 from tests.fleet_exports_helpers import first_player_id
 from tests.off_mode_catch_up_helpers import (
     FLEET_SCORES_REGISTRY,
@@ -136,7 +138,15 @@ def _assert_scoreboard_stamps(orchestrator, ctx, persistence, player_id: int, tu
         InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
         fleet_persistence=persistence,
         orchestrator=lambda: orchestrator,
-    ).on_scores_row_persisted(ctx.game_id, ctx.perspective, turn, player_id, on_walk=False)
+        turn_settings=turn_settings_from(ctx.load_turn),
+    ).on_scores_row_persisted(
+        ctx.game_id,
+        ctx.perspective,
+        turn,
+        player_id,
+        on_walk=False,
+        superseded=RowsSuperseded.empty(ctx.game_id),
+    )
     assert persistence.evidence_mark(ctx.game_id, ctx.perspective, player_id) == _MARK
 
 

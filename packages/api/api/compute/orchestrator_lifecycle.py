@@ -429,8 +429,7 @@ class OrchestratorLifecycleMixin:
             # ``_complete_node``. Completing first would wake dependents / allow
             # ``has_final_ledger`` readers to observe a terminal node whose durable
             # artifact is not written yet (missed overlay, false unsatisfied probes,
-            # or skipped scores reschedule decisions). Notifications returned from
-            # ``persist`` run only after complete so skip-reschedule sees ``complete``.
+            # or skipped scores reschedule decisions).
             payload = step_result.payload
             persist_then_continue = step_result.persist_then_continue
 
@@ -440,10 +439,16 @@ class OrchestratorLifecycleMixin:
                 completed_registration: AnalyticComputeRegistration = registration,
                 should_continue: bool = persist_then_continue,
             ) -> None:
-                # Cancel/preempt may have aborted this node after the step succeeded
-                # but before post-lock persist. Do not persist or complete in that case.
-                # Epoch can also advance in this window (durable wipe while persist
-                # is queued); do not stamp ``complete`` over a deleted ledger.
+                """Persist the step's payload, then complete or continue the node.
+
+                A node that is no longer running, or whose epoch moved, before the
+                write is not persisted. One abandoned after the write is not
+                completed or continued, so ``complete`` is never stamped over a
+                deleted artifact. The callback ``persist`` returned is scheduled
+                in the same lock hold either way: after the node's transition when
+                it completes, so its listeners see ``complete``, and after the
+                abandon's re-queue or failure otherwise.
+                """
                 with self._condition:
                     if self._abandon_persist_if_not_running_or_stale(
                         completed_node, StepExit.PERSIST
@@ -483,15 +488,16 @@ class OrchestratorLifecycleMixin:
                             self._fail_node(completed_node, exc)
                     return
                 with self._condition:
-                    if self._abandon_persist_if_not_running_or_stale(
+                    if not self._abandon_persist_if_not_running_or_stale(
                         completed_node,
                         StepExit.START if should_continue else StepExit.COMPLETE,
                     ):
-                        return
-                    if should_continue:
-                        self._continue_node_step(completed_node, completed_registration)
-                    else:
-                        self._complete_node(completed_node)
+                        if should_continue:
+                            self._continue_node_step(completed_node, completed_registration)
+                        else:
+                            self._complete_node(completed_node)
+                    # The write has landed, so its side effects run even when the
+                    # node is abandoned here.
                     if post_lock_callback is not None:
                         self._observers.schedule_post_lock(post_lock_callback)
 

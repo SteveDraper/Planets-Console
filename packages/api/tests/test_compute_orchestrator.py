@@ -889,7 +889,7 @@ def test_stale_epoch_discards_result_and_requeues_pool_backend(sample_turn, back
     assert pool_submissions == [(SHARED_ID, backend)]
     assert orchestrator.nodes[shared_scope].generation_at_submit == 0
 
-    persistence.invalidate(ctx, shared_scope)
+    persistence.bump_generation()
     complete_running_pool_step(orchestrator, shared_scope, result_wire={"result": SHARED_ID})
 
     assert orchestrator.metrics.epoch_discards == 1
@@ -916,12 +916,12 @@ def test_stale_epoch_during_persist_does_not_complete(sample_turn):
     export_scope = make_export_scope(sample_turn)
     persistence = RecordingPersistencePolicy()
 
-    def persist_and_invalidate(ctx, scope, result_wire):
+    def persist_and_bump_generation(ctx, scope, result_wire):
         if not persistence.persist_calls:
-            persistence.invalidate(ctx, scope)
+            persistence.bump_generation()
         persistence.persist_calls.append((scope, result_wire))
 
-    persistence.persist = persist_and_invalidate  # type: ignore[method-assign]
+    persistence.persist = persist_and_bump_generation  # type: ignore[method-assign]
     pool_submissions: list[tuple[str, str]] = []
 
     def pool_submitter(node, step, **_kwargs) -> None:
@@ -1024,7 +1024,7 @@ def test_stale_epoch_discards_result_and_requeues_inline(sample_turn):
         nonlocal run_attempts
         run_attempts += 1
         if run_attempts == 1:
-            persistence.invalidate(ctx, shared_scope)
+            persistence.bump_generation()
         return {"result": job["scope"]}
 
     compute_registry = build_compute_registry(

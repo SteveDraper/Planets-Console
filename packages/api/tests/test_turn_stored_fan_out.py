@@ -12,12 +12,29 @@ from __future__ import annotations
 import logging
 
 import pytest
+from api.analytics.fleet.fleet_table_stream_registry import get_fleet_table_stream_registry
+from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
+from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.compute import ComputeOrchestrator, build_compute_registry
 from api.models.turn_write import TurnWrite
+from api.services.inference_invalidation_service import InferenceInvalidationService
+from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.services.turn_stored_fan_out import TurnStoredFanOut, TurnStoredInvalidationError
 
 from tests.compute_orchestrator_fixtures import RecordingPoolSubmitter
 from tests.contained_callback_guard import CONTAINMENT_LOGGER
+from tests.fleet_fixtures import final_fleet_ledger
+from tests.on_walk_helpers import fleet_persistence
+from tests.on_walk_live_helpers import attach_stream
+from tests.scores_exports_helpers import cached_inference_row
+from tests.turn_stored_harness_helpers import GAME_ID as HARNESS_GAME_ID
+from tests.turn_stored_harness_helpers import PERSPECTIVE as HARNESS_PERSPECTIVE
+from tests.turn_stored_harness_helpers import (
+    TurnSource,
+    build_stored_game,
+    record_calls,
+    turn_of_write_call,
+)
 
 WRITE = TurnWrite(game_id=628580, perspective=1, turn_number=111)
 
@@ -162,3 +179,65 @@ def test_a_failed_wake_is_contained_and_logged(caplog, has_orchestrator):
     assert calls[-1] == "scores wake"
     [record] = caplog.records
     assert str(record.exc_info[1]) == "scores wake"
+
+
+# --- the pre-N cascade through the stack ---
+
+ACCELERATED_TURNS = 5
+CASCADE_PLAYER_ID = 8
+
+
+@pytest.mark.usefixtures("no_live_streams")
+def test_storing_turn_n_plus_one_cascades_row_n_before_the_scores_re_admit(
+    sample_turn, monkeypatch
+):
+    """Storing turn N+1 deletes row N; its backfill-turn ledgers go in the invalidator phase."""
+    game = build_stored_game(
+        TurnSource(sample_turn, accelerated_turns=ACCELERATED_TURNS), monkeypatch
+    )
+    game.store_turns(range(1, ACCELERATED_TURNS + 1))
+    InferenceRowPersistenceService(game.storage).put_row_without_notify(
+        HARNESS_GAME_ID,
+        HARNESS_PERSPECTIVE,
+        ACCELERATED_TURNS,
+        CASCADE_PLAYER_ID,
+        cached_inference_row(),
+    )
+    fleet = fleet_persistence(game.query_context(ACCELERATED_TURNS))
+    backfill_turns = range(2, ACCELERATED_TURNS)
+    for turn in backfill_turns:
+        fleet.put_ledger(
+            HARNESS_GAME_ID,
+            HARNESS_PERSPECTIVE,
+            turn,
+            CASCADE_PLAYER_ID,
+            final_fleet_ledger(CASCADE_PLAYER_ID),
+        )
+    backfill_row = attach_stream(
+        get_fleet_table_stream_registry(),
+        FleetTableStreamScope(HARNESS_GAME_ID, HARNESS_PERSPECTIVE, 3),
+        None,
+        None,
+        [CASCADE_PLAYER_ID],
+    )
+    events: list[tuple[str, int]] = []
+    record_calls(
+        monkeypatch,
+        FleetSnapshotPersistenceService,
+        "delete_player_ledgers",
+        lambda args: min(args[3]),
+        events,
+    )
+    record_calls(
+        monkeypatch, InferenceInvalidationService, "wake_for_turn_write", turn_of_write_call, events
+    )
+
+    game.store_turn_outside_any_root_plan(ACCELERATED_TURNS + 1)
+
+    assert events == [
+        ("FleetSnapshotPersistenceService.delete_player_ledgers", 2),
+        ("InferenceInvalidationService.wake_for_turn_write", ACCELERATED_TURNS + 1),
+    ]
+    for turn in backfill_turns:
+        assert not fleet.has_ledger(HARNESS_GAME_ID, HARNESS_PERSPECTIVE, turn, CASCADE_PLAYER_ID)
+    assert backfill_row.rescheduled_player_ids == [CASCADE_PLAYER_ID]
