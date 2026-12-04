@@ -5,6 +5,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from api.concepts.perspective import SPECTATOR_PERSPECTIVE
 from api.errors import ValidationError
 from api.models.enums import GameStatus
 from api.models.game import GameInfo
@@ -44,14 +45,14 @@ class TestEligiblePerspectives:
     def test_in_progress_non_player_spectator_only(self, sample_game_info):
         info = _with_status(sample_game_info, GameStatus.RUNNING)
         assert ViewpointEligibilityService.eligible_perspectives(info, "nobody") == frozenset(
-            {ViewpointEligibilityService.SPECTATOR_PERSPECTIVE}
+            {SPECTATOR_PERSPECTIVE}
         )
 
     def test_finished_all_player_slots_no_spectator(self, sample_game_info):
         assert sample_game_info.game.status == GameStatus.FINISHED
         allowed = ViewpointEligibilityService.eligible_perspectives(sample_game_info, "nobody")
         assert allowed == frozenset({1, 2, 3})
-        assert ViewpointEligibilityService.SPECTATOR_PERSPECTIVE not in allowed
+        assert SPECTATOR_PERSPECTIVE not in allowed
 
     def test_finished_player_login_still_all_slots(self, sample_game_info):
         allowed = ViewpointEligibilityService.eligible_perspectives(sample_game_info, "arlowat")

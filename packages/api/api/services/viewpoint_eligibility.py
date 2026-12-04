@@ -12,8 +12,6 @@ class ViewpointEligibilityService:
     Console visibility policy (not a host mechanic). Empty login is not an input.
     """
 
-    SPECTATOR_PERSPECTIVE = SPECTATOR_PERSPECTIVE
-
     @staticmethod
     def eligible_perspectives(info: GameInfo, login_identity: str) -> frozenset[int]:
         if not login_identity.strip():

@@ -117,6 +117,7 @@ def test_post_game_info_refresh_with_cached_key(mock_pc_class):
     assert response.status_code == 200
     data = response.json()
     assert data["game"]["id"] == 628580
+    assert "diagnostics" not in data
     mock_instance.load_game_info.assert_called_once_with(628580)
     mock_instance.login.assert_not_called()
 
@@ -188,6 +189,15 @@ def test_get_stored_game_info():
     response = client.get("/games/628580/info")
     assert response.status_code == 200
     assert response.json()["game"]["id"] == 628580
+    assert "diagnostics" not in response.json()
+
+
+def test_get_stored_game_info_includes_diagnostics_when_requested():
+    with open(ASSETS_DIR / "game_info_sample.json") as f:
+        get_storage().put("games/628580/info", json.load(f))
+    response = client.get("/games/628580/info", params={"includeDiagnostics": "true"})
+    assert response.status_code == 200
+    assert response.json()["diagnostics"]["name"] == "GET /games/628580/info"
 
 
 def _accelerated_start_payload(*, game_turn: int) -> dict:

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import fields
 from typing import Any, Literal, get_type_hints
 
@@ -13,7 +12,7 @@ from api.transport.load_all_turns import LoadAllTurnsResponse as CoreLoadAllTurn
 from api.transport.load_all_turns import (
     LoadAllTurnsStatusResponse as CoreLoadAllTurnsStatusResponse,
 )
-from pydantic import BaseModel, ConfigDict, Field, create_model, model_serializer
+from pydantic import BaseModel, ConfigDict, Field, create_model
 from pydantic.fields import FieldInfo
 
 
@@ -23,16 +22,8 @@ class OmitNullDiagnosticsBase(BaseModel):
     diagnostics: dict[str, Any] | None = Field(
         default=None,
         description="Request timing tree; present when includeDiagnostics=true.",
+        exclude_if=lambda diagnostics: diagnostics is None,
     )
-
-    @model_serializer(mode="wrap")
-    def _omit_diagnostics_when_none(self, handler: Callable[[BaseModel], Any]) -> Any:
-        data = handler(self)
-        if isinstance(data, dict) and data.get("diagnostics") is None:
-            out = dict(data)
-            out.pop("diagnostics", None)
-            return out
-        return data
 
 
 def bff_dataclass_response_with_diagnostics(
