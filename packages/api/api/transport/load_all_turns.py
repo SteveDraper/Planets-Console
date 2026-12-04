@@ -52,7 +52,13 @@ class LoadAllTurnsStatusResponse(BaseModel):
     complete: bool
     is_game_finished: bool
     expected_perspectives: list[int] = Field(default_factory=list)
-    latest_turn: int
+    latest_turn: int = Field(
+        description=(
+            "Latest turn a full bulk load stores: the logged-in player's own latest turn "
+            "in an in-progress game (beyond game.turn during an accelerated start), "
+            "game.turn in a finished game."
+        )
+    )
 
 
 LoadAllStreamItem: TypeAlias = LoadAllProgressUpdate | LoadAllTurnsResponse

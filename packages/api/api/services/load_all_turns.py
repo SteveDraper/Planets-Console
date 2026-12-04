@@ -3,6 +3,8 @@
 from collections import defaultdict
 from collections.abc import Iterator
 
+from api.concepts.accelerated_start_turns import PerspectiveLatestTurn
+from api.concepts.perspective import SPECTATOR_PERSPECTIVE
 from api.errors import LoginCredentialsRequiredError
 from api.models.game import GameInfo
 from api.planets_nu import PlanetsNuClient
@@ -20,21 +22,32 @@ from api.transport.load_all_turns import (
     LoadAllTurnsStatusResponse,
 )
 
-SPECTATOR_PLAYER_SLOT = 0
 
-
-def expected_perspectives_for_load_all(info: GameInfo, username: str, game_id: int) -> list[int]:
-    """1-based perspectives for load-all status and in-progress bulk load.
+def expected_latest_turns_for_load_all(
+    info: GameInfo, username: str, game_id: int
+) -> tuple[PerspectiveLatestTurn, ...]:
+    """1-based perspectives for load-all status and in-progress bulk load, with latest turns.
 
     Finished games require every player slot. In-progress games resolve the
     logged-in player's slot; empty or unknown usernames raise the same errors
-    as ``iter_load_all_turns``.
+    as ``iter_load_all_turns``. Each perspective's latest turn is
+    ``GameService.latest_turn_for_perspective``, so during an accelerated start a
+    player's own turn bounds it.
     """
     if GameService.is_game_finished(info):
-        return list(range(1, len(info.players) + 1))
-    if not username.strip():
-        raise LoginCredentialsRequiredError("Login name is required to load turns from Planets.nu.")
-    return [GameService.perspective_for_username(info, username, game_id)]
+        perspectives = list(range(1, len(info.players) + 1))
+    else:
+        if not username.strip():
+            raise LoginCredentialsRequiredError(
+                "Login name is required to load turns from Planets.nu."
+            )
+        perspectives = [GameService.perspective_for_username(info, username, game_id)]
+    return tuple(
+        PerspectiveLatestTurn(
+            perspective, GameService.latest_turn_for_perspective(info, perspective, game_id)
+        )
+        for perspective in perspectives
+    )
 
 
 class LoadAllTurnsService:
@@ -54,36 +67,30 @@ class LoadAllTurnsService:
         self, game_id: int, username: str
     ) -> LoadAllTurnsStatusResponse:
         info = self._games.get_game_info(game_id)
-        latest_turn = info.game.turn
+        expected = expected_latest_turns_for_load_all(info, username, game_id)
+        latest_turn = max((expected_turn.turn for expected_turn in expected), default=0)
         if latest_turn < 1:
-            expected: list[int] = []
-        else:
-            expected = expected_perspectives_for_load_all(info, username, game_id)
+            expected = ()
         return LoadAllTurnsStatusResponse(
             game_id=game_id,
-            complete=self._is_load_all_complete(info, expected, latest_turn, game_id),
+            complete=self._is_load_all_complete(info, expected, game_id),
             is_game_finished=GameService.is_game_finished(info),
-            expected_perspectives=expected,
+            expected_perspectives=[expected_turn.perspective for expected_turn in expected],
             latest_turn=latest_turn,
         )
 
     def _is_load_all_complete(
         self,
         info: GameInfo,
-        perspectives: list[int],
-        latest_turn: int,
+        expected: tuple[PerspectiveLatestTurn, ...],
         game_id: int,
     ) -> bool:
-        if latest_turn < 1:
-            return True
-        if not perspectives:
-            return False
-        for perspective in perspectives:
-            player = info.players[perspective - 1]
-            turns_required = required_turn_numbers(player, latest_turn)
+        for expected_turn in expected:
+            player = info.players[expected_turn.perspective - 1]
+            turns_required = required_turn_numbers(player, expected_turn.turn)
             if not turns_required:
                 continue
-            stored = set(self._turns.list_stored_turn_numbers(game_id, perspective))
+            stored = set(self._turns.list_stored_turn_numbers(game_id, expected_turn.perspective))
             for turn_number in turns_required:
                 if turn_number not in stored:
                     return False
@@ -101,7 +108,7 @@ class LoadAllTurnsService:
         return sorted(
             (
                 entry
-                for entry in grouped.get(SPECTATOR_PLAYER_SLOT, [])
+                for entry in grouped.get(SPECTATOR_PERSPECTIVE, [])
                 if entry.turn_number in required
             ),
             key=lambda item: item.turn_number,
@@ -161,7 +168,7 @@ class LoadAllTurnsService:
         perspectives_touched: set[int] = set()
 
         latest_turn = info.game.turn
-        has_spectator_archive = SPECTATOR_PLAYER_SLOT in grouped
+        has_spectator_archive = SPECTATOR_PERSPECTIVE in grouped
         spectator_entries = self._archive_entries_for_spectator(latest_turn, grouped)
         if spectator_entries:
             turn_total = len(spectator_entries)
@@ -176,7 +183,7 @@ class LoadAllTurnsService:
                 )
                 if self._turns.store_archive_turn_if_missing(game_id, archive_turn):
                     turns_written += 1
-                    perspectives_touched.add(SPECTATOR_PLAYER_SLOT)
+                    perspectives_touched.add(SPECTATOR_PERSPECTIVE)
                 else:
                     turns_skipped += 1
 
@@ -229,10 +236,10 @@ class LoadAllTurnsService:
         params: RefreshGameInfoParams,
         planets: PlanetsNuClient,
     ) -> Iterator[LoadAllProgressUpdate | LoadAllTurnsResponse]:
-        perspective = expected_perspectives_for_load_all(info, params.username, game_id)[0]
-        latest_turn = info.game.turn
+        (expected_turn,) = expected_latest_turns_for_load_all(info, params.username, game_id)
+        perspective = expected_turn.perspective
         player = info.players[perspective - 1]
-        turns_to_load = required_turn_numbers(player, latest_turn)
+        turns_to_load = required_turn_numbers(player, expected_turn.turn)
         turns_written = 0
         turns_skipped = 0
         turn_total = max(len(turns_to_load), 1)

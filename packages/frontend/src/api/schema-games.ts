@@ -76,12 +76,16 @@ export interface paths {
         /**
          * Get Stored Game Info
          * @description Return game info already in storage (no Planets.nu refresh).
+         *
+         *     `latest_turns` carries Core's latest loadable turn for the spectator and every player slot.
          */
         get: operations["get_stored_game_info_games__game_id__info_get"];
         put?: never;
         /**
          * Post Game Info
-         * @description Refresh game info from Planets.nu (`refresh`); returns updated `GameInfo`.
+         * @description Refresh game info from Planets.nu (`refresh`); returns the updated game info.
+         *
+         *     `latest_turns` carries Core's latest loadable turn for the spectator and every player slot.
          */
         post: operations["post_game_info_games__game_id__info_post"];
         delete?: never;
@@ -487,7 +491,10 @@ export interface components {
             is_game_finished: boolean;
             /** Expected Perspectives */
             expected_perspectives?: number[];
-            /** Latest Turn */
+            /**
+             * Latest Turn
+             * @description Latest turn a full bulk load stores: the logged-in player's own latest turn in an in-progress game (beyond game.turn during an accelerated start), game.turn in a finished game.
+             */
             latest_turn: number;
         };
         /** MapCellModel */

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass
 
+from api.concepts.perspective import SPECTATOR_PERSPECTIVE
 from api.errors import NotFoundError
 from api.models.game import GameInfo
 from api.planets_nu import PlanetsNuClient
@@ -23,8 +24,6 @@ from api.storage.base import StorageBackend
 from api.transport.game_info_update import RefreshGameInfoParams
 
 from .log import LOGGER
-
-SPECTATOR_PLAYER_SLOT = 0
 
 
 @dataclass(frozen=True)
@@ -91,7 +90,7 @@ def import_finished_game_loadall_if_needed(
     zip_bytes = planets.load_all(game_id)
     archive_turns = parse_load_all_zip(zip_bytes)
     grouped = _group_archive_turns_by_perspective(archive_turns)
-    has_spectator_archive = SPECTATOR_PLAYER_SLOT in grouped
+    has_spectator_archive = SPECTATOR_PERSPECTIVE in grouped
 
     turns_written = 0
     turns_skipped = 0
@@ -198,7 +197,7 @@ def _archive_entries_for_spectator(
     return sorted(
         (
             entry
-            for entry in grouped.get(SPECTATOR_PLAYER_SLOT, [])
+            for entry in grouped.get(SPECTATOR_PERSPECTIVE, [])
             if entry.turn_number in required
         ),
         key=lambda item: item.turn_number,

@@ -49,6 +49,7 @@ from api.concepts.map_region_coverage import (
     iter_annulus_polar_sample_points,
     point_covered_by_origins,
 )
+from api.concepts.perspective import SPECTATOR_PERSPECTIVE
 from api.concepts.stellar_cartography.nebula_visibility import NebulaCenter, distance_ly
 from api.concepts.visibility_coverage import planet_scan_origins, visibility_owner_ids
 from api.concepts.warp_well import planet_is_planetoid
@@ -147,8 +148,6 @@ def resolve_viewpoint_pin_planet(
        location-asserted so ownership-bound asserts cannot steal the pin;
        else any definite slot-anchored (same preference).
     """
-    from api.analytics.homeworld_locator.constants import SPECTATOR_PERSPECTIVE
-
     planet_by_id = {planet.id: planet for planet in planets}
 
     def _planet_if_present(planet_id: int) -> Planet | None:

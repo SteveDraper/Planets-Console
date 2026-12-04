@@ -1,10 +1,13 @@
 """Tests for the BFF CoreClient facade."""
 
+import json
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
 from api.errors import NotFoundError, ValidationError
 from api.models.game_info_operations import GameInfoUpdateOperation
+from api.serialization.game import game_info_from_json
 from api.services.game_service import GameService, clear_sector_title_cache
 from api.services.stack import ServiceStack
 from api.storage_factory import clear_backend_cache, get_process_service_stack
@@ -13,6 +16,8 @@ from api.transport.game_info_update import GameInfoUpdateRequest
 from api.transport.turn_ensure import TurnEnsureRequest
 from bff.core_client import CoreClient, get_core_client
 from fastapi import HTTPException
+
+ASSETS_DIR = Path(__file__).resolve().parent.parent.parent / "api" / "api" / "storage" / "assets"
 
 
 def _core_client(**overrides: object) -> CoreClient:
@@ -114,9 +119,11 @@ def test_warp_well_coordinate_in_well_delegates_to_shared_handler():
 
 
 def test_refresh_game_info_delegates_to_game_service():
-    games = MagicMock()
-    info = MagicMock()
+    games = MagicMock(spec=GameService)
+    with open(ASSETS_DIR / "game_info_sample.json") as handle:
+        info = game_info_from_json(json.load(handle))
     games.update_game_info.return_value = info
+    games.latest_turns_by_perspective.side_effect = GameService.latest_turns_by_perspective
     client = _core_client(
         game_service=games,
         planets_client_factory=lambda: MagicMock(),
@@ -128,7 +135,8 @@ def test_refresh_game_info_delegates_to_game_service():
 
     result = client.refresh_game_info(628580, body)
 
-    assert result is info
+    assert result.game.id == info.game.id
+    assert [latest.perspective for latest in result.latest_turns] == [0, 1, 2, 3]
     games.update_game_info.assert_called_once()
 
 
