@@ -3,6 +3,7 @@
 from collections.abc import Callable
 
 from api.analytics.persistence_paths import game_storage_prefix, perspective_turns_prefix
+from api.concepts.accelerated_start_turns import turnless_latest_turn
 from api.errors import (
     LoginCredentialsRequiredError,
     NotFoundError,
@@ -60,44 +61,25 @@ class TurnLoadService:
             return False
 
     @staticmethod
-    def _validate_archive_turn_matches_file(
-        game_id: int,
-        perspective: int,
-        turn_number: int,
-        turn: TurnInfo,
-    ) -> None:
-        if turn.settings.turn != turn_number:
-            raise ValidationError(
-                f"Loadall archive turn settings.turn ({turn.settings.turn}) does not match "
-                f"archive file turn ({turn_number})."
-            )
-        if turn.game.id != game_id:
-            raise ValidationError(
-                f"Loadall archive turn game.id ({turn.game.id}) does not match "
-                f"requested game id ({game_id})."
-            )
+    def _rst_turn_mismatch(
+        turn: TurnInfo, game_id: int, turn_number: int, subject: str
+    ) -> str | None:
+        """Why ``turn`` is not turn ``turn_number`` of game ``game_id``, or None when it is.
 
-    @staticmethod
-    def _validate_turn_loaded_matches_request(
-        game_id: int,
-        turn_number: int,
-        turn: TurnInfo,
-    ) -> None:
+        A turn is identified by ``settings.turn`` and ``game.id``. ``game.turn`` is the
+        host turn, which trails ``settings.turn`` on turns played during accelerated
+        start, so it is not compared. ``subject`` starts the message.
+        """
         if turn.settings.turn != turn_number:
-            raise UpstreamPlanetsError(
-                f"Load turn response settings.turn ({turn.settings.turn}) does not match "
+            return (
+                f"{subject} settings.turn ({turn.settings.turn}) does not match "
                 f"requested turn ({turn_number})."
             )
         if turn.game.id != game_id:
-            raise UpstreamPlanetsError(
-                f"Load turn response game.id ({turn.game.id}) does not match "
-                f"requested game id ({game_id})."
+            return (
+                f"{subject} game.id ({turn.game.id}) does not match requested game id ({game_id})."
             )
-        if turn.game.turn != turn_number:
-            raise UpstreamPlanetsError(
-                f"Load turn response game.turn ({turn.game.turn}) does not match "
-                f"requested turn ({turn_number})."
-            )
+        return None
 
     def _store_turn_rst(
         self,
@@ -135,7 +117,9 @@ class TurnLoadService:
         if self.is_turn_stored(game_id, perspective, turn_number):
             return False
         turn = self.deserialize_archive_turn_rst(game_id, archive_turn.rst)
-        self._validate_archive_turn_matches_file(game_id, perspective, turn_number, turn)
+        mismatch = self._rst_turn_mismatch(turn, game_id, turn_number, "Loadall archive turn")
+        if mismatch is not None:
+            raise ValidationError(mismatch)
         self._store_turn_rst(game_id, perspective, turn_number, archive_turn.rst, turn=turn)
         return True
 
@@ -165,18 +149,18 @@ class TurnLoadService:
         )
 
     @staticmethod
-    def _upstream_turn_for_load(
-        perspective: int, turn_number: int, current_turn: int
-    ) -> int | None:
+    def _upstream_turn_for_load(turn_number: int, turnless_turn: int | None) -> int | None:
         """Map a requested turn to the value sent to Planets.nu loadturn.
 
-        Spectator (perspective 0) on the current turn must omit ``turn`` from the upstream
-        request; ``playerid=0`` with an explicit current-turn number fails upstream with a
-        server error, but omitting ``turn`` returns the latest turn. When stored game info is
-        stale, that latest turn may not match ``turn_number``; ``ensure_turn_loaded`` then
-        retries once with an explicit ``turn_number`` (which succeeds for historical turns).
+        ``turnless_turn`` is the turn loadturn returns for this perspective when sent no
+        ``turn`` (``turnless_latest_turn``), or None when the perspective always loads
+        explicitly. Requesting that turn omits ``turn``: an explicit number for it fails
+        upstream (the spectator's current turn, and a player's current accelerated-start
+        turn). When stored game info is stale, the turnless load can return a newer turn
+        than ``turn_number``; ``ensure_turn_loaded`` then retries once with an explicit
+        ``turn_number``, which succeeds for turns that are no longer current.
         """
-        if perspective == 0 and turn_number == current_turn:
+        if turn_number == turnless_turn:
             return None
         return turn_number
 
@@ -218,17 +202,22 @@ class TurnLoadService:
         return rst, turn
 
     @staticmethod
-    def _should_retry_spectator_turnless_with_explicit_turn(
+    def _should_retry_turnless_with_explicit_turn(
         upstream_turn: int | None,
         game_id: int,
         turn_number: int,
         turn: TurnInfo,
     ) -> bool:
+        """True when a turnless load of ``game_id`` returned a turn other than ``turn_number``.
+
+        Stored game info was stale, so the requested turn is no longer current and an
+        explicit load returns it.
+        """
         if upstream_turn is not None:
             return False
         if turn.game.id != game_id:
             return False
-        return turn.settings.turn != turn_number or turn.game.turn != turn_number
+        return turn.settings.turn != turn_number
 
     def ensure_turn_loaded(
         self,
@@ -238,7 +227,12 @@ class TurnLoadService:
         params: RefreshGameInfoParams,
         planets: PlanetsNuClient,
     ) -> TurnInfo:
-        """Return turn data from storage, fetching from Planets.nu via loadturn when missing."""
+        """Return turn data from storage, fetching from Planets.nu via loadturn when missing.
+
+        The perspective's turnless latest turn (``turnless_latest_turn``) is fetched
+        without an explicit ``turn``, and every other turn explicitly. The fetched rst
+        must be ``turn_number`` of ``game_id`` by ``settings.turn`` and ``game.id``.
+        """
         if self.is_turn_stored(game_id, perspective, turn_number):
             return self.get_turn_info(game_id, perspective, turn_number)
 
@@ -249,7 +243,9 @@ class TurnLoadService:
 
         game_info = self._games.get_game_info(game_id)
         player_id = GameService.player_id_for_perspective(game_info, perspective, game_id)
-        upstream_turn = self._upstream_turn_for_load(perspective, turn_number, game_info.game.turn)
+        upstream_turn = self._upstream_turn_for_load(
+            turn_number, turnless_latest_turn(game_info, perspective)
+        )
 
         api_key = self._credentials.ensure_api_key_for_user(
             params.username, params.password, planets
@@ -263,7 +259,7 @@ class TurnLoadService:
             planets=planets,
             username=params.username,
         )
-        if self._should_retry_spectator_turnless_with_explicit_turn(
+        if self._should_retry_turnless_with_explicit_turn(
             upstream_turn, game_id, turn_number, turn
         ):
             rst, turn = self._load_turn_from_planets_upstream(
@@ -275,7 +271,9 @@ class TurnLoadService:
                 username=params.username,
             )
 
-        self._validate_turn_loaded_matches_request(game_id, turn_number, turn)
+        mismatch = self._rst_turn_mismatch(turn, game_id, turn_number, "Load turn response")
+        if mismatch is not None:
+            raise UpstreamPlanetsError(mismatch)
 
         self._store_turn_rst(game_id, perspective, turn_number, rst, turn=turn)
         return turn

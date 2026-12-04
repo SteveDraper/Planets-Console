@@ -1,10 +1,9 @@
 """Viewpoint eligibility: which perspective slots a login identity may read."""
 
+from api.concepts.perspective import SPECTATOR_PERSPECTIVE
 from api.errors import ValidationError
 from api.models.game import GameInfo
 from api.services.game_service import GameService
-
-SPECTATOR_PERSPECTIVE = 0
 
 
 class ViewpointEligibilityService:

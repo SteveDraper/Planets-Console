@@ -78,6 +78,7 @@ def test_load_all_turns_status_expected_perspectives_match_load_for_in_progress(
     info_payload["game"]["status"] = 1
     info_payload["game"]["turn"] = 2
     info_payload["settings"]["turn"] = 2
+    info_payload["settings"]["acceleratedturns"] = 0
     info_payload["players"] = info_payload["players"][:1]
     info_payload["players"][0]["username"] = "captain"
     storage.put("games/628580/info", info_payload)
