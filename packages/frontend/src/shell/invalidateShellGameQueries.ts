@@ -1,6 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { analyticGameQueryKey } from '../lib/analyticScopeKey'
-import type { GameInfoChange } from '../stores/shell'
+import { type GameInfoChange, useShellStore } from '../stores/shell'
 import { turnEnsureGameQueryKey } from './shellContext'
 
 /**
@@ -12,8 +12,9 @@ export type ShellGameChange = GameInfoChange | 'turns-loaded'
 /**
  * After a game-info write or a bulk load: invalidate the games list and the game's load-all
  * status and viewpoint eligibility. When the shell's turns changed, also invalidate the game's
- * turn-ensure queries and, once those have settled, every query keyed by `analyticQueryKey` for
- * the game, so turn-content reads refetch against turn content the ensure has just rewritten.
+ * turn-ensure queries and, once those have settled, bump the game's turn-content revision (so its
+ * analytic streams reconnect) and invalidate every query keyed by `analyticQueryKey` for the game,
+ * so turn-content reads and streams restart against turn content the ensure has just rewritten.
  */
 export async function invalidateShellGameQueries(
   queryClient: QueryClient,
@@ -29,5 +30,6 @@ export async function invalidateShellGameQueries(
   })
   if (change === 'unchanged') return
   await queryClient.invalidateQueries({ queryKey: turnEnsureGameQueryKey(gameId) })
+  useShellStore.getState().bumpTurnContentRevision(gameId)
   await queryClient.invalidateQueries({ queryKey: analyticGameQueryKey(gameId) })
 }

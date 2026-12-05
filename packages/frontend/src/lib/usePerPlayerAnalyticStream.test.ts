@@ -1,7 +1,11 @@
+import { QueryClient, QueryObserver } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AnalyticShellScope } from '../api/bff'
+import { invalidateShellGameQueries } from '../shell/invalidateShellGameQueries'
+import { turnEnsureQueryKey } from '../shell/shellContext'
 import { useComputeDiagnosticsStore } from '../stores/computeDiagnostics'
+import { useShellStore } from '../stores/shell'
 import {
   recordClientStreamLifecycle,
   usePerPlayerAnalyticStream,
@@ -229,5 +233,86 @@ describe('usePerPlayerAnalyticStream client stream rows', () => {
     const byStreamId = Object.fromEntries(streams.map((entry) => [entry.streamId, entry]))
     expect(byStreamId.fleet?.connectionKey.startsWith('fleet:')).toBe(true)
     expect(byStreamId.scores?.connectionKey.startsWith('scores:')).toBe(true)
+  })
+})
+
+describe('usePerPlayerAnalyticStream on a game-info change', () => {
+  const turnKey = turnEnsureQueryKey(scope, 'Alice', 0)
+
+  beforeEach(() => {
+    useComputeDiagnosticsStore.setState({
+      enabled: false,
+      freezeStatus: null,
+      snapshot: null,
+      clientStreams: [],
+    })
+    useShellStore.setState({ turnContentRevisionByGameId: {} })
+  })
+
+  /** A client whose turn-ensure refetch stays pending until `settleTurnRefetch` is called. */
+  function clientWithPendingTurnRefetch() {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    client.setQueryData(turnKey, {})
+    let settleTurnRefetch: () => void = () => {}
+    const observer = new QueryObserver(client, {
+      queryKey: turnKey,
+      queryFn: () =>
+        new Promise((resolve) => {
+          settleTurnRefetch = () => resolve({})
+        }),
+      staleTime: Infinity,
+    })
+    const unsubscribe = observer.subscribe(() => {})
+    return { client, settleTurnRefetch: () => settleTurnRefetch(), unsubscribe }
+  }
+
+  async function renderConnectedStream() {
+    const connectUntilComplete = vi.fn(() => new Promise<'ok'>(() => {}))
+    renderHook(() =>
+      usePerPlayerAnalyticStream({
+        streamId: 'test',
+        scope,
+        enabled: true,
+        playerIdsKey: '3,7',
+        policy: makePolicy(connectUntilComplete),
+      })
+    )
+    await waitFor(() => {
+      expect(connectUntilComplete).toHaveBeenCalledTimes(1)
+    })
+    return connectUntilComplete
+  }
+
+  it.each(['game-switched', 'turns-changed', 'turns-loaded'] as const)(
+    'reconnects once on %s, after the turn data has settled',
+    async (change) => {
+      const connectUntilComplete = await renderConnectedStream()
+      const { client, settleTurnRefetch, unsubscribe } = clientWithPendingTurnRefetch()
+
+      let invalidation!: Promise<void>
+      act(() => {
+        invalidation = invalidateShellGameQueries(client, scope.gameId, change)
+      })
+      await act(() => Promise.resolve())
+      expect(connectUntilComplete).toHaveBeenCalledTimes(1)
+
+      await act(async () => {
+        settleTurnRefetch()
+        await invalidation
+      })
+
+      expect(connectUntilComplete).toHaveBeenCalledTimes(2)
+      unsubscribe()
+    }
+  )
+
+  it('does not reconnect when the game info is unchanged', async () => {
+    const connectUntilComplete = await renderConnectedStream()
+    const { client, unsubscribe } = clientWithPendingTurnRefetch()
+
+    await act(() => invalidateShellGameQueries(client, scope.gameId, 'unchanged'))
+
+    expect(connectUntilComplete).toHaveBeenCalledTimes(1)
+    unsubscribe()
   })
 })

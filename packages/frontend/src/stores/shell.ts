@@ -71,6 +71,11 @@ type ShellState = {
   nextGameInfoFetchSequence: number
   /** Ticket of the last game-info write applied; a game switch moves it to the new game. */
   latestAppliedGameInfoFetch: GameInfoFetchTicket | null
+  /**
+   * Per game, how many times its stored turn content may have been rewritten under the shell.
+   * Bumped only by `invalidateShellGameQueries`; analytic streams reconnect when it moves.
+   */
+  turnContentRevisionByGameId: Readonly<Record<string, number>>
   setSelectedTurn: (turn: number | null) => void
   setPerspectiveOverrideOrdinal: (ordinal: number | null) => void
   resetPerspectiveOverride: () => void
@@ -90,6 +95,7 @@ type ShellState = {
     ctx: GameInfoShellContext,
     options?: ApplyGameInfoRefreshOptions
   ) => GameInfoChange
+  bumpTurnContentRevision: (gameId: string) => void
 }
 
 export type ApplyGameInfoRefreshOptions = {
@@ -163,6 +169,7 @@ export const useShellStore = create<ShellState>()(
       viewMode: 'map',
       nextGameInfoFetchSequence: 0,
       latestAppliedGameInfoFetch: null,
+      turnContentRevisionByGameId: {},
       setSelectedTurn: (turn) => set({ selectedTurn: turn }),
       setPerspectiveOverrideOrdinal: (ordinal) => set({ perspectiveOverrideOrdinal: ordinal }),
       resetPerspectiveOverride: () => set({ perspectiveOverrideOrdinal: null }),
@@ -216,6 +223,13 @@ export const useShellStore = create<ShellState>()(
         })
         return change
       },
+      bumpTurnContentRevision: (gameId) =>
+        set((state) => ({
+          turnContentRevisionByGameId: {
+            ...state.turnContentRevisionByGameId,
+            [gameId]: (state.turnContentRevisionByGameId[gameId] ?? 0) + 1,
+          },
+        })),
     }),
     {
       name: SHELL_STORAGE_KEY,
@@ -242,3 +256,10 @@ export const useShellStore = create<ShellState>()(
     }
   )
 )
+
+/** The game's turn-content revision; 0 before any rewrite and while no game is resolved. */
+export function useTurnContentRevision(gameId: string | null): number {
+  return useShellStore((state) =>
+    gameId != null ? (state.turnContentRevisionByGameId[gameId] ?? 0) : 0
+  )
+}
