@@ -10,26 +10,34 @@ import {
   resetPlayerColorsStoreState,
   usePlayerColorsStore,
 } from '../stores/playerColors'
-import { EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES } from '../analytics/stellar-cartography/layers'
 import { DiplomacyTier } from '../lib/diplomacyTier'
 import { perspectiveRow } from '../lib/perspectiveRowTestFixtures'
 import { resetPlayerColorResolutionPort } from '../lib/playerColor'
+import { gameInfoShellContextFixture } from '../lib/gameInfoShellContextTestFixtures'
+import { playerFixture, turnEnsureResponseFixture } from '../lib/gameInfoTestFixtures'
+import { turnContentFingerprint } from '../lib/turnContentFingerprint'
+import type { TurnEnsureResponse } from '../api/bff'
 
 vi.mock('../api/bff', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/bff')>()
   return {
     ...actual,
-    ensureTurnData: vi.fn().mockResolvedValue({
-      ready: true,
-      turnUsernamesByPlayerId: new Map(),
-      turnRelations: [],
-    }),
+    ensureTurnData: vi.fn(),
     fetchStoredTurnPerspectives: vi.fn().mockResolvedValue({ perspectives: [1] }),
     fetchViewpointEligibility: vi.fn().mockResolvedValue({ perspectives: [1] }),
   }
 })
 
 import { ensureTurnData, fetchStoredTurnPerspectives, fetchViewpointEligibility } from '../api/bff'
+
+function relation(
+  playerid: number,
+  playertoid: number,
+  relationfrom: number,
+  relationto: number
+): TurnEnsureResponse['relations'][number] {
+  return { id: 0, playerid, playertoid, relationfrom, relationto, conflictlevel: 0, color: '' }
+}
 
 function createWrapper(client: QueryClient) {
   return function Wrapper({ children }: { children: ReactNode }) {
@@ -42,11 +50,7 @@ describe('useShellContext', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(ensureTurnData).mockResolvedValue({
-      ready: true,
-      turnUsernamesByPlayerId: new Map(),
-      turnRelations: [],
-    })
+    vi.mocked(ensureTurnData).mockResolvedValue(turnEnsureResponseFixture())
     vi.mocked(fetchViewpointEligibility).mockResolvedValue({ perspectives: [1, 2, 3] })
     vi.mocked(fetchStoredTurnPerspectives).mockResolvedValue({ perspectives: [1] })
     resetPlayerColorsStoreState()
@@ -82,14 +86,9 @@ describe('useShellContext', () => {
 
     useShellStore.setState({
       selectedGameId: '628580',
-      gameInfoContext: {
-        turn: 10,
+      gameInfoContext: gameInfoShellContextFixture({
         perspectives: [perspectiveRow(1, 'Alice')],
-        isGameFinished: true,
-        sectorDisplayName: null,
-        stellarCartographyGates: { ...EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES },
-        homeworldInactiveReason: null,
-      },
+      }),
       selectedTurn: 5,
     })
     rerender()
@@ -119,14 +118,9 @@ describe('useShellContext', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     useShellStore.setState({
       selectedGameId: '628580',
-      gameInfoContext: {
-        turn: 10,
+      gameInfoContext: gameInfoShellContextFixture({
         perspectives: [perspectiveRow(1, 'Alice')],
-        isGameFinished: true,
-        sectorDisplayName: null,
-        stellarCartographyGates: { ...EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES },
-        homeworldInactiveReason: null,
-      },
+      }),
       selectedTurn: 5,
     })
 
@@ -148,14 +142,9 @@ describe('useShellContext', () => {
     useSessionStore.setState({ name: '', password: '' })
     useShellStore.setState({
       selectedGameId: '628580',
-      gameInfoContext: {
-        turn: 10,
+      gameInfoContext: gameInfoShellContextFixture({
         perspectives: [perspectiveRow(1, 'Alice')],
-        isGameFinished: true,
-        sectorDisplayName: null,
-        stellarCartographyGates: { ...EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES },
-        homeworldInactiveReason: null,
-      },
+      }),
       selectedTurn: 5,
       storageOnlyLoad: false,
     })
@@ -183,17 +172,12 @@ describe('useShellContext', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     useShellStore.setState({
       selectedGameId: '628580',
-      gameInfoContext: {
-        turn: 10,
+      gameInfoContext: gameInfoShellContextFixture({
         perspectives: [perspectiveRow(1, 'Alice')],
-        isGameFinished: true,
-        sectorDisplayName: null,
-        stellarCartographyGates: { ...EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES },
-        homeworldInactiveReason: null,
-      },
+      }),
       selectedTurn: 5,
       storageOnlyLoad: true,
-      storageAvailablePerspectives: null,
+      storageAvailablePerspectives: [1],
     })
 
     const { unmount } = renderHook(() => useShellContext({ reportShellError }), {
@@ -219,22 +203,13 @@ describe('useShellContext', () => {
     useSessionStore.setState({ name: 'Alice', password: 'wrong', credentialsRevision: 1 })
     vi.mocked(ensureTurnData)
       .mockRejectedValueOnce(new Error('Bad password'))
-      .mockResolvedValueOnce({
-        ready: true,
-        turnUsernamesByPlayerId: new Map(),
-        turnRelations: [],
-      })
+      .mockResolvedValueOnce(turnEnsureResponseFixture())
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     useShellStore.setState({
       selectedGameId: '628580',
-      gameInfoContext: {
-        turn: 10,
+      gameInfoContext: gameInfoShellContextFixture({
         perspectives: [perspectiveRow(1, 'Alice')],
-        isGameFinished: true,
-        sectorDisplayName: null,
-        stellarCartographyGates: { ...EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES },
-        homeworldInactiveReason: null,
-      },
+      }),
       selectedTurn: 5,
     })
 
@@ -260,19 +235,64 @@ describe('useShellContext', () => {
     })
   })
 
+  it('exposes the turn content fingerprint of the current ensure answer only', async () => {
+    const firstAnswer = turnEnsureResponseFixture({ players: [playerFixture({ id: 1 })] })
+    const newCredentialsAnswer = turnEnsureResponseFixture({ players: [playerFixture({ id: 2 })] })
+    let answerNewCredentials: (response: TurnEnsureResponse) => void = () => {}
+    vi.mocked(ensureTurnData)
+      .mockResolvedValueOnce(firstAnswer)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            answerNewCredentials = resolve
+          })
+      )
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    useShellStore.setState({
+      selectedGameId: '628580',
+      gameInfoContext: gameInfoShellContextFixture({
+        perspectives: [perspectiveRow(1, 'Alice')],
+      }),
+      selectedTurn: 5,
+    })
+
+    const { result } = renderHook(() => useShellContext({ reportShellError }), {
+      wrapper: createWrapper(client),
+    })
+
+    await waitFor(() => {
+      expect(result.current.turnContentFingerprint).toBe(turnContentFingerprint(firstAnswer))
+    })
+
+    act(() => {
+      useSessionStore.getState().adoptLoginName('Alice')
+    })
+
+    await waitFor(() => {
+      expect(ensureTurnData).toHaveBeenCalledTimes(2)
+    })
+    expect(result.current.turnContentFingerprint).toBeNull()
+    expect(result.current.turnDataReady).toBe(false)
+
+    act(() => {
+      answerNewCredentials(newCredentialsAnswer)
+    })
+
+    await waitFor(() => {
+      expect(result.current.turnContentFingerprint).toBe(
+        turnContentFingerprint(newCredentialsAnswer)
+      )
+    })
+  })
+
   it('reports turn ensure failures via reportShellError', async () => {
     vi.mocked(ensureTurnData).mockRejectedValueOnce(new Error('Ensure failed'))
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     useShellStore.setState({
       selectedGameId: '628580',
-      gameInfoContext: {
-        turn: 10,
+      gameInfoContext: gameInfoShellContextFixture({
         perspectives: [perspectiveRow(1, 'Alice')],
-        isGameFinished: true,
-        sectorDisplayName: null,
-        stellarCartographyGates: { ...EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES },
-        homeworldInactiveReason: null,
-      },
+      }),
       selectedTurn: 5,
     })
 
@@ -285,23 +305,102 @@ describe('useShellContext', () => {
     })
   })
 
-  it('setTurn clamps to minimum 1 and allows future turns beyond shellTurnMax', () => {
+  describe('turn selection', () => {
+    // Accelerated start: the host is at turn 1 while Alice has played up to turn 3.
+    const acceleratedStart = gameInfoShellContextFixture({
+      hostTurn: 1,
+      isGameFinished: false,
+      perspectives: [perspectiveRow(1, 'Alice'), perspectiveRow(2, 'Bob')],
+      latestTurnByPerspective: new Map([
+        [0, 1],
+        [1, 3],
+        [2, 3],
+      ]),
+    })
+
+    function renderShellContext() {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      return renderHook(() => useShellContext({ reportShellError }), {
+        wrapper: createWrapper(client),
+      })
+    }
+
+    it("selects the resolved viewpoint's own latest turn when no turn is selected", async () => {
+      useShellStore.setState({
+        selectedGameId: '691384',
+        lastShellGameId: '691384',
+        gameInfoContext: acceleratedStart,
+        selectedTurn: null,
+      })
+
+      const { result } = renderShellContext()
+
+      await waitFor(() => {
+        expect(useShellStore.getState().selectedTurn).toBe(3)
+      })
+      expect(result.current.turnControlMax).toBe(3)
+      expect(result.current.analyticScope?.turn).toBe(3)
+    })
+
+    it('keeps a future turn when the viewpoint resolves after a reload', async () => {
+      useShellStore.setState({
+        selectedGameId: '691384',
+        lastShellGameId: '691384',
+        gameInfoContext: acceleratedStart,
+        selectedTurn: 6,
+      })
+
+      const { result } = renderShellContext()
+
+      await waitFor(() => {
+        expect(result.current.analyticScope?.turn).toBe(3)
+      })
+      expect(result.current.turnControlMax).toBe(3)
+      expect(useShellStore.getState().selectedTurn).toBe(6)
+      expect(result.current.isFuture).toBe(true)
+    })
+
+    it('clamps the turn on a change to a viewpoint with a lower maximum', async () => {
+      vi.mocked(fetchViewpointEligibility).mockResolvedValue({ perspectives: [0, 1, 2] })
+      useShellStore.setState({
+        selectedGameId: '691384',
+        lastShellGameId: '691384',
+        gameInfoContext: acceleratedStart,
+        selectedTurn: 3,
+        perspectiveOverrideOrdinal: 1,
+      })
+
+      const { result } = renderShellContext()
+      await waitFor(() => {
+        expect(result.current.selectedViewpointOrdinal).toBe(1)
+      })
+
+      act(() => {
+        result.current.onViewpointChange(0)
+      })
+
+      await waitFor(() => {
+        expect(useShellStore.getState().selectedTurn).toBe(1)
+      })
+      expect(result.current.turnControlMax).toBe(1)
+    })
+  })
+
+  it("setTurn clamps to minimum 1 and allows future turns beyond the viewpoint's latest turn", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     useShellStore.setState({
       selectedGameId: '628580',
-      gameInfoContext: {
-        turn: 10,
+      gameInfoContext: gameInfoShellContextFixture({
         perspectives: [perspectiveRow(1, 'Alice')],
-        isGameFinished: true,
-        sectorDisplayName: null,
-        stellarCartographyGates: { ...EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES },
-        homeworldInactiveReason: null,
-      },
+      }),
       selectedTurn: 5,
     })
 
     const { result } = renderHook(() => useShellContext({ reportShellError }), {
       wrapper: createWrapper(client),
+    })
+    await waitFor(() => {
+      expect(result.current.turnControlMax).toBe(10)
     })
 
     act(() => {
@@ -317,23 +416,21 @@ describe('useShellContext', () => {
     expect(result.current.futureTurnOffset).toBe(2)
   })
 
-  it('stepTurn delegates to setTurn and clamps decrement at 1', () => {
+  it('stepTurn delegates to setTurn and clamps decrement at 1', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     useShellStore.setState({
       selectedGameId: '628580',
-      gameInfoContext: {
-        turn: 10,
+      gameInfoContext: gameInfoShellContextFixture({
         perspectives: [perspectiveRow(1, 'Alice')],
-        isGameFinished: true,
-        sectorDisplayName: null,
-        stellarCartographyGates: { ...EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES },
-        homeworldInactiveReason: null,
-      },
+      }),
       selectedTurn: 5,
     })
 
     const { result } = renderHook(() => useShellContext({ reportShellError }), {
       wrapper: createWrapper(client),
+    })
+    await waitFor(() => {
+      expect(result.current.turnControlMax).toBe(10)
     })
 
     act(() => {
@@ -347,6 +444,68 @@ describe('useShellContext', () => {
     expect(useShellStore.getState().selectedTurn).toBe(1)
   })
 
+  it('lets a storage-only session step away from a turn with no stored perspective', async () => {
+    useSessionStore.setState({ name: '', password: '', credentialsRevision: 0 })
+    vi.mocked(fetchStoredTurnPerspectives).mockImplementation((_gameId, turn) =>
+      Promise.resolve({ perspectives: turn >= 5 ? [2] : [] })
+    )
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    useShellStore.setState({
+      selectedGameId: '628580',
+      gameInfoContext: gameInfoShellContextFixture({
+        perspectives: [perspectiveRow(1, 'Alice'), perspectiveRow(2, 'Bob')],
+        latestTurnByPerspective: new Map([
+          [0, 4],
+          [1, 9],
+          [2, 8],
+        ]),
+      }),
+      selectedTurn: 3,
+      storageOnlyLoad: true,
+      storageAvailablePerspectives: [],
+      perspectiveOverrideOrdinal: null,
+    })
+
+    const { result } = renderHook(() => useShellContext({ reportShellError }), {
+      wrapper: createWrapper(client),
+    })
+
+    await waitFor(() => {
+      expect(fetchStoredTurnPerspectives).toHaveBeenCalledWith('628580', 3)
+    })
+    expect(result.current.selectedViewpointOrdinal).toBeNull()
+    expect(result.current.turnControlMax).toBe(9)
+    expect(result.current.analyticScope).toBeNull()
+
+    act(() => {
+      result.current.stepTurn(1)
+    })
+    expect(useShellStore.getState().selectedTurn).toBe(4)
+    await waitFor(() => {
+      expect(fetchStoredTurnPerspectives).toHaveBeenCalledWith('628580', 4)
+    })
+    expect(result.current.analyticScope).toBeNull()
+    expect(ensureTurnData).not.toHaveBeenCalled()
+
+    act(() => {
+      result.current.setTurn(5)
+    })
+
+    await waitFor(() => {
+      expect(result.current.selectedViewpointOrdinal).toBe(2)
+    })
+    expect(result.current.turnControlMax).toBe(8)
+    expect(result.current.analyticScope).toEqual({ gameId: '628580', turn: 5, perspective: 2 })
+    await waitFor(() => {
+      expect(ensureTurnData).toHaveBeenCalledWith('628580', {
+        turn: 5,
+        perspective: 2,
+        username: '',
+      })
+    })
+    expect(ensureTurnData).toHaveBeenCalledTimes(1)
+  })
+
   it('resyncs to spectator when turn change stores only pseudo perspective 0', async () => {
     useSessionStore.setState({ name: '', password: '', credentialsRevision: 0 })
     vi.mocked(fetchStoredTurnPerspectives).mockImplementation((_gameId, turn) =>
@@ -355,14 +514,10 @@ describe('useShellContext', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     useShellStore.setState({
       selectedGameId: '628580',
-      gameInfoContext: {
-        turn: 10,
+      gameInfoContext: gameInfoShellContextFixture({
         perspectives: [perspectiveRow(1, 'Alice'), perspectiveRow(2, 'Bob')],
         isGameFinished: false,
-        sectorDisplayName: null,
-        stellarCartographyGates: { ...EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES },
-        homeworldInactiveReason: null,
-      },
+      }),
       selectedTurn: 5,
       storageOnlyLoad: true,
       storageAvailablePerspectives: [2],
@@ -394,45 +549,25 @@ describe('useShellContext', () => {
   })
 
   it('installs player color paint context from ensure turn relations', async () => {
-    vi.mocked(ensureTurnData).mockResolvedValue({
-      ready: true,
-      turnUsernamesByPlayerId: new Map(),
-      turnRelations: [
-        {
-          playerid: 10,
-          playertoid: 20,
-          relationfrom: DiplomacyTier.SAFE_PASSAGE,
-          relationto: DiplomacyTier.AMBASSADOR,
-        },
-        {
-          playerid: 10,
-          playertoid: 30,
-          relationfrom: DiplomacyTier.NONE,
-          relationto: DiplomacyTier.NONE,
-        },
-        {
-          playerid: 20,
-          playertoid: 10,
-          relationfrom: DiplomacyTier.FULL_ALLIANCE,
-          relationto: DiplomacyTier.SAFE_PASSAGE,
-        },
-      ],
-    })
+    vi.mocked(ensureTurnData).mockResolvedValue(
+      turnEnsureResponseFixture({
+        relations: [
+          relation(10, 20, DiplomacyTier.SAFE_PASSAGE, DiplomacyTier.AMBASSADOR),
+          relation(10, 30, DiplomacyTier.NONE, DiplomacyTier.NONE),
+          relation(20, 10, DiplomacyTier.FULL_ALLIANCE, DiplomacyTier.SAFE_PASSAGE),
+        ],
+      })
+    )
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     useShellStore.setState({
       selectedGameId: '628580',
-      gameInfoContext: {
-        turn: 10,
+      gameInfoContext: gameInfoShellContextFixture({
         perspectives: [
           perspectiveRow(1, 'Alice', { playerId: 10 }),
           perspectiveRow(2, 'Bob', { playerId: 20 }),
           perspectiveRow(3, 'Carol', { playerId: 30 }),
         ],
-        isGameFinished: true,
-        sectorDisplayName: null,
-        stellarCartographyGates: { ...EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES },
-        homeworldInactiveReason: null,
-      },
+      }),
       selectedTurn: 5,
     })
 
@@ -455,32 +590,20 @@ describe('useShellContext', () => {
   })
 
   it('clears player color paint context when turn ensure is no longer ready', async () => {
-    vi.mocked(ensureTurnData).mockResolvedValue({
-      ready: true,
-      turnUsernamesByPlayerId: new Map(),
-      turnRelations: [
-        {
-          playerid: 10,
-          playertoid: 20,
-          relationfrom: DiplomacyTier.SAFE_PASSAGE,
-          relationto: DiplomacyTier.NONE,
-        },
-      ],
-    })
+    vi.mocked(ensureTurnData).mockResolvedValue(
+      turnEnsureResponseFixture({
+        relations: [relation(10, 20, DiplomacyTier.SAFE_PASSAGE, DiplomacyTier.NONE)],
+      })
+    )
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     useShellStore.setState({
       selectedGameId: '628580',
-      gameInfoContext: {
-        turn: 10,
+      gameInfoContext: gameInfoShellContextFixture({
         perspectives: [
           perspectiveRow(1, 'Alice', { playerId: 10 }),
           perspectiveRow(2, 'Bob', { playerId: 20 }),
         ],
-        isGameFinished: true,
-        sectorDisplayName: null,
-        stellarCartographyGates: { ...EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES },
-        homeworldInactiveReason: null,
-      },
+      }),
       selectedTurn: 5,
     })
 
@@ -514,14 +637,10 @@ describe('useShellContext', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     useShellStore.setState({
       selectedGameId: '628580',
-      gameInfoContext: {
-        turn: 10,
+      gameInfoContext: gameInfoShellContextFixture({
         perspectives: [perspectiveRow(1, 'Alice'), perspectiveRow(2, 'Bob')],
         isGameFinished: false,
-        sectorDisplayName: null,
-        stellarCartographyGates: { ...EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES },
-        homeworldInactiveReason: null,
-      },
+      }),
       selectedTurn: 5,
     })
 

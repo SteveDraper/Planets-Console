@@ -10,10 +10,12 @@ from api.compute.turn_cache import TurnInfoCache
 from api.errors import (
     LoginCredentialsRequiredError,
     NotFoundError,
+    PreHostTurnRejectedError,
     UpstreamPlanetsError,
     ValidationError,
 )
 from api.models.game import TurnInfo
+from api.serialization.turn import turn_info_from_json
 from api.services.credential_service import CredentialService
 from api.services.game_service import GameService
 from api.services.load_all_archive import ArchiveTurnFile
@@ -22,6 +24,8 @@ from api.services.stored_turn_info_reader import StoredTurnInfoReader, turn_stor
 from api.services.turn_load_service import TurnLoadService
 from api.storage.memory_asset import MemoryAssetBackend
 from api.transport.game_info_update import RefreshGameInfoParams
+
+from tests.game_info_test_helpers import accelerated_game_info_json, accelerated_turn_json
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
 
@@ -60,6 +64,7 @@ class TestListStoredTurnPerspectives:
 
     def test_lists_turn_prefix_without_getting_turn_documents(self):
         storage = MagicMock()
+        storage.get.side_effect = NotFoundError("games/628580/info")
         storage.list.side_effect = [
             ["1", "2"],
             ["111"],
@@ -73,13 +78,14 @@ class TestListStoredTurnPerspectives:
 
         assert turns.list_stored_turn_perspectives(628580, 111) == [1, 2]
 
-        storage.get.assert_not_called()
+        storage.get.assert_called_once_with("games/628580/info")
         storage.list.assert_any_call("games/628580")
         storage.list.assert_any_call("games/628580/1/turns")
         storage.list.assert_any_call("games/628580/2/turns")
 
     def test_includes_pseudo_perspective_zero(self):
         storage = MagicMock()
+        storage.get.side_effect = NotFoundError("games/628580/info")
         storage.list.side_effect = [
             ["0", "1"],
             ["111"],
@@ -227,7 +233,7 @@ class TestStoreArchiveTurnIfMissing:
         rst["settings"]["turn"] = 42
         archive_turn = ArchiveTurnFile(player_slot=1, turn_number=50, rst=rst)
 
-        with pytest.raises(ValidationError, match="settings.turn"):
+        with pytest.raises(ValidationError, match="^Loadall archive turn settings.turn"):
             turns.store_archive_turn_if_missing(628580, archive_turn)
         with pytest.raises(NotFoundError):
             backend.get("games/628580/1/turns/50")
@@ -242,7 +248,7 @@ class TestStoreArchiveTurnIfMissing:
         rst["game"]["id"] = 999999
         archive_turn = ArchiveTurnFile(player_slot=1, turn_number=50, rst=rst)
 
-        with pytest.raises(ValidationError, match="game.id"):
+        with pytest.raises(ValidationError, match="^Loadall archive turn game.id"):
             turns.store_archive_turn_if_missing(628580, archive_turn)
         with pytest.raises(NotFoundError):
             backend.get("games/628580/1/turns/50")
@@ -351,7 +357,7 @@ class TestEnsureTurnLoaded:
         assert ti.settings.turn == 111
         assert planets.load_turn_calls == []
 
-    def test_fetches_and_stores_when_missing(self, turn_rst):
+    def test_closed_game_player_latest_turn_loads_explicitly(self, turn_rst):
         backend = MemoryAssetBackend(initial={})
         with open(ASSETS_DIR / "game_info_sample.json") as f:
             backend.put("games/628580/info", json.load(f))
@@ -450,7 +456,7 @@ class TestEnsureTurnLoaded:
         backend.put("credentials/accounts/player1/api_key", "k")
         params = RefreshGameInfoParams(username="player1")
         _, turns, _, _, _, _, _ = build_service_stack(backend)
-        with pytest.raises(UpstreamPlanetsError, match="settings.turn"):
+        with pytest.raises(UpstreamPlanetsError, match="^Load turn response settings.turn"):
             turns.ensure_turn_loaded(628580, 1, 111, params, planets)
         with pytest.raises(NotFoundError):
             backend.get("games/628580/1/turns/111")
@@ -467,24 +473,7 @@ class TestEnsureTurnLoaded:
         backend.put("credentials/accounts/player1/api_key", "k")
         params = RefreshGameInfoParams(username="player1")
         _, turns, _, _, _, _, _ = build_service_stack(backend)
-        with pytest.raises(UpstreamPlanetsError, match="game.id"):
-            turns.ensure_turn_loaded(628580, 1, 111, params, planets)
-        with pytest.raises(NotFoundError):
-            backend.get("games/628580/1/turns/111")
-
-    def test_rejects_mismatched_game_turn_without_storing(self, turn_rst):
-        backend = MemoryAssetBackend(initial={})
-        with open(ASSETS_DIR / "game_info_sample.json") as f:
-            backend.put("games/628580/info", json.load(f))
-        bad = copy.deepcopy(turn_rst)
-        bad["game"]["turn"] = 42
-        with open(ASSETS_DIR / "game_info_sample.json") as f:
-            info = json.load(f)
-        planets = FakePlanetsNuWithTurn(info, bad)
-        backend.put("credentials/accounts/player1/api_key", "k")
-        params = RefreshGameInfoParams(username="player1")
-        _, turns, _, _, _, _, _ = build_service_stack(backend)
-        with pytest.raises(UpstreamPlanetsError, match="game.turn"):
+        with pytest.raises(UpstreamPlanetsError, match="^Load turn response game.id"):
             turns.ensure_turn_loaded(628580, 1, 111, params, planets)
         with pytest.raises(NotFoundError):
             backend.get("games/628580/1/turns/111")
@@ -551,6 +540,244 @@ class TestEnsureTurnLoaded:
             backend.get("games/628580/1/turns/111")
 
 
+GAME_ID = 628580
+# 691384-shaped: N=5, the first full host has not run (game.turn 1).
+ACCELERATED_TURNS = 5
+OPEN_ACCELERATED_PLAYER_TURNS = (4, 1, 5)
+
+
+def _open_accelerated_game_info() -> dict:
+    return accelerated_game_info_json(
+        accelerated_turns=ACCELERATED_TURNS, game_turn=1, player_turns=OPEN_ACCELERATED_PLAYER_TURNS
+    )
+
+
+def _accelerated_turn_rst(turn_rst: dict, turn_number: int) -> dict:
+    """A turn ``turn_number`` rst from inside accelerated start, where game.turn is 1."""
+    return accelerated_turn_json(
+        turn_rst, turn_number=turn_number, game_turn=1, accelerated_turns=ACCELERATED_TURNS
+    )
+
+
+def _open_accelerated_turns(
+    rst_by_upstream_turn: dict[int | None, dict],
+) -> tuple[MemoryAssetBackend, TurnLoadService, FakePlanetsNuWithTurnByUpstreamTurn]:
+    info = _open_accelerated_game_info()
+    backend = MemoryAssetBackend(initial={})
+    backend.put(f"games/{GAME_ID}/info", info)
+    backend.put("credentials/accounts/player1/api_key", "k")
+    _, turns, _, _, _, _, _ = build_service_stack(backend)
+    return backend, turns, FakePlanetsNuWithTurnByUpstreamTurn(info, rst_by_upstream_turn)
+
+
+class TestEnsureTurnLoadedDuringAcceleratedStart:
+    params = RefreshGameInfoParams(username="player1")
+
+    def test_player_latest_turn_loads_turnless(self, turn_rst) -> None:
+        rst = _accelerated_turn_rst(turn_rst, 4)
+        backend, turns, planets = _open_accelerated_turns({None: rst})
+
+        loaded = turns.ensure_turn_loaded(GAME_ID, 1, 4, self.params, planets)
+
+        assert loaded.settings.turn == 4
+        assert planets.load_turn_calls == [(GAME_ID, None, 1)]
+        backend.get(f"games/{GAME_ID}/1/turns/4")
+
+    def test_player_earlier_accelerated_turn_loads_explicitly(self, turn_rst) -> None:
+        _, turns, planets = _open_accelerated_turns({3: _accelerated_turn_rst(turn_rst, 3)})
+
+        turns.ensure_turn_loaded(GAME_ID, 1, 3, self.params, planets)
+
+        assert planets.load_turn_calls == [(GAME_ID, 3, 1)]
+
+    @pytest.mark.parametrize("turn_number", [2, 3, 4, 5])
+    def test_turns_up_to_n_validate_with_game_turn_one(self, turn_rst, turn_number) -> None:
+        rst = _accelerated_turn_rst(turn_rst, turn_number)
+        backend, turns, planets = _open_accelerated_turns({None: rst, turn_number: rst})
+
+        loaded = turns.ensure_turn_loaded(GAME_ID, 3, turn_number, self.params, planets)
+
+        assert loaded.settings.turn == turn_number
+        assert loaded.game.turn == 1
+        backend.get(f"games/{GAME_ID}/3/turns/{turn_number}")
+
+    def test_retries_turnless_player_load_explicitly_when_upstream_is_newer(self, turn_rst) -> None:
+        backend, turns, planets = _open_accelerated_turns(
+            {None: _accelerated_turn_rst(turn_rst, 5), 4: _accelerated_turn_rst(turn_rst, 4)}
+        )
+
+        loaded = turns.ensure_turn_loaded(GAME_ID, 1, 4, self.params, planets)
+
+        assert loaded.settings.turn == 4
+        assert planets.load_turn_calls == [(GAME_ID, None, 1), (GAME_ID, 4, 1)]
+        backend.get(f"games/{GAME_ID}/1/turns/4")
+
+
+def _closed_accelerated_info() -> dict:
+    """N=5, closed: the first full host has run."""
+    return accelerated_game_info_json(
+        accelerated_turns=ACCELERATED_TURNS,
+        game_turn=ACCELERATED_TURNS + 2,
+        player_turns=(ACCELERATED_TURNS,) * 3,
+    )
+
+
+def _host_processed_turn_n_rst(turn_rst: dict) -> dict:
+    return accelerated_turn_json(
+        turn_rst,
+        turn_number=ACCELERATED_TURNS,
+        game_turn=ACCELERATED_TURNS,
+        accelerated_turns=ACCELERATED_TURNS,
+    )
+
+
+def _turns_over_info(
+    info: dict,
+    *,
+    on_turn_stored=None,
+) -> tuple[MemoryAssetBackend, TurnLoadService, StoredTurnInfoReader]:
+    """The turn loader over ``info``, a TurnInfo cache and a stored player1 API key."""
+    backend = MemoryAssetBackend(initial={})
+    backend.put(f"games/{GAME_ID}/info", info)
+    backend.put("credentials/accounts/player1/api_key", "k")
+    credentials = CredentialService(backend)
+    reader = StoredTurnInfoReader(backend, TurnInfoCache)
+    turns = TurnLoadService(
+        backend,
+        credentials,
+        GameService(backend, credentials),
+        stored_turns=reader,
+        on_turn_stored=on_turn_stored,
+    )
+    return backend, turns, reader
+
+
+class TestSupersededPreHostTurnN:
+    params = RefreshGameInfoParams(username="player1")
+    turn_key = f"games/{GAME_ID}/1/turns/{ACCELERATED_TURNS}"
+
+    def test_explicit_load_of_pre_host_n_is_rejected_and_not_stored(self, turn_rst) -> None:
+        info = _closed_accelerated_info()
+        backend, turns, _ = _turns_over_info(info)
+        planets = FakePlanetsNuWithTurnByUpstreamTurn(
+            info, {ACCELERATED_TURNS: _accelerated_turn_rst(turn_rst, ACCELERATED_TURNS)}
+        )
+
+        with pytest.raises(PreHostTurnRejectedError, match="pre-host"):
+            turns.ensure_turn_loaded(GAME_ID, 1, ACCELERATED_TURNS, self.params, planets)
+
+        assert planets.load_turn_calls == [(GAME_ID, ACCELERATED_TURNS, 1)]
+        with pytest.raises(NotFoundError):
+            backend.get(self.turn_key)
+
+    def test_late_turnless_rejection_retries_explicitly_and_stores_post_host_n(
+        self, turn_rst
+    ) -> None:
+        backend, turns, reader = _turns_over_info(_open_accelerated_game_info())
+        pre_host = _accelerated_turn_rst(turn_rst, ACCELERATED_TURNS)
+        host_processed = _host_processed_turn_n_rst(turn_rst)
+
+        class HostRunsDuringTheLoad(FakePlanetsNu):
+            def load_turn(self, *, game_id, turn, player_id, api_key=None):
+                self.load_turn_calls.append((game_id, turn, player_id))
+                if turn is None:
+                    backend.put(f"games/{GAME_ID}/info", _closed_accelerated_info())
+                    reader.record_game_info_write(GAME_ID)
+                    return {"success": True, "rst": copy.deepcopy(pre_host)}
+                return {"success": True, "rst": copy.deepcopy(host_processed)}
+
+        planets = HostRunsDuringTheLoad({})
+
+        loaded = turns.ensure_turn_loaded(GAME_ID, 3, ACCELERATED_TURNS, self.params, planets)
+
+        assert loaded.game.turn == ACCELERATED_TURNS
+        assert planets.load_turn_calls == [(GAME_ID, None, 3), (GAME_ID, ACCELERATED_TURNS, 3)]
+        assert backend.get(f"games/{GAME_ID}/3/turns/{ACCELERATED_TURNS}")["game"]["turn"] == (
+            ACCELERATED_TURNS
+        )
+
+    def test_turnless_store_guard_checks_supersession_once_per_store(
+        self, turn_rst, monkeypatch
+    ) -> None:
+        backend, turns, reader = _turns_over_info(_open_accelerated_game_info())
+        rst = _accelerated_turn_rst(turn_rst, ACCELERATED_TURNS)
+        checked: list[int] = []
+        is_superseded_document = reader.is_superseded_document
+
+        def spy(game_id: int, turn_number: int, turn) -> bool:
+            checked.append(turn_number)
+            return is_superseded_document(game_id, turn_number, turn)
+
+        monkeypatch.setattr(reader, "is_superseded_document", spy)
+        planets = FakePlanetsNuWithTurnByUpstreamTurn({}, {None: rst})
+
+        turns.ensure_turn_loaded(GAME_ID, 3, ACCELERATED_TURNS, self.params, planets)
+
+        assert checked == [ACCELERATED_TURNS]
+        assert planets.load_turn_calls == [(GAME_ID, None, 3)]
+        assert backend.get(f"games/{GAME_ID}/3/turns/{ACCELERATED_TURNS}")["game"]["turn"] == 1
+
+    def test_explicit_retry_that_is_still_pre_host_is_rejected_without_another_retry(
+        self, turn_rst
+    ) -> None:
+        backend, turns, reader = _turns_over_info(_open_accelerated_game_info())
+        pre_host = _accelerated_turn_rst(turn_rst, ACCELERATED_TURNS)
+
+        class HostRunsDuringTheLoad(FakePlanetsNu):
+            def load_turn(self, *, game_id, turn, player_id, api_key=None):
+                self.load_turn_calls.append((game_id, turn, player_id))
+                if turn is None:
+                    backend.put(f"games/{GAME_ID}/info", _closed_accelerated_info())
+                    reader.record_game_info_write(GAME_ID)
+                return {"success": True, "rst": copy.deepcopy(pre_host)}
+
+        planets = HostRunsDuringTheLoad({})
+
+        with pytest.raises(PreHostTurnRejectedError, match="pre-host"):
+            turns.ensure_turn_loaded(GAME_ID, 3, ACCELERATED_TURNS, self.params, planets)
+
+        assert planets.load_turn_calls == [(GAME_ID, None, 3), (GAME_ID, ACCELERATED_TURNS, 3)]
+        with pytest.raises(NotFoundError):
+            backend.get(f"games/{GAME_ID}/3/turns/{ACCELERATED_TURNS}")
+
+    def test_overwriting_a_hidden_n_fires_the_hook_with_the_new_document_present(
+        self, turn_rst
+    ) -> None:
+        seen_in_hook: list[int] = []
+        info = _closed_accelerated_info()
+        backend, turns, reader = _turns_over_info(
+            info,
+            on_turn_stored=lambda write: seen_in_hook.append(
+                reader.get_turn_info(write.game_id, write.perspective, write.turn_number).game.turn
+            ),
+        )
+        planets = FakePlanetsNuWithTurnByUpstreamTurn(
+            info, {ACCELERATED_TURNS: _host_processed_turn_n_rst(turn_rst)}
+        )
+        backend.put(self.turn_key, _accelerated_turn_rst(turn_rst, ACCELERATED_TURNS))
+        assert turns.is_turn_stored(GAME_ID, 1, ACCELERATED_TURNS) is False
+
+        loaded = turns.ensure_turn_loaded(GAME_ID, 1, ACCELERATED_TURNS, self.params, planets)
+
+        assert loaded.game.turn == ACCELERATED_TURNS
+        assert planets.load_turn_calls == [(GAME_ID, ACCELERATED_TURNS, 1)]
+        assert seen_in_hook == [ACCELERATED_TURNS]
+        assert turns.is_turn_stored(GAME_ID, 1, ACCELERATED_TURNS) is True
+
+    def test_archive_import_of_post_host_n_over_a_hidden_one_stores_it(self, turn_rst) -> None:
+        backend, turns, _ = _turns_over_info(_closed_accelerated_info())
+        backend.put(self.turn_key, _accelerated_turn_rst(turn_rst, ACCELERATED_TURNS))
+        archive_turn = ArchiveTurnFile(
+            player_slot=1,
+            turn_number=ACCELERATED_TURNS,
+            rst=_host_processed_turn_n_rst(turn_rst),
+        )
+
+        assert turns.store_archive_turn_if_missing(GAME_ID, archive_turn) is True
+        assert backend.get(self.turn_key)["game"]["turn"] == ACCELERATED_TURNS
+        assert turns.get_turn_info(GAME_ID, 1, ACCELERATED_TURNS).game.turn == ACCELERATED_TURNS
+
+
 def _turn_load_over(storage) -> tuple[TurnLoadService, StoredTurnInfoReader]:
     credentials = CredentialService(storage)
     reader = StoredTurnInfoReader(storage)
@@ -582,7 +809,7 @@ class TestStoredTurnSettings:
         rewritten = copy.deepcopy(turn_rst)
         rewritten["settings"]["acceleratedturns"] = turn_rst["settings"]["acceleratedturns"] + 7
 
-        turns._store_turn_rst(628580, 1, 111, rewritten)
+        turns._store_turn_rst(628580, 1, 111, rewritten, turn=turn_info_from_json(rewritten))
 
         assert (
             reader.settings(628580, 1, 111).acceleratedturns

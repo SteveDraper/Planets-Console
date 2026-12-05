@@ -17,7 +17,7 @@ import {
   applyShellGameBootstrapResult,
   fetchShellGameBootstrap,
 } from './shell/shellGameBootstrap'
-import { useShellContext, useShellGameSelection } from './shell'
+import { TurnContentFingerprintContext, useShellContext, useShellGameSelection } from './shell'
 import { useIdentityLifecycle } from './shell/useIdentityLifecycle'
 import { TurnKeyboardShortcuts } from './components/shell/TurnKeyboardShortcuts'
 import { shouldRetryTanStackQuery } from './lib/queryRetry'
@@ -64,6 +64,7 @@ function ConsoleShell() {
   const {
     analyticScope,
     turnDataReady,
+    turnContentFingerprint,
     turnEnsurePending,
     turnEnsureIsError,
     turnEnsureError,
@@ -71,7 +72,7 @@ function ConsoleShell() {
     shellViewpoints,
     selectedViewpointOrdinal: shellSelectedViewpointOrdinal,
     onViewpointChange: handleShellViewpointChange,
-    shellTurnMax,
+    turnControlMax,
     selectedTurn,
     isFuture,
     futureTurnOffset,
@@ -170,7 +171,7 @@ function ConsoleShell() {
   useEffect(() => {
     if (!initialGameBootstrap || !configuredInitialGameId) return
     if (useShellStore.getState().selectedGameId != null) return
-    applyShellGameBootstrapResult(configuredInitialGameId, initialGameBootstrap, {
+    applyShellGameBootstrapResult(queryClient, initialGameBootstrap, {
       storageOnlyUseDefaultViewpoint: true,
     })
   }, [initialGameBootstrap, configuredInitialGameId])
@@ -193,7 +194,7 @@ function ConsoleShell() {
   useEffect(() => {
     if (!restoredGameBootstrap || !selectedGameId) return
     if (useShellStore.getState().gameInfoContext != null) return
-    applyShellGameBootstrapResult(selectedGameId, restoredGameBootstrap)
+    applyShellGameBootstrapResult(queryClient, restoredGameBootstrap)
   }, [restoredGameBootstrap, selectedGameId])
 
   const restoredGameBootstrapFailureSeen = useRef(false)
@@ -281,7 +282,7 @@ function ConsoleShell() {
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-black">
       <TurnKeyboardShortcuts
-        enabled={shellTurnMax != null && selectedTurn != null}
+        enabled={turnControlMax != null && selectedTurn != null}
         stepTurn={stepTurn}
       />
       <Header
@@ -296,7 +297,7 @@ function ConsoleShell() {
         isLoadAllTurnsDisabled={isLoadAllTurnsDisabled}
         onLoadAllTurns={handleLoadAllTurns}
         reportShellError={addShellError}
-        shellTurnMax={shellTurnMax}
+        turnControlMax={turnControlMax}
         shellTurnValue={selectedTurn}
         isFuture={isFuture}
         setTurn={setTurn}
@@ -320,6 +321,7 @@ function ConsoleShell() {
           viewMode={viewMode}
           turnDataReady={turnDataReady}
           analyticScope={analyticScope}
+          isFuture={isFuture}
           reportShellError={addShellError}
         />
         {isPending ? (
@@ -327,20 +329,22 @@ function ConsoleShell() {
             Loading analytics…
           </main>
         ) : (
-          <MainArea
-            viewMode={viewMode}
-            enabledAnalyticIds={enabledAnalyticIds}
-            analytics={analytics}
-            analyticScope={analyticScope}
-            turnDataReady={turnDataReady}
-            turnEnsurePending={turnEnsurePending}
-            turnEnsureIsError={turnEnsureIsError}
-            turnEnsureError={turnEnsureError}
-            turnBlockedNoLogin={turnBlockedNoLogin}
-            futureTurnOffset={futureTurnOffset}
-            onMapZoomChange={handleMapZoomChange}
-            onSetZoomReady={handleSetZoomReady}
-          />
+          <TurnContentFingerprintContext.Provider value={turnContentFingerprint}>
+            <MainArea
+              viewMode={viewMode}
+              enabledAnalyticIds={enabledAnalyticIds}
+              analytics={analytics}
+              analyticScope={analyticScope}
+              turnDataReady={turnDataReady}
+              turnEnsurePending={turnEnsurePending}
+              turnEnsureIsError={turnEnsureIsError}
+              turnEnsureError={turnEnsureError}
+              turnBlockedNoLogin={turnBlockedNoLogin}
+              futureTurnOffset={futureTurnOffset}
+              onMapZoomChange={handleMapZoomChange}
+              onSetZoomReady={handleSetZoomReady}
+            />
+          </TurnContentFingerprintContext.Provider>
         )}
       </div>
     </div>

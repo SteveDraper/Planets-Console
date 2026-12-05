@@ -64,6 +64,10 @@ class TurnInfoCache:
             (game_id, perspective, turn_number), lambda: load_turn(turn_number)
         )
 
+    def peek(self, game_id: int, perspective: int, turn_number: int) -> TurnInfo | None:
+        """The cached turn, or None on a miss; a miss fills nothing."""
+        return self._cache.peek((game_id, perspective, turn_number))
+
     def prefetch(
         self,
         game_id: int,

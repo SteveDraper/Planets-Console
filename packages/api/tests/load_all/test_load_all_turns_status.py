@@ -12,6 +12,7 @@ from conftest import (
     final_load_all_result,
     load_services,
     mock_planets_load_game_info,
+    open_accelerated_game_info_json,
     put_minimal_turn,
 )
 
@@ -78,6 +79,7 @@ def test_load_all_turns_status_expected_perspectives_match_load_for_in_progress(
     info_payload["game"]["status"] = 1
     info_payload["game"]["turn"] = 2
     info_payload["settings"]["turn"] = 2
+    info_payload["settings"]["acceleratedturns"] = 0
     info_payload["players"] = info_payload["players"][:1]
     info_payload["players"][0]["username"] = "captain"
     storage.put("games/628580/info", info_payload)
@@ -109,6 +111,8 @@ def test_load_all_turns_status_complete_when_latest_turn_zero() -> None:
     with open(ASSETS_DIR / "game_info_sample.json") as handle:
         info_payload = json.load(handle)
     info_payload["game"]["turn"] = 0
+    for player in info_payload["players"]:
+        player["turn"] = 0
     storage.put("games/628580/info", info_payload)
 
     status = load_all.load_all_turns_status_for_user(628580, "")
@@ -173,3 +177,20 @@ def test_load_all_turns_status_incomplete_eliminated_post_death_without_statustu
 
     status = load_all.load_all_turns_status_for_user(628580, "anyone")
     assert status.complete is False
+
+
+def test_load_all_turns_status_accelerated_player_requires_own_turns() -> None:
+    """During an accelerated start the player's own turn, not game.turn, bounds the status."""
+    storage, _, _, _, load_all = load_services()
+    info_payload = open_accelerated_game_info_json()
+    storage.put("games/628580/info", info_payload)
+    for turn_number in (1, 2):
+        put_minimal_turn(storage, 628580, 1, turn_number)
+
+    status = load_all.load_all_turns_status_for_user(628580, "captain")
+    assert status.latest_turn == 3
+    assert status.expected_perspectives == [1]
+    assert status.complete is False
+
+    put_minimal_turn(storage, 628580, 1, 3)
+    assert load_all.load_all_turns_status_for_user(628580, "captain").complete is True

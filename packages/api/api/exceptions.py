@@ -112,6 +112,13 @@ class UpstreamPlanetsError(CoreAPIError):
     http_error: int = 502
 
 
+class PreHostTurnRejectedError(UpstreamPlanetsError):
+    """A turn document is the pre-host turn N of a game whose accelerated start has closed.
+
+    The host-processed turn N supersedes it, so it is never stored.
+    """
+
+
 class FleetMaterializationTimeoutError(CoreAPIError):
     """Coordinated fleet gap-fill did not complete within the waiter timeout."""
 

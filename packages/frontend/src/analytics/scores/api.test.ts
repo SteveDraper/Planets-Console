@@ -26,6 +26,7 @@ describe('scoresAnalyticTableQueryKey', () => {
   it('includes the user includeBuildInference flag so TableTile can share the cache', () => {
     expect(scoresAnalyticTableQueryKey(scope, { includeBuildInference: true })).toEqual([
       'analytic',
+      scope.gameId,
       'scores',
       'table',
       scope,
@@ -33,6 +34,7 @@ describe('scoresAnalyticTableQueryKey', () => {
     ])
     expect(scoresAnalyticTableQueryKey(scope, { includeBuildInference: false })).toEqual([
       'analytic',
+      scope.gameId,
       'scores',
       'table',
       scope,

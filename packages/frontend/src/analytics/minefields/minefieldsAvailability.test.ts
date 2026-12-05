@@ -1,39 +1,23 @@
 import { describe, expect, it } from 'vitest'
 import { foldAvailableEnabledAnalyticIds } from '../shellAnalyticRegistry'
-import { EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES } from '../stellar-cartography/layers'
 import { MINEFIELDS_ANALYTIC_ID } from '../mapAnalyticIds'
 import {
   INACTIVE_REASON_NO_MINEFIELDS,
   MINEFIELDS_INACTIVE_HINT,
   minefieldsInactiveHint,
-  minefieldsInactiveReasonFromGameInfo,
+  minefieldsInactiveReasonFromGameSettings,
 } from './minefieldsAvailability'
+import { gameSettingsFixture } from '../../lib/gameInfoTestFixtures'
+import { gameInfoShellContextFixture } from '../../lib/gameInfoShellContextTestFixtures'
 
-describe('minefieldsInactiveReasonFromGameInfo', () => {
+describe('minefieldsInactiveReasonFromGameSettings', () => {
   it('returns null when minefields exist', () => {
-    expect(
-      minefieldsInactiveReasonFromGameInfo({
-        game: { id: 1 },
-        settings: { nominefields: false },
-      })
-    ).toBeNull()
+    expect(minefieldsInactiveReasonFromGameSettings(gameSettingsFixture())).toBeNull()
   })
 
-  it('detects nominefields from settings', () => {
+  it('detects nominefields', () => {
     expect(
-      minefieldsInactiveReasonFromGameInfo({
-        game: { id: 1 },
-        settings: { nominefields: true },
-      })
-    ).toBe(INACTIVE_REASON_NO_MINEFIELDS)
-  })
-
-  it('detects nominefields from the game block', () => {
-    expect(
-      minefieldsInactiveReasonFromGameInfo({
-        game: { id: 1, nominefields: true },
-        settings: {},
-      })
+      minefieldsInactiveReasonFromGameSettings(gameSettingsFixture({ nominefields: true }))
     ).toBe(INACTIVE_REASON_NO_MINEFIELDS)
   })
 })
@@ -47,29 +31,18 @@ describe('minefieldsInactiveHint', () => {
 describe('foldAvailableEnabledAnalyticIds (minefields availability)', () => {
   it('keeps minefields when available', () => {
     expect(
-      foldAvailableEnabledAnalyticIds(['scores', MINEFIELDS_ANALYTIC_ID], {
-        turn: 1,
-        perspectives: [],
-        isGameFinished: true,
-        sectorDisplayName: null,
-        stellarCartographyGates: EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES,
-        homeworldInactiveReason: null,
-        minefieldsInactiveReason: null,
-      })
+      foldAvailableEnabledAnalyticIds(['scores', MINEFIELDS_ANALYTIC_ID], gameInfoShellContextFixture({
+        hostTurn: 1,
+      }))
     ).toEqual(['scores', MINEFIELDS_ANALYTIC_ID])
   })
 
   it('drops minefields from effective enabled ids when nominefields', () => {
     expect(
-      foldAvailableEnabledAnalyticIds(['scores', MINEFIELDS_ANALYTIC_ID], {
-        turn: 1,
-        perspectives: [],
-        isGameFinished: true,
-        sectorDisplayName: null,
-        stellarCartographyGates: EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES,
-        homeworldInactiveReason: null,
+      foldAvailableEnabledAnalyticIds(['scores', MINEFIELDS_ANALYTIC_ID], gameInfoShellContextFixture({
+        hostTurn: 1,
         minefieldsInactiveReason: INACTIVE_REASON_NO_MINEFIELDS,
-      })
+      }))
     ).toEqual(['scores'])
   })
 })

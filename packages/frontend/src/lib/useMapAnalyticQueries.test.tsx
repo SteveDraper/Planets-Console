@@ -248,7 +248,7 @@ describe('useMapAnalyticQueries', () => {
     })
 
     baseMapY = 99
-    await client.invalidateQueries({ queryKey: ['analytic', 'base-map', 'map'] })
+    await client.invalidateQueries({ queryKey: ['analytic', sampleScope.gameId, 'base-map', 'map'] })
 
     await waitFor(() => {
       expect(result.current.combined.nodes[0]?.y).toBe(99)
@@ -299,7 +299,7 @@ describe('useMapAnalyticQueries', () => {
     expect(result.current.hasError).toBe(false)
 
     stellarShouldFail = true
-    await client.invalidateQueries({ queryKey: ['analytic', 'stellar-cartography', 'map'] })
+    await client.invalidateQueries({ queryKey: ['analytic', sampleScope.gameId, 'stellar-cartography', 'map'] })
 
     await waitFor(() => {
       expect(result.current.hasError).toBe(true)

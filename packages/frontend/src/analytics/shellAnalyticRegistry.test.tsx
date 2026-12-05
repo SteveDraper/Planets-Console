@@ -18,7 +18,7 @@ import {
 } from './shellAnalyticRegistry'
 import { SHELL_MAP_QUERY_APPENDERS, SHELL_TABLE_QUERY_APPENDERS } from './shellAnalyticQueryParams'
 import { SCORES_ANALYTIC_ID } from './scores/api'
-import { EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES } from './stellar-cartography/layers'
+import { gameInfoShellContextFixture } from '../lib/gameInfoShellContextTestFixtures'
 
 const SELECTABLE_TURN_ANALYTIC_IDS = [
   'scores',
@@ -73,6 +73,7 @@ describe('shell analytic registry', () => {
         onToggle: () => {},
         turnDataReady: true,
         analyticScope: null,
+        isFuture: false,
         reportShellError: () => {},
       })
     )
@@ -138,14 +139,10 @@ describe('shell analytic registry', () => {
 
   it('folds GameInfo unavailability without an id-specific App branch', () => {
     expect(
-      foldAvailableEnabledAnalyticIds(['scores', 'homeworld-locator'], {
-        turn: 1,
-        perspectives: [],
-        isGameFinished: true,
-        sectorDisplayName: null,
-        stellarCartographyGates: EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES,
+      foldAvailableEnabledAnalyticIds(['scores', 'homeworld-locator'], gameInfoShellContextFixture({
+        hostTurn: 1,
         homeworldInactiveReason: 'nohomeworld',
-      })
+      }))
     ).toEqual(['scores'])
   })
 })
@@ -199,6 +196,7 @@ describe('sidebarTileChrome', () => {
         onToggle,
         turnDataReady: true,
         analyticScope: null,
+        isFuture: false,
         reportShellError: () => {},
       })
     ).toEqual({
@@ -216,6 +214,7 @@ describe('sidebarTileChrome', () => {
         onToggle,
         turnDataReady: true,
         analyticScope: null,
+        isFuture: false,
         reportShellError: () => {},
       })
     ).toEqual({
@@ -236,6 +235,7 @@ describe('sidebarTileChrome', () => {
         onToggle,
         turnDataReady: true,
         analyticScope: null,
+        isFuture: false,
         reportShellError: () => {},
       }).depressed
     ).toBe(false)

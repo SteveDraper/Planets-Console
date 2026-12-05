@@ -1,28 +1,30 @@
-import {
-  buildGameInfoShellContext,
-  getLatestTurnFromGameInfo,
-  selectableTurnMaxForShell,
-} from '../lib/gameInfoShell'
+import type { QueryClient } from '@tanstack/react-query'
+import { buildGameInfoShellContext } from '../lib/gameInfoShell'
 import { loadGameFromStorage, type StorageGameLoadResult } from '../lib/loadGameFromStorage'
 import { fetchStoredGameInfo, type GameInfoResponse } from '../api/bff'
-import type { ApplyGameInfoRefreshOptions } from '../stores/shell'
+import type { ApplyGameInfoRefreshOptions, GameInfoFetchTicket } from '../stores/shell'
 import { useShellStore } from '../stores/shell'
+import { invalidateShellGameQueries } from './invalidateShellGameQueries'
 
-export type ShellGameBootstrapResult =
+export type ShellGameBootstrapResult = { gameInfoFetch: GameInfoFetchTicket } & (
   | { kind: 'stored-info'; data: GameInfoResponse }
   | { kind: 'storage-only'; data: StorageGameLoadResult }
+)
 
 export async function fetchShellGameBootstrap(
   gameId: string,
   loginName: string
 ): Promise<ShellGameBootstrapResult> {
+  const gameInfoFetch = useShellStore.getState().startGameInfoFetch(gameId)
   if (loginName.trim()) {
     return {
+      gameInfoFetch,
       kind: 'stored-info',
       data: await fetchStoredGameInfo(gameId),
     }
   }
   return {
+    gameInfoFetch,
     kind: 'storage-only',
     data: await loadGameFromStorage(gameId),
   }
@@ -33,26 +35,34 @@ export type ApplyShellGameBootstrapOptions = {
   storageOnlyUseDefaultViewpoint?: boolean
 }
 
+function storageOnlyRefreshOptions(
+  loaded: StorageGameLoadResult,
+  options: ApplyShellGameBootstrapOptions | undefined
+): ApplyGameInfoRefreshOptions {
+  const refreshOptions: ApplyGameInfoRefreshOptions = {
+    storageOnlyLoad: true,
+    storageAvailablePerspectives: loaded.storedPerspectives,
+  }
+  if (options?.storageOnlyUseDefaultViewpoint) {
+    refreshOptions.perspectiveOverrideOrdinal = loaded.defaultViewpointOrdinal
+  }
+  return refreshOptions
+}
+
 export function applyShellGameBootstrapResult(
-  gameId: string,
+  queryClient: QueryClient,
   result: ShellGameBootstrapResult,
   options?: ApplyShellGameBootstrapOptions
 ): void {
   const applyGameInfoRefresh = useShellStore.getState().applyGameInfoRefresh
-  if (result.kind === 'storage-only') {
-    const loaded = result.data
-    const refreshOptions: ApplyGameInfoRefreshOptions = {
-      storageOnlyLoad: true,
-      storageAvailablePerspectives: loaded.storedPerspectives,
-    }
-    if (options?.storageOnlyUseDefaultViewpoint) {
-      refreshOptions.perspectiveOverrideOrdinal = loaded.defaultViewpointOrdinal
-    }
-    applyGameInfoRefresh(gameId, buildGameInfoShellContext(loaded.gameInfo), refreshOptions)
-    return
-  }
-  const latestTurn = getLatestTurnFromGameInfo(result.data)
-  applyGameInfoRefresh(gameId, buildGameInfoShellContext(result.data), {
-    selectableTurnMax: selectableTurnMaxForShell(latestTurn),
-  })
+  const { gameInfoFetch } = result
+  const change =
+    result.kind === 'storage-only'
+      ? applyGameInfoRefresh(
+          gameInfoFetch,
+          buildGameInfoShellContext(result.data.gameInfo),
+          storageOnlyRefreshOptions(result.data, options)
+        )
+      : applyGameInfoRefresh(gameInfoFetch, buildGameInfoShellContext(result.data))
+  void invalidateShellGameQueries(queryClient, gameInfoFetch.gameId, change)
 }

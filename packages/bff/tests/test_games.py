@@ -117,6 +117,7 @@ def test_post_game_info_refresh_with_cached_key(mock_pc_class):
     assert response.status_code == 200
     data = response.json()
     assert data["game"]["id"] == 628580
+    assert "diagnostics" not in data
     mock_instance.load_game_info.assert_called_once_with(628580)
     mock_instance.login.assert_not_called()
 
@@ -188,6 +189,62 @@ def test_get_stored_game_info():
     response = client.get("/games/628580/info")
     assert response.status_code == 200
     assert response.json()["game"]["id"] == 628580
+    assert "diagnostics" not in response.json()
+
+
+def test_get_stored_game_info_includes_diagnostics_when_requested():
+    with open(ASSETS_DIR / "game_info_sample.json") as f:
+        get_storage().put("games/628580/info", json.load(f))
+    response = client.get("/games/628580/info", params={"includeDiagnostics": "true"})
+    assert response.status_code == 200
+    assert response.json()["diagnostics"]["name"] == "GET /games/628580/info"
+
+
+def _accelerated_start_payload(*, game_turn: int) -> dict:
+    """Sample game 628580 (N = 3) with players on turns 3, 2, 1 at host turn ``game_turn``."""
+    with open(ASSETS_DIR / "game_info_sample.json") as handle:
+        payload = json.load(handle)
+    payload["game"]["turn"] = game_turn
+    payload["settings"]["turn"] = game_turn
+    for player, turn in zip(payload["players"], (3, 2, 1), strict=True):
+        player["turn"] = turn
+    return payload
+
+
+@pytest.mark.parametrize(
+    ("game_turn", "expected"),
+    [
+        (1, [(0, 1), (1, 3), (2, 2), (3, 1)]),
+        (5, [(0, 5), (1, 5), (2, 5), (3, 5)]),
+    ],
+    ids=["accelerated-start-open", "accelerated-start-closed"],
+)
+def test_get_stored_game_info_latest_turns(game_turn: int, expected: list[tuple[int, int]]):
+    """``latest_turns`` lists the spectator and every slot; players lead only while open."""
+    get_storage().put("games/628580/info", _accelerated_start_payload(game_turn=game_turn))
+
+    response = client.get("/games/628580/info")
+
+    assert response.status_code == 200
+    assert response.json()["latest_turns"] == [
+        {"perspective": perspective, "turn": turn} for perspective, turn in expected
+    ]
+
+
+@patch("bff.core_client.PlanetsNuClient")
+def test_post_game_info_refresh_returns_latest_turns(mock_pc_class):
+    mock_pc_class.from_config.return_value.load_game_info.return_value = _accelerated_start_payload(
+        game_turn=1
+    )
+    get_storage().put("credentials/accounts/player1/api_key", "cached-key")
+
+    response = client.post(
+        "/games/628580/info",
+        json={"operation": "refresh", "params": {"username": "player1"}},
+    )
+
+    assert response.status_code == 200
+    assert [entry["turn"] for entry in response.json()["latest_turns"]] == [1, 3, 2, 1]
 
 
 def test_bff_league_teams_returns_core_body():

@@ -13,6 +13,8 @@ from api.services.stack import build_service_stack
 from api.storage.memory_asset import MemoryAssetBackend
 from api.transport.game_info_update import GameInfoUpdateRequest
 
+from tests.game_info_test_helpers import accelerated_game_info
+
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
 
 
@@ -123,6 +125,27 @@ class TestGetGameInfo:
         gi = service.get_game_info(628580)
         with pytest.raises(ValidationError, match="Invalid perspective"):
             GameService.player_id_for_perspective(gi, 99999, 628580)
+
+    def test_latest_turn_for_perspective(self, service):
+        gi = service.get_game_info(628580)
+        assert GameService.latest_turn_for_perspective(gi, 0, 628580) == 111
+        assert GameService.latest_turn_for_perspective(gi, 2, 628580) == 111
+
+    def test_latest_turn_for_perspective_during_accelerated_start(self) -> None:
+        gi = accelerated_game_info(accelerated_turns=5, game_turn=1, player_turns=(4, 2))
+        assert GameService.latest_turn_for_perspective(gi, 0, 628580) == 1
+        assert GameService.latest_turn_for_perspective(gi, 1, 628580) == 4
+        assert GameService.latest_turn_for_perspective(gi, 2, 628580) == 2
+
+    def test_latest_turn_for_invalid_perspective_raises(self, service):
+        gi = service.get_game_info(628580)
+        with pytest.raises(ValidationError, match="Invalid perspective"):
+            GameService.latest_turn_for_perspective(gi, 99, 628580)
+
+    def test_latest_turns_by_perspective(self, service):
+        gi = service.get_game_info(628580)
+        latest = GameService.latest_turns_by_perspective(gi)
+        assert [entry.perspective for entry in latest] == list(range(len(gi.players) + 1))
 
     def test_players_populated(self, service):
         gi = service.get_game_info(628580)

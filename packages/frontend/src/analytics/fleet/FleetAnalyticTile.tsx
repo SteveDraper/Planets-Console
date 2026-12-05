@@ -1,6 +1,5 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect } from 'react'
 import type { AnalyticShellScope } from '../../api/bff'
-import { deriveShellTurnMax, deriveTurnView } from '../../shell/shellContext'
 import type { PerspectiveRow } from '../../lib/gameInfoShell'
 import { useTurnRacePlayerLabels } from '../../lib/turnRacePlayerLabels'
 import { cn } from '../../lib/utils'
@@ -11,7 +10,6 @@ import {
   useFleetHeadingTrailExtendStore,
 } from '../../stores/fleetHeadingTrailExtend'
 import { usePlayerColor } from '../../stores/playerColors'
-import { useShellStore } from '../../stores/shell'
 import { fleetPlayerDisplayLabel } from './fleetPlayerDisplayLabel'
 import { useOrderedFleetPlayers } from './useOrderedFleetPlayers'
 import { AnalyticSidebarTile, analyticDetailCheckboxClassName } from '../AnalyticSidebarTile'
@@ -28,6 +26,8 @@ type FleetAnalyticTileProps = {
   depressed: boolean
   onToggle: () => void
   analyticScope: AnalyticShellScope | null
+  /** Shell turn view: the selected turn is beyond the viewpoint's latest turn. */
+  isFuture: boolean
 }
 
 type FleetPlayerVisibilityRowProps = {
@@ -89,21 +89,12 @@ export function FleetAnalyticTile({
   depressed,
   onToggle,
   analyticScope,
+  isFuture,
 }: FleetAnalyticTileProps) {
-  const gameInfoContext = useShellStore((s) => s.gameInfoContext)
-  const selectedTurn = useShellStore((s) => s.selectedTurn)
   const { players: orderedPlayers, isPlayerVisible } = useOrderedFleetPlayers()
   const setFleetPlayerVisible = useFleetPlayerVisibilityStore((state) => state.setFleetPlayerVisible)
   const trailExtendTurns = useFleetHeadingTrailExtendStore((state) => state.extendTurns)
   const setTrailExtendTurns = useFleetHeadingTrailExtendStore((state) => state.setExtendTurns)
-  const shellTurnMax = useMemo(
-    () => deriveShellTurnMax(gameInfoContext),
-    [gameInfoContext]
-  )
-  const { isFuture } = useMemo(
-    () => deriveTurnView(selectedTurn, shellTurnMax),
-    [selectedTurn, shellTurnMax]
-  )
   const racePlayerLabels = useTurnRacePlayerLabels(analyticScope, supportsMode && enabled)
 
   return (

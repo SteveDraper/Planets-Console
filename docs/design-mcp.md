@@ -140,7 +140,7 @@ Turn-scoped tools do not auto-ensure. Missing stored turn: `unavailable` / `need
 | `list_stored_games` | Login only | -- | `GameService.list_stored_games` |
 | `get_game_info` | Game | -- | `GameService.get_game_info` |
 | `refresh_game_info` | Game | -- | `GameService.refresh_game_info` |
-| `ensure_turn` | Full shell context | -- | `TurnLoadService.ensure_turn_loaded`. Returns `{ "status": "already_stored" \| "loaded" }` only -- never the **TurnInfo** body. Synchronous (waits for loadturn). |
+| `ensure_turn` | Full shell context | -- | `TurnLoadService.ensure_turn_loaded`. Returns `{ "status": "already_stored" \| "loaded" }` only -- never the **TurnInfo** body. A **superseded pre-host turn** N is not `already_stored`: it is loaded and overwritten. Synchronous (waits for loadturn). |
 | `list_stored_perspectives` | Game+turn | -- | `TurnLoadService.list_stored_turn_perspectives` |
 | `get_backfill_earlier_turns` | Game | -- | Core read of **Backfill earlier turns**. Result is `{ "backfillEarlierTurns": true \| false }` only. |
 

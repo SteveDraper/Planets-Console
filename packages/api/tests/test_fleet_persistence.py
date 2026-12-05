@@ -535,7 +535,8 @@ def test_turn_store_invalidates_fleet_snapshots(memory_backend):
         ),
     )
     with open(ASSETS_DIR / "turn_sample.json") as f:
-        turns._store_turn_rst(628580, 1, 111, json.load(f))
+        rst = json.load(f)
+    turns._store_turn_rst(628580, 1, 111, rst, turn=turn_info_from_json(rst))
     assert persistence.get_snapshot(628580, 1, 111) is None
     assert persistence.get_snapshot(628580, 1, 112) is None
 

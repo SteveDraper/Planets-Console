@@ -1,10 +1,9 @@
 """Viewpoint eligibility: which perspective slots a login identity may read."""
 
+from api.concepts.perspective import SPECTATOR_PERSPECTIVE
 from api.errors import ValidationError
 from api.models.game import GameInfo
 from api.services.game_service import GameService
-
-SPECTATOR_PERSPECTIVE = 0
 
 
 class ViewpointEligibilityService:
@@ -12,8 +11,6 @@ class ViewpointEligibilityService:
 
     Console visibility policy (not a host mechanic). Empty login is not an input.
     """
-
-    SPECTATOR_PERSPECTIVE = SPECTATOR_PERSPECTIVE
 
     @staticmethod
     def eligible_perspectives(info: GameInfo, login_identity: str) -> frozenset[int]:

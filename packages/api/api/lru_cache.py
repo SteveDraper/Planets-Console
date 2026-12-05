@@ -109,6 +109,11 @@ class ReadThroughLruCache(Generic[K, V]):
                 self._entries.put(key, loaded)
         return loaded
 
+    def peek(self, key: K) -> V | None:
+        """Return the cached value, or None on a miss; a miss loads nothing."""
+        with self._lock:
+            return self._entries.get(key)
+
     def put(self, key: K, value: V) -> None:
         """Insert or replace a value after the write it reflects."""
         with self._lock:

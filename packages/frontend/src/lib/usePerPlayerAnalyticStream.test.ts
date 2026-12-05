@@ -1,6 +1,11 @@
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
+import { createElement, type ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AnalyticShellScope } from '../api/bff'
+import { invalidateShellGameQueries } from '../shell/invalidateShellGameQueries'
+import { turnEnsureQueryKey, type TurnEnsureResult } from '../shell/shellContext'
+import { TurnContentFingerprintContext } from '../shell/turnContentFingerprintContext'
 import { useComputeDiagnosticsStore } from '../stores/computeDiagnostics'
 import {
   recordClientStreamLifecycle,
@@ -229,5 +234,124 @@ describe('usePerPlayerAnalyticStream client stream rows', () => {
     const byStreamId = Object.fromEntries(streams.map((entry) => [entry.streamId, entry]))
     expect(byStreamId.fleet?.connectionKey.startsWith('fleet:')).toBe(true)
     expect(byStreamId.scores?.connectionKey.startsWith('scores:')).toBe(true)
+  })
+})
+
+describe('usePerPlayerAnalyticStream on a turn-content change', () => {
+  const turnKey = turnEnsureQueryKey(scope, 'Alice', 0)
+
+  beforeEach(() => {
+    useComputeDiagnosticsStore.setState({
+      enabled: false,
+      freezeStatus: null,
+      snapshot: null,
+      clientStreams: [],
+    })
+  })
+
+  function turnEnsureResult(turnContentFingerprint: string): TurnEnsureResult {
+    return { turnUsernamesByPlayerId: new Map(), turnRelations: [], turnContentFingerprint }
+  }
+
+  /**
+   * Renders a connected stream under the fingerprint of the shell's turn ensure for the scope,
+   * provided as the shell provides it. The ensure has answered `pre-host` content; each refetch
+   * stays pending until `settleTurnRefetch` answers it with the given content, and
+   * `waitForRefetchedAnswerRendered` resolves once the provider has rendered that answer.
+   */
+  async function renderStreamUnderShellTurnEnsure() {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    client.setQueryData(turnKey, turnEnsureResult('pre-host'))
+    let settlePending: (fingerprint: string) => void = () => {}
+    const queryFn = () =>
+      new Promise<TurnEnsureResult>((resolve) => {
+        settlePending = (fingerprint) => resolve(turnEnsureResult(fingerprint))
+      })
+    const renderedAnswers = new Set<TurnEnsureResult>()
+    function ShellTurnEnsure({ children }: { children: ReactNode }) {
+      const { data } = useQuery({ queryKey: turnKey, queryFn, staleTime: Infinity })
+      if (data != null) {
+        renderedAnswers.add(data)
+      }
+      return createElement(
+        TurnContentFingerprintContext.Provider,
+        { value: data?.turnContentFingerprint ?? null },
+        children
+      )
+    }
+    const connectUntilComplete = vi.fn(() => new Promise<'ok'>(() => {}))
+    renderHook(
+      () =>
+        usePerPlayerAnalyticStream({
+          streamId: 'test',
+          scope,
+          enabled: true,
+          playerIdsKey: '3,7',
+          policy: makePolicy(connectUntilComplete),
+        }),
+      {
+        wrapper: ({ children }: { children: ReactNode }) =>
+          createElement(
+            QueryClientProvider,
+            { client },
+            createElement(ShellTurnEnsure, null, children)
+          ),
+      }
+    )
+    await waitFor(() => {
+      expect(connectUntilComplete).toHaveBeenCalledTimes(1)
+    })
+    return {
+      client,
+      connectUntilComplete,
+      settleTurnRefetch: (fingerprint: string) => settlePending(fingerprint),
+      waitForRefetchedAnswerRendered: () =>
+        waitFor(() => {
+          expect(renderedAnswers.size).toBe(2)
+        }),
+    }
+  }
+
+  it('reconnects once the refetched ensure returns re-stored turn content', async () => {
+    const { client, connectUntilComplete, settleTurnRefetch, waitForRefetchedAnswerRendered } =
+      await renderStreamUnderShellTurnEnsure()
+
+    let invalidation!: Promise<void>
+    act(() => {
+      invalidation = invalidateShellGameQueries(client, scope.gameId, 'turns-changed')
+    })
+    await act(() => Promise.resolve())
+    expect(connectUntilComplete).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      settleTurnRefetch('host')
+      await invalidation
+    })
+    await waitForRefetchedAnswerRendered()
+
+    expect(connectUntilComplete).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not reconnect when the refetched ensure returns the same turn content', async () => {
+    const { client, connectUntilComplete, settleTurnRefetch, waitForRefetchedAnswerRendered } =
+      await renderStreamUnderShellTurnEnsure()
+
+    await act(async () => {
+      const invalidation = invalidateShellGameQueries(client, scope.gameId, 'turns-changed')
+      await Promise.resolve()
+      settleTurnRefetch('pre-host')
+      await invalidation
+    })
+    await waitForRefetchedAnswerRendered()
+
+    expect(connectUntilComplete).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not reconnect when the game info is unchanged', async () => {
+    const { client, connectUntilComplete } = await renderStreamUnderShellTurnEnsure()
+
+    await act(() => invalidateShellGameQueries(client, scope.gameId, 'unchanged'))
+
+    expect(connectUntilComplete).toHaveBeenCalledTimes(1)
   })
 })

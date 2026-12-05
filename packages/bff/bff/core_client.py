@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
+from dataclasses import asdict
 from typing import TypeVar
 
 from api.diagnostics import NOOP_DIAGNOSTICS, Diagnostics
@@ -51,11 +52,13 @@ from api.transport.turn_ensure import TurnEnsureRequest
 from fastapi import HTTPException
 
 from bff.transport.game_responses import (
-    LoadAllTurnsStatusResponse as BffLoadAllTurnsStatusResponse,
-)
-from bff.transport.game_responses import (
+    BffGameInfoResponse,
+    PerspectiveLatestTurnResponse,
     StoredTurnPerspectivesResponse,
     ViewpointEligibilityResponse,
+)
+from bff.transport.game_responses import (
+    LoadAllTurnsStatusResponse as BffLoadAllTurnsStatusResponse,
 )
 
 T = TypeVar("T")
@@ -121,8 +124,16 @@ class CoreClient:
         )
         return StoredTurnPerspectivesResponse(perspectives=perspectives)
 
-    def get_stored_game_info(self, game_id: int) -> GameInfo:
-        return self._invoke(lambda: self._games.get_game_info(game_id))
+    def _game_info_response(self, info: GameInfo) -> BffGameInfoResponse:
+        """``info`` plus Core's latest turn for the spectator and every player slot."""
+        latest_turns = [
+            PerspectiveLatestTurnResponse(perspective=latest.perspective, turn=latest.turn)
+            for latest in self._games.latest_turns_by_perspective(info)
+        ]
+        return BffGameInfoResponse.model_validate({**asdict(info), "latest_turns": latest_turns})
+
+    def get_stored_game_info(self, game_id: int) -> BffGameInfoResponse:
+        return self._invoke(lambda: self._game_info_response(self._games.get_game_info(game_id)))
 
     def get_backfill_earlier_turns(self, game_id: int) -> BackfillEarlierTurnsBody:
         enabled = self._invoke(lambda: self._games.get_backfill_earlier_turns(game_id))
@@ -160,11 +171,11 @@ class CoreClient:
 
         return self._invoke(work)
 
-    def refresh_game_info(self, game_id: int, body: GameInfoUpdateRequest) -> GameInfo:
+    def refresh_game_info(self, game_id: int, body: GameInfoUpdateRequest) -> BffGameInfoResponse:
         planets = self._planets_client_factory()
 
-        def work() -> GameInfo:
-            return self._games.update_game_info(game_id, body, planets)
+        def work() -> BffGameInfoResponse:
+            return self._game_info_response(self._games.update_game_info(game_id, body, planets))
 
         return self._invoke(work)
 

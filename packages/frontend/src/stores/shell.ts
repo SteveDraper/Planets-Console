@@ -3,6 +3,7 @@ import { createJSONStorage, persist } from 'zustand/middleware'
 import type { StellarCartographySettingsGates } from '../analytics/stellar-cartography/layers'
 import { createLocalStorageOrMemoryStateStorage } from '../lib/browserPersistStorage'
 import type { PerspectiveRow } from '../lib/gameInfoShell'
+import { nextSelectedTurn } from '../shell/shellContext'
 
 const shellPersistStorage = createLocalStorageOrMemoryStateStorage()
 
@@ -11,9 +12,34 @@ const SHELL_PERSIST_VERSION = 2
 
 export type ShellViewMode = 'tabular' | 'map'
 
-/** Snapshot from the last successful game-info refresh (turn cap and player order). */
+/**
+ * Ticket for one game-info fetch that will feed `applyGameInfoRefresh`. Take it from
+ * `startGameInfoFetch` before the fetch starts: the store orders context writes for a game by
+ * fetch start and drops a write whose fetch started before the latest applied one.
+ */
+class GameInfoFetchTicket {
+  readonly gameId: string
+  readonly #sequence: number
+
+  constructor(gameId: string, sequence: number) {
+    this.gameId = gameId
+    this.#sequence = sequence
+  }
+
+  /** Whether this fetch, for the same game, started before `other`. */
+  isSupersededBy(other: GameInfoFetchTicket): boolean {
+    return this.gameId === other.gameId && this.#sequence < other.#sequence
+  }
+}
+
+export type { GameInfoFetchTicket }
+
+/** Snapshot from the last successful game-info refresh (turn maxima and player order). */
 export type GameInfoShellContext = {
-  turn: number | null
+  /** `game.turn`: the last turn the host has run. */
+  hostTurn: number
+  /** Core's latest loadable turn per perspective slot (0 is the spectator). */
+  latestTurnByPerspective: ReadonlyMap<number, number>
   perspectives: PerspectiveRow[]
   /** When false, only the login-matched perspective may be selected in the shell. */
   isGameFinished: boolean
@@ -30,7 +56,7 @@ export type GameInfoShellContext = {
 type ShellState = {
   selectedGameId: string | null
   gameInfoContext: GameInfoShellContext | null
-  /** Viewed turn; may exceed gameInfoContext.turn for future prediction. */
+  /** Viewed turn; may exceed the viewpoint's turn maximum for future prediction. */
   selectedTurn: number | null
   /** When set, overrides login-based default for the viewpoint control (1-based slot; 0 spectator). */
   perspectiveOverrideOrdinal: number | null
@@ -41,26 +67,87 @@ type ShellState = {
   /** Perspective slots with stored turn data for the current storage-only session. */
   storageAvailablePerspectives: number[] | null
   viewMode: ShellViewMode
+  /** Sequence handed to the next `startGameInfoFetch` ticket. */
+  nextGameInfoFetchSequence: number
+  /** Ticket of the last game-info write applied; a game switch moves it to the new game. */
+  latestAppliedGameInfoFetch: GameInfoFetchTicket | null
   setSelectedTurn: (turn: number | null) => void
   setPerspectiveOverrideOrdinal: (ordinal: number | null) => void
   resetPerspectiveOverride: () => void
   setViewMode: (mode: ShellViewMode) => void
   setStorageAvailablePerspectives: (perspectives: number[] | null) => void
   clearStorageOnlyLoad: () => void
-  /** Apply game-info refresh success: updates context, turn, and override rules. */
+  /** Take the ticket for a game-info fetch of `gameId`; call before the fetch starts. */
+  startGameInfoFetch: (gameId: string) => GameInfoFetchTicket
+  /**
+   * Apply game-info refresh success: updates context, turn, and override rules.
+   * Returns how the turns the shell can show changed, classified before the write.
+   * A write whose fetch started before the latest applied one for the same game is dropped
+   * and reports `unchanged`.
+   */
   applyGameInfoRefresh: (
-    gameId: string,
+    gameInfoFetch: GameInfoFetchTicket,
     ctx: GameInfoShellContext,
     options?: ApplyGameInfoRefreshOptions
-  ) => void
+  ) => GameInfoChange
 }
 
 export type ApplyGameInfoRefreshOptions = {
   perspectiveOverrideOrdinal?: number | null
   storageOnlyLoad?: boolean
   storageAvailablePerspectives?: number[] | null
-  /** Caps initial/clamped selected turn (host pseudo-view on in-progress games). */
-  selectableTurnMax?: number | null
+}
+
+/**
+ * How a game-info write changed the turns the shell can show:
+ * - `unchanged`: same game, same host turn and per-perspective latest turns;
+ * - `game-switched`: the shell moved to another game;
+ * - `turns-changed`: same game, but the host turn or a latest turn changed (or no snapshot was held).
+ */
+export type GameInfoChange = 'unchanged' | 'game-switched' | 'turns-changed'
+
+function haveSameLatestTurns(
+  previous: ReadonlyMap<number, number>,
+  next: ReadonlyMap<number, number>
+): boolean {
+  return (
+    previous.size === next.size &&
+    [...next].every(([perspective, turn]) => previous.get(perspective) === turn)
+  )
+}
+
+/** Classify a game-info write against the shell state it replaces. */
+function classifyGameInfoChange(
+  previousGameId: string | null,
+  previous: GameInfoShellContext | null,
+  gameId: string,
+  next: GameInfoShellContext
+): GameInfoChange {
+  if (previousGameId !== gameId) return 'game-switched'
+  if (
+    previous == null ||
+    previous.hostTurn !== next.hostTurn ||
+    !haveSameLatestTurns(previous.latestTurnByPerspective, next.latestTurnByPerspective)
+  ) {
+    return 'turns-changed'
+  }
+  return 'unchanged'
+}
+
+/**
+ * The viewpoint override after a game-info write: an explicit override from the options wins;
+ * a game switch otherwise clears it; a same-game write keeps it while the game still has that slot.
+ */
+function nextPerspectiveOverrideOrdinal(
+  current: number | null,
+  isGameSwitch: boolean,
+  ctx: GameInfoShellContext,
+  options: ApplyGameInfoRefreshOptions | undefined
+): number | null {
+  const fromOptions = options?.perspectiveOverrideOrdinal
+  if (fromOptions !== undefined) return fromOptions
+  if (isGameSwitch || current == null) return null
+  return ctx.perspectives.some((p) => p.ordinal === current) ? current : null
 }
 
 export const useShellStore = create<ShellState>()(
@@ -74,6 +161,8 @@ export const useShellStore = create<ShellState>()(
       storageOnlyLoad: false,
       storageAvailablePerspectives: null,
       viewMode: 'map',
+      nextGameInfoFetchSequence: 0,
+      latestAppliedGameInfoFetch: null,
       setSelectedTurn: (turn) => set({ selectedTurn: turn }),
       setPerspectiveOverrideOrdinal: (ordinal) => set({ perspectiveOverrideOrdinal: ordinal }),
       resetPerspectiveOverride: () => set({ perspectiveOverrideOrdinal: null }),
@@ -82,66 +171,50 @@ export const useShellStore = create<ShellState>()(
         set({ storageAvailablePerspectives: perspectives }),
       clearStorageOnlyLoad: () =>
         set({ storageOnlyLoad: false, storageAvailablePerspectives: null }),
-      applyGameInfoRefresh: (gameId, ctx, options) => {
-        const prevGameId = get().lastShellGameId
-        const latestTurn = ctx.turn
-        const overrideFromOptions = options?.perspectiveOverrideOrdinal
-
-        if (prevGameId !== gameId) {
-          set({ perspectiveOverrideOrdinal: overrideFromOptions ?? null })
-        } else if (overrideFromOptions !== undefined) {
-          set({ perspectiveOverrideOrdinal: overrideFromOptions })
-        } else {
-          const ordinals = new Set(ctx.perspectives.map((p) => p.ordinal))
-          set((s) => ({
-            perspectiveOverrideOrdinal:
-              s.perspectiveOverrideOrdinal != null &&
-              ordinals.has(s.perspectiveOverrideOrdinal)
-                ? s.perspectiveOverrideOrdinal
-                : null,
-          }))
+      startGameInfoFetch: (gameId) => {
+        const sequence = get().nextGameInfoFetchSequence
+        set({ nextGameInfoFetchSequence: sequence + 1 })
+        return new GameInfoFetchTicket(gameId, sequence)
+      },
+      applyGameInfoRefresh: (gameInfoFetch, ctx, options) => {
+        const state = get()
+        const latestApplied = state.latestAppliedGameInfoFetch
+        if (latestApplied != null && gameInfoFetch.isSupersededBy(latestApplied)) {
+          return 'unchanged'
         }
-
-        const rawCap =
-          latestTurn == null || !Number.isFinite(latestTurn) || latestTurn < 1
-            ? null
-            : Math.floor(latestTurn)
-        const optionCap = options?.selectableTurnMax
-        const turnCap =
-          rawCap == null
-            ? null
-            : optionCap != null && Number.isFinite(optionCap)
-              ? Math.min(rawCap, Math.floor(optionCap))
-              : rawCap
-
-        let nextTurn: number | null
-        if (turnCap == null || turnCap < 1) {
-          nextTurn = null
-        } else if (prevGameId !== gameId) {
-          nextTurn = turnCap
-        } else {
-          const t = get().selectedTurn
-          if (t == null) {
-            nextTurn = turnCap
-          } else if (t > turnCap) {
-            nextTurn = t
-          } else {
-            nextTurn = Math.min(Math.max(1, t), turnCap)
-          }
-        }
-
+        const { gameId } = gameInfoFetch
+        const change = classifyGameInfoChange(
+          state.lastShellGameId,
+          state.gameInfoContext,
+          gameId,
+          ctx
+        )
+        const isGameSwitch = change === 'game-switched'
         const storageOnlyLoad = options?.storageOnlyLoad ?? false
 
         set({
           selectedGameId: gameId,
           gameInfoContext: ctx,
-          selectedTurn: nextTurn,
+          // Viewpoints resolve in the shell, not here, so the store reports only a game switch.
+          selectedTurn: nextSelectedTurn(state.selectedTurn, {
+            isGameSwitch,
+            previousViewpoint: null,
+            viewpoint: null,
+          }),
+          perspectiveOverrideOrdinal: nextPerspectiveOverrideOrdinal(
+            state.perspectiveOverrideOrdinal,
+            isGameSwitch,
+            ctx,
+            options
+          ),
           lastShellGameId: gameId,
+          latestAppliedGameInfoFetch: gameInfoFetch,
           storageOnlyLoad,
           storageAvailablePerspectives: storageOnlyLoad
             ? (options?.storageAvailablePerspectives ?? null)
             : null,
         })
+        return change
       },
     }),
     {

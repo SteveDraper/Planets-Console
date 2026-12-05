@@ -120,6 +120,7 @@ source = { editable = "packages/bff" }
 dependencies = [
     { name = "api" },
     { name = "fastapi" },
+    { name = "pydantic" },
 ]
 
 [package.optional-dependencies]
@@ -133,6 +134,7 @@ requires-dist = [
     { name = "api", editable = "packages/api" },
     { name = "fastapi", specifier = ">=0.115.0" },
     { name = "httpx", marker = "extra == 'dev'", specifier = ">=0.27.0" },
+    { name = "pydantic", specifier = ">=2.12" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0.0" },
 ]
 provides-extras = ["dev"]

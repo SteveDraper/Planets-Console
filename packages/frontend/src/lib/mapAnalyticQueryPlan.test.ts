@@ -44,9 +44,9 @@ describe('connectionsMapQueryKey', () => {
   it('uses null scope fields when scope is unset', () => {
     expect(connectionsMapQueryKey(null, defaultConnectionsParams)).toEqual([
       'analytic',
+      null,
       'connections',
       'map',
-      null,
       null,
       null,
       9,
@@ -59,9 +59,9 @@ describe('connectionsMapQueryKey', () => {
   it('embeds scope and connection params when scope is set', () => {
     expect(connectionsMapQueryKey(sampleScope, defaultConnectionsParams)).toEqual([
       'analytic',
+      '628580',
       'connections',
       'map',
-      '628580',
       5,
       1,
       9,

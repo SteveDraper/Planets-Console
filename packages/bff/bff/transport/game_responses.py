@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import fields
 from typing import Any, Literal, get_type_hints
 
@@ -13,32 +12,21 @@ from api.transport.load_all_turns import LoadAllTurnsResponse as CoreLoadAllTurn
 from api.transport.load_all_turns import (
     LoadAllTurnsStatusResponse as CoreLoadAllTurnsStatusResponse,
 )
-from pydantic import BaseModel, ConfigDict, Field, create_model, model_serializer
+from pydantic import BaseModel, ConfigDict, Field, create_model
+from pydantic.fields import FieldInfo
 
-
-class OmitNullDiagnosticsBase(BaseModel):
-    """Optional BFF request diagnostics; omitted from JSON when null."""
-
-    diagnostics: dict[str, Any] | None = Field(
-        default=None,
-        description="Request timing tree; present when includeDiagnostics=true.",
-    )
-
-    @model_serializer(mode="wrap")
-    def _omit_diagnostics_when_none(self, handler: Callable[[BaseModel], Any]) -> Any:
-        data = handler(self)
-        if isinstance(data, dict) and data.get("diagnostics") is None:
-            out = dict(data)
-            out.pop("diagnostics", None)
-            return out
-        return data
+from bff.transport.optional_diagnostics_responses import OmitNullDiagnosticsBase
 
 
 def bff_dataclass_response_with_diagnostics(
     pydantic_model_name: str,
     dataclass_type: type,
+    **extra_fields: tuple[Any, FieldInfo],
 ) -> type[BaseModel]:
-    """Pydantic model mirroring ``dataclass_type`` with optional BFF ``diagnostics`` (OpenAPI)."""
+    """Pydantic model mirroring ``dataclass_type`` with optional BFF ``diagnostics`` (OpenAPI).
+
+    ``extra_fields`` adds BFF fields after the mirrored ones, as ``(annotation, Field(...))``.
+    """
     hints = get_type_hints(dataclass_type, include_extras=True)
     field_defs: dict = {f.name: (hints[f.name], Field()) for f in fields(dataclass_type)}
 
@@ -48,6 +36,7 @@ def bff_dataclass_response_with_diagnostics(
         __config__=ConfigDict(),
         __module__=__name__,
         **field_defs,
+        **extra_fields,
     )
 
 
@@ -68,7 +57,27 @@ def bff_pydantic_mirror(
     )
 
 
-BffGameInfoResponse = bff_dataclass_response_with_diagnostics("BffGameInfoResponse", GameInfo)
+class PerspectiveLatestTurnResponse(BaseModel):
+    """The latest turn one perspective of a game can load."""
+
+    perspective: int = Field(description="Perspective slot; 0 is the spectator.")
+    turn: int
+
+
+BffGameInfoResponse = bff_dataclass_response_with_diagnostics(
+    "BffGameInfoResponse",
+    GameInfo,
+    latest_turns=(
+        list[PerspectiveLatestTurnResponse],
+        Field(
+            description=(
+                "Latest loadable turn of the spectator and of every player slot, in slot "
+                "order. During an accelerated start a player's latest turn is its own turn, "
+                "ahead of game.turn."
+            )
+        ),
+    ),
+)
 BffTurnInfoResponse = bff_dataclass_response_with_diagnostics("BffTurnInfoResponse", TurnInfo)
 
 LoadAllTurnsRequest = bff_pydantic_mirror("LoadAllTurnsRequest", RefreshGameInfoParams)
@@ -143,7 +152,7 @@ __all__ = [
     "LoadAllTurnsRequest",
     "LoadAllTurnsResponse",
     "LoadAllTurnsStatusResponse",
-    "OmitNullDiagnosticsBase",
+    "PerspectiveLatestTurnResponse",
     "StoredTurnPerspectivesResponse",
     "StellarCartographyTurnSummaryResponse",
     "ViewpointEligibilityResponse",

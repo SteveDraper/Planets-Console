@@ -28,6 +28,7 @@ from api.serialization.inference_row_persistence import (
     PersistedInferenceRow,
     upgrade_persisted_inference_row,
 )
+from api.serialization.turn import turn_info_from_json
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.services.player_scores_row_sweep import RowsSuperseded
@@ -487,7 +488,8 @@ def test_turn_store_invalidates_inference_persistence(memory_backend):
         ),
     )
     with open(ASSETS_DIR / "turn_sample.json") as f:
-        turns._store_turn_rst(628580, 1, 111, json.load(f))
+        rst = json.load(f)
+    turns._store_turn_rst(628580, 1, 111, rst, turn=turn_info_from_json(rst))
     assert persistence.get_row(628580, 1, 111, 8) is None
 
 

@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 import { LOGIN_REQUIRED_FOR_GAME_SELECTION } from './gameInfoShell'
 import { loadGameFromStorage } from './loadGameFromStorage'
+import {
+  gameFixture,
+  gameInfoFixture,
+  gameSettingsFixture,
+  playerFixture,
+} from './gameInfoTestFixtures'
 
 vi.mock('../api/bff', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/bff')>()
@@ -13,27 +19,29 @@ vi.mock('../api/bff', async (importOriginal) => {
 
 import { fetchStoredGameInfo, fetchStoredTurnPerspectives } from '../api/bff'
 
-const sampleGameInfo = {
-  game: { id: 628580, turn: 111, name: 'Test Sector' },
-  settings: { turn: 111, name: 'Test Sector' },
-  players: [{ id: 1, username: 'alpha' }, { id: 2, username: 'beta' }],
-} as const
+const sampleGameInfo = gameInfoFixture({
+  game: gameFixture({ id: 628580, turn: 111, name: 'Test Sector' }),
+  settings: gameSettingsFixture({ turn: 111, name: 'Test Sector' }),
+  players: [
+    playerFixture({ id: 1, username: 'alpha' }),
+    playerFixture({ id: 2, username: 'beta' }),
+  ],
+})
 
 describe('loadGameFromStorage', () => {
   it('returns stored game info and first perspective with turn data', async () => {
-    vi.mocked(fetchStoredGameInfo).mockResolvedValue(sampleGameInfo as never)
+    vi.mocked(fetchStoredGameInfo).mockResolvedValue(sampleGameInfo)
     vi.mocked(fetchStoredTurnPerspectives).mockResolvedValue({ perspectives: [2] })
 
     const result = await loadGameFromStorage('628580')
 
-    expect(result.turn).toBe(111)
     expect(result.storedPerspectives).toEqual([2])
     expect(result.defaultViewpointOrdinal).toBe(2)
     expect(fetchStoredTurnPerspectives).toHaveBeenCalledWith('628580', 111)
   })
 
   it('defaults to spectator when only pseudo perspective 0 is stored', async () => {
-    vi.mocked(fetchStoredGameInfo).mockResolvedValue(sampleGameInfo as never)
+    vi.mocked(fetchStoredGameInfo).mockResolvedValue(sampleGameInfo)
     vi.mocked(fetchStoredTurnPerspectives).mockResolvedValue({ perspectives: [0] })
 
     const result = await loadGameFromStorage('628580')
@@ -60,7 +68,7 @@ describe('loadGameFromStorage', () => {
   })
 
   it('throws login required when no perspective has the current turn stored', async () => {
-    vi.mocked(fetchStoredGameInfo).mockResolvedValue(sampleGameInfo as never)
+    vi.mocked(fetchStoredGameInfo).mockResolvedValue(sampleGameInfo)
     vi.mocked(fetchStoredTurnPerspectives).mockResolvedValue({ perspectives: [] })
 
     await expect(loadGameFromStorage('628580')).rejects.toThrow(

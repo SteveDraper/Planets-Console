@@ -7,6 +7,9 @@ from functools import partial
 from dacite.exceptions import DaciteError
 
 from api.callback_containment import run_contained
+from api.concepts import accelerated_start_turns
+from api.concepts.accelerated_start_turns import PerspectiveLatestTurn
+from api.concepts.perspective import SPECTATOR_PERSPECTIVE
 from api.errors import NotFoundError, ValidationError
 from api.models.enums import GameStatus
 from api.models.game import GameInfo
@@ -21,6 +24,7 @@ from api.serialization.codecs import dataclass_deserialization_detail
 from api.serialization.game import game_info_from_json
 from api.services.credential_service import CredentialService
 from api.services.storage_json import require_dict
+from api.services.stored_game_info import read_stored_game_info
 from api.storage.base import StorageBackend
 from api.storage.operations import list_segments
 from api.transport.game_info_update import GameInfoUpdateRequest, RefreshGameInfoParams
@@ -91,16 +95,34 @@ class GameService:
         return slot
 
     @staticmethod
-    def player_id_for_perspective(info: GameInfo, perspective: int, game_id: int) -> int:
-        if perspective == 0:
-            return 0
-        players = info.players
-        if perspective < 1 or perspective > len(players):
+    def _require_perspective(info: GameInfo, perspective: int, game_id: int) -> None:
+        if perspective < SPECTATOR_PERSPECTIVE or perspective > len(info.players):
             raise ValidationError(
                 f"Invalid perspective {perspective} for game {game_id} "
                 "(check game info players list)."
             )
-        return players[perspective - 1].id
+
+    @staticmethod
+    def player_id_for_perspective(info: GameInfo, perspective: int, game_id: int) -> int:
+        GameService._require_perspective(info, perspective, game_id)
+        if perspective == SPECTATOR_PERSPECTIVE:
+            return 0
+        return info.players[perspective - 1].id
+
+    @staticmethod
+    def latest_turns_by_perspective(info: GameInfo) -> tuple[PerspectiveLatestTurn, ...]:
+        """The latest loadable turn of the spectator and every player slot, in slot order.
+
+        A player's latest turn is its own ``players[].turn`` while accelerated start is
+        open, else ``game.turn``; the spectator's is always ``game.turn``.
+        """
+        return accelerated_start_turns.latest_turns_by_perspective(info)
+
+    @staticmethod
+    def latest_turn_for_perspective(info: GameInfo, perspective: int, game_id: int) -> int:
+        """The latest loadable turn of one perspective; raises for a slot not in the game."""
+        GameService._require_perspective(info, perspective, game_id)
+        return accelerated_start_turns.latest_turns_by_perspective(info)[perspective].turn
 
     @staticmethod
     def perspective_for_player_id(info: GameInfo, player_id: int, game_id: int) -> int:
@@ -192,15 +214,7 @@ class GameService:
         return title
 
     def get_game_info(self, game_id: int) -> GameInfo:
-        data = self._storage.get(f"games/{game_id}/info")
-        try:
-            return game_info_from_json(require_dict(data, f"game info {game_id}"))
-        except DaciteError as err:
-            raise ValidationError(
-                dataclass_deserialization_detail(
-                    "Stored game info did not match the expected shape", err
-                )
-            ) from err
+        return read_stored_game_info(self._storage, game_id)
 
     def get_backfill_earlier_turns(self, game_id: int) -> bool:
         """Return the game-wide Backfill earlier turns choice.

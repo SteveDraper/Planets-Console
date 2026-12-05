@@ -76,12 +76,16 @@ export interface paths {
         /**
          * Get Stored Game Info
          * @description Return game info already in storage (no Planets.nu refresh).
+         *
+         *     `latest_turns` carries Core's latest loadable turn for the spectator and every player slot.
          */
         get: operations["get_stored_game_info_games__game_id__info_get"];
         put?: never;
         /**
          * Post Game Info
-         * @description Refresh game info from Planets.nu (`refresh`); returns updated `GameInfo`.
+         * @description Refresh game info from Planets.nu (`refresh`); returns the updated game info.
+         *
+         *     `latest_turns` carries Core's latest loadable turn for the spectator and every player slot.
          */
         post: operations["post_game_info_games__game_id__info_post"];
         delete?: never;
@@ -322,6 +326,34 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** Advantage */
+        Advantage: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Value */
+            value: number;
+            /** Isbase */
+            isbase: boolean;
+            /** Locked */
+            locked: boolean;
+            /** Dur */
+            dur: number;
+            /** Tri */
+            tri: number;
+            /** Mol */
+            mol: number;
+            /** Mc */
+            mc: number;
+        };
+        /** Artifact */
+        Artifact: {
+            /** Id */
+            id: number;
+        };
         /**
          * BackfillEarlierTurnsBody
          * @description The only field on a Backfill earlier turns read or write.
@@ -330,8 +362,196 @@ export interface components {
             /** Backfill earlier turns */
             backfillEarlierTurns: boolean;
         };
-        BffGameInfoResponse: unknown;
-        BffTurnInfoResponse: unknown;
+        /** Badge */
+        Badge: {
+            /** Id */
+            id: number;
+            /** Raceid */
+            raceid: number;
+            /** Badgelevel */
+            badgelevel: number;
+            /** Badgetype */
+            badgetype: number;
+            /** Forrank */
+            forrank: number;
+            /** Endturn */
+            endturn: number;
+            /** Achievement */
+            achievement: number;
+            /** Dur */
+            dur: number;
+            /** Tri */
+            tri: number;
+            /** Mol */
+            mol: number;
+            /** Mc */
+            mc: number;
+            /** Planets */
+            planets: number;
+            /** Ships */
+            ships: number;
+            /** Starbases */
+            starbases: number;
+            /** Military */
+            military: number;
+            /** Battleswon */
+            battleswon: number;
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Completed */
+            completed: boolean;
+        };
+        /** Beam */
+        Beam: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Cost */
+            cost: number;
+            /** Tritanium */
+            tritanium: number;
+            /** Duranium */
+            duranium: number;
+            /** Molybdenum */
+            molybdenum: number;
+            /** Mass */
+            mass: number;
+            /** Techlevel */
+            techlevel: number;
+            /** Crewkill */
+            crewkill: number;
+            /** Damage */
+            damage: number;
+        };
+        /** BffGameInfoResponse */
+        BffGameInfoResponse: {
+            /**
+             * Diagnostics
+             * @description Request timing tree; present when includeDiagnostics=true.
+             */
+            diagnostics?: {
+                [key: string]: unknown;
+            } | null;
+            game: components["schemas"]["Game"];
+            /** Players */
+            players: components["schemas"]["Player"][];
+            /** Relations */
+            relations: components["schemas"]["Relation"][];
+            settings: components["schemas"]["GameSettings"];
+            /** Schedule */
+            schedule: string;
+            /** Timetohost */
+            timetohost: string;
+            /** Wincondition */
+            wincondition: string;
+            /** Yearfrom */
+            yearfrom: number | null;
+            /** Yearto */
+            yearto: number | null;
+            /**
+             * Latest Turns
+             * @description Latest loadable turn of the spectator and of every player slot, in slot order. During an accelerated start a player's latest turn is its own turn, ahead of game.turn.
+             */
+            latest_turns: components["schemas"]["PerspectiveLatestTurnResponse"][];
+        };
+        /** BffTurnInfoResponse */
+        BffTurnInfoResponse: {
+            /**
+             * Diagnostics
+             * @description Request timing tree; present when includeDiagnostics=true.
+             */
+            diagnostics?: {
+                [key: string]: unknown;
+            } | null;
+            settings: components["schemas"]["GameSettings"];
+            game: components["schemas"]["Game"];
+            player: components["schemas"]["Player"];
+            /** Players */
+            players: components["schemas"]["Player"][];
+            /** Scores */
+            scores: components["schemas"]["Score"][];
+            /** Maps */
+            maps: string[];
+            /** Planets */
+            planets: components["schemas"]["Planet"][];
+            /** Ships */
+            ships: components["schemas"]["Ship"][];
+            /** Ionstorms */
+            ionstorms: components["schemas"]["IonStorm"][];
+            /** Nebulas */
+            nebulas: components["schemas"]["Nebula"][];
+            /** Stars */
+            stars: components["schemas"]["Star"][];
+            /** Starbases */
+            starbases: components["schemas"]["Starbase"][];
+            /** Stock */
+            stock: components["schemas"]["StockItem"][];
+            /** Minefields */
+            minefields: components["schemas"]["Minefield"][];
+            /** Relations */
+            relations: components["schemas"]["Relation"][];
+            /** Messages */
+            messages: components["schemas"]["Message"][];
+            /** Mymessages */
+            mymessages: components["schemas"]["Message"][];
+            /** Notes */
+            notes: components["schemas"]["Note"][];
+            /** Vcrs */
+            vcrs: components["schemas"]["Vcr"][];
+            /** Races */
+            races: components["schemas"]["Race"][];
+            /** Hulls */
+            hulls: components["schemas"]["Hull"][];
+            /** Racehulls */
+            racehulls: number[];
+            /** Beams */
+            beams: components["schemas"]["Beam"][];
+            /** Engines */
+            engines: components["schemas"]["Engine"][];
+            /** Torpedos */
+            torpedos: components["schemas"]["Torpedo"][];
+            /** Advantages */
+            advantages: components["schemas"]["Advantage"][];
+            /** Activebadges */
+            activebadges: components["schemas"]["Badge"][];
+            /** Badgechange */
+            badgechange: boolean;
+            /** Blackholes */
+            blackholes: components["schemas"]["Blackhole"][];
+            /** Artifacts */
+            artifacts: components["schemas"]["Artifact"][];
+            /** Wormholes */
+            wormholes: components["schemas"]["Wormhole"][];
+            /** Cutscenes */
+            cutscenes: components["schemas"]["Cutscene"][];
+        };
+        /** Blackhole */
+        Blackhole: {
+            /** Id */
+            id: number;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+            /**
+             * Coreradius
+             * @default 0
+             */
+            coreradius: number;
+            /**
+             * Bandradius
+             * @default 0
+             */
+            bandradius: number;
+        };
         /** CoordinateInWarpWellRequest */
         CoordinateInWarpWellRequest: {
             /** Planet Id */
@@ -347,6 +567,144 @@ export interface components {
             /** Inside */
             inside: boolean;
         };
+        /** Cutscene */
+        Cutscene: {
+            /** Id */
+            id: number;
+        };
+        /** Engine */
+        Engine: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Cost */
+            cost: number;
+            /** Tritanium */
+            tritanium: number;
+            /** Duranium */
+            duranium: number;
+            /** Molybdenum */
+            molybdenum: number;
+            /** Techlevel */
+            techlevel: number;
+            /** Warp1 */
+            warp1: number;
+            /** Warp2 */
+            warp2: number;
+            /** Warp3 */
+            warp3: number;
+            /** Warp4 */
+            warp4: number;
+            /** Warp5 */
+            warp5: number;
+            /** Warp6 */
+            warp6: number;
+            /** Warp7 */
+            warp7: number;
+            /** Warp8 */
+            warp8: number;
+            /** Warp9 */
+            warp9: number;
+        };
+        /** Game */
+        Game: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Shortdescription */
+            shortdescription: string;
+            status: components["schemas"]["GameStatus"];
+            /** Datecreated */
+            datecreated: string;
+            /** Dateended */
+            dateended: string;
+            /** Maptype */
+            maptype: number;
+            /** Gametype */
+            gametype: number;
+            /** Wincondition */
+            wincondition: number;
+            /** Difficulty */
+            difficulty: number;
+            /** Tutorialid */
+            tutorialid: number;
+            /** Requiredlevelid */
+            requiredlevelid: number;
+            /** Maxlevelid */
+            maxlevelid: number;
+            /** Masterplanetid */
+            masterplanetid: number;
+            /** Quadrant */
+            quadrant: number;
+            /** Mintenacity */
+            mintenacity: number;
+            /** Faststart */
+            faststart: number;
+            /** Turnsperweek */
+            turnsperweek: number;
+            /** Yearstarted */
+            yearstarted: number;
+            /** Isprivate */
+            isprivate: boolean;
+            /** Scenarioid */
+            scenarioid: number;
+            /** Createdby */
+            createdby: string;
+            /** Turn */
+            turn: number;
+            /** Slots */
+            slots: number;
+            /** Turnstatus */
+            turnstatus: string;
+            /** Hostdays */
+            hostdays: string;
+            /** Slowhostdays */
+            slowhostdays: string;
+            /** Hosttime */
+            hosttime: string;
+            /** Lastbackuppath */
+            lastbackuppath: string;
+            /** Nexthost */
+            nexthost: string;
+            /** Allturnsin */
+            allturnsin: boolean;
+            /** Lastnotified */
+            lastnotified: boolean;
+            /** Ishosting */
+            ishosting: boolean;
+            /** Lastloadeddate */
+            lastloadeddate: string;
+            /** Deletedate */
+            deletedate: string;
+            /** Lasthostdate */
+            lasthostdate: string;
+            /** Password */
+            password: string;
+            /** Groups */
+            groups: string;
+            /** Leagueseason */
+            leagueseason: number;
+            /** Leaguetier */
+            leaguetier: number;
+            /** Leaguegametype */
+            leaguegametype: number;
+            /** Haspassword */
+            haspassword: boolean;
+            /** Statusname */
+            statusname: string;
+            /** Justended */
+            justended: boolean;
+            /** Iscustom */
+            iscustom: boolean;
+            /** Timetohostshort */
+            timetohostshort: string;
+            /** Timetohost */
+            timetohost: string;
+        };
         /**
          * GameInfoUpdateOperation
          * @enum {string}
@@ -360,10 +718,578 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** GameSettings */
+        GameSettings: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Turn */
+            turn: number;
+            /** Buildqueueplanetid */
+            buildqueueplanetid: number;
+            /** Victorycountdown */
+            victorycountdown: number;
+            /** Maxallies */
+            maxallies: number;
+            /** Maxshareintel */
+            maxshareintel: number;
+            /** Maxsafepassage */
+            maxsafepassage: number;
+            /** Alliessharefullinfo */
+            alliessharefullinfo: boolean;
+            /** Mapwidth */
+            mapwidth: number;
+            /** Mapheight */
+            mapheight: number;
+            /** Numplanets */
+            numplanets: number;
+            /** Shiplimit */
+            shiplimit: number;
+            /** Hoststart */
+            hoststart: string;
+            /** Hostcompleted */
+            hostcompleted: string;
+            /** Nexthost */
+            nexthost: string;
+            /** Lastinvite */
+            lastinvite: string;
+            /** Teamsize */
+            teamsize: number;
+            /** Planetscanrange */
+            planetscanrange: number;
+            /** Shipscanrange */
+            shipscanrange: number;
+            /** Allvisible */
+            allvisible: boolean;
+            /** Minefieldsvisible */
+            minefieldsvisible: boolean;
+            /** Allplanetsvisible */
+            allplanetsvisible: boolean;
+            /** Planetownershipvisible */
+            planetownershipvisible: boolean;
+            /** Starbasesvisible */
+            starbasesvisible: boolean;
+            /** Shipsatplanetsvisible */
+            shipsatplanetsvisible: boolean;
+            /** Noreducedpodscanrange */
+            noreducedpodscanrange: boolean;
+            /** Allnormalscannedshipsvisible */
+            allnormalscannedshipsvisible: boolean;
+            /** Oneseesshipallseeship */
+            oneseesshipallseeship: boolean;
+            /** Spectatormode */
+            spectatormode: boolean;
+            /** Allshareintel */
+            allshareintel: boolean;
+            /** Nebulas */
+            nebulas: number;
+            /** Stars */
+            stars: number;
+            /** Neutrinostars */
+            neutrinostars: number;
+            /** Blackholes */
+            blackholes: number;
+            /** Maxwormholes */
+            maxwormholes: number;
+            /** Wormholemix */
+            wormholemix: number;
+            /** Wormholescanrange */
+            wormholescanrange: number;
+            /** Discussionid */
+            discussionid: string;
+            /** Nuionstorms */
+            nuionstorms: boolean;
+            /** Maxions */
+            maxions: number;
+            /** Maxioncloudsperstorm */
+            maxioncloudsperstorm: number;
+            /** Debrisdiskpercent */
+            debrisdiskpercent: number;
+            /** Debrisdiskversion */
+            debrisdiskversion: number;
+            /** Cloakfail */
+            cloakfail: number;
+            /** Structuredecayrate */
+            structuredecayrate: number;
+            /** Mapshape */
+            mapshape: number;
+            /** Verycloseplanets */
+            verycloseplanets: number;
+            /** Closeplanets */
+            closeplanets: number;
+            /** Nextplanets */
+            nextplanets: number;
+            /** Otherplanetsminhomeworlddist */
+            otherplanetsminhomeworlddist: number;
+            /** Ncircles */
+            ncircles: number;
+            /** Hwdistribution */
+            hwdistribution: number;
+            /** Ndebrisdiscs */
+            ndebrisdiscs: number;
+            /** Balanceadjustment */
+            balanceadjustment: number;
+            /** Closeplanetrangeinc */
+            closeplanetrangeinc: number;
+            /** Levelid */
+            levelid: number;
+            /** Nextlevelid */
+            nextlevelid: number;
+            /** Storyid */
+            storyid: number;
+            /** Killrace */
+            killrace: boolean;
+            /** Runningstart */
+            runningstart: number;
+            /** Deadradius */
+            deadradius: number;
+            /** Playerselectrace */
+            playerselectrace: boolean;
+            /** Militaryscorepercent */
+            militaryscorepercent: number;
+            /** Hideraceselection */
+            hideraceselection: boolean;
+            /** Hideplayerselection */
+            hideplayerselection: boolean;
+            /** Fixedstartpositions */
+            fixedstartpositions: boolean;
+            /** Shuffleteampositions */
+            shuffleteampositions: boolean;
+            /** Interestsignup */
+            interestsignup: boolean;
+            /** Interestsignupracecount */
+            interestsignupracecount: number;
+            /** Minnativeclans */
+            minnativeclans: number;
+            /** Maxnativeclans */
+            maxnativeclans: number;
+            /** Nohomeworld */
+            nohomeworld: boolean;
+            /** Homeworldhasstarbase */
+            homeworldhasstarbase: boolean;
+            /** Homeworldclans */
+            homeworldclans: number;
+            /** Homeworldresources */
+            homeworldresources: number;
+            /** Hwlosthappinesslosscolonists */
+            hwlosthappinesslosscolonists: number;
+            /** Hwlosthappinesslossnatives */
+            hwlosthappinesslossnatives: number;
+            /** Gamepassword */
+            gamepassword: string;
+            /** Extraplanets */
+            extraplanets: number;
+            /** Extraships */
+            extraships: number;
+            /** Centerextraplanets */
+            centerextraplanets: number;
+            /** Centerextraships */
+            centerextraships: number;
+            /** Extraplanetsrandomloc */
+            extraplanetsrandomloc: boolean;
+            /** Extrashipsrandomloc */
+            extrashipsrandomloc: boolean;
+            /** Wanderingtribescount */
+            wanderingtribescount: number;
+            /** Wanderingtribesdist */
+            wanderingtribesdist: number;
+            /** Neutroniumlevel */
+            neutroniumlevel: number;
+            /** Duraniumlevel */
+            duraniumlevel: number;
+            /** Tritaniumlevel */
+            tritaniumlevel: number;
+            /** Molybdenumlevel */
+            molybdenumlevel: number;
+            /** Averagedensitypercent */
+            averagedensitypercent: number;
+            /** Developmentfactor */
+            developmentfactor: number;
+            /** Nativeprobability */
+            nativeprobability: number;
+            /** Nativegovernmentlevel */
+            nativegovernmentlevel: number;
+            /** Neusurfacemax */
+            neusurfacemax: number;
+            /** Dursurfacemax */
+            dursurfacemax: number;
+            /** Trisurfacemax */
+            trisurfacemax: number;
+            /** Molsurfacemax */
+            molsurfacemax: number;
+            /** Neugroundmax */
+            neugroundmax: number;
+            /** Durgroundmax */
+            durgroundmax: number;
+            /** Trigroundmax */
+            trigroundmax: number;
+            /** Molgroundmax */
+            molgroundmax: number;
+            /** Planetlevelmax */
+            planetlevelmax: number;
+            /** Computerbuildships */
+            computerbuildships: boolean;
+            /** Computerbuilddelay */
+            computerbuilddelay: number;
+            /** Computerreplacedrops */
+            computerreplacedrops: boolean;
+            /** Bringhomesectorships */
+            bringhomesectorships: boolean;
+            /** Homesectorshipvaluemin */
+            homesectorshipvaluemin: number;
+            /** Homesectorshipvaluemax */
+            homesectorshipvaluemax: number;
+            /** Entryportalplayers */
+            entryportalplayers: string;
+            /** Reinforcementsallowed */
+            reinforcementsallowed: boolean;
+            /** Fightorfail */
+            fightorfail: number;
+            /** Fofactiveturn */
+            fofactiveturn: number;
+            /** Fofincrement */
+            fofincrement: number;
+            /** Fofaccelrate */
+            fofaccelrate: number;
+            /** Fofaccelstartturn */
+            fofaccelstartturn: number;
+            /** Fofaccelstartdate */
+            fofaccelstartdate: string;
+            /** Fofbyteam */
+            fofbyteam: boolean;
+            /** Meteorshowerchance */
+            meteorshowerchance: number;
+            /** Computerplayerrangelimitation */
+            computerplayerrangelimitation: number;
+            /** Stealthmode */
+            stealthmode: boolean;
+            /** Sphere */
+            sphere: boolean;
+            /** Showallexplosions */
+            showallexplosions: boolean;
+            /** Highidfixchunnelusepodhullid */
+            highidfixchunnelusepodhullid: boolean;
+            /** Highidfixfightertransferoffset */
+            highidfixfightertransferoffset: number;
+            /** Nochunnelhives */
+            nochunnelhives: boolean;
+            /** Mining200Adjustment */
+            mining200adjustment: number;
+            /** Freestarbasefighters5Adjustment */
+            freestarbasefighters5adjustment: number;
+            /** Cyborgmaxnativetaxrateadjustment */
+            cyborgmaxnativetaxrateadjustment: number;
+            /** Assimilationrateadjustment */
+            assimilationrateadjustment: number;
+            /** Maxhissersperplanet */
+            maxhissersperplanet: number;
+            /** Chunnelstabilizationeverywhere */
+            chunnelstabilizationeverywhere: boolean;
+            /** Groundattackadjustments */
+            groundattackadjustments: string;
+            /** Colonisttaxrateadjustments */
+            colonisttaxrateadjustments: string;
+            /** Nativetaxrateadjustments */
+            nativetaxrateadjustments: string;
+            /** Campaignmode */
+            campaignmode: boolean;
+            /** Maxadvantage */
+            maxadvantage: number;
+            /** Fascistdoublebeams */
+            fascistdoublebeams: boolean;
+            /** Starbasefightertransfer */
+            starbasefightertransfer: boolean;
+            /** Superspyadvanced */
+            superspyadvanced: boolean;
+            /** Cloakandintercept */
+            cloakandintercept: boolean;
+            /** Quantumtorpedos */
+            quantumtorpedos: boolean;
+            /** Galacticpower */
+            galacticpower: boolean;
+            /** Hardenedmines */
+            hardenedmines: boolean;
+            /** Racehullsonlyfascistdoublebeams */
+            racehullsonlyfascistdoublebeams: boolean;
+            /** Racehullsonlycloakandintercept */
+            racehullsonlycloakandintercept: boolean;
+            /** Racehullsonlyhiss */
+            racehullsonlyhiss: boolean;
+            /** Repairshipreplacessagefrigate */
+            repairshipreplacessagefrigate: boolean;
+            /** Migtransportreplacesmigscout */
+            migtransportreplacesmigscout: boolean;
+            /** Saurianlightfrigatereplacessaurian */
+            saurianlightfrigatereplacessaurian: boolean;
+            /** Scorpiuscarrierreplacesscorpiuslight */
+            scorpiuscarrierreplacesscorpiuslight: boolean;
+            /** Sscruiseriireplacessscruiser */
+            sscruiseriireplacessscruiser: boolean;
+            /** Sscarrierplusreplacessscarrier */
+            sscarrierplusreplacessscarrier: boolean;
+            /** Skyfireplusreplacesskyfire */
+            skyfireplusreplacesskyfire: boolean;
+            /** D7Creplacesd7A */
+            d7creplacesd7a: boolean;
+            /** Quietusplusreplacesquietus */
+            quietusplusreplacesquietus: boolean;
+            /** Cybernautlightreplacescybernaut */
+            cybernautlightreplacescybernaut: boolean;
+            /** Birdshaveenlighten */
+            birdshaveenlighten: boolean;
+            /** Sscruiserinterceptinterference */
+            sscruiserinterceptinterference: boolean;
+            /** Moscowinterceptinterference */
+            moscowinterceptinterference: boolean;
+            /** Sapphirenowebimmunity */
+            sapphirenowebimmunity: boolean;
+            /** Destroyplanetcausesfear */
+            destroyplanetcausesfear: boolean;
+            /** Quantumtorpedomissrateforgravitonics */
+            quantumtorpedomissrateforgravitonics: number;
+            /** Torpedomissrateforsinglegunboats */
+            torpedomissrateforsinglegunboats: number;
+            /** Elusivefighterdefense */
+            elusivefighterdefense: number;
+            /** Fedfrigatefighterdefense */
+            fedfrigatefighterdefense: number;
+            /** Scoutsplanetimmunity */
+            scoutsplanetimmunity: boolean;
+            /** Hrossfightertransfer */
+            hrossfightertransfer: boolean;
+            /** Empirehasaggregator */
+            empirehasaggregator: boolean;
+            /** Fighterfactoryshipset */
+            fighterfactoryshipset: number;
+            /** Ironslavescoutreplacesironslave */
+            ironslavescoutreplacesironslave: boolean;
+            /** Diplomaticspiesnoambassador */
+            diplomaticspiesnoambassador: boolean;
+            /** Simplestealtharmordist */
+            simplestealtharmordist: number;
+            /** Simplestealtharmorsensorswwepdist */
+            simplestealtharmorsensorswwepdist: number;
+            /** Torpedoset */
+            torpedoset: number;
+            /** Shiplimittype */
+            shiplimittype: number;
+            /** Plsminships */
+            plsminships: number;
+            /** Plsextraships */
+            plsextraships: number;
+            /** Plsshipsperplanet */
+            plsshipsperplanet: number;
+            /** Productionqueue */
+            productionqueue: boolean;
+            /** Productionbasecost */
+            productionbasecost: number;
+            /** Productionstarbaseoutput */
+            productionstarbaseoutput: number;
+            /** Productionstarbasereward */
+            productionstarbasereward: number;
+            /** Productionsmallshipset */
+            productionsmallshipset: number;
+            /** Planetaryproductionqueue */
+            planetaryproductionqueue: boolean;
+            /** Fcodesrbx */
+            fcodesrbx: boolean;
+            /** Ppqminbuilds */
+            ppqminbuilds: number;
+            /** Endturn */
+            endturn: number;
+            /** Alwaysuseendturn */
+            alwaysuseendturn: boolean;
+            /** Maxplayersperrace */
+            maxplayersperrace: number;
+            /** Nowebfriendlycodes */
+            nowebfriendlycodes: boolean;
+            /** Nowebsinotherids */
+            nowebsinotherids: boolean;
+            /** Webdiplomacylevel */
+            webdiplomacylevel: number;
+            /** Webdraindiplomacylevel */
+            webdraindiplomacylevel: number;
+            /** Crystalwebimmunity */
+            crystalwebimmunity: number;
+            /** Fcodesmustmatchgsx */
+            fcodesmustmatchgsx: boolean;
+            /** Fcodesextraalchemy */
+            fcodesextraalchemy: boolean;
+            /** Fcodesbdx */
+            fcodesbdx: boolean;
+            /** Fcodesnogsx */
+            fcodesnogsx: boolean;
+            /** Fcodesnomix */
+            fcodesnomix: boolean;
+            /** Cloningenabled */
+            cloningenabled: boolean;
+            /** Supertransportfuelmod */
+            supertransportfuelmod: number;
+            /** Unlimitedfuel */
+            unlimitedfuel: boolean;
+            /** Unlimitedammo */
+            unlimitedammo: boolean;
+            /** Nominefields */
+            nominefields: boolean;
+            /** Nosupplies */
+            nosupplies: boolean;
+            /** Nowarpwells */
+            nowarpwells: boolean;
+            /** Directtransfermc */
+            directtransfermc: boolean;
+            /** Directtransferammo */
+            directtransferammo: boolean;
+            /** Transferoverloadprioritizeammo */
+            transferoverloadprioritizeammo: boolean;
+            /** Topadvancecount */
+            topadvancecount: number;
+            /** Snapgridsize */
+            snapgridsize: number;
+            /** Dumppartsdumpstorps */
+            dumppartsdumpstorps: boolean;
+            /** Burrowsimprovemining */
+            burrowsimprovemining: boolean;
+            /** Horwaspfighterlossclankill */
+            horwaspfighterlossclankill: number;
+            /** Hivesdetectlife */
+            hivesdetectlife: boolean;
+            /** Sensorsweepcombatpodscanrange */
+            sensorsweepcombatpodscanrange: number;
+            /** Sensorsweepnoncombatpodscanrange */
+            sensorsweepnoncombatpodscanrange: number;
+            /** Horwaspscanrobotmodifier */
+            horwaspscanrobotmodifier: number;
+            /** Isacademy */
+            isacademy: boolean;
+            /** Acceleratedturns */
+            acceleratedturns: number;
+            /** Disallowedraces */
+            disallowedraces: string;
+            /** Emorkslegacy */
+            emorkslegacy: boolean;
+            /** Combatrng */
+            combatrng: number;
+            /** Chainedintercept */
+            chainedintercept: boolean;
+            /** Randomplayerslots */
+            randomplayerslots: boolean;
+            /** Presethulls */
+            presethulls: boolean;
+            /** Presethullsbyrace */
+            presethullsbyrace: string;
+            /** Presetadvantages */
+            presetadvantages: boolean;
+            /** Orderedgroupjoindays */
+            orderedgroupjoindays: number;
+            /** Joininggroupindex */
+            joininggroupindex: number;
+            /** Aicanchangediplomacy */
+            aicanchangediplomacy: boolean;
+            /** Defensepostsblocksensorsweep */
+            defensepostsblocksensorsweep: boolean;
+            /** Victoryscorepointsneededsolo */
+            victoryscorepointsneededsolo: number;
+            /** Victoryscorepointsneededally */
+            victoryscorepointsneededally: number;
+            /** Victoryscorepointsperplanet */
+            victoryscorepointsperplanet: number;
+            /** Victoryscorepointsperstarbase */
+            victoryscorepointsperstarbase: number;
+            /** Victoryscorepointsperhighpop */
+            victoryscorepointsperhighpop: number;
+            /** Victoryscoreclansforhighpop */
+            victoryscoreclansforhighpop: number;
+            /** Victoryscorepointsperbonus */
+            victoryscorepointsperbonus: number;
+            /** Victoryscorebonusdetails */
+            victoryscorebonusdetails: boolean;
+        };
+        /**
+         * GameStatus
+         * @enum {integer}
+         */
+        GameStatus: -1 | 0 | 1 | 2 | 3;
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** Hull */
+        Hull: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Tritanium */
+            tritanium: number;
+            /** Duranium */
+            duranium: number;
+            /** Molybdenum */
+            molybdenum: number;
+            /** Fueltank */
+            fueltank: number;
+            /** Crew */
+            crew: number;
+            /** Engines */
+            engines: number;
+            /** Mass */
+            mass: number;
+            /** Techlevel */
+            techlevel: number;
+            /** Cargo */
+            cargo: number;
+            /** Fighterbays */
+            fighterbays: number;
+            /** Launchers */
+            launchers: number;
+            /** Beams */
+            beams: number;
+            /** Cancloak */
+            cancloak: boolean;
+            /** Cost */
+            cost: number;
+            /** Special */
+            special: string;
+            /** Description */
+            description: string;
+            /** Advantage */
+            advantage: number;
+            /** Isbase */
+            isbase: boolean;
+            /** Dur */
+            dur: number;
+            /** Tri */
+            tri: number;
+            /** Mol */
+            mol: number;
+            /** Mc */
+            mc: number;
+            /** Parentid */
+            parentid: number;
+            /** Academy */
+            academy: boolean;
+        };
+        /** IonStorm */
+        IonStorm: {
+            /** Id */
+            id: number;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+            /** Radius */
+            radius: number;
+            /** Voltage */
+            voltage: number;
+            /** Warp */
+            warp: number;
+            /** Heading */
+            heading: number;
+            /** Isgrowing */
+            isgrowing: boolean;
+            /** Parentid */
+            parentid: number;
         };
         /**
          * LeagueTeamName
@@ -487,7 +1413,10 @@ export interface components {
             is_game_finished: boolean;
             /** Expected Perspectives */
             expected_perspectives?: number[];
-            /** Latest Turn */
+            /**
+             * Latest Turn
+             * @description Latest turn a full bulk load stores: the logged-in player's own latest turn in an in-progress game (beyond game.turn during an accelerated start), game.turn in a finished game.
+             */
             latest_turn: number;
         };
         /** MapCellModel */
@@ -496,6 +1425,634 @@ export interface components {
             x: number;
             /** Y */
             y: number;
+        };
+        /** Message */
+        Message: {
+            /** Id */
+            id: number;
+            /** Ownerid */
+            ownerid: number;
+            messagetype: components["schemas"]["MessageType"];
+            /** Headline */
+            headline: string;
+            /** Body */
+            body: string;
+            /** Target */
+            target: number;
+            /** Turn */
+            turn: number;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+        };
+        /**
+         * MessageType
+         * @enum {integer}
+         */
+        MessageType: -1 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21;
+        /** Minefield */
+        Minefield: {
+            /** Id */
+            id: number;
+            /** Ownerid */
+            ownerid: number;
+            /** Isweb */
+            isweb: boolean;
+            /** Ishidden */
+            ishidden: boolean;
+            /** Units */
+            units: number;
+            /** Infoturn */
+            infoturn: number;
+            /** Friendlycode */
+            friendlycode: string;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+            /** Radius */
+            radius: number;
+        };
+        /**
+         * NativeType
+         * @enum {integer}
+         */
+        NativeType: -1 | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11;
+        /** Nebula */
+        Nebula: {
+            /** Id */
+            id: number;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+            /**
+             * Radius
+             * @default 0
+             */
+            radius: number;
+            /**
+             * Intensity
+             * @default 0
+             */
+            intensity: number;
+            /**
+             * Gas
+             * @default 0
+             */
+            gas: number;
+        };
+        /** Note */
+        Note: {
+            /** Id */
+            id: number;
+            /** Ownerid */
+            ownerid: number;
+            /** Body */
+            body: string;
+            /** Targetid */
+            targetid: number;
+            /** Targettype */
+            targettype: number;
+            /** Color */
+            color: string;
+        };
+        /**
+         * PerspectiveLatestTurnResponse
+         * @description The latest turn one perspective of a game can load.
+         */
+        PerspectiveLatestTurnResponse: {
+            /**
+             * Perspective
+             * @description Perspective slot; 0 is the spectator.
+             */
+            perspective: number;
+            /** Turn */
+            turn: number;
+        };
+        /** Planet */
+        Planet: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+            /** Friendlycode */
+            friendlycode: string;
+            /** Mines */
+            mines: number;
+            /** Factories */
+            factories: number;
+            /** Defense */
+            defense: number;
+            /** Targetmines */
+            targetmines: number;
+            /** Targetfactories */
+            targetfactories: number;
+            /** Targetdefense */
+            targetdefense: number;
+            /** Builtmines */
+            builtmines: number;
+            /** Builtfactories */
+            builtfactories: number;
+            /** Builtdefense */
+            builtdefense: number;
+            /** Buildingstarbase */
+            buildingstarbase: boolean;
+            /** Megacredits */
+            megacredits: number;
+            /** Supplies */
+            supplies: number;
+            /** Suppliessold */
+            suppliessold: number;
+            /** Neutronium */
+            neutronium: number;
+            /** Molybdenum */
+            molybdenum: number;
+            /** Duranium */
+            duranium: number;
+            /** Tritanium */
+            tritanium: number;
+            /** Groundneutronium */
+            groundneutronium: number;
+            /** Groundmolybdenum */
+            groundmolybdenum: number;
+            /** Groundduranium */
+            groundduranium: number;
+            /** Groundtritanium */
+            groundtritanium: number;
+            /** Densityneutronium */
+            densityneutronium: number;
+            /** Densitymolybdenum */
+            densitymolybdenum: number;
+            /** Densityduranium */
+            densityduranium: number;
+            /** Densitytritanium */
+            densitytritanium: number;
+            /** Totalneutronium */
+            totalneutronium: number;
+            /** Totalmolybdenum */
+            totalmolybdenum: number;
+            /** Totalduranium */
+            totalduranium: number;
+            /** Totaltritanium */
+            totaltritanium: number;
+            /** Checkneutronium */
+            checkneutronium: number;
+            /** Checkmolybdenum */
+            checkmolybdenum: number;
+            /** Checkduranium */
+            checkduranium: number;
+            /** Checktritanium */
+            checktritanium: number;
+            /** Checkmegacredits */
+            checkmegacredits: number;
+            /** Checksupplies */
+            checksupplies: number;
+            /** Temp */
+            temp: number;
+            /** Ownerid */
+            ownerid: number;
+            /** Clans */
+            clans: number;
+            /** Colchange */
+            colchange: number;
+            /** Colonisttaxrate */
+            colonisttaxrate: number;
+            /** Colonisthappypoints */
+            colonisthappypoints: number;
+            /** Colhappychange */
+            colhappychange: number;
+            /** Nativeclans */
+            nativeclans: number;
+            /** Nativechange */
+            nativechange: number;
+            /** Nativegovernment */
+            nativegovernment: number;
+            /** Nativetaxvalue */
+            nativetaxvalue: number;
+            nativetype: components["schemas"]["NativeType"];
+            /** Nativetaxrate */
+            nativetaxrate: number;
+            /** Nativehappypoints */
+            nativehappypoints: number;
+            /** Nativehappychange */
+            nativehappychange: number;
+            /** Infoturn */
+            infoturn: number;
+            /** Debrisdisk */
+            debrisdisk: number;
+            /** Flag */
+            flag: number;
+            /** Readystatus */
+            readystatus: number;
+            /** Burrowsize */
+            burrowsize: number;
+            /** Developmentlevel */
+            developmentlevel: number;
+            /** Targetx */
+            targetx: number;
+            /** Targety */
+            targety: number;
+            /** Podhullid */
+            podhullid: number;
+            /** Podspeed */
+            podspeed: number;
+            /** Podcargo */
+            podcargo: number;
+            /** Larva */
+            larva: number;
+            /** Larvaturns */
+            larvaturns: number;
+            /** Img */
+            img: string;
+            /** Nativeracename */
+            nativeracename: string;
+            /** Nativegovernmentname */
+            nativegovernmentname: string;
+        };
+        /** Player */
+        Player: {
+            /** Id */
+            id: number;
+            /** Status */
+            status: number;
+            /** Statusturn */
+            statusturn: number;
+            /** Accountid */
+            accountid: number;
+            /** Username */
+            username: string;
+            /** Email */
+            email: string;
+            /** Raceid */
+            raceid: number;
+            /** Teamid */
+            teamid: number;
+            /** Prioritypoints */
+            prioritypoints: number;
+            /** Joinrank */
+            joinrank: number;
+            /** Finishrank */
+            finishrank: number;
+            /** Turnjoined */
+            turnjoined: number;
+            /** Turnready */
+            turnready: boolean;
+            /** Turnreadydate */
+            turnreadydate: string;
+            /** Turnstatus */
+            turnstatus: number;
+            /** Turnsmissed */
+            turnsmissed: number;
+            /** Turnsmissedtotal */
+            turnsmissedtotal: number;
+            /** Turnsholiday */
+            turnsholiday: number;
+            /** Turnsearly */
+            turnsearly: number;
+            /** Turn */
+            turn: number;
+            /** Timcontinuum */
+            timcontinuum: number;
+            /** Savekey */
+            savekey: string;
+            /** Tutorialid */
+            tutorialid: number;
+            /** Tutorialtaskid */
+            tutorialtaskid: number;
+            /** Megacredits */
+            megacredits: number;
+            /** Duranium */
+            duranium: number;
+            /** Tritanium */
+            tritanium: number;
+            /** Molybdenum */
+            molybdenum: number;
+            /** Leagueteamid */
+            leagueteamid: number;
+            /** Activehulls */
+            activehulls: string;
+            /** Activeadvantages */
+            activeadvantages: string;
+            /** Activeengines */
+            activeengines: string;
+            /** Activebeams */
+            activebeams: string;
+            /** Activetorps */
+            activetorps: string;
+        };
+        /** Race */
+        Race: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Shortname */
+            shortname: string;
+            /** Adjective */
+            adjective: string;
+            /** Baseadvantages */
+            baseadvantages: string;
+            /** Advantages */
+            advantages: string;
+            /** Basehulls */
+            basehulls: string;
+            /** Hulls */
+            hulls: string;
+        };
+        /** Relation */
+        Relation: {
+            /** Id */
+            id: number;
+            /** Playerid */
+            playerid: number;
+            /** Playertoid */
+            playertoid: number;
+            /** Relationto */
+            relationto: number;
+            /** Relationfrom */
+            relationfrom: number;
+            /** Conflictlevel */
+            conflictlevel: number;
+            /** Color */
+            color: string;
+        };
+        /** Score */
+        Score: {
+            /** Id */
+            id: number;
+            /** Dateadded */
+            dateadded: string;
+            /** Ownerid */
+            ownerid: number;
+            /** Accountid */
+            accountid: number;
+            /** Capitalships */
+            capitalships: number;
+            /** Freighters */
+            freighters: number;
+            /** Planets */
+            planets: number;
+            /** Starbases */
+            starbases: number;
+            /** Militaryscore */
+            militaryscore: number;
+            /** Inventoryscore */
+            inventoryscore: number;
+            /** Prioritypoints */
+            prioritypoints: number;
+            /** Turn */
+            turn: number;
+            /** Percent */
+            percent: number;
+            /** Victoryscore */
+            victoryscore: number;
+            /** Victorybonuses */
+            victorybonuses: string;
+            /** Technologicalaccumulator */
+            technologicalaccumulator: number;
+            /** Widestreach */
+            widestreach: number;
+            /** Greatestwarrior */
+            greatestwarrior: number;
+            /** Happybeings */
+            happybeings: number;
+            /** Shipchange */
+            shipchange: number;
+            /** Freighterchange */
+            freighterchange: number;
+            /** Planetchange */
+            planetchange: number;
+            /** Starbasechange */
+            starbasechange: number;
+            /** Militarychange */
+            militarychange: number;
+            /** Inventorychange */
+            inventorychange: number;
+            /** Prioritypointchange */
+            prioritypointchange: number;
+            /** Percentchange */
+            percentchange: number;
+            /** Victoryscorechange */
+            victoryscorechange: number;
+        };
+        /** Ship */
+        Ship: {
+            /** Id */
+            id: number;
+            /** Friendlycode */
+            friendlycode: string;
+            /** Name */
+            name: string;
+            /** Warp */
+            warp: number;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+            /** Beams */
+            beams: number;
+            /** Bays */
+            bays: number;
+            /** Torps */
+            torps: number;
+            /** Mission */
+            mission: number;
+            /** Mission1Target */
+            mission1target: number;
+            /** Mission2Target */
+            mission2target: number;
+            /** Enemy */
+            enemy: number;
+            /** Damage */
+            damage: number;
+            /** Crew */
+            crew: number;
+            /** Clans */
+            clans: number;
+            /** Neutronium */
+            neutronium: number;
+            /** Tritanium */
+            tritanium: number;
+            /** Duranium */
+            duranium: number;
+            /** Molybdenum */
+            molybdenum: number;
+            /** Supplies */
+            supplies: number;
+            /** Ammo */
+            ammo: number;
+            /** Megacredits */
+            megacredits: number;
+            /** Transferclans */
+            transferclans: number;
+            /** Transferneutronium */
+            transferneutronium: number;
+            /** Transferduranium */
+            transferduranium: number;
+            /** Transfertritanium */
+            transfertritanium: number;
+            /** Transfermolybdenum */
+            transfermolybdenum: number;
+            /** Transfersupplies */
+            transfersupplies: number;
+            /** Transferammo */
+            transferammo: number;
+            /** Transfermegacredits */
+            transfermegacredits: number;
+            /** Transfertargetid */
+            transfertargetid: number;
+            /** Transfertargettype */
+            transfertargettype: number;
+            /** Targetx */
+            targetx: number;
+            /** Targety */
+            targety: number;
+            /** Mass */
+            mass: number;
+            /** Heading */
+            heading: number;
+            /** Turn */
+            turn: number;
+            /** Turnkilled */
+            turnkilled: number;
+            /** Beamid */
+            beamid: number;
+            /** Engineid */
+            engineid: number;
+            /** Hullid */
+            hullid: number;
+            /** Ownerid */
+            ownerid: number;
+            /** Torpedoid */
+            torpedoid: number;
+            /** Experience */
+            experience: number;
+            /** Infoturn */
+            infoturn: number;
+            /** Podhullid */
+            podhullid: number;
+            /** Podcargo */
+            podcargo: number;
+            /** Goal */
+            goal: number;
+            /** Goaltarget */
+            goaltarget: number;
+            /** Goaltarget2 */
+            goaltarget2: number;
+            /** Waypoints */
+            waypoints?: components["schemas"]["Waypoint"][];
+            /** History */
+            history?: components["schemas"]["ShipHistory"][];
+            /**
+             * Iscloaked
+             * @default false
+             */
+            iscloaked: boolean;
+            /**
+             * Readystatus
+             * @default 0
+             */
+            readystatus: number;
+        };
+        /** ShipHistory */
+        ShipHistory: {
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+        };
+        /** Star */
+        Star: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+            /** Temp */
+            temp: number;
+            /** Radius */
+            radius: number;
+            /** Mass */
+            mass: number;
+            /** Planets */
+            planets: number;
+        };
+        /** Starbase */
+        Starbase: {
+            /** Id */
+            id: number;
+            /** Defense */
+            defense: number;
+            /** Builtdefense */
+            builtdefense: number;
+            /** Damage */
+            damage: number;
+            /** Enginetechlevel */
+            enginetechlevel: number;
+            /** Hulltechlevel */
+            hulltechlevel: number;
+            /** Beamtechlevel */
+            beamtechlevel: number;
+            /** Torptechlevel */
+            torptechlevel: number;
+            /** Hulltechup */
+            hulltechup: number;
+            /** Enginetechup */
+            enginetechup: number;
+            /** Beamtechup */
+            beamtechup: number;
+            /** Torptechup */
+            torptechup: number;
+            /** Fighters */
+            fighters: number;
+            /** Builtfighters */
+            builtfighters: number;
+            /** Shipmission */
+            shipmission: number;
+            /** Mission */
+            mission: number;
+            /** Mission1Target */
+            mission1target: number;
+            /** Planetid */
+            planetid: number;
+            /** Raceid */
+            raceid: number;
+            /** Targetshipid */
+            targetshipid: number;
+            /** Buildbeamid */
+            buildbeamid: number;
+            /** Buildengineid */
+            buildengineid: number;
+            /** Buildtorpedoid */
+            buildtorpedoid: number;
+            /** Buildhullid */
+            buildhullid: number;
+            /** Buildbeamcount */
+            buildbeamcount: number;
+            /** Buildtorpcount */
+            buildtorpcount: number;
+            /** Isbuilding */
+            isbuilding: boolean;
+            /** Starbasetype */
+            starbasetype: number;
+            /** Infoturn */
+            infoturn: number;
+            /** Readystatus */
+            readystatus: number;
         };
         /** StellarCartographySampleEntry */
         StellarCartographySampleEntry: {
@@ -516,8 +2073,53 @@ export interface components {
             /** Entries */
             entries?: components["schemas"]["StellarCartographySampleEntry"][];
         };
-        StellarCartographyTurnSummaryResponse: unknown;
-        StoredTurnPerspectivesResponse: unknown;
+        /**
+         * StellarCartographyTurnSummaryResponse
+         * @description Lightweight turn facts for Stellar Cartography sidebar state.
+         */
+        StellarCartographyTurnSummaryResponse: {
+            /**
+             * Diagnostics
+             * @description Request timing tree; present when includeDiagnostics=true.
+             */
+            diagnostics?: {
+                [key: string]: unknown;
+            } | null;
+            /** Ionstormcount */
+            ionStormCount: number;
+            /** Nuionstorms */
+            nuIonStorms: boolean;
+        };
+        /** StockItem */
+        StockItem: {
+            /** Id */
+            id: number;
+            /** Starbaseid */
+            starbaseid: number;
+            /** Stocktype */
+            stocktype: number;
+            /** Stockid */
+            stockid: number;
+            /** Amount */
+            amount: number;
+            /** Builtamount */
+            builtamount: number;
+        };
+        /**
+         * StoredTurnPerspectivesResponse
+         * @description 1-based perspective slots that already have turn data in storage.
+         */
+        StoredTurnPerspectivesResponse: {
+            /**
+             * Diagnostics
+             * @description Request timing tree; present when includeDiagnostics=true.
+             */
+            diagnostics?: {
+                [key: string]: unknown;
+            } | null;
+            /** Perspectives */
+            perspectives?: number[];
+        };
         /**
          * TerritoryMovieLegendEntry
          * @description One owner who holds a planet on any turn in the span. Name is null when unknown.
@@ -571,6 +2173,35 @@ export interface components {
             /** Teams */
             teams: components["schemas"]["TerritoryMovieLegendEntry"][];
         };
+        /** Torpedo */
+        Torpedo: {
+            /** Id */
+            id: number;
+            /** Fullid */
+            fullid: number;
+            /** Name */
+            name: string;
+            /** Torpedocost */
+            torpedocost: number;
+            /** Launchercost */
+            launchercost: number;
+            /** Tritanium */
+            tritanium: number;
+            /** Duranium */
+            duranium: number;
+            /** Molybdenum */
+            molybdenum: number;
+            /** Mass */
+            mass: number;
+            /** Techlevel */
+            techlevel: number;
+            /** Crewkill */
+            crewkill: number;
+            /** Damage */
+            damage: number;
+            /** Combatrange */
+            combatrange: number;
+        };
         /**
          * TurnEnsureRequest
          * @description Parameters to ensure turn data exists in storage for a game and perspective slot.
@@ -602,7 +2233,98 @@ export interface components {
             /** Context */
             ctx?: Record<string, never>;
         };
-        ViewpointEligibilityResponse: unknown;
+        /** Vcr */
+        Vcr: {
+            /** Id */
+            id: number;
+            /** Seed */
+            seed: number;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+            /** Battletype */
+            battletype: number;
+            /** Leftownerid */
+            leftownerid: number;
+            /** Rightownerid */
+            rightownerid: number;
+            /** Turn */
+            turn: number;
+            left: components["schemas"]["VcrSide"];
+            right: components["schemas"]["VcrSide"];
+        };
+        /** VcrSide */
+        VcrSide: {
+            /** Id */
+            id: number;
+            /** Vcrid */
+            vcrid: number;
+            /** Objectid */
+            objectid: number;
+            /** Name */
+            name: string;
+            /** Side */
+            side: number;
+            /** Beamcount */
+            beamcount: number;
+            /** Launchercount */
+            launchercount: number;
+            /** Baycount */
+            baycount: number;
+            /** Hullid */
+            hullid: number;
+            /** Beamid */
+            beamid: number;
+            /** Torpedoid */
+            torpedoid: number;
+            /** Shield */
+            shield: number;
+            /** Damage */
+            damage: number;
+            /** Crew */
+            crew: number;
+            /** Mass */
+            mass: number;
+            /** Raceid */
+            raceid: number;
+            /** Beamkillbonus */
+            beamkillbonus: number;
+            /** Beamchargerate */
+            beamchargerate: number;
+            /** Torpchargerate */
+            torpchargerate: number;
+            /** Torpmisspercent */
+            torpmisspercent: number;
+            /** Crewdefensepercent */
+            crewdefensepercent: number;
+            /** Torpedos */
+            torpedos: number;
+            /** Fighters */
+            fighters: number;
+            /** Temperature */
+            temperature: number;
+            /** Hasstarbase */
+            hasstarbase: boolean;
+        };
+        /**
+         * ViewpointEligibilityResponse
+         * @description Allowed **perspective** slots for the given **login identity** (ADR 0019).
+         */
+        ViewpointEligibilityResponse: {
+            /**
+             * Diagnostics
+             * @description Request timing tree; present when includeDiagnostics=true.
+             */
+            diagnostics?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Perspectives
+             * @description Allowed perspective slots; includes spectator 0 when that slot is eligible.
+             */
+            perspectives: number[];
+        };
         /** WarpWellCellsResponse */
         WarpWellCellsResponse: {
             /** Cells */
@@ -613,6 +2335,47 @@ export interface components {
          * @enum {string}
          */
         WarpWellTypeParam: "normal" | "hyperjump";
+        /** Waypoint */
+        Waypoint: {
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+        };
+        /** Wormhole */
+        Wormhole: {
+            /** Id */
+            id: number;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+            /**
+             * Targetx
+             * @default 0
+             */
+            targetx: number;
+            /**
+             * Targety
+             * @default 0
+             */
+            targety: number;
+            /**
+             * Stability
+             * @default 0
+             */
+            stability: number;
+            /**
+             * Turn
+             * @default 0
+             */
+            turn: number;
+        };
     };
     responses: never;
     parameters: never;

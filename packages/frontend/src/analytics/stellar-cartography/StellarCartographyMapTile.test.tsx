@@ -13,6 +13,7 @@ import {
 import { defaultWormholeDisplayMode } from './wormholeDisplayMode'
 import { useShellStore } from '../../stores/shell'
 import { useStellarCartographyLayersStore } from '../../stores/stellarCartographyLayers'
+import { gameInfoShellContextFixture } from '../../lib/gameInfoShellContextTestFixtures'
 
 vi.mock('../../api/bff', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/bff')>()
@@ -63,14 +64,10 @@ function renderTile(
 describe('StellarCartographyMapTile', () => {
   beforeEach(() => {
     useShellStore.setState({
-      gameInfoContext: {
-        turn: 1,
-        perspectives: [],
-        isGameFinished: true,
-        sectorDisplayName: null,
+      gameInfoContext: gameInfoShellContextFixture({
+        hostTurn: 1,
         stellarCartographyGates: allGatesEnabled,
-        homeworldInactiveReason: null,
-      },
+      }),
     })
     useStellarCartographyLayersStore.setState({
       layers: defaultCartographyLayerVisibility(),
@@ -104,11 +101,8 @@ describe('StellarCartographyMapTile', () => {
   it('shows only settings-gated layers when expanded', async () => {
     const user = userEvent.setup()
     useShellStore.setState({
-      gameInfoContext: {
-        turn: 1,
-        perspectives: [],
-        isGameFinished: true,
-        sectorDisplayName: null,
+      gameInfoContext: gameInfoShellContextFixture({
+        hostTurn: 1,
         stellarCartographyGates: {
           debrisDiskBorders: false,
           starClusters: true,
@@ -118,8 +112,7 @@ describe('StellarCartographyMapTile', () => {
           wormholes: false,
           blackHoles: true,
         },
-        homeworldInactiveReason: null,
-      },
+      }),
     })
     renderTile()
     await user.click(

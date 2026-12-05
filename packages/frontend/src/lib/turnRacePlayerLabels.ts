@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { fetchAnalyticTable, type AnalyticShellScope, type TableDataResponse } from '../api/bff'
-import { appendScoresTableQueryParams, scoresTableQueryKey } from '../analytics/scores/api'
+import { appendScoresTableQueryParams, scoresAnalyticTableQueryKey } from '../analytics/scores/api'
 
 const SCORES_TABLE_LABELS_PARAMS = { includeBuildInference: false } as const
 
@@ -35,13 +35,7 @@ export function useTurnRacePlayerLabels(
   enabled: boolean
 ): Map<number, string> {
   const { data } = useQuery({
-    queryKey: [
-      'analytic',
-      'scores',
-      'table',
-      scope,
-      ...scoresTableQueryKey(SCORES_TABLE_LABELS_PARAMS),
-    ] as const,
+    queryKey: scoresAnalyticTableQueryKey(scope, SCORES_TABLE_LABELS_PARAMS),
     queryFn: () =>
       fetchAnalyticTable('scores', scope!, (params) => {
         appendScoresTableQueryParams(params, SCORES_TABLE_LABELS_PARAMS)

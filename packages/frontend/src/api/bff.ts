@@ -1,5 +1,3 @@
-import { turnUsernamesByPlayerIdFromPayload } from '../lib/turnPlayerUsernames'
-import { turnRelationsFromPayload, type TurnRelationEdge } from '../lib/turnRelations'
 import { pendingBackfillWalkStop } from '../lib/backfillWalkStop'
 
 import type { AnalyticFreshness } from '../analytics/analyticFreshness'
@@ -44,6 +42,7 @@ import type {
 import { fetchAnalyticTableNdjsonStream } from './fetchAnalyticTableNdjsonStream'
 import { readNdjsonStream } from './readNdjsonStream'
 import type { components } from './schema-games'
+import type { components as shellComponents } from './schema-shell'
 import type { components as territoryMovieComponents } from './schema-territory-movie'
 import {
   throwBffHttpError,
@@ -250,13 +249,10 @@ export type RefreshGameInfoParams = {
   password?: string
 }
 
-/** Core/BFF game info shape (subset); full payload matches Planets loadinfo. */
-export type GameInfoResponse = {
-  game: { id: number; name?: string; turn?: number; [key: string]: unknown }
-  players?: unknown[]
-  settings?: { turn?: number; [key: string]: unknown }
-  [key: string]: unknown
-}
+export type GameInfoResponse = components['schemas']['BffGameInfoResponse']
+export type Game = components['schemas']['Game']
+export type GameSettings = components['schemas']['GameSettings']
+export type Player = components['schemas']['Player']
 
 export type EnsureTurnParams = {
   turn: number
@@ -265,10 +261,7 @@ export type EnsureTurnParams = {
   password?: string
 }
 
-export type ShellBootstrapResponse = {
-  showInitialGame: string | null
-  computeDiagnosticsEnabled?: boolean
-}
+export type ShellBootstrapResponse = shellComponents['schemas']['ShellBootstrapResponse']
 
 export async function fetchShellBootstrap(): Promise<ShellBootstrapResponse> {
   const path = '/bff/shell/bootstrap'
@@ -540,6 +533,8 @@ export async function fetchLoadAllTurnsStatus(
   return r.json()
 }
 
+export type TurnEnsureResponse = components['schemas']['BffTurnInfoResponse']
+
 /**
  * Ensures turn data exists in Core storage (Planets.nu loadturn when missing).
  * Username may be empty when the turn is already stored (no upstream fetch).
@@ -547,11 +542,7 @@ export async function fetchLoadAllTurnsStatus(
 export async function ensureTurnData(
   gameId: string,
   params: EnsureTurnParams
-): Promise<{
-  ready: true
-  turnUsernamesByPlayerId: Map<number, string>
-  turnRelations: TurnRelationEdge[]
-}> {
+): Promise<TurnEnsureResponse> {
   const trimmedUser = params.username.trim()
   const body: {
     turn: number
@@ -580,12 +571,7 @@ export async function ensureTurnData(
   if (!r.ok) {
     await throwBffHttpErrorFromResponse(r, endpointLabel)
   }
-  const payload: unknown = await r.json().catch(() => undefined)
-  return {
-    ready: true,
-    turnUsernamesByPlayerId: turnUsernamesByPlayerIdFromPayload(payload),
-    turnRelations: turnRelationsFromPayload(payload),
-  }
+  return r.json()
 }
 
 export async function refreshGameInfo(

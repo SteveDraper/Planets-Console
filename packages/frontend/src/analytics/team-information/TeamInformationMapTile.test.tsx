@@ -5,8 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import { fetchLeagueTeams, type MapDataResponse } from '../../api/bff'
 import { perspectiveRow } from '../../lib/perspectiveRowTestFixtures'
-import { turnEnsureQueryKey } from '../../shell/shellContext'
-import { EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES } from '../stellar-cartography/layers'
+import { turnEnsureQueryKey, type TurnEnsureResult } from '../../shell/shellContext'
 import { useSessionStore } from '../../stores/session'
 import { useShellStore } from '../../stores/shell'
 import { useTeamInformationHighlightStore } from '../../stores/teamInformationHighlight'
@@ -23,6 +22,7 @@ import {
   showTerritoryMovieDocument,
 } from './prepareTerritoryMovie'
 import { TeamInformationMapTile } from './TeamInformationMapTile'
+import { gameInfoShellContextFixture } from '../../lib/gameInfoShellContextTestFixtures'
 
 vi.mock('./prepareTerritoryMovie', () => ({
   prepareTerritoryMovie: vi.fn(),
@@ -62,13 +62,13 @@ const mapPayload: MapDataResponse = {
 }
 
 function seedTurnRoster(client: QueryClient) {
-  client.setQueryData(turnEnsureQueryKey(sampleScope, 'alice', 0), {
-    ready: true,
+  client.setQueryData<TurnEnsureResult>(turnEnsureQueryKey(sampleScope, 'alice', 0), {
     turnUsernamesByPlayerId: new Map([
       [1, 'alice'],
       [2, 'carol'],
     ]),
     turnRelations: [],
+    turnContentFingerprint: 'turn-content',
   })
 }
 
@@ -94,17 +94,13 @@ describe('TeamInformationMapTile', () => {
     useTeamInformationHighlightStore.setState({ hoveredTerritory: null })
     useSessionStore.setState({ name: 'alice', password: null, credentialsRevision: 0 })
     useShellStore.setState({
-      gameInfoContext: {
-        turn: 5,
+      gameInfoContext: gameInfoShellContextFixture({
+        hostTurn: 5,
         perspectives: [
           perspectiveRow(1, 'stale-alice', { playerId: 1 }),
           perspectiveRow(2, 'stale-bob', { playerId: 2 }),
         ],
-        isGameFinished: true,
-        sectorDisplayName: null,
-        stellarCartographyGates: EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES,
-        homeworldInactiveReason: null,
-      },
+      }),
     })
     vi.mocked(fetchTeamInformationMap).mockReset()
     vi.mocked(fetchTeamInformationMap).mockResolvedValue(mapPayload)
@@ -299,14 +295,9 @@ describe('TeamInformationMapTile', () => {
   it('shows the numeric player id when the roster name is missing', async () => {
     const user = userEvent.setup()
     useShellStore.setState({
-      gameInfoContext: {
-        turn: 5,
-        perspectives: [],
-        isGameFinished: true,
-        sectorDisplayName: null,
-        stellarCartographyGates: EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES,
-        homeworldInactiveReason: null,
-      },
+      gameInfoContext: gameInfoShellContextFixture({
+        hostTurn: 5,
+      }),
     })
     renderTile(
       <TeamInformationMapTile
@@ -471,7 +462,7 @@ describe('TeamInformationMapTile', () => {
     useShellStore.setState({
       gameInfoContext: {
         ...useShellStore.getState().gameInfoContext!,
-        turn: 9,
+        hostTurn: 9,
         perspectives: [perspectiveRow(1, 'ada', { playerId: 1, eliminationTurn: 2 })],
       },
     })

@@ -47,6 +47,7 @@ from api.concepts.homeworld_layout import (
     MAP_SHAPE_ROUND,
 )
 from api.concepts.map_region_coverage import CoverageOrigin, map_region_overlay_to_wire
+from api.concepts.perspective import SPECTATOR_PERSPECTIVE
 from api.models.planet import Planet
 from api.serialization.turn import turn_info_from_json
 
@@ -594,8 +595,6 @@ def test_overlays_reuse_sector_pin_planet_id(template_planet, sample_turn) -> No
 
 def test_resolve_viewpoint_pin_spectator_uses_asserted_location(template_planet) -> None:
     """Pseudo-observer (spectator) pin bootstraps from any asserted homeworld."""
-    from api.analytics.homeworld_locator.constants import SPECTATOR_PERSPECTIVE
-
     asserted = _planet(template_planet, planet_id=45, x=1, y=2)
     other = _planet(template_planet, planet_id=182, x=3, y=4)
     view = HomeworldCandidateView(

@@ -3,6 +3,12 @@ import {
   fetchStellarCartographyTurnSummary,
   type AnalyticShellScope,
 } from '../../api/bff'
+import { analyticQueryKey } from '../../lib/analyticScopeKey'
+import { STELLAR_CARTOGRAPHY_ANALYTIC_ID } from '../mapAnalyticIds'
+
+export function stellarCartographyTurnSummaryQueryKey(analyticScope: AnalyticShellScope | null) {
+  return analyticQueryKey(analyticScope, STELLAR_CARTOGRAPHY_ANALYTIC_ID, 'summary', analyticScope)
+}
 
 export function useStellarCartographyTurnSummary({
   analyticScope,
@@ -14,17 +20,7 @@ export function useStellarCartographyTurnSummary({
   ionStormsGate: boolean
 }) {
   return useQuery({
-    queryKey:
-      analyticScope != null
-        ? ([
-            'concept',
-            'stellar-cartography',
-            'summary',
-            analyticScope.gameId,
-            analyticScope.turn,
-            analyticScope.perspective,
-          ] as const)
-        : (['concept', 'stellar-cartography', 'summary', 'idle'] as const),
+    queryKey: stellarCartographyTurnSummaryQueryKey(analyticScope),
     queryFn: () => fetchStellarCartographyTurnSummary(analyticScope!),
     enabled: turnDataReady && analyticScope != null && ionStormsGate,
     staleTime: Infinity,

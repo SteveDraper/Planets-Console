@@ -11,6 +11,7 @@ import type {
   MapAnalyticRegistration,
 } from '../mapAnalyticRegistry'
 import { HOMEWORLD_LOCATOR_ANALYTIC_ID } from './constants'
+import { analyticQueryKey } from '../../lib/analyticScopeKey'
 import { fetchHomeworldLocatorMap } from './api'
 import { planetIdFromMapNode } from './planetIdFromMapNode'
 import type { HomeworldLocatorPayload, HomeworldMapMarker } from './wireSchema'
@@ -53,7 +54,13 @@ export function resolveHomeworldMarkerDisplays(
 
 export function homeworldLocatorMapQueryKey(analyticScope: MapAnalyticQueryContext['analyticScope']) {
   // Bump when marker/overlay wire annotations change so stale caches cannot hide cues.
-  return ['analytic', HOMEWORLD_LOCATOR_ANALYTIC_ID, 'map', analyticScope, 'sectors-v7'] as const
+  return analyticQueryKey(
+    analyticScope,
+    HOMEWORLD_LOCATOR_ANALYTIC_ID,
+    'map',
+    analyticScope,
+    'sectors-v7'
+  )
 }
 
 function markersFromMapResponse(data: MapDataResponse): HomeworldMapMarker[] {

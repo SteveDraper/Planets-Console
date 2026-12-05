@@ -232,8 +232,20 @@ _Avoid_: perspective, viewpoint, player slot
 The live planets.nu JSON API the console calls to refresh **GameInfo** and load missing turns. Distinct from Core, BFF, and local storage.
 _Avoid_: external API (too generic), host (when meaning the web service, not game rules)
 
+**Accelerated start open**:
+The span of an accelerated game (`settings.acceleratedturns` = N > 0) before the first full host processes move N: `game.turn < N`. While open, each **Player** makes solo moves and `players[].turn` is the latest turn that **Player** can load; once closed, `players[].turn` freezes and `game.turn` governs. One rule, `api.concepts.accelerated_start_turns.is_accelerated_start_open`; every turn rule below derives from it.
+_Avoid_: accelerated window (the scoreboard inference term), pre-host game
+
+**Perspective latest turn**:
+The latest turn one **perspective** can load: `game.turn` for the spectator; for a **Player**, `players[].turn` while **accelerated start open**, else `game.turn`. Elimination does not lower it. Computed in Core (`latest_turns_by_perspective`, exposed through `GameService`). A perspective's latest turn is loaded from **Planets.nu upstream** without an explicit `turn` (turnless) for the spectator, and for a **Player** while accelerated start is open; every other turn is loaded explicitly. A loaded turn is identified by `settings.turn` and `game.id`; `game.turn` is the host turn and trails `settings.turn` on turns played during accelerated start.
+_Avoid_: current turn (ambiguous between `game.turn` and a player's own turn), selectable max
+
+**Superseded pre-host turn**:
+A **Player**'s stored turn N (`settings.acceleratedturns` = N >= 2) that was loaded while **accelerated start open**, so it is pre-host (`game.turn` < `settings.turn`), in a game whose accelerated start has since closed. The first full host replaces turn N, so Core's stored-turn reader hides it from turn-content reads, stored checks and listings (it reads as not stored), while its settings stay readable; every load path then refetches it and the next **turn ensure** overwrites it. It is never deleted, and a pre-host N is never written once the game is closed (the store rejects it). Turns 2..N-1 are pre-host forever and are never superseded. Rule homes: `api.concepts.accelerated_start_turns.superseded_pre_host_turn` and `StoredTurnHeader.is_pre_host`.
+_Avoid_: stale turn, deleted turn
+
 **Turn ensure**:
-The operation that guarantees **TurnInfo** exists in storage for a **shell context** scope. If the turn document is already present, returns immediately; otherwise loads from **Planets.nu upstream** and writes storage. Analytics must not run until ensure succeeds for that scope.
+The operation that guarantees **TurnInfo** exists in storage for a **shell context** scope. If the turn document is already present (and is not a **superseded pre-host turn**), returns immediately; otherwise loads from **Planets.nu upstream** and writes storage. Analytics must not run until ensure succeeds for that scope.
 _Avoid_: prefetch, lazy load (without "ensure" semantics)
 
 **Storage-only load**:

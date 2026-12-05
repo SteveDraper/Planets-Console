@@ -1,16 +1,7 @@
 import type { AnalyticShellScope } from '../../api/bff'
+import { analyticQueryKey } from '../../lib/analyticScopeKey'
+import { FLEET_ANALYTIC_ID } from '../mapAnalyticIds'
 
 export function fleetComponentCatalogQueryKey(analyticScope: AnalyticShellScope | null) {
-  if (analyticScope == null) {
-    return ['analytic', 'fleet', 'component-catalog', null] as const
-  }
-  return [
-    'analytic',
-    'fleet',
-    'component-catalog',
-    analyticScope.gameId,
-    analyticScope.turn,
-    analyticScope.perspective,
-    analyticScope.username ?? null,
-  ] as const
+  return analyticQueryKey(analyticScope, FLEET_ANALYTIC_ID, 'component-catalog', analyticScope)
 }

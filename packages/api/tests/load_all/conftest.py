@@ -17,6 +17,7 @@ from api.services.turn_load_service import TurnLoadService
 from api.storage_factory import clear_backend_cache, get_storage
 from api.transport.game_info_update import RefreshGameInfoParams
 from api.transport.load_all_turns import LoadAllTurnsResponse
+from tests.game_info_test_helpers import accelerated_game_info_json, stored_turn_stub_json
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent.parent / "api" / "storage" / "assets"
 
@@ -52,6 +53,17 @@ def _reset_storage():
     clear_backend_cache()
 
 
+def open_accelerated_game_info_json() -> dict:
+    """In-progress game 628580 in accelerated start (N = 4): game.turn 1, "captain" on turn 3."""
+    payload = accelerated_game_info_json(accelerated_turns=4, game_turn=1, player_turns=(3, 2))
+    payload["game"]["status"] = 1
+    for player in payload["players"]:
+        player["status"] = 1
+        player["statusturn"] = 0
+    payload["players"][0]["username"] = "captain"
+    return payload
+
+
 def zip_with(entries: dict[str, dict]) -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as archive:
@@ -70,12 +82,10 @@ def load_services():
 
 
 def put_minimal_turn(storage, game_id: int, perspective: int, turn_number: int) -> None:
+    """Store a turn stub of a game whose info is already stored (``stored_turn_stub_json``)."""
     storage.put(
         f"games/{game_id}/{perspective}/turns/{turn_number}",
-        {
-            "settings": {"turn": turn_number},
-            "game": {"id": game_id, "turn": turn_number},
-        },
+        stored_turn_stub_json(storage.get(f"games/{game_id}/info"), turn_number),
     )
 
 

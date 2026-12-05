@@ -145,7 +145,10 @@ def get_stored_game_info(
     *,
     core: CoreClientDep,
 ) -> object:
-    """Return game info already in storage (no Planets.nu refresh)."""
+    """Return game info already in storage (no Planets.nu refresh).
+
+    `latest_turns` carries Core's latest loadable turn for the spectator and every player slot.
+    """
     root = optional_request_root(
         include,
         "GET",
@@ -262,7 +265,10 @@ def post_game_info(
     *,
     core: CoreClientDep,
 ) -> object:
-    """Refresh game info from Planets.nu (`refresh`); returns updated `GameInfo`."""
+    """Refresh game info from Planets.nu (`refresh`); returns the updated game info.
+
+    `latest_turns` carries Core's latest loadable turn for the spectator and every player slot.
+    """
     root = optional_request_root(
         include,
         "POST",

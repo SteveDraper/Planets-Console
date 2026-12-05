@@ -36,7 +36,7 @@ function renderHeader() {
         onCommitGameSelection={() => {}}
         isGameRefreshPending={false}
         reportShellError={() => {}}
-        shellTurnMax={null}
+        turnControlMax={null}
         shellTurnValue={null}
         isFuture={false}
         setTurn={() => {}}
@@ -113,7 +113,7 @@ describe('Header', () => {
           isLoadAllTurnsDisabled={false}
           onLoadAllTurns={props.onLoadAllTurns ?? (() => {})}
           reportShellError={() => {}}
-          shellTurnMax={null}
+          turnControlMax={null}
           shellTurnValue={null}
           isFuture={false}
           setTurn={() => {}}
@@ -176,7 +176,7 @@ describe('Header', () => {
           onCommitGameSelection={() => {}}
           isGameRefreshPending={false}
           reportShellError={() => {}}
-          shellTurnMax={null}
+          turnControlMax={null}
           shellTurnValue={null}
           isFuture={false}
           setTurn={() => {}}
@@ -210,7 +210,7 @@ describe('Header', () => {
           onCommitGameSelection={() => {}}
           isGameRefreshPending={false}
           reportShellError={() => {}}
-          shellTurnMax={null}
+          turnControlMax={null}
           shellTurnValue={null}
           isFuture={false}
           setTurn={() => {}}
@@ -247,7 +247,7 @@ describe('Header', () => {
             onCommitGameSelection={() => {}}
             isGameRefreshPending={false}
             reportShellError={() => {}}
-            shellTurnMax={max}
+            turnControlMax={max}
             shellTurnValue={t}
             isFuture={t > max}
             setTurn={setTurn}
@@ -290,7 +290,7 @@ describe('Header', () => {
           onCommitGameSelection={() => {}}
           isGameRefreshPending={false}
           reportShellError={() => {}}
-          shellTurnMax={10}
+          turnControlMax={10}
           shellTurnValue={12}
           isFuture={true}
           setTurn={() => {}}
@@ -318,7 +318,7 @@ describe('Header', () => {
           onCommitGameSelection={() => {}}
           isGameRefreshPending={false}
           reportShellError={() => {}}
-          shellTurnMax={10}
+          turnControlMax={10}
           shellTurnValue={10}
           isFuture={false}
           setTurn={() => {}}

@@ -8,8 +8,8 @@ import { pendingFleetPlayerStreamSlice } from './fleetTablePlayerStreamState'
 import { seedShellViewpoint } from './fleetTestShell'
 import { useFleetPlayerVisibilityStore } from '../../stores/fleetPlayerVisibility'
 import { useShellStore } from '../../stores/shell'
-import { EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES } from '../stellar-cartography/layers'
 import type { FleetComponentCatalog, FleetTableRecord } from './fleetTableWireSchema'
+import { gameInfoShellContextFixture } from '../../lib/gameInfoShellContextTestFixtures'
 
 const testComponentCatalog: FleetComponentCatalog = {
   hulls: { '13': 'Cruiser A', '14': 'Cruiser B' },
@@ -321,16 +321,12 @@ describe('FleetTableView', () => {
   it('prefers turn-scoped scoreboard labels over shell game-info names', () => {
     useShellStore.setState({
       selectedGameId: '628580',
-      gameInfoContext: {
-        turn: 10,
+      gameInfoContext: gameInfoShellContextFixture({
         perspectives: [
           { ordinal: 1, playerId: 8, name: 'dead', raceName: 'The Solar Federation', eliminationTurn: 49 },
         ],
-        isGameFinished: true,
         sectorDisplayName: 'Test Sector',
-        stellarCartographyGates: { ...EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES },
-        homeworldInactiveReason: null,
-      },
+      }),
       selectedTurn: 8,
       perspectiveOverrideOrdinal: 1,
       storageOnlyLoad: false,
@@ -357,17 +353,13 @@ describe('FleetTableView', () => {
   it('shows race and player name in tile headings when race is known', () => {
     useShellStore.setState({
       selectedGameId: '628580',
-      gameInfoContext: {
-        turn: 10,
+      gameInfoContext: gameInfoShellContextFixture({
         perspectives: [
           { ordinal: 1, playerId: 8, name: 'Alice', raceName: 'The Feds', eliminationTurn: null },
           { ordinal: 2, playerId: 9, name: 'Bob', raceName: 'The Evil Empire', eliminationTurn: null },
         ],
-        isGameFinished: true,
         sectorDisplayName: 'Test Sector',
-        stellarCartographyGates: { ...EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES },
-        homeworldInactiveReason: null,
-      },
+      }),
       selectedTurn: 5,
       perspectiveOverrideOrdinal: 2,
       storageOnlyLoad: false,

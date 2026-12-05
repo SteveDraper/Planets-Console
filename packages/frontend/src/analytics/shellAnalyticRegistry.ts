@@ -44,6 +44,8 @@ export type ShellAnalyticSidebarContext = {
   onToggle: () => void
   turnDataReady: boolean
   analyticScope: AnalyticShellScope | null
+  /** The selected turn is beyond the viewpoint's latest turn (shell turn view). */
+  isFuture: boolean
   reportShellError: (message: string) => void
 }
 

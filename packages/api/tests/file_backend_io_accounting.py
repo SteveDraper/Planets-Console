@@ -19,6 +19,7 @@ from unittest.mock import patch
 from api.storage.base import JSONValue, StorageBackend
 
 from tests.file_storage_helpers import open_file_storage_backend
+from tests.game_info_test_helpers import load_game_info_sample_json
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
 
@@ -131,14 +132,6 @@ def load_turn_sample_json() -> dict[str, Any]:
         payload = json.load(handle)
     if not isinstance(payload, dict):
         raise TypeError("turn_sample.json must be a JSON object")
-    return payload
-
-
-def load_game_info_sample_json() -> dict[str, Any]:
-    with open(ASSETS_DIR / "game_info_sample.json", encoding="utf-8") as handle:
-        payload = json.load(handle)
-    if not isinstance(payload, dict):
-        raise TypeError("game_info_sample.json must be a JSON object")
     return payload
 
 

@@ -596,36 +596,62 @@ def test_storing_turn_document_replaces_stale_cached_turn(sample_turn) -> None:
     assert storage.get.call_count == 1
 
 
-def test_storing_turn_document_without_turn_drops_cached_turn(sample_turn) -> None:
-    from unittest.mock import MagicMock
-
+def test_turn_info_cache_peek_fills_nothing(sample_turn) -> None:
     cache = TurnInfoCache()
-    storage = MagicMock()
-    storage.get.return_value = turn_info_to_json(sample_turn)
-    on_turn_stored = MagicMock()
-    turns = _turn_load_with_cache(storage, cache, on_turn_stored=on_turn_stored)
-    game_id = sample_turn.game.id
-    perspective = sample_turn.player.id
-    turn_number = sample_turn.settings.turn
-    rst = turn_info_to_json(sample_turn)
 
-    turns.get_turn_info(game_id, perspective, turn_number)
-    turns.get_turn_info(game_id, perspective, turn_number)
-    assert cache.underlying_load_calls == 1
-    assert storage.get.call_count == 1
+    assert cache.peek(628580, 1, 5) is None
+    assert cache.underlying_load_calls == 0
+    cache.put(628580, 1, 5, sample_turn)
+    assert cache.peek(628580, 1, 5) is sample_turn
 
-    turns._store_turn_rst(game_id, perspective, turn_number, rst)
-    turns.get_turn_info(game_id, perspective, turn_number)
 
-    assert cache.underlying_load_calls == 2
-    assert storage.get.call_count == 2
-    storage.put.assert_called_once_with(
-        turn_store_key(game_id, perspective, turn_number),
-        rst,
+def test_cache_get_after_a_hidden_turn_miss_returns_nothing_stale() -> None:
+    from api.errors import NotFoundError
+    from api.services.stored_turn_info_reader import StoredTurnInfoReader
+    from api.storage.memory_asset import MemoryAssetBackend
+
+    from tests.game_info_test_helpers import (
+        accelerated_game_info_json,
+        accelerated_turn_json,
+        load_turn_sample_json,
     )
-    on_turn_stored.assert_called_once_with(
-        TurnWrite(game_id=game_id, perspective=perspective, turn_number=turn_number)
+
+    game_id, perspective, accelerated_turns = 628580, 1, 5
+    storage = MemoryAssetBackend(initial={})
+    storage.put(
+        f"games/{game_id}/info",
+        accelerated_game_info_json(
+            accelerated_turns=accelerated_turns, game_turn=7, player_turns=(5, 5)
+        ),
     )
+    storage.put(
+        turn_store_key(game_id, perspective, accelerated_turns),
+        accelerated_turn_json(
+            load_turn_sample_json(),
+            turn_number=accelerated_turns,
+            game_turn=1,
+            accelerated_turns=accelerated_turns,
+        ),
+    )
+    cache = TurnInfoCache()
+    reader = StoredTurnInfoReader(storage, lambda: cache)
+
+    def query_context_load_turn(turn_number: int) -> TurnInfo | None:
+        try:
+            return reader.get_turn_info(game_id, perspective, turn_number)
+        except NotFoundError:
+            return None
+
+    assert reader.settings(game_id, perspective, accelerated_turns).turn == accelerated_turns
+    assert (
+        cache.get(game_id, perspective, accelerated_turns, load_turn=query_context_load_turn)
+        is None
+    )
+    assert (
+        cache.get(game_id, perspective, accelerated_turns, load_turn=query_context_load_turn)
+        is None
+    )
+    assert cache.peek(game_id, perspective, accelerated_turns) is None
 
 
 def test_turn_info_cache_put_replaces_cached_turn(sample_turn) -> None:

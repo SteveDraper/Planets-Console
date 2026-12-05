@@ -1,21 +1,21 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES } from '../analytics/stellar-cartography/layers'
 import { perspectiveRow } from '../lib/perspectiveRowTestFixtures'
 import {
   SHELL_STORAGE_KEY,
   useShellStore,
   type GameInfoShellContext,
 } from '../stores/shell'
+import {
+  applyFreshGameInfo,
+  gameInfoShellContextFixture,
+} from '../lib/gameInfoShellContextTestFixtures'
 
-function unfinishedCtx(turn: number): GameInfoShellContext {
-  return {
-    turn,
+function unfinishedCtx(hostTurn: number): GameInfoShellContext {
+  return gameInfoShellContextFixture({
+    hostTurn,
     perspectives: [perspectiveRow(1, 'Alice')],
     isGameFinished: false,
-    sectorDisplayName: null,
-    stellarCartographyGates: EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES,
-    homeworldInactiveReason: null,
-  }
+  })
 }
 
 describe('useShellStore', () => {
@@ -30,6 +30,7 @@ describe('useShellStore', () => {
       storageOnlyLoad: false,
       storageAvailablePerspectives: null,
       viewMode: 'map',
+      latestAppliedGameInfoFetch: null,
     })
   })
 
@@ -60,14 +61,11 @@ describe('useShellStore', () => {
   it('does not persist game info context', () => {
     useShellStore.setState({
       selectedGameId: '628580',
-      gameInfoContext: {
-        turn: 10,
+      gameInfoContext: gameInfoShellContextFixture({
         perspectives: [perspectiveRow(1, 'A', { raceName: 'Federation' })],
         isGameFinished: false,
         sectorDisplayName: 'Test Sector',
-        stellarCartographyGates: EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES,
-        homeworldInactiveReason: null,
-      },
+      }),
     })
 
     const raw = localStorage.getItem(SHELL_STORAGE_KEY)
@@ -77,7 +75,7 @@ describe('useShellStore', () => {
   })
 
   describe('applyGameInfoRefresh', () => {
-    it('does not auto-advance selected turn on same-game refresh when still in range', () => {
+    it('keeps the selected turn on a same-game refresh', () => {
       useShellStore.setState({
         selectedGameId: '99',
         lastShellGameId: '99',
@@ -85,16 +83,27 @@ describe('useShellStore', () => {
         gameInfoContext: unfinishedCtx(5),
       })
 
-      useShellStore.getState().applyGameInfoRefresh('99', unfinishedCtx(8), {
-        selectableTurnMax: 8,
-      })
+      applyFreshGameInfo('99', unfinishedCtx(8))
 
       const state = useShellStore.getState()
       expect(state.selectedTurn).toBe(5)
-      expect(state.gameInfoContext?.turn).toBe(8)
+      expect(state.gameInfoContext?.hostTurn).toBe(8)
     })
 
-    it('jumps selected turn to turn cap when switching games', () => {
+    it('keeps a future turn on a same-game refresh', () => {
+      useShellStore.setState({
+        selectedGameId: '99',
+        lastShellGameId: '99',
+        selectedTurn: 14,
+        gameInfoContext: unfinishedCtx(8),
+      })
+
+      applyFreshGameInfo('99', unfinishedCtx(8))
+
+      expect(useShellStore.getState().selectedTurn).toBe(14)
+    })
+
+    it('resets the selected turn when switching games', () => {
       useShellStore.setState({
         selectedGameId: '10',
         lastShellGameId: '10',
@@ -102,12 +111,112 @@ describe('useShellStore', () => {
         gameInfoContext: unfinishedCtx(5),
       })
 
-      useShellStore.getState().applyGameInfoRefresh('99', unfinishedCtx(8), {
-        selectableTurnMax: 8,
+      applyFreshGameInfo('99', unfinishedCtx(8))
+
+      expect(useShellStore.getState().selectedTurn).toBeNull()
+      expect(useShellStore.getState().selectedGameId).toBe('99')
+    })
+
+    describe('change record', () => {
+      it('reports a game switch', () => {
+        useShellStore.setState({ lastShellGameId: '10', gameInfoContext: unfinishedCtx(5) })
+
+        expect(applyFreshGameInfo('99', unfinishedCtx(5))).toBe(
+          'game-switched'
+        )
       })
 
-      expect(useShellStore.getState().selectedTurn).toBe(8)
-      expect(useShellStore.getState().selectedGameId).toBe('99')
+      it('reports a changed latest turn, compared with the snapshot it replaces', () => {
+        useShellStore.setState({ lastShellGameId: '99', gameInfoContext: unfinishedCtx(1) })
+        const advanced = gameInfoShellContextFixture({
+          ...unfinishedCtx(1),
+          latestTurnByPerspective: new Map([
+            [0, 1],
+            [1, 3],
+          ]),
+        })
+
+        expect(applyFreshGameInfo('99', advanced)).toBe('turns-changed')
+        expect(applyFreshGameInfo('99', advanced)).toBe('unchanged')
+      })
+
+      it('reports a changed host turn', () => {
+        useShellStore.setState({ lastShellGameId: '99', gameInfoContext: unfinishedCtx(5) })
+        const hostAdvanced = gameInfoShellContextFixture({
+          ...unfinishedCtx(6),
+          latestTurnByPerspective: unfinishedCtx(5).latestTurnByPerspective,
+        })
+
+        expect(applyFreshGameInfo('99', hostAdvanced)).toBe(
+          'turns-changed'
+        )
+      })
+
+      it('reports a change when no snapshot was held for the game', () => {
+        useShellStore.setState({ lastShellGameId: '99', gameInfoContext: null })
+
+        expect(applyFreshGameInfo('99', unfinishedCtx(5))).toBe(
+          'turns-changed'
+        )
+      })
+
+      it('reports no change for identical turns', () => {
+        useShellStore.setState({ lastShellGameId: '99', gameInfoContext: unfinishedCtx(5) })
+
+        expect(applyFreshGameInfo('99', unfinishedCtx(5))).toBe(
+          'unchanged'
+        )
+      })
+    })
+
+    describe('write ordering by fetch start', () => {
+      it('drops a write whose fetch started before the latest applied one', () => {
+        const { startGameInfoFetch, applyGameInfoRefresh } = useShellStore.getState()
+        const older = startGameInfoFetch('99')
+        const newer = startGameInfoFetch('99')
+
+        expect(applyGameInfoRefresh(newer, unfinishedCtx(8))).toBe('game-switched')
+        expect(applyGameInfoRefresh(older, unfinishedCtx(5))).toBe('unchanged')
+        expect(useShellStore.getState().gameInfoContext?.hostTurn).toBe(8)
+      })
+
+      it('applies writes that land in fetch order', () => {
+        const { startGameInfoFetch, applyGameInfoRefresh } = useShellStore.getState()
+        const first = startGameInfoFetch('99')
+        const second = startGameInfoFetch('99')
+
+        applyGameInfoRefresh(first, unfinishedCtx(5))
+        expect(applyGameInfoRefresh(second, unfinishedCtx(8))).toBe('turns-changed')
+        expect(useShellStore.getState().gameInfoContext?.hostTurn).toBe(8)
+      })
+
+      it('resets the ordering on a game switch', () => {
+        const { startGameInfoFetch, applyGameInfoRefresh } = useShellStore.getState()
+        const otherGame = startGameInfoFetch('10')
+        const sameGame = startGameInfoFetch('99')
+
+        applyGameInfoRefresh(sameGame, unfinishedCtx(5))
+        expect(applyGameInfoRefresh(otherGame, unfinishedCtx(8))).toBe('game-switched')
+        expect(useShellStore.getState().selectedGameId).toBe('10')
+      })
+
+      it('leaves the shell untouched when it drops a write', () => {
+        const { startGameInfoFetch, applyGameInfoRefresh } = useShellStore.getState()
+        const older = startGameInfoFetch('99')
+        applyFreshGameInfo('99', unfinishedCtx(8), {
+          storageOnlyLoad: true,
+          storageAvailablePerspectives: [1],
+          perspectiveOverrideOrdinal: 1,
+        })
+        const before = useShellStore.getState()
+
+        applyGameInfoRefresh(older, unfinishedCtx(5), { perspectiveOverrideOrdinal: null })
+
+        const after = useShellStore.getState()
+        expect(after.gameInfoContext).toBe(before.gameInfoContext)
+        expect(after.perspectiveOverrideOrdinal).toBe(1)
+        expect(after.storageOnlyLoad).toBe(true)
+      })
     })
   })
 })

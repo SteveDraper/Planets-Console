@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { fetchBackfillEarlierTurns, putBackfillEarlierTurns } from '../api/bff'
 import { SettingsModal } from './SettingsModal'
+import { gameInfoShellContextFixture } from '../lib/gameInfoShellContextTestFixtures'
 
 vi.mock('../api/bff', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/bff')>()
@@ -29,7 +30,6 @@ function renderModal() {
 }
 import { DiplomacyTier } from '../lib/diplomacyTier'
 import { perspectiveRow } from '../lib/perspectiveRowTestFixtures'
-import { EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES } from '../analytics/stellar-cartography/layers'
 import {
   installPlayerColorsStorePort,
   resetPlayerColorsStoreState,
@@ -58,14 +58,11 @@ describe('SettingsModal player colors', () => {
   it('lists roster and can set an override when a game is loaded', async () => {
     const user = userEvent.setup()
     useShellStore.setState({
-      gameInfoContext: {
-        turn: 5,
+      gameInfoContext: gameInfoShellContextFixture({
+        hostTurn: 5,
         isGameFinished: false,
         perspectives: [perspectiveRow(1, 'Alice'), perspectiveRow(2, 'Bob')],
-        sectorDisplayName: null,
-        stellarCartographyGates: EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES,
-        homeworldInactiveReason: null,
-      },
+      }),
     })
     renderModal()
     await user.click(screen.getByText('Player Colors'))

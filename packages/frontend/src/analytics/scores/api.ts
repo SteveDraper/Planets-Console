@@ -1,4 +1,5 @@
 import type { AnalyticShellScope } from '../../api/bff'
+import { analyticQueryKey } from '../../lib/analyticScopeKey'
 
 export const SCORES_ANALYTIC_ID = 'scores'
 
@@ -21,21 +22,16 @@ export function appendScoresTableQueryParams(
   }
 }
 
-export function scoresTableQueryKey(scoresParams: ScoresTableParams): readonly [boolean] {
-  return [scoresParams.includeBuildInference] as const
-}
-
 /** Full TanStack Query key for the Scores table GET (shared by TableTile and availability). */
 export function scoresAnalyticTableQueryKey(
   analyticScope: AnalyticShellScope | null,
   scoresParams: ScoresTableParams
-): readonly ['analytic', 'scores', 'table', AnalyticShellScope | null, boolean] {
-  return ['analytic', 'scores', 'table', analyticScope, ...scoresTableQueryKey(scoresParams)]
-}
-
-export function scoresRowInferenceQueryKey(
-  scope: AnalyticShellScope,
-  playerId: number
-): readonly ['analytic', 'scores', 'inference', AnalyticShellScope, number] {
-  return ['analytic', 'scores', 'inference', scope, playerId] as const
+) {
+  return analyticQueryKey(
+    analyticScope,
+    SCORES_ANALYTIC_ID,
+    'table',
+    analyticScope,
+    scoresParams.includeBuildInference
+  )
 }
