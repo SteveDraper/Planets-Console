@@ -4,7 +4,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import { analyticDetailCheckboxClassName } from '../AnalyticSidebarTile'
-import { EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES } from '../stellar-cartography/layers'
 import { defaultHomeworldRegionSelectionPreset } from '../../lib/homeworldRegionSelection'
 import { perspectiveRow } from '../../lib/perspectiveRowTestFixtures'
 import { useShellStore } from '../../stores/shell'
@@ -15,6 +14,7 @@ import {
 import { HOMEWORLD_SECTOR_KIND } from './homeworldSectorIndex'
 import { HomeworldLocatorTile } from './HomeworldLocatorTile'
 import { fetchHomeworldLocatorMap, fetchHomeworldLocatorTable } from './api'
+import { gameInfoShellContextFixture } from '../../lib/gameInfoShellContextTestFixtures'
 
 vi.mock('./api', () => ({
   fetchHomeworldLocatorTable: vi.fn(),
@@ -41,30 +41,20 @@ function renderTile(ui: ReactNode) {
 
 function seedInactiveHomeworld() {
   useShellStore.setState({
-    gameInfoContext: {
-      turn: 10,
-      isGameFinished: true,
-      perspectives: [],
-      sectorDisplayName: null,
-      stellarCartographyGates: EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES,
+    gameInfoContext: gameInfoShellContextFixture({
       homeworldInactiveReason: 'nohomeworld',
-    },
+    }),
   })
 }
 
 function seedRoster() {
   useShellStore.setState({
-    gameInfoContext: {
-      turn: 10,
-      isGameFinished: true,
+    gameInfoContext: gameInfoShellContextFixture({
       perspectives: [
         perspectiveRow(1, 'alice', { raceName: 'The Federation' }),
         perspectiveRow(2, 'bob', { raceName: 'The Lizards' }),
       ],
-      sectorDisplayName: null,
-      stellarCartographyGates: EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES,
-      homeworldInactiveReason: null,
-    },
+    }),
   })
 }
 

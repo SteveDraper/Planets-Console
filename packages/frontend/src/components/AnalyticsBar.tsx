@@ -10,6 +10,8 @@ type AnalyticsBarProps = {
   viewMode: ViewMode
   turnDataReady: boolean
   analyticScope: AnalyticShellScope | null
+  /** The selected turn is beyond the viewpoint's latest turn. */
+  isFuture: boolean
   reportShellError: (message: string) => void
 }
 
@@ -25,6 +27,7 @@ export function AnalyticsBar({
   viewMode,
   turnDataReady,
   analyticScope,
+  isFuture,
   reportShellError,
 }: AnalyticsBarProps) {
   const list = selectableAnalytics(analytics)
@@ -47,6 +50,7 @@ export function AnalyticsBar({
                 onToggle: () => onToggle(a.id),
                 turnDataReady,
                 analyticScope,
+                isFuture,
                 reportShellError,
               })}
             </li>

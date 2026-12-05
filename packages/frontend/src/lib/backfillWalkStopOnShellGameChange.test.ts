@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { postBackfillWalksStop } from '../api/backfillWalksClient'
-import { EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES } from '../analytics/stellar-cartography/layers'
-import { SHELL_STORAGE_KEY, useShellStore, type GameInfoShellContext } from '../stores/shell'
+import { SHELL_STORAGE_KEY, useShellStore } from '../stores/shell'
 import { pendingBackfillWalkStop, resetPendingBackfillWalkStops } from './backfillWalkStop'
 import { installBackfillWalkStopOnShellGameChange } from './backfillWalkStopOnShellGameChange'
 import { deferredStopResponse, flushMicrotasks } from './backfillWalkStopTestFixtures'
+import { gameInfoShellContextFixture } from './gameInfoShellContextTestFixtures'
 
 vi.mock('../api/backfillWalksClient', () => ({
   postBackfillWalksStop: vi.fn(),
@@ -12,14 +12,7 @@ vi.mock('../api/backfillWalksClient', () => ({
 
 const postStop = vi.mocked(postBackfillWalksStop)
 
-const GAME_INFO: GameInfoShellContext = {
-  turn: 10,
-  perspectives: [],
-  isGameFinished: true,
-  sectorDisplayName: null,
-  stellarCartographyGates: { ...EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES },
-  homeworldInactiveReason: null,
-}
+const GAME_INFO = gameInfoShellContextFixture()
 
 beforeEach(() => {
   postStop.mockReset()
@@ -49,7 +42,7 @@ describe('installBackfillWalkStopOnShellGameChange', () => {
 
   it('does not stop on a same-game refresh', async () => {
     useShellStore.getState().applyGameInfoRefresh('100', GAME_INFO)
-    useShellStore.getState().applyGameInfoRefresh('100', { ...GAME_INFO, turn: 11 })
+    useShellStore.getState().applyGameInfoRefresh('100', gameInfoShellContextFixture({ hostTurn: 11 }))
     useShellStore.getState().setSelectedTurn(4)
     await flushMicrotasks()
 

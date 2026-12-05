@@ -15,8 +15,8 @@ import {
 } from './mapAnalytic'
 import * as homeworldApi from './api'
 import { foldAvailableEnabledAnalyticIds } from '../shellAnalyticRegistry'
-import { EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES } from '../stellar-cartography/layers'
 import { gameSettingsFixture } from '../../lib/gameInfoTestFixtures'
+import { gameInfoShellContextFixture } from '../../lib/gameInfoShellContextTestFixtures'
 
 describe('homeworldLocatorInactiveReasonFromGameSettings', () => {
   it('returns null when traditional homeworlds exist', () => {
@@ -79,14 +79,9 @@ describe('foldAvailableEnabledAnalyticIds (homeworld availability)', () => {
     expect(
       foldAvailableEnabledAnalyticIds(
         ['scores', HOMEWORLD_LOCATOR_ANALYTIC_ID, 'fleet'],
-        {
-          turn: 1,
-          perspectives: [],
-          isGameFinished: true,
-          sectorDisplayName: null,
-          stellarCartographyGates: EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES,
-          homeworldInactiveReason: null,
-        }
+        gameInfoShellContextFixture({
+          hostTurn: 1,
+        })
       )
     ).toEqual(['scores', HOMEWORLD_LOCATOR_ANALYTIC_ID, 'fleet'])
   })
@@ -95,14 +90,10 @@ describe('foldAvailableEnabledAnalyticIds (homeworld availability)', () => {
     expect(
       foldAvailableEnabledAnalyticIds(
         ['scores', HOMEWORLD_LOCATOR_ANALYTIC_ID, 'fleet'],
-        {
-          turn: 1,
-          perspectives: [],
-          isGameFinished: true,
-          sectorDisplayName: null,
-          stellarCartographyGates: EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES,
+        gameInfoShellContextFixture({
+          hostTurn: 1,
           homeworldInactiveReason: INACTIVE_REASON_NO_HOMEWORLD,
-        }
+        })
       )
     ).toEqual(['scores', 'fleet'])
   })

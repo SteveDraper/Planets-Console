@@ -49,6 +49,7 @@ function renderTile(overrides: Partial<ComponentProps<typeof FleetAnalyticTile>>
       depressed
       onToggle={() => {}}
       analyticScope={sampleScope}
+      isFuture={false}
       {...overrides}
     />,
     { wrapper: createWrapper(client) }
@@ -133,14 +134,7 @@ describe('FleetAnalyticTile', () => {
 
   it('disables the trail extend control on future shell turns', async () => {
     const user = userEvent.setup()
-    useShellStore.setState((state) => ({
-      ...state,
-      selectedTurn: 12,
-      gameInfoContext: state.gameInfoContext
-        ? { ...state.gameInfoContext, turn: 10 }
-        : null,
-    }))
-    renderTile()
+    renderTile({ isFuture: true })
     await user.click(screen.getByLabelText('Expand Fleet player visibility'))
     const trailSelect = screen.getByLabelText('Fleet heading trail extend turns')
     expect(trailSelect).toBeDisabled()

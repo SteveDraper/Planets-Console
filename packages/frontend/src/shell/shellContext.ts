@@ -3,7 +3,6 @@ import type { GameInfoShellContext } from '../stores/shell'
 import {
   perspectiveDisplayName,
   PSEUDO_VIEWPOINT_PERSPECTIVE,
-  selectableTurnMaxForShell,
   SPECTATOR_VIEWPOINT_NAME,
   viewpointOrdinalForLogin,
   type PerspectiveRow,
@@ -30,11 +29,69 @@ export type ShellContextInputs = {
   turnUsernamesByPlayerId: ReadonlyMap<number, string> | null
 }
 
+/** Inputs that resolve the viewpoint; the viewed turn plays no part. */
+export type ViewpointResolutionInputs = Pick<
+  ShellContextInputs,
+  | 'gameInfoContext'
+  | 'perspectiveOverrideOrdinal'
+  | 'loginName'
+  | 'storageOnlyLoad'
+  | 'storageAvailablePerspectives'
+  | 'eligiblePerspectives'
+>
+
+/**
+ * Highest selectable (non-future) turn for the resolved viewpoint: Core's latest loadable turn
+ * for that perspective. Null while the viewpoint is unresolved or the perspective has no turn yet.
+ */
 export function deriveShellTurnMax(
-  gameInfoContext: GameInfoShellContext | null
+  gameInfoContext: GameInfoShellContext | null,
+  viewpointOrdinal: number | null
 ): number | null {
-  if (!gameInfoContext) return null
-  return selectableTurnMaxForShell(gameInfoContext.turn)
+  if (gameInfoContext == null || viewpointOrdinal == null) return null
+  const latestTurn = gameInfoContext.latestTurnByPerspective.get(viewpointOrdinal)
+  return latestTurn != null && latestTurn >= 1 ? latestTurn : null
+}
+
+/** A resolved viewpoint and its turn maximum. */
+export type ResolvedViewpoint = {
+  ordinal: number
+  turnMax: number
+}
+
+/** What moved since the selected turn was last set. */
+export type TurnSelectionChange = {
+  isGameSwitch: boolean
+  /** Last resolved viewpoint in this game; null when none has resolved yet. */
+  previousViewpoint: ResolvedViewpoint | null
+  /** Viewpoint resolved now; null while unresolved. */
+  viewpoint: ResolvedViewpoint | null
+}
+
+/**
+ * The selected turn after a shell change. Rules, in order:
+ * - a game switch resets the turn to null;
+ * - a null turn takes the resolved viewpoint's maximum;
+ * - a change between two resolved viewpoints to a lower maximum clamps a turn above that maximum;
+ * - anything else leaves the turn alone, so future turns survive refresh and reload.
+ */
+export function nextSelectedTurn(
+  selectedTurn: number | null,
+  change: TurnSelectionChange
+): number | null {
+  const { isGameSwitch, previousViewpoint, viewpoint } = change
+  if (isGameSwitch) return null
+  if (viewpoint == null) return selectedTurn
+  if (selectedTurn == null) return viewpoint.turnMax
+  if (
+    previousViewpoint != null &&
+    previousViewpoint.ordinal !== viewpoint.ordinal &&
+    viewpoint.turnMax < previousViewpoint.turnMax &&
+    selectedTurn > viewpoint.turnMax
+  ) {
+    return viewpoint.turnMax
+  }
+  return selectedTurn
 }
 
 export type TurnView = {
@@ -44,23 +101,18 @@ export type TurnView = {
   isFuture: boolean
 }
 
-/** Selected turn may exceed shellTurnMax (future "time machine" turns); fetches use dataTurn only. */
+/**
+ * Selected turn may exceed shellTurnMax (future "time machine" turns); fetches use dataTurn only.
+ * Until the viewpoint resolves (null shellTurnMax) there is no data turn.
+ */
 export function deriveTurnView(
   selectedTurn: number | null,
   shellTurnMax: number | null
 ): TurnView {
-  if (selectedTurn == null) {
-    return {
-      selectedTurn: null,
-      dataTurn: null,
-      futureOffset: 0,
-      isFuture: false,
-    }
-  }
-  if (shellTurnMax == null) {
+  if (selectedTurn == null || shellTurnMax == null) {
     return {
       selectedTurn,
-      dataTurn: selectedTurn,
+      dataTurn: null,
       futureOffset: 0,
       isFuture: false,
     }
@@ -157,7 +209,7 @@ export function deriveShellViewpoints(inputs: ShellContextInputs): ShellViewpoin
   }))
 }
 
-export function deriveSelectedViewpointOrdinal(inputs: ShellContextInputs): number | null {
+export function deriveSelectedViewpointOrdinal(inputs: ViewpointResolutionInputs): number | null {
   const perspectives = inputs.gameInfoContext?.perspectives ?? []
   if (perspectives.length === 0) return null
 
@@ -193,7 +245,7 @@ export function deriveAnalyticScope(inputs: ShellContextInputs): AnalyticShellSc
   if (ordinal == null) return null
   const { dataTurn } = deriveTurnView(
     inputs.selectedTurn,
-    deriveShellTurnMax(inputs.gameInfoContext)
+    deriveShellTurnMax(inputs.gameInfoContext, ordinal)
   )
   if (dataTurn == null) return null
   const username = inputs.loginName?.trim() ?? ''
@@ -214,6 +266,11 @@ export function deriveTurnEnsureEnabled(
   return analyticScope != null && (loginTrimmed !== '' || storageOnlyLoad)
 }
 
+/** Prefix of every shell turn-ensure query key of one game. */
+export function turnEnsureGameQueryKey(gameId: string) {
+  return ['bff', 'turnData', gameId] as const
+}
+
 /** TanStack Query key for the shell turn-ensure query; readers of its cache must use the same key. */
 export function turnEnsureQueryKey(
   analyticScope: AnalyticShellScope | null,
@@ -221,9 +278,7 @@ export function turnEnsureQueryKey(
   credentialsRevision: number
 ) {
   return [
-    'bff',
-    'turnData',
-    analyticScope?.gameId ?? '',
+    ...turnEnsureGameQueryKey(analyticScope?.gameId ?? ''),
     analyticScope?.turn ?? 0,
     analyticScope?.perspective ?? 0,
     loginName?.trim() ?? '',

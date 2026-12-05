@@ -170,7 +170,7 @@ function ConsoleShell() {
   useEffect(() => {
     if (!initialGameBootstrap || !configuredInitialGameId) return
     if (useShellStore.getState().selectedGameId != null) return
-    applyShellGameBootstrapResult(configuredInitialGameId, initialGameBootstrap, {
+    applyShellGameBootstrapResult(queryClient, configuredInitialGameId, initialGameBootstrap, {
       storageOnlyUseDefaultViewpoint: true,
     })
   }, [initialGameBootstrap, configuredInitialGameId])
@@ -193,7 +193,7 @@ function ConsoleShell() {
   useEffect(() => {
     if (!restoredGameBootstrap || !selectedGameId) return
     if (useShellStore.getState().gameInfoContext != null) return
-    applyShellGameBootstrapResult(selectedGameId, restoredGameBootstrap)
+    applyShellGameBootstrapResult(queryClient, selectedGameId, restoredGameBootstrap)
   }, [restoredGameBootstrap, selectedGameId])
 
   const restoredGameBootstrapFailureSeen = useRef(false)
@@ -320,6 +320,7 @@ function ConsoleShell() {
           viewMode={viewMode}
           turnDataReady={turnDataReady}
           analyticScope={analyticScope}
+          isFuture={isFuture}
           reportShellError={addShellError}
         />
         {isPending ? (

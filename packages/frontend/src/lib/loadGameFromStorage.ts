@@ -1,13 +1,9 @@
 import type { GameInfoResponse } from '../api/bff'
 import { fetchStoredGameInfo, fetchStoredTurnPerspectives, isBffNotFoundError } from '../api/bff'
-import {
-  LOGIN_REQUIRED_FOR_GAME_SELECTION,
-  getLatestTurnFromGameInfo,
-} from './gameInfoShell'
+import { LOGIN_REQUIRED_FOR_GAME_SELECTION } from './gameInfoShell'
 
 export type StorageGameLoadResult = {
   gameInfo: GameInfoResponse
-  turn: number
   storedPerspectives: number[]
   defaultViewpointOrdinal: number
 }
@@ -24,12 +20,12 @@ export async function loadGameFromStorage(gameId: string): Promise<StorageGameLo
     throw err
   }
 
-  const turn = getLatestTurnFromGameInfo(gameInfo)
-  if (turn < 1) {
+  const hostTurn = gameInfo.game.turn
+  if (hostTurn < 1) {
     throw new Error(LOGIN_REQUIRED_FOR_GAME_SELECTION)
   }
 
-  const { perspectives: storedPerspectives } = await fetchStoredTurnPerspectives(gameId, turn)
+  const { perspectives: storedPerspectives } = await fetchStoredTurnPerspectives(gameId, hostTurn)
   if (storedPerspectives.length === 0) {
     throw new Error(LOGIN_REQUIRED_FOR_GAME_SELECTION)
   }
@@ -41,7 +37,6 @@ export async function loadGameFromStorage(gameId: string): Promise<StorageGameLo
 
   return {
     gameInfo,
-    turn,
     storedPerspectives,
     defaultViewpointOrdinal,
   }

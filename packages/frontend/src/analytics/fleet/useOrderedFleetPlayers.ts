@@ -17,9 +17,7 @@ type UseOrderedFleetPlayersOptions = {
 
 export function useOrderedFleetPlayers(options: UseOrderedFleetPlayersOptions = {}) {
   const { visibleOnly = false } = options
-  const selectedGameId = useShellStore((s) => s.selectedGameId)
   const gameInfoContext = useShellStore((s) => s.gameInfoContext)
-  const selectedTurn = useShellStore((s) => s.selectedTurn)
   const perspectiveOverrideOrdinal = useShellStore((s) => s.perspectiveOverrideOrdinal)
   const storageOnlyLoad = useShellStore((s) => s.storageOnlyLoad)
   const storageAvailablePerspectives = useShellStore((s) => s.storageAvailablePerspectives)
@@ -30,22 +28,16 @@ export function useOrderedFleetPlayers(options: UseOrderedFleetPlayersOptions = 
   const shellPlayers = gameInfoContext?.perspectives ?? []
   const viewpointPlayerId = useMemo(() => {
     const selectedOrdinal = deriveSelectedViewpointOrdinal({
-      selectedGameId,
       gameInfoContext,
-      selectedTurn,
       perspectiveOverrideOrdinal,
       loginName,
       storageOnlyLoad,
       storageAvailablePerspectives,
       eligiblePerspectives,
-      viewedDataTurn: selectedTurn,
-      turnUsernamesByPlayerId: null,
     })
     return playerIdForPerspectiveOrdinal(shellPlayers, selectedOrdinal)
   }, [
-    selectedGameId,
     gameInfoContext,
-    selectedTurn,
     perspectiveOverrideOrdinal,
     loginName,
     storageOnlyLoad,

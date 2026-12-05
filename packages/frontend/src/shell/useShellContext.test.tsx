@@ -10,10 +10,10 @@ import {
   resetPlayerColorsStoreState,
   usePlayerColorsStore,
 } from '../stores/playerColors'
-import { EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES } from '../analytics/stellar-cartography/layers'
 import { DiplomacyTier } from '../lib/diplomacyTier'
 import { perspectiveRow } from '../lib/perspectiveRowTestFixtures'
 import { resetPlayerColorResolutionPort } from '../lib/playerColor'
+import { gameInfoShellContextFixture } from '../lib/gameInfoShellContextTestFixtures'
 
 vi.mock('../api/bff', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/bff')>()
@@ -82,14 +82,9 @@ describe('useShellContext', () => {
 
     useShellStore.setState({
       selectedGameId: '628580',
-      gameInfoContext: {
-        turn: 10,
+      gameInfoContext: gameInfoShellContextFixture({
         perspectives: [perspectiveRow(1, 'Alice')],
-        isGameFinished: true,
-        sectorDisplayName: null,
-        stellarCartographyGates: { ...EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES },
-        homeworldInactiveReason: null,
-      },
+      }),
       selectedTurn: 5,
     })
     rerender()
@@ -119,14 +114,9 @@ describe('useShellContext', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     useShellStore.setState({
       selectedGameId: '628580',
-      gameInfoContext: {
-        turn: 10,
+      gameInfoContext: gameInfoShellContextFixture({
         perspectives: [perspectiveRow(1, 'Alice')],
-        isGameFinished: true,
-        sectorDisplayName: null,
-        stellarCartographyGates: { ...EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES },
-        homeworldInactiveReason: null,
-      },
+      }),
       selectedTurn: 5,
     })
 
@@ -148,14 +138,9 @@ describe('useShellContext', () => {
     useSessionStore.setState({ name: '', password: '' })
     useShellStore.setState({
       selectedGameId: '628580',
-      gameInfoContext: {
-        turn: 10,
+      gameInfoContext: gameInfoShellContextFixture({
         perspectives: [perspectiveRow(1, 'Alice')],
-        isGameFinished: true,
-        sectorDisplayName: null,
-        stellarCartographyGates: { ...EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES },
-        homeworldInactiveReason: null,
-      },
+      }),
       selectedTurn: 5,
       storageOnlyLoad: false,
     })
@@ -183,17 +168,12 @@ describe('useShellContext', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     useShellStore.setState({
       selectedGameId: '628580',
-      gameInfoContext: {
-        turn: 10,
+      gameInfoContext: gameInfoShellContextFixture({
         perspectives: [perspectiveRow(1, 'Alice')],
-        isGameFinished: true,
-        sectorDisplayName: null,
-        stellarCartographyGates: { ...EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES },
-        homeworldInactiveReason: null,
-      },
+      }),
       selectedTurn: 5,
       storageOnlyLoad: true,
-      storageAvailablePerspectives: null,
+      storageAvailablePerspectives: [1],
     })
 
     const { unmount } = renderHook(() => useShellContext({ reportShellError }), {
@@ -227,14 +207,9 @@ describe('useShellContext', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     useShellStore.setState({
       selectedGameId: '628580',
-      gameInfoContext: {
-        turn: 10,
+      gameInfoContext: gameInfoShellContextFixture({
         perspectives: [perspectiveRow(1, 'Alice')],
-        isGameFinished: true,
-        sectorDisplayName: null,
-        stellarCartographyGates: { ...EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES },
-        homeworldInactiveReason: null,
-      },
+      }),
       selectedTurn: 5,
     })
 
@@ -265,14 +240,9 @@ describe('useShellContext', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     useShellStore.setState({
       selectedGameId: '628580',
-      gameInfoContext: {
-        turn: 10,
+      gameInfoContext: gameInfoShellContextFixture({
         perspectives: [perspectiveRow(1, 'Alice')],
-        isGameFinished: true,
-        sectorDisplayName: null,
-        stellarCartographyGates: { ...EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES },
-        homeworldInactiveReason: null,
-      },
+      }),
       selectedTurn: 5,
     })
 
@@ -285,23 +255,102 @@ describe('useShellContext', () => {
     })
   })
 
-  it('setTurn clamps to minimum 1 and allows future turns beyond shellTurnMax', () => {
+  describe('turn selection', () => {
+    // Accelerated start: the host is at turn 1 while Alice has played up to turn 3.
+    const acceleratedStart = gameInfoShellContextFixture({
+      hostTurn: 1,
+      isGameFinished: false,
+      perspectives: [perspectiveRow(1, 'Alice'), perspectiveRow(2, 'Bob')],
+      latestTurnByPerspective: new Map([
+        [0, 1],
+        [1, 3],
+        [2, 3],
+      ]),
+    })
+
+    function renderShellContext() {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      return renderHook(() => useShellContext({ reportShellError }), {
+        wrapper: createWrapper(client),
+      })
+    }
+
+    it("selects the resolved viewpoint's own latest turn when no turn is selected", async () => {
+      useShellStore.setState({
+        selectedGameId: '691384',
+        lastShellGameId: '691384',
+        gameInfoContext: acceleratedStart,
+        selectedTurn: null,
+      })
+
+      const { result } = renderShellContext()
+
+      await waitFor(() => {
+        expect(useShellStore.getState().selectedTurn).toBe(3)
+      })
+      expect(result.current.shellTurnMax).toBe(3)
+      expect(result.current.analyticScope?.turn).toBe(3)
+    })
+
+    it('keeps a future turn when the viewpoint resolves after a reload', async () => {
+      useShellStore.setState({
+        selectedGameId: '691384',
+        lastShellGameId: '691384',
+        gameInfoContext: acceleratedStart,
+        selectedTurn: 6,
+      })
+
+      const { result } = renderShellContext()
+
+      await waitFor(() => {
+        expect(result.current.shellTurnMax).toBe(3)
+      })
+      expect(useShellStore.getState().selectedTurn).toBe(6)
+      expect(result.current.isFuture).toBe(true)
+      expect(result.current.analyticScope?.turn).toBe(3)
+    })
+
+    it('clamps the turn on a change to a viewpoint with a lower maximum', async () => {
+      vi.mocked(fetchViewpointEligibility).mockResolvedValue({ perspectives: [0, 1, 2] })
+      useShellStore.setState({
+        selectedGameId: '691384',
+        lastShellGameId: '691384',
+        gameInfoContext: acceleratedStart,
+        selectedTurn: 3,
+        perspectiveOverrideOrdinal: 1,
+      })
+
+      const { result } = renderShellContext()
+      await waitFor(() => {
+        expect(result.current.selectedViewpointOrdinal).toBe(1)
+      })
+
+      act(() => {
+        result.current.onViewpointChange(0)
+      })
+
+      await waitFor(() => {
+        expect(useShellStore.getState().selectedTurn).toBe(1)
+      })
+      expect(result.current.shellTurnMax).toBe(1)
+    })
+  })
+
+  it('setTurn clamps to minimum 1 and allows future turns beyond shellTurnMax', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     useShellStore.setState({
       selectedGameId: '628580',
-      gameInfoContext: {
-        turn: 10,
+      gameInfoContext: gameInfoShellContextFixture({
         perspectives: [perspectiveRow(1, 'Alice')],
-        isGameFinished: true,
-        sectorDisplayName: null,
-        stellarCartographyGates: { ...EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES },
-        homeworldInactiveReason: null,
-      },
+      }),
       selectedTurn: 5,
     })
 
     const { result } = renderHook(() => useShellContext({ reportShellError }), {
       wrapper: createWrapper(client),
+    })
+    await waitFor(() => {
+      expect(result.current.shellTurnMax).toBe(10)
     })
 
     act(() => {
@@ -317,23 +366,21 @@ describe('useShellContext', () => {
     expect(result.current.futureTurnOffset).toBe(2)
   })
 
-  it('stepTurn delegates to setTurn and clamps decrement at 1', () => {
+  it('stepTurn delegates to setTurn and clamps decrement at 1', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     useShellStore.setState({
       selectedGameId: '628580',
-      gameInfoContext: {
-        turn: 10,
+      gameInfoContext: gameInfoShellContextFixture({
         perspectives: [perspectiveRow(1, 'Alice')],
-        isGameFinished: true,
-        sectorDisplayName: null,
-        stellarCartographyGates: { ...EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES },
-        homeworldInactiveReason: null,
-      },
+      }),
       selectedTurn: 5,
     })
 
     const { result } = renderHook(() => useShellContext({ reportShellError }), {
       wrapper: createWrapper(client),
+    })
+    await waitFor(() => {
+      expect(result.current.shellTurnMax).toBe(10)
     })
 
     act(() => {
@@ -355,14 +402,10 @@ describe('useShellContext', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     useShellStore.setState({
       selectedGameId: '628580',
-      gameInfoContext: {
-        turn: 10,
+      gameInfoContext: gameInfoShellContextFixture({
         perspectives: [perspectiveRow(1, 'Alice'), perspectiveRow(2, 'Bob')],
         isGameFinished: false,
-        sectorDisplayName: null,
-        stellarCartographyGates: { ...EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES },
-        homeworldInactiveReason: null,
-      },
+      }),
       selectedTurn: 5,
       storageOnlyLoad: true,
       storageAvailablePerspectives: [2],
@@ -421,18 +464,13 @@ describe('useShellContext', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     useShellStore.setState({
       selectedGameId: '628580',
-      gameInfoContext: {
-        turn: 10,
+      gameInfoContext: gameInfoShellContextFixture({
         perspectives: [
           perspectiveRow(1, 'Alice', { playerId: 10 }),
           perspectiveRow(2, 'Bob', { playerId: 20 }),
           perspectiveRow(3, 'Carol', { playerId: 30 }),
         ],
-        isGameFinished: true,
-        sectorDisplayName: null,
-        stellarCartographyGates: { ...EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES },
-        homeworldInactiveReason: null,
-      },
+      }),
       selectedTurn: 5,
     })
 
@@ -470,17 +508,12 @@ describe('useShellContext', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     useShellStore.setState({
       selectedGameId: '628580',
-      gameInfoContext: {
-        turn: 10,
+      gameInfoContext: gameInfoShellContextFixture({
         perspectives: [
           perspectiveRow(1, 'Alice', { playerId: 10 }),
           perspectiveRow(2, 'Bob', { playerId: 20 }),
         ],
-        isGameFinished: true,
-        sectorDisplayName: null,
-        stellarCartographyGates: { ...EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES },
-        homeworldInactiveReason: null,
-      },
+      }),
       selectedTurn: 5,
     })
 
@@ -514,14 +547,10 @@ describe('useShellContext', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     useShellStore.setState({
       selectedGameId: '628580',
-      gameInfoContext: {
-        turn: 10,
+      gameInfoContext: gameInfoShellContextFixture({
         perspectives: [perspectiveRow(1, 'Alice'), perspectiveRow(2, 'Bob')],
         isGameFinished: false,
-        sectorDisplayName: null,
-        stellarCartographyGates: { ...EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES },
-        homeworldInactiveReason: null,
-      },
+      }),
       selectedTurn: 5,
     })
 

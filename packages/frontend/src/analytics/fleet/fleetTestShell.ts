@@ -1,5 +1,5 @@
 import { useShellStore } from '../../stores/shell'
-import { EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES } from '../stellar-cartography/layers'
+import { gameInfoShellContextFixture } from '../../lib/gameInfoShellContextTestFixtures'
 
 export const FLEET_TEST_SHELL_PLAYERS = [
   { ordinal: 1, playerId: 8, name: 'Alice', raceName: null, eliminationTurn: null },
@@ -13,14 +13,10 @@ export function seedShellViewpoint(viewpointOrdinal: FleetTestViewpointOrdinal) 
   const stored = FLEET_TEST_SHELL_PLAYERS.map((player) => player.ordinal)
   useShellStore.setState({
     selectedGameId: '628580',
-    gameInfoContext: {
-      turn: 10,
+    gameInfoContext: gameInfoShellContextFixture({
       perspectives: [...FLEET_TEST_SHELL_PLAYERS],
-      isGameFinished: true,
       sectorDisplayName: 'Test Sector',
-      stellarCartographyGates: { ...EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES },
-      homeworldInactiveReason: null,
-    },
+    }),
     selectedTurn: 5,
     perspectiveOverrideOrdinal: viewpointOrdinal,
     storageOnlyLoad: true,

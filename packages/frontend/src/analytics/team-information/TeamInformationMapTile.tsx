@@ -99,7 +99,7 @@ export function TeamInformationMapTile({
   const fetchEnabled = supportsMode && enabled && turnDataReady
   const mapQuery = useQuery(teamInformationMapQuerySpec(analyticScope, fetchEnabled))
   const gameId = analyticScope?.gameId ?? null
-  const gameTurn = useShellStore((s) => s.gameInfoContext?.turn ?? null)
+  const hostTurn = useShellStore((s) => s.gameInfoContext?.hostTurn ?? null)
   const [movieBuilding, setMovieBuilding] = useState(false)
   const movieBuildingRef = useRef(false)
   const movieMountedRef = useRef(true)
@@ -157,7 +157,7 @@ export function TeamInformationMapTile({
       reportShellError('Choose a game and viewpoint before opening the Territory movie.')
       return
     }
-    if (gameTurn == null) {
+    if (hostTurn == null) {
       reportShellError("Territory movie needs the game's current turn.")
       return
     }
@@ -175,7 +175,7 @@ export function TeamInformationMapTile({
       const html = await prepareTerritoryMovie({
         gameId: analyticScope.gameId,
         perspective: analyticScope.perspective,
-        gameTurn,
+        gameTurn: hostTurn,
         username: analyticScope.username ?? '',
       })
       const reserved = reservedMovieRef.current

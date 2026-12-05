@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import { foldAvailableEnabledAnalyticIds } from '../shellAnalyticRegistry'
-import { EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES } from '../stellar-cartography/layers'
 import { MINEFIELDS_ANALYTIC_ID } from '../mapAnalyticIds'
 import {
   INACTIVE_REASON_NO_MINEFIELDS,
@@ -9,6 +8,7 @@ import {
   minefieldsInactiveReasonFromGameSettings,
 } from './minefieldsAvailability'
 import { gameSettingsFixture } from '../../lib/gameInfoTestFixtures'
+import { gameInfoShellContextFixture } from '../../lib/gameInfoShellContextTestFixtures'
 
 describe('minefieldsInactiveReasonFromGameSettings', () => {
   it('returns null when minefields exist', () => {
@@ -31,29 +31,18 @@ describe('minefieldsInactiveHint', () => {
 describe('foldAvailableEnabledAnalyticIds (minefields availability)', () => {
   it('keeps minefields when available', () => {
     expect(
-      foldAvailableEnabledAnalyticIds(['scores', MINEFIELDS_ANALYTIC_ID], {
-        turn: 1,
-        perspectives: [],
-        isGameFinished: true,
-        sectorDisplayName: null,
-        stellarCartographyGates: EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES,
-        homeworldInactiveReason: null,
-        minefieldsInactiveReason: null,
-      })
+      foldAvailableEnabledAnalyticIds(['scores', MINEFIELDS_ANALYTIC_ID], gameInfoShellContextFixture({
+        hostTurn: 1,
+      }))
     ).toEqual(['scores', MINEFIELDS_ANALYTIC_ID])
   })
 
   it('drops minefields from effective enabled ids when nominefields', () => {
     expect(
-      foldAvailableEnabledAnalyticIds(['scores', MINEFIELDS_ANALYTIC_ID], {
-        turn: 1,
-        perspectives: [],
-        isGameFinished: true,
-        sectorDisplayName: null,
-        stellarCartographyGates: EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES,
-        homeworldInactiveReason: null,
+      foldAvailableEnabledAnalyticIds(['scores', MINEFIELDS_ANALYTIC_ID], gameInfoShellContextFixture({
+        hostTurn: 1,
         minefieldsInactiveReason: INACTIVE_REASON_NO_MINEFIELDS,
-      })
+      }))
     ).toEqual(['scores'])
   })
 })

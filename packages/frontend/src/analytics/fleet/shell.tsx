@@ -11,6 +11,7 @@ export const fleetShellAnalytic: ShellAnalyticChrome = {
       <FleetAnalyticTile
         {...sidebarTileChrome(ctx)}
         analyticScope={ctx.analyticScope}
+        isFuture={ctx.isFuture}
       />
     )
   },

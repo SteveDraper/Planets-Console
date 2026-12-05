@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest'
 import type { GameInfoShellContext } from '../stores/shell'
-import { EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES } from '../analytics/stellar-cartography/layers'
 import {
   deriveAnalyticScope,
   deriveSelectedViewpointOrdinal,
@@ -11,10 +10,12 @@ import {
   deriveTurnEnsureEnabled,
   deriveTurnView,
   isViewpointChangeAllowed,
+  nextSelectedTurn,
   shouldClearInProgressPerspectiveOverride,
   turnEnsureQueryKey,
   type ShellContextInputs,
 } from './shellContext'
+import { gameInfoShellContextFixture } from '../lib/gameInfoShellContextTestFixtures'
 import { perspectiveRow } from '../lib/perspectiveRowTestFixtures'
 
 const perspectives = [
@@ -24,15 +25,7 @@ const perspectives = [
 ]
 
 function shellContext(overrides: Partial<GameInfoShellContext> = {}): GameInfoShellContext {
-  return {
-    turn: 10,
-    perspectives,
-    isGameFinished: true,
-    sectorDisplayName: 'Test Sector',
-    stellarCartographyGates: { ...EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES },
-    homeworldInactiveReason: null,
-    ...overrides,
-  }
+  return gameInfoShellContextFixture({ perspectives, sectorDisplayName: 'Test Sector', ...overrides })
 }
 
 function baseInputs(overrides: Partial<ShellContextInputs> = {}): ShellContextInputs {
@@ -52,9 +45,107 @@ function baseInputs(overrides: Partial<ShellContextInputs> = {}): ShellContextIn
 }
 
 describe('deriveShellTurnMax', () => {
-  it('uses latest turn from game info context', () => {
-    const ctx = shellContext({ turn: 50, isGameFinished: false, sectorDisplayName: null })
-    expect(deriveShellTurnMax(ctx)).toBe(50)
+  // Accelerated start: the host is at turn 1, players 1 and 2 have played up to turn 3.
+  const acceleratedStart = shellContext({
+    hostTurn: 1,
+    isGameFinished: false,
+    latestTurnByPerspective: new Map([
+      [0, 1],
+      [1, 3],
+      [2, 3],
+    ]),
+  })
+
+  it("is the resolved viewpoint's own latest turn", () => {
+    expect(deriveShellTurnMax(acceleratedStart, 1)).toBe(3)
+    expect(deriveShellTurnMax(acceleratedStart, 0)).toBe(1)
+  })
+
+  it('is null while the viewpoint is unresolved', () => {
+    expect(deriveShellTurnMax(acceleratedStart, null)).toBeNull()
+    expect(deriveShellTurnMax(null, 1)).toBeNull()
+  })
+
+  it('is null for a perspective with no loadable turn', () => {
+    expect(deriveShellTurnMax(acceleratedStart, 3)).toBeNull()
+    expect(
+      deriveShellTurnMax(shellContext({ latestTurnByPerspective: new Map([[1, 0]]) }), 1)
+    ).toBeNull()
+  })
+})
+
+describe('nextSelectedTurn', () => {
+  const viewpoint = (ordinal: number, turnMax: number) => ({ ordinal, turnMax })
+  const unmoved = { isGameSwitch: false, previousViewpoint: null, viewpoint: null }
+
+  it('resets the turn on a game switch', () => {
+    expect(nextSelectedTurn(7, { ...unmoved, isGameSwitch: true })).toBeNull()
+    expect(
+      nextSelectedTurn(7, {
+        isGameSwitch: true,
+        previousViewpoint: viewpoint(1, 10),
+        viewpoint: viewpoint(1, 10),
+      })
+    ).toBeNull()
+  })
+
+  it("gives a null turn the resolved viewpoint's maximum", () => {
+    expect(nextSelectedTurn(null, { ...unmoved, viewpoint: viewpoint(1, 3) })).toBe(3)
+  })
+
+  it('leaves a null turn alone while the viewpoint is unresolved', () => {
+    expect(nextSelectedTurn(null, unmoved)).toBeNull()
+  })
+
+  it('keeps a future turn when the viewpoint resolves on reload', () => {
+    expect(nextSelectedTurn(14, { ...unmoved, viewpoint: viewpoint(1, 10) })).toBe(14)
+  })
+
+  it('keeps a future turn on a refresh that leaves the viewpoint in place', () => {
+    expect(
+      nextSelectedTurn(14, {
+        isGameSwitch: false,
+        previousViewpoint: viewpoint(1, 10),
+        viewpoint: viewpoint(1, 11),
+      })
+    ).toBe(14)
+  })
+
+  it('clamps to a lower maximum on a change between resolved viewpoints', () => {
+    expect(
+      nextSelectedTurn(3, {
+        isGameSwitch: false,
+        previousViewpoint: viewpoint(1, 3),
+        viewpoint: viewpoint(0, 1),
+      })
+    ).toBe(1)
+  })
+
+  it('does not clamp a turn within the new maximum', () => {
+    expect(
+      nextSelectedTurn(1, {
+        isGameSwitch: false,
+        previousViewpoint: viewpoint(1, 3),
+        viewpoint: viewpoint(0, 1),
+      })
+    ).toBe(1)
+  })
+
+  it('does not clamp on a change to a higher or equal maximum', () => {
+    expect(
+      nextSelectedTurn(14, {
+        isGameSwitch: false,
+        previousViewpoint: viewpoint(0, 1),
+        viewpoint: viewpoint(1, 3),
+      })
+    ).toBe(14)
+    expect(
+      nextSelectedTurn(14, {
+        isGameSwitch: false,
+        previousViewpoint: viewpoint(1, 10),
+        viewpoint: viewpoint(2, 10),
+      })
+    ).toBe(14)
   })
 })
 
@@ -68,10 +159,10 @@ describe('deriveTurnView', () => {
     })
   })
 
-  it('uses selected turn as data turn when shell turn max is null', () => {
+  it('has no data turn while the viewpoint is unresolved (null shell turn max)', () => {
     expect(deriveTurnView(5, null)).toEqual({
       selectedTurn: 5,
-      dataTurn: 5,
+      dataTurn: null,
       futureOffset: 0,
       isFuture: false,
     })
@@ -445,6 +536,24 @@ describe('deriveAnalyticScope', () => {
       perspective: 1,
       username: 'Alice',
     })
+  })
+
+  it("caps the data turn at the selected viewpoint's own latest turn", () => {
+    const acceleratedStart = shellContext({
+      hostTurn: 1,
+      isGameFinished: false,
+      latestTurnByPerspective: new Map([
+        [0, 1],
+        [1, 3],
+        [2, 3],
+      ]),
+    })
+    expect(
+      deriveAnalyticScope(baseInputs({ gameInfoContext: acceleratedStart, selectedTurn: 3 }))
+    ).toEqual({ gameId: '628580', turn: 3, perspective: 1, username: 'Alice' })
+    expect(
+      deriveAnalyticScope(baseInputs({ gameInfoContext: acceleratedStart, selectedTurn: 5 }))
+    ).toEqual({ gameId: '628580', turn: 3, perspective: 1, username: 'Alice' })
   })
 
   it('uses spectator perspective when 0 is in the eligible set', () => {

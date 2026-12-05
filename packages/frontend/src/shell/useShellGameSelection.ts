@@ -2,13 +2,12 @@ import { useCallback, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   buildGameInfoShellContext,
-  getLatestTurnFromGameInfo,
   LOGIN_REQUIRED_FOR_GAME_SELECTION,
-  selectableTurnMaxForShell,
 } from '../lib/gameInfoShell'
 import { loadGameFromStorage, type StorageGameLoadResult } from '../lib/loadGameFromStorage'
 import {
   fetchLoadAllTurnsStatus,
+  fetchStoredGameInfo,
   loadAllTurnsWithProgress,
   refreshGameInfo,
   type GameInfoResponse,
@@ -81,9 +80,14 @@ export function useShellGameSelection({
       }
     },
     retry: false,
-    onSuccess: (_data, vars) => {
+    // A load-all stores turns and may rewrite game info, so the context is always rebuilt from
+    // stored info. Refresh-with-load-all runs load-all from its own onSuccess, so this is the
+    // last context write.
+    onSuccess: async (_data, vars) => {
       clearStorageOnlyLoad()
-      invalidateShellGameQueries(queryClient, vars.gameId)
+      const storedGameInfo = await fetchStoredGameInfo(vars.gameId)
+      applyGameInfoRefresh(vars.gameId, buildGameInfoShellContext(storedGameInfo))
+      await invalidateShellGameQueries(queryClient, vars.gameId, 'turns-loaded')
     },
     onError: (err) => {
       if (reportCredentialSensitiveFailure(err)) {
@@ -118,21 +122,15 @@ export function useShellGameSelection({
         const gameInfo = await refreshGameInfo(vars.gameId, {
           username,
         })
-        if (vars.loadAllTurns) {
-          await executeLoadAllTurns({
-            gameId: vars.gameId,
-            username,
-          })
-        }
         return { source: 'refresh', gameInfo }
       }
       return { source: 'storage', load: await loadGameFromStorage(vars.gameId) }
     },
     retry: false,
-    onSuccess: (data, vars) => {
+    onSuccess: async (data, vars) => {
       if (data.source === 'storage') {
         const { load } = data
-        applyGameInfoRefresh(
+        const change = applyGameInfoRefresh(
           vars.gameId,
           buildGameInfoShellContext(load.gameInfo),
           {
@@ -141,16 +139,16 @@ export function useShellGameSelection({
             perspectiveOverrideOrdinal: load.defaultViewpointOrdinal,
           }
         )
-      } else {
-        clearStorageOnlyLoad()
-        const { gameInfo } = data
-        const latestTurn = getLatestTurnFromGameInfo(gameInfo)
-        applyGameInfoRefresh(vars.gameId, buildGameInfoShellContext(gameInfo), {
-          selectableTurnMax: selectableTurnMaxForShell(latestTurn),
-        })
+        void invalidateShellGameQueries(queryClient, vars.gameId, change)
+        return
       }
-
-      invalidateShellGameQueries(queryClient, vars.gameId)
+      clearStorageOnlyLoad()
+      const change = applyGameInfoRefresh(vars.gameId, buildGameInfoShellContext(data.gameInfo))
+      void invalidateShellGameQueries(queryClient, vars.gameId, change)
+      if (vars.loadAllTurns) {
+        // Awaited so the refresh stays pending through the load-all and its context rebuild.
+        await executeLoadAllTurns({ gameId: vars.gameId, username: vars.username.trim() })
+      }
     },
     onError: (err) => {
       if (reportCredentialSensitiveFailure(err)) {

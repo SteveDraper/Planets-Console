@@ -1,14 +1,13 @@
 import { describe, it, expect } from 'vitest'
 import {
   buildPerspectivesFromGameInfo,
+  buildGameInfoShellContext,
   perspectiveDisplayName,
-  getLatestTurnFromGameInfo,
   getSectorDisplayNameFromGameInfo,
   isGameFinishedFromGameInfo,
   perspectiveOrdinalForName,
   perspectiveNameForOrdinal,
   playerIdForViewpointName,
-  selectableTurnMaxForShell,
   SPECTATOR_VIEWPOINT_NAME,
   viewpointNameForStoredPerspective,
   viewpointNameForLogin,
@@ -32,26 +31,43 @@ describe('isGameFinishedFromGameInfo', () => {
     )
   })
 
-  it('is true when statusname is Finished', () => {
+  it('ignores statusname, as Core does', () => {
     expect(
-      isGameFinishedFromGameInfo(gameInfoFixture({ game: gameFixture({ statusname: 'Finished' }) }))
-    ).toBe(true)
-    expect(
-      isGameFinishedFromGameInfo(gameInfoFixture({ game: gameFixture({ statusname: 'finished' }) }))
-    ).toBe(true)
+      isGameFinishedFromGameInfo(
+        gameInfoFixture({ game: gameFixture({ status: 2, statusname: 'Finished' }) })
+      )
+    ).toBe(false)
   })
 })
 
-describe('getLatestTurnFromGameInfo', () => {
-  it('uses game.turn', () => {
-    expect(
-      getLatestTurnFromGameInfo(
-        gameInfoFixture({
-          game: gameFixture({ turn: 42 }),
-          settings: gameSettingsFixture({ turn: 1 }),
-        })
-      )
-    ).toBe(42)
+describe('buildGameInfoShellContext', () => {
+  // Shaped like game 691384 during its accelerated start: the host is at turn 1 while every
+  // player has played its own solo turns up to 3.
+  const acceleratedStartInfo = gameInfoFixture({
+    game: gameFixture({ id: 691384, turn: 1 }),
+    settings: gameSettingsFixture({ turn: 1, acceleratedturns: 4 }),
+    players: [1, 2, 3, 4, 5].map((id) => playerFixture({ id, username: `player${id}`, turn: 3 })),
+    latest_turns: [
+      { perspective: 0, turn: 1 },
+      ...[1, 2, 3, 4, 5].map((perspective) => ({ perspective, turn: 3 })),
+    ],
+  })
+
+  it('takes the host turn from game.turn', () => {
+    expect(buildGameInfoShellContext(acceleratedStartInfo).hostTurn).toBe(1)
+  })
+
+  it('keys latest turns by perspective, spectator included', () => {
+    expect(buildGameInfoShellContext(acceleratedStartInfo).latestTurnByPerspective).toEqual(
+      new Map([
+        [0, 1],
+        [1, 3],
+        [2, 3],
+        [3, 3],
+        [4, 3],
+        [5, 3],
+      ])
+    )
   })
 })
 
@@ -173,16 +189,6 @@ describe('viewpointNameForStoredPerspective', () => {
 
   it('returns player name for 1-based slots', () => {
     expect(viewpointNameForStoredPerspective(2, p)).toBe('Beta')
-  })
-})
-
-describe('selectableTurnMaxForShell', () => {
-  it('uses full latest turn when known', () => {
-    expect(selectableTurnMaxForShell(50)).toBe(50)
-  })
-
-  it('returns null when latest turn is missing', () => {
-    expect(selectableTurnMaxForShell(null)).toBeNull()
   })
 })
 

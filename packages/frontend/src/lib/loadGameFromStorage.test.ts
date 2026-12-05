@@ -35,7 +35,6 @@ describe('loadGameFromStorage', () => {
 
     const result = await loadGameFromStorage('628580')
 
-    expect(result.turn).toBe(111)
     expect(result.storedPerspectives).toEqual([2])
     expect(result.defaultViewpointOrdinal).toBe(2)
     expect(fetchStoredTurnPerspectives).toHaveBeenCalledWith('628580', 111)

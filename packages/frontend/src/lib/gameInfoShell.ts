@@ -24,16 +24,11 @@ export type PerspectiveRow = {
 const FINISHED_GAME_STATUS: Game['status'] = 3
 
 /**
- * True when planets.nu reports the game as finished (status 3 / "Finished").
+ * True when planets.nu reports the game as finished (`game.status` 3), the same rule as Core.
  * In-progress games only allow the logged-in player's perspective in the shell.
  */
 export function isGameFinishedFromGameInfo(data: GameInfoResponse): boolean {
-  const { status, statusname } = data.game
-  return status === FINISHED_GAME_STATUS || statusname.trim().toLowerCase() === 'finished'
-}
-
-export function getLatestTurnFromGameInfo(data: GameInfoResponse): number {
-  return data.game.turn
+  return data.game.status === FINISHED_GAME_STATUS
 }
 
 export function buildPerspectivesFromGameInfo(data: GameInfoResponse): PerspectiveRow[] {
@@ -87,16 +82,6 @@ export const SPECTATOR_VIEWPOINT_NAME = '<Spectator>'
 
 export function isSpectatorViewpointName(name: string | null): boolean {
   return name === SPECTATOR_VIEWPOINT_NAME
-}
-
-/**
- * Highest turn selectable in the shell (latest turn from game info when known).
- */
-export function selectableTurnMaxForShell(latestTurn: number | null): number | null {
-  if (latestTurn == null || !Number.isFinite(latestTurn) || latestTurn < 1) {
-    return null
-  }
-  return Math.floor(latestTurn)
 }
 
 /** Shell viewpoint label for a perspective row at the viewed data turn. */
@@ -191,7 +176,10 @@ export const LOGIN_REQUIRED_FOR_GAME_SELECTION =
 /** Build shell snapshot fields from a game-info payload. */
 export function buildGameInfoShellContext(data: GameInfoResponse): GameInfoShellContext {
   return {
-    turn: getLatestTurnFromGameInfo(data),
+    hostTurn: data.game.turn,
+    latestTurnByPerspective: new Map(
+      data.latest_turns.map(({ perspective, turn }) => [perspective, turn])
+    ),
     perspectives: buildPerspectivesFromGameInfo(data),
     isGameFinished: isGameFinishedFromGameInfo(data),
     sectorDisplayName: getSectorDisplayNameFromGameInfo(data),

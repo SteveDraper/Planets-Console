@@ -15,7 +15,7 @@ Stores are **in-memory** unless a store explicitly adds persistence middleware. 
 | Store | Path | Responsibility |
 |--------|------|----------------|
 | **Session** | `packages/frontend/src/stores/session.ts` | Login **name** and optional **password** for planets.nu-backed operations. Password is cleared after **login exchange**; name may be restored via **silent login restore**. See [ADR 0007](adr/0007-account-api-key-and-silent-login.md). |
-| **Shell** | `packages/frontend/src/stores/shell.ts` | **Selected game id**, snapshot from the last successful game-info refresh (**max turn**, **perspectives** / player order, **Stellar Cartography settings gates**), **selected turn**, **viewpoint override**, and **`applyGameInfoRefresh`** (turn and override rules when game info updates). |
+| **Shell** | `packages/frontend/src/stores/shell.ts` | **Selected game id**, snapshot from the last successful game-info refresh (**host turn** `game.turn`, **latest turn per perspective** from BFF `latest_turns`, **perspectives** / player order, **Stellar Cartography settings gates**), **selected turn**, **viewpoint override**, and **`applyGameInfoRefresh`** (override rules and the game-switch turn reset; returns the `GameInfoChange` record). See **Turn maximum and selected turn** below. |
 | **Enabled analytics** | `packages/frontend/src/stores/enabledAnalytics.ts` | Persisted sidebar master enable toggles (`planets-console-enabled-analytics`; default none enabled). |
 | **Stellar Cartography layers** | `packages/frontend/src/stores/stellarCartographyLayers.ts` | Persisted per-layer map visibility toggles for the Stellar Cartography analytic (`planets-console-stellar-cartography-layers`; default all on). |
 | **Visibility preferences** | `packages/frontend/src/stores/visibilityPreferences.ts` | Persisted per-kind toggles and fill colors for the Visibility analytic (`planets-console-visibility-preferences`; default all kinds on with distinct colors). |
@@ -42,7 +42,7 @@ TanStack Query owns **data fetched from the BFF** (the SPA never calls the Core 
 | `['analytic', 'fleet', 'table', <scope>]` | **Fleet** tabular analytic (REST bootstrap) | Initial `componentCatalog`, player names, and first materialized records. Per-player refinement and ledger updates arrive on the fleet table NDJSON stream (`useFleetTableStream`) for **visible** players from fleet player visibility ([#169](https://github.com/SteveDraper/Planets-Console/issues/169)). Stream connect shares the same per-player ensure/materialization path as export ensure orchestration ([#109](https://github.com/SteveDraper/Planets-Console/issues/109)); the SPA does not duplicate ensure UI -- it consumes streamed `ledger_updated` / `record_refined` events. |
 | `['analytic', <id>, 'map', <scope>, 'planet-v2']` | Generic map fetch in `useMapAnalyticQueries.ts` (**base-map** and other map analytics except **connections**). Mounted from `MapMainArea` in map view only. `<scope>` is `AnalyticShellScope \| null`. The `'planet-v2'` suffix invalidates cache when base-map node shape changes (e.g. `normalWellCells`). |
 | `['analytic', 'connections', 'map', gameId, turn, perspective, warpSpeed, gravitonicMovement, flareMode, flareDepth]` | **Connections** map overlay (`useMapAnalyticQueries.ts`). Primitive scope + sidebar params so changing warp/flare settings refetches. |
-| `['bff', 'turnData', gameId, turn, perspective, loginName, credentialsRevision]` | **Turn presence in storage** (see below) | One logical ensure per distinct shell + identity; `credentialsRevision` bumps on login/clear (not the password). |
+| `['bff', 'turnData', gameId, turn, perspective, loginName, credentialsRevision]` | **Turn presence in storage** (see below) | One logical ensure per distinct shell + identity; `credentialsRevision` bumps on login/clear (not the password). Invalidated per game when the game info's turns change (see **Invalidation on game-info change**). |
 
 **Mutations** (`useMutation`) are for operations that **change server-side** data (e.g. `POST /bff/games/{id}/info`). They may call `queryClient.invalidateQueries` for related lists (e.g. games) when needed.
 
@@ -62,6 +62,18 @@ Rationale: **planets.nu** sometimes returns **502** for **non-transient** failur
 
 **Refetch rule:** For turn-scoped analytics, **include game id, turn, and perspective** in the query key (via a scope object). Then a new turn or viewpoint selection updates the key and **refetches enabled analytics** (including hidden **base** map layers) without extra invalidation logic.
 
+### Turn maximum and selected turn
+
+- **Turn maximum per viewpoint.** The selectable (non-future) maximum is `deriveShellTurnMax(context, resolvedViewpoint)` in `shell/shellContext.ts`: Core's latest loadable turn for that perspective (`latestTurnByPerspective`, from BFF game info `latest_turns`). During an accelerated start a player's maximum is its own turn, ahead of `game.turn`; the spectator's is `game.turn`. Until the viewpoint resolves there is no maximum and no data turn, so no turn-scoped fetch starts.
+- **Selected turn.** One pure function, `nextSelectedTurn`, sets it: a game switch resets it to null (`applyGameInfoRefresh`); a null turn takes the resolved viewpoint's maximum; a change between two resolved viewpoints to a lower maximum clamps a turn above that maximum; anything else leaves it alone, so future ("time machine") turns survive refresh and reload. `useShellContext` applies the viewpoint rules.
+- **`game.turn` users.** The context also carries `hostTurn` (`game.turn`) for host-turn features such as the territory movie.
+
+### Invalidation on game-info change
+
+- `applyGameInfoRefresh` returns a `GameInfoChange` (`unchanged`, `game-switched`, `turns-changed`), classified against the snapshot it replaces before it writes. Every caller (bootstrap, refresh, storage-only load) passes it to `invalidateShellGameQueries`.
+- `invalidateShellGameQueries` always invalidates the games list and the game's load-all status and viewpoint eligibility. On any change other than `unchanged` it then **awaits** the game's `['bff', 'turnData', gameId, ...]` invalidation (the ensure refetch overwrites a superseded stored turn) and only **then** invalidates the game's analytic queries, matched on the game id in the scope slot of `['analytic', id, kind, scope, ...]`.
+- A successful load-all always rebuilds the context from stored game info and invalidates with the forced `turns-loaded` change. A refresh that also loads all turns runs the load-all from its own `onSuccess`, so that rebuild is the last context write.
+
 ### Turn data ensure: one request per scope, analytics only after storage is ready
 
 Turn blobs live in **Core storage** (`games/{gameId}/{perspective}/turns/{turn}`). The SPA must not fire turn-scoped **analytics** BFF GETs until that path is populated (either already present or loaded from Planets.nu **loadturn** via the ensure endpoint).
@@ -71,7 +83,7 @@ Turn blobs live in **Core storage** (`games/{gameId}/{perspective}/turns/{turn}`
 - **Endpoint:** `POST /bff/games/{gameId}/turns/ensure` with `{ turn, perspective, username, password? }` (same credential pattern as game info refresh). Username may be empty **only** when the turn is **already** in storage (no Planets.nu loadturn); the shell enables this path when the selected game matches **`bff.show_initial_game`** from bootstrap config (dev/demo).
 - **Query key:** `['bff', 'turnData', gameId, turn, perspective, loginName, credentialsRevision]` (primitives only; **do not** put the session password in the key). `credentialsRevision` increments in the session store on `setCredentials` / `clearSession` so a corrected password refetches ensure even when the username is unchanged.
 - **Enabled** when shell scope is complete **and** either a non-empty login name is set **or** the “initial game without login” path applies (see `useShellContext` `turnEnsureEnabled`). If ensure is disabled because login is missing and the path above does not apply, the main area explains that turn data cannot be loaded.
-- **Caching:** `staleTime: Infinity` and `refetchOnWindowFocus: false` so a stable scope does not trigger duplicate ensure POSTs; changing game, turn, perspective, login name, or credentials revision changes the key and runs **at most one** new ensure for that key.
+- **Caching:** `staleTime: Infinity` and `refetchOnWindowFocus: false` so a stable scope does not trigger duplicate ensure POSTs; changing game, turn, perspective, login name, or credentials revision changes the key and runs **at most one** new ensure for that key. A game-info change to the game's turns invalidates its ensure queries (see **Invalidation on game-info change**).
 
 **Why this yields a single ensure when turn and perspective change together (e.g. new game selection):**
 

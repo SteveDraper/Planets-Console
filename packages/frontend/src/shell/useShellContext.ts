@@ -26,8 +26,10 @@ import {
   deriveTurnEnsureEnabled,
   deriveTurnView,
   isViewpointChangeAllowed,
+  nextSelectedTurn,
   shouldClearInProgressPerspectiveOverride,
   turnEnsureQueryKey,
+  type ResolvedViewpoint,
   type ShellViewpointRow,
 } from './shellContext'
 import { useEligiblePerspectives } from './useEligiblePerspectives'
@@ -69,9 +71,32 @@ export function useShellContext({ reportShellError }: UseShellContextOptions): S
   const setPerspectiveOverrideOrdinal = useShellStore((s) => s.setPerspectiveOverrideOrdinal)
   const setStorageAvailablePerspectives = useShellStore((s) => s.setStorageAvailablePerspectives)
 
+  const loginTrimmed = loginName?.trim() ?? ''
+  const eligiblePerspectives = useEligiblePerspectives()
+
+  const selectedViewpointOrdinal = useMemo(
+    () =>
+      deriveSelectedViewpointOrdinal({
+        gameInfoContext,
+        perspectiveOverrideOrdinal,
+        loginName,
+        storageOnlyLoad,
+        storageAvailablePerspectives,
+        eligiblePerspectives,
+      }),
+    [
+      gameInfoContext,
+      perspectiveOverrideOrdinal,
+      loginName,
+      storageOnlyLoad,
+      storageAvailablePerspectives,
+      eligiblePerspectives,
+    ]
+  )
+
   const shellTurnMax = useMemo(
-    () => deriveShellTurnMax(gameInfoContext),
-    [gameInfoContext]
+    () => deriveShellTurnMax(gameInfoContext, selectedViewpointOrdinal),
+    [gameInfoContext, selectedViewpointOrdinal]
   )
 
   const turnView = useMemo(
@@ -81,8 +106,36 @@ export function useShellContext({ reportShellError }: UseShellContextOptions): S
 
   const { dataTurn, futureOffset: futureTurnOffset, isFuture } = turnView
 
-  const loginTrimmed = loginName?.trim() ?? ''
-  const eligiblePerspectives = useEligiblePerspectives()
+  const resolvedViewpoint = useMemo<ResolvedViewpoint | null>(
+    () =>
+      selectedViewpointOrdinal != null && shellTurnMax != null
+        ? { ordinal: selectedViewpointOrdinal, turnMax: shellTurnMax }
+        : null,
+    [selectedViewpointOrdinal, shellTurnMax]
+  )
+
+  // Last resolved viewpoint of the selected game, so a pass through "unresolved" still clamps.
+  const lastResolvedViewpoint = useRef<{
+    gameId: string | null
+    viewpoint: ResolvedViewpoint | null
+  }>({ gameId: selectedGameId, viewpoint: null })
+  useEffect(() => {
+    const last = lastResolvedViewpoint.current
+    const previousViewpoint = last.gameId === selectedGameId ? last.viewpoint : null
+    lastResolvedViewpoint.current = {
+      gameId: selectedGameId,
+      viewpoint: resolvedViewpoint ?? previousViewpoint,
+    }
+    // Game switches reset the turn in the store; here only the viewpoint moves.
+    const nextTurn = nextSelectedTurn(selectedTurn, {
+      isGameSwitch: false,
+      previousViewpoint,
+      viewpoint: resolvedViewpoint,
+    })
+    if (nextTurn !== selectedTurn) {
+      setSelectedTurn(nextTurn)
+    }
+  }, [selectedGameId, resolvedViewpoint, selectedTurn, setSelectedTurn])
 
   const scopeInputs = useMemo(
     () => ({
@@ -183,11 +236,6 @@ export function useShellContext({ reportShellError }: UseShellContextOptions): S
   }, [selectedTurn, setSelectedTurn])
 
   const shellViewpoints = useMemo(() => deriveShellViewpoints(shellInputs), [shellInputs])
-
-  const selectedViewpointOrdinal = useMemo(
-    () => deriveSelectedViewpointOrdinal(shellInputs),
-    [shellInputs]
-  )
 
   useEffect(() => {
     if (!turnEnsureSuccess || turnRelations == null || gameInfoContext == null) {
