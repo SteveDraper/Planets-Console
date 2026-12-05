@@ -31,6 +31,7 @@ import {
   nextSelectedTurn,
   shouldClearInProgressPerspectiveOverride,
   turnEnsureQueryKey,
+  turnEnsureResultFromResponse,
   type ResolvedViewpoint,
   type ShellViewpointRow,
 } from './shellContext'
@@ -47,6 +48,8 @@ export type ShellContext = {
   turnEnsureIsError: boolean
   turnEnsureError: unknown
   turnDataReady: boolean
+  /** Fingerprint of the current ensure answer's turn content; null until it has answered. */
+  turnContentFingerprint: string | null
   turnBlockedNoLogin: boolean
   shellViewpoints: ShellViewpointRow[]
   selectedViewpointOrdinal: number | null
@@ -190,17 +193,18 @@ export function useShellContext({ reportShellError }: UseShellContextOptions): S
     error: turnEnsureError,
   } = useQuery({
     queryKey: turnEnsureQueryKey(analyticScopeForEnsure, loginName, credentialsRevision),
-    queryFn: () => {
+    queryFn: async () => {
       const { name } = useSessionStore.getState()
       const user = name?.trim() ?? ''
       if (!analyticScopeForEnsure) {
         throw new Error('Missing shell scope')
       }
-      return ensureTurnData(analyticScopeForEnsure.gameId, {
+      const response = await ensureTurnData(analyticScopeForEnsure.gameId, {
         turn: analyticScopeForEnsure.turn,
         perspective: analyticScopeForEnsure.perspective,
         username: user,
       })
+      return turnEnsureResultFromResponse(response)
     },
     enabled: turnEnsureEnabled,
     staleTime: Infinity,
@@ -209,6 +213,7 @@ export function useShellContext({ reportShellError }: UseShellContextOptions): S
 
   const turnUsernamesByPlayerId = turnEnsureData?.turnUsernamesByPlayerId ?? null
   const turnRelations = turnEnsureData?.turnRelations ?? null
+  const turnContentFingerprint = turnEnsureData?.turnContentFingerprint ?? null
 
   const shellInputs = useMemo(
     () => ({
@@ -413,6 +418,7 @@ export function useShellContext({ reportShellError }: UseShellContextOptions): S
     turnEnsureIsError,
     turnEnsureError,
     turnDataReady,
+    turnContentFingerprint,
     turnBlockedNoLogin,
     shellViewpoints,
     selectedViewpointOrdinal,

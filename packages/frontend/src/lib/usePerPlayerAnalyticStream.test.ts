@@ -1,10 +1,11 @@
-import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { createElement, type ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AnalyticShellScope, TurnEnsureResult } from '../api/bff'
+import type { AnalyticShellScope } from '../api/bff'
 import { invalidateShellGameQueries } from '../shell/invalidateShellGameQueries'
-import { turnEnsureQueryKey } from '../shell/shellContext'
+import { turnEnsureQueryKey, type TurnEnsureResult } from '../shell/shellContext'
+import { TurnContentFingerprintContext } from '../shell/turnContentFingerprintContext'
 import { useComputeDiagnosticsStore } from '../stores/computeDiagnostics'
 import {
   recordClientStreamLifecycle,
@@ -67,16 +68,6 @@ function makePolicy(
   }
 }
 
-function renderStreamHook<Result>(
-  renderCallback: () => Result,
-  client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-) {
-  return renderHook(renderCallback, {
-    wrapper: ({ children }: { children: ReactNode }) =>
-      createElement(QueryClientProvider, { client }, children),
-  })
-}
-
 const sampleEntry = {
   streamId: 'test',
   connectionKey: 'test:scope:8,9',
@@ -129,7 +120,7 @@ describe('usePerPlayerAnalyticStream under compute diagnostics freeze', () => {
     )
     const policy = makePolicy(connectUntilComplete)
 
-    const { result } = renderStreamHook(() =>
+    const { result } = renderHook(() =>
       usePerPlayerAnalyticStream({
         streamId: 'test',
         scope,
@@ -158,7 +149,7 @@ describe('usePerPlayerAnalyticStream under compute diagnostics freeze', () => {
     )
     const policy = makePolicy(connectUntilComplete)
 
-    renderStreamHook(() =>
+    renderHook(() =>
       usePerPlayerAnalyticStream({
         streamId: 'test',
         scope,
@@ -186,7 +177,7 @@ describe('usePerPlayerAnalyticStream under compute diagnostics freeze', () => {
     const connectUntilComplete = vi.fn(async () => 'incomplete_exhausted' as const)
     const policy = makePolicy(connectUntilComplete)
 
-    const { result } = renderStreamHook(() =>
+    const { result } = renderHook(() =>
       usePerPlayerAnalyticStream({
         streamId: 'test',
         scope,
@@ -217,7 +208,7 @@ describe('usePerPlayerAnalyticStream client stream rows', () => {
     const connectUntilComplete = vi.fn(async () => 'ok' as const)
     const policy = makePolicy(connectUntilComplete)
 
-    renderStreamHook(() => {
+    renderHook(() => {
       usePerPlayerAnalyticStream({
         streamId: 'fleet',
         scope,
@@ -259,41 +250,37 @@ describe('usePerPlayerAnalyticStream on a turn-content change', () => {
   })
 
   function turnEnsureResult(turnContentFingerprint: string): TurnEnsureResult {
-    return {
-      ready: true,
-      turnUsernamesByPlayerId: new Map(),
-      turnRelations: [],
-      turnContentFingerprint,
-    }
+    return { turnUsernamesByPlayerId: new Map(), turnRelations: [], turnContentFingerprint }
   }
 
   /**
-   * A client holding an observed turn ensure for the scope, answered with `pre-host` content.
-   * Each refetch stays pending until `settleTurnRefetch` answers it with the given content.
+   * Renders a connected stream under the fingerprint of the shell's turn ensure for the scope,
+   * provided as the shell provides it. The ensure has answered `pre-host` content; each refetch
+   * stays pending until `settleTurnRefetch` answers it with the given content, and
+   * `waitForRefetchedAnswerRendered` resolves once the provider has rendered that answer.
    */
-  function clientWithObservedTurnEnsure() {
+  async function renderStreamUnderShellTurnEnsure() {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     client.setQueryData(turnKey, turnEnsureResult('pre-host'))
     let settlePending: (fingerprint: string) => void = () => {}
-    const observer = new QueryObserver(client, {
-      queryKey: turnKey,
-      queryFn: () =>
-        new Promise<TurnEnsureResult>((resolve) => {
-          settlePending = (fingerprint) => resolve(turnEnsureResult(fingerprint))
-        }),
-      staleTime: Infinity,
-    })
-    const unsubscribe = observer.subscribe(() => {})
-    return {
-      client,
-      settleTurnRefetch: (fingerprint: string) => settlePending(fingerprint),
-      unsubscribe,
+    const queryFn = () =>
+      new Promise<TurnEnsureResult>((resolve) => {
+        settlePending = (fingerprint) => resolve(turnEnsureResult(fingerprint))
+      })
+    const renderedAnswers = new Set<TurnEnsureResult>()
+    function ShellTurnEnsure({ children }: { children: ReactNode }) {
+      const { data } = useQuery({ queryKey: turnKey, queryFn, staleTime: Infinity })
+      if (data != null) {
+        renderedAnswers.add(data)
+      }
+      return createElement(
+        TurnContentFingerprintContext.Provider,
+        { value: data?.turnContentFingerprint ?? null },
+        children
+      )
     }
-  }
-
-  async function renderConnectedStream(client: QueryClient) {
     const connectUntilComplete = vi.fn(() => new Promise<'ok'>(() => {}))
-    renderStreamHook(
+    renderHook(
       () =>
         usePerPlayerAnalyticStream({
           streamId: 'test',
@@ -302,21 +289,32 @@ describe('usePerPlayerAnalyticStream on a turn-content change', () => {
           playerIdsKey: '3,7',
           policy: makePolicy(connectUntilComplete),
         }),
-      client
+      {
+        wrapper: ({ children }: { children: ReactNode }) =>
+          createElement(
+            QueryClientProvider,
+            { client },
+            createElement(ShellTurnEnsure, null, children)
+          ),
+      }
     )
     await waitFor(() => {
       expect(connectUntilComplete).toHaveBeenCalledTimes(1)
     })
-    return connectUntilComplete
+    return {
+      client,
+      connectUntilComplete,
+      settleTurnRefetch: (fingerprint: string) => settlePending(fingerprint),
+      waitForRefetchedAnswerRendered: () =>
+        waitFor(() => {
+          expect(renderedAnswers.size).toBe(2)
+        }),
+    }
   }
 
   it('reconnects once the refetched ensure returns re-stored turn content', async () => {
-    const { client, settleTurnRefetch, unsubscribe } = clientWithObservedTurnEnsure()
-    // An older answer under another login keeps the superseded content; the newest answer wins.
-    client.setQueryData(turnEnsureQueryKey(scope, 'Bob', 0), turnEnsureResult('pre-host'), {
-      updatedAt: 1,
-    })
-    const connectUntilComplete = await renderConnectedStream(client)
+    const { client, connectUntilComplete, settleTurnRefetch, waitForRefetchedAnswerRendered } =
+      await renderStreamUnderShellTurnEnsure()
 
     let invalidation!: Promise<void>
     act(() => {
@@ -329,14 +327,14 @@ describe('usePerPlayerAnalyticStream on a turn-content change', () => {
       settleTurnRefetch('host')
       await invalidation
     })
+    await waitForRefetchedAnswerRendered()
 
     expect(connectUntilComplete).toHaveBeenCalledTimes(2)
-    unsubscribe()
   })
 
   it('does not reconnect when the refetched ensure returns the same turn content', async () => {
-    const { client, settleTurnRefetch, unsubscribe } = clientWithObservedTurnEnsure()
-    const connectUntilComplete = await renderConnectedStream(client)
+    const { client, connectUntilComplete, settleTurnRefetch, waitForRefetchedAnswerRendered } =
+      await renderStreamUnderShellTurnEnsure()
 
     await act(async () => {
       const invalidation = invalidateShellGameQueries(client, scope.gameId, 'turns-changed')
@@ -344,30 +342,16 @@ describe('usePerPlayerAnalyticStream on a turn-content change', () => {
       settleTurnRefetch('pre-host')
       await invalidation
     })
+    await waitForRefetchedAnswerRendered()
 
     expect(connectUntilComplete).toHaveBeenCalledTimes(1)
-    unsubscribe()
   })
 
   it('does not reconnect when the game info is unchanged', async () => {
-    const { client, unsubscribe } = clientWithObservedTurnEnsure()
-    const connectUntilComplete = await renderConnectedStream(client)
+    const { client, connectUntilComplete } = await renderStreamUnderShellTurnEnsure()
 
     await act(() => invalidateShellGameQueries(client, scope.gameId, 'unchanged'))
 
     expect(connectUntilComplete).toHaveBeenCalledTimes(1)
-    unsubscribe()
-  })
-
-  it('does not reconnect when the same turn content is ensured under new credentials', async () => {
-    const { client, unsubscribe } = clientWithObservedTurnEnsure()
-    const connectUntilComplete = await renderConnectedStream(client)
-
-    act(() => {
-      client.setQueryData(turnEnsureQueryKey(scope, 'Alice', 1), turnEnsureResult('pre-host'))
-    })
-
-    expect(connectUntilComplete).toHaveBeenCalledTimes(1)
-    unsubscribe()
   })
 })

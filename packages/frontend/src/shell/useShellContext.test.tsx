@@ -14,23 +14,30 @@ import { DiplomacyTier } from '../lib/diplomacyTier'
 import { perspectiveRow } from '../lib/perspectiveRowTestFixtures'
 import { resetPlayerColorResolutionPort } from '../lib/playerColor'
 import { gameInfoShellContextFixture } from '../lib/gameInfoShellContextTestFixtures'
+import { playerFixture, turnEnsureResponseFixture } from '../lib/gameInfoTestFixtures'
+import { turnContentFingerprint } from '../lib/turnContentFingerprint'
+import type { TurnEnsureResponse } from '../api/bff'
 
 vi.mock('../api/bff', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/bff')>()
   return {
     ...actual,
-    ensureTurnData: vi.fn().mockResolvedValue({
-      ready: true,
-      turnContentFingerprint: 'turn-content',
-      turnUsernamesByPlayerId: new Map(),
-      turnRelations: [],
-    }),
+    ensureTurnData: vi.fn(),
     fetchStoredTurnPerspectives: vi.fn().mockResolvedValue({ perspectives: [1] }),
     fetchViewpointEligibility: vi.fn().mockResolvedValue({ perspectives: [1] }),
   }
 })
 
 import { ensureTurnData, fetchStoredTurnPerspectives, fetchViewpointEligibility } from '../api/bff'
+
+function relation(
+  playerid: number,
+  playertoid: number,
+  relationfrom: number,
+  relationto: number
+): TurnEnsureResponse['relations'][number] {
+  return { id: 0, playerid, playertoid, relationfrom, relationto, conflictlevel: 0, color: '' }
+}
 
 function createWrapper(client: QueryClient) {
   return function Wrapper({ children }: { children: ReactNode }) {
@@ -43,12 +50,7 @@ describe('useShellContext', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(ensureTurnData).mockResolvedValue({
-      ready: true,
-      turnContentFingerprint: 'turn-content',
-      turnUsernamesByPlayerId: new Map(),
-      turnRelations: [],
-    })
+    vi.mocked(ensureTurnData).mockResolvedValue(turnEnsureResponseFixture())
     vi.mocked(fetchViewpointEligibility).mockResolvedValue({ perspectives: [1, 2, 3] })
     vi.mocked(fetchStoredTurnPerspectives).mockResolvedValue({ perspectives: [1] })
     resetPlayerColorsStoreState()
@@ -201,12 +203,7 @@ describe('useShellContext', () => {
     useSessionStore.setState({ name: 'Alice', password: 'wrong', credentialsRevision: 1 })
     vi.mocked(ensureTurnData)
       .mockRejectedValueOnce(new Error('Bad password'))
-      .mockResolvedValueOnce({
-        ready: true,
-        turnContentFingerprint: 'turn-content',
-        turnUsernamesByPlayerId: new Map(),
-        turnRelations: [],
-      })
+      .mockResolvedValueOnce(turnEnsureResponseFixture())
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     useShellStore.setState({
       selectedGameId: '628580',
@@ -235,6 +232,56 @@ describe('useShellContext', () => {
       turn: 5,
       perspective: 1,
       username: 'Alice',
+    })
+  })
+
+  it('exposes the turn content fingerprint of the current ensure answer only', async () => {
+    const firstAnswer = turnEnsureResponseFixture({ players: [playerFixture({ id: 1 })] })
+    const newCredentialsAnswer = turnEnsureResponseFixture({ players: [playerFixture({ id: 2 })] })
+    let answerNewCredentials: (response: TurnEnsureResponse) => void = () => {}
+    vi.mocked(ensureTurnData)
+      .mockResolvedValueOnce(firstAnswer)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            answerNewCredentials = resolve
+          })
+      )
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    useShellStore.setState({
+      selectedGameId: '628580',
+      gameInfoContext: gameInfoShellContextFixture({
+        perspectives: [perspectiveRow(1, 'Alice')],
+      }),
+      selectedTurn: 5,
+    })
+
+    const { result } = renderHook(() => useShellContext({ reportShellError }), {
+      wrapper: createWrapper(client),
+    })
+
+    await waitFor(() => {
+      expect(result.current.turnContentFingerprint).toBe(turnContentFingerprint(firstAnswer))
+    })
+
+    act(() => {
+      useSessionStore.getState().adoptLoginName('Alice')
+    })
+
+    await waitFor(() => {
+      expect(ensureTurnData).toHaveBeenCalledTimes(2)
+    })
+    expect(result.current.turnContentFingerprint).toBeNull()
+    expect(result.current.turnDataReady).toBe(false)
+
+    act(() => {
+      answerNewCredentials(newCredentialsAnswer)
+    })
+
+    await waitFor(() => {
+      expect(result.current.turnContentFingerprint).toBe(
+        turnContentFingerprint(newCredentialsAnswer)
+      )
     })
   })
 
@@ -502,31 +549,15 @@ describe('useShellContext', () => {
   })
 
   it('installs player color paint context from ensure turn relations', async () => {
-    vi.mocked(ensureTurnData).mockResolvedValue({
-      ready: true,
-      turnContentFingerprint: 'turn-content',
-      turnUsernamesByPlayerId: new Map(),
-      turnRelations: [
-        {
-          playerid: 10,
-          playertoid: 20,
-          relationfrom: DiplomacyTier.SAFE_PASSAGE,
-          relationto: DiplomacyTier.AMBASSADOR,
-        },
-        {
-          playerid: 10,
-          playertoid: 30,
-          relationfrom: DiplomacyTier.NONE,
-          relationto: DiplomacyTier.NONE,
-        },
-        {
-          playerid: 20,
-          playertoid: 10,
-          relationfrom: DiplomacyTier.FULL_ALLIANCE,
-          relationto: DiplomacyTier.SAFE_PASSAGE,
-        },
-      ],
-    })
+    vi.mocked(ensureTurnData).mockResolvedValue(
+      turnEnsureResponseFixture({
+        relations: [
+          relation(10, 20, DiplomacyTier.SAFE_PASSAGE, DiplomacyTier.AMBASSADOR),
+          relation(10, 30, DiplomacyTier.NONE, DiplomacyTier.NONE),
+          relation(20, 10, DiplomacyTier.FULL_ALLIANCE, DiplomacyTier.SAFE_PASSAGE),
+        ],
+      })
+    )
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     useShellStore.setState({
       selectedGameId: '628580',
@@ -559,19 +590,11 @@ describe('useShellContext', () => {
   })
 
   it('clears player color paint context when turn ensure is no longer ready', async () => {
-    vi.mocked(ensureTurnData).mockResolvedValue({
-      ready: true,
-      turnContentFingerprint: 'turn-content',
-      turnUsernamesByPlayerId: new Map(),
-      turnRelations: [
-        {
-          playerid: 10,
-          playertoid: 20,
-          relationfrom: DiplomacyTier.SAFE_PASSAGE,
-          relationto: DiplomacyTier.NONE,
-        },
-      ],
-    })
+    vi.mocked(ensureTurnData).mockResolvedValue(
+      turnEnsureResponseFixture({
+        relations: [relation(10, 20, DiplomacyTier.SAFE_PASSAGE, DiplomacyTier.NONE)],
+      })
+    )
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     useShellStore.setState({
       selectedGameId: '628580',

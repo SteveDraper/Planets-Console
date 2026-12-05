@@ -8,7 +8,7 @@ import {
   type ClientStreamLifecycle,
   useComputeDiagnosticsStore,
 } from '../stores/computeDiagnostics'
-import { useTurnContentFingerprint } from '../shell/useTurnContentFingerprint'
+import { useTurnContentFingerprint } from '../shell/turnContentFingerprintContext'
 
 type StreamErrorEvent = {
   type: string
@@ -103,7 +103,7 @@ export function usePerPlayerAnalyticStream<
   const scopeKey = scope != null ? analyticScopeKey(scope) : null
   // The stream reads the scope's stored turn content: a re-stored turn moves the fingerprint once
   // its ensure resolves, so the stream reconnects and replaces slices from the superseded content.
-  const turnContentFingerprint = useTurnContentFingerprint(scope)
+  const turnContentFingerprint = useTurnContentFingerprint()
   const effectivePlayerIdsKey = enabled && playerIdsKey.length > 0 ? playerIdsKey : ''
   const connectionKey =
     enabled && scopeKey != null && effectivePlayerIdsKey.length > 0

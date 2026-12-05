@@ -1,14 +1,12 @@
+import type { TurnEnsureResponse } from '../api/bff'
+
 /**
- * Fingerprint of the turn content in a turn-ensure payload: equal for equal stored content, and
+ * Fingerprint of the turn content in a turn-ensure response: equal for equal stored content, and
  * different (barring a 53-bit hash collision) once the stored turn is rewritten. The request
  * diagnostics tree is left out because it differs on every response.
  */
-export function turnContentFingerprintFromPayload(payload: unknown): string {
-  const turnContent =
-    payload != null && typeof payload === 'object' && 'diagnostics' in payload
-      ? { ...payload, diagnostics: undefined }
-      : payload
-  return hashText53(JSON.stringify(turnContent) ?? '').toString(36)
+export function turnContentFingerprint(response: TurnEnsureResponse): string {
+  return hashText53(JSON.stringify({ ...response, diagnostics: undefined })).toString(36)
 }
 
 /** cyrb53: a fast, well-mixed 53-bit string hash (not cryptographic). */

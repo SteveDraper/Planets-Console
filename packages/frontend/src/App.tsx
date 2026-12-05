@@ -17,7 +17,7 @@ import {
   applyShellGameBootstrapResult,
   fetchShellGameBootstrap,
 } from './shell/shellGameBootstrap'
-import { useShellContext, useShellGameSelection } from './shell'
+import { TurnContentFingerprintContext, useShellContext, useShellGameSelection } from './shell'
 import { useIdentityLifecycle } from './shell/useIdentityLifecycle'
 import { TurnKeyboardShortcuts } from './components/shell/TurnKeyboardShortcuts'
 import { shouldRetryTanStackQuery } from './lib/queryRetry'
@@ -64,6 +64,7 @@ function ConsoleShell() {
   const {
     analyticScope,
     turnDataReady,
+    turnContentFingerprint,
     turnEnsurePending,
     turnEnsureIsError,
     turnEnsureError,
@@ -328,20 +329,22 @@ function ConsoleShell() {
             Loading analytics…
           </main>
         ) : (
-          <MainArea
-            viewMode={viewMode}
-            enabledAnalyticIds={enabledAnalyticIds}
-            analytics={analytics}
-            analyticScope={analyticScope}
-            turnDataReady={turnDataReady}
-            turnEnsurePending={turnEnsurePending}
-            turnEnsureIsError={turnEnsureIsError}
-            turnEnsureError={turnEnsureError}
-            turnBlockedNoLogin={turnBlockedNoLogin}
-            futureTurnOffset={futureTurnOffset}
-            onMapZoomChange={handleMapZoomChange}
-            onSetZoomReady={handleSetZoomReady}
-          />
+          <TurnContentFingerprintContext.Provider value={turnContentFingerprint}>
+            <MainArea
+              viewMode={viewMode}
+              enabledAnalyticIds={enabledAnalyticIds}
+              analytics={analytics}
+              analyticScope={analyticScope}
+              turnDataReady={turnDataReady}
+              turnEnsurePending={turnEnsurePending}
+              turnEnsureIsError={turnEnsureIsError}
+              turnEnsureError={turnEnsureError}
+              turnBlockedNoLogin={turnBlockedNoLogin}
+              futureTurnOffset={futureTurnOffset}
+              onMapZoomChange={handleMapZoomChange}
+              onSetZoomReady={handleSetZoomReady}
+            />
+          </TurnContentFingerprintContext.Provider>
         )}
       </div>
     </div>

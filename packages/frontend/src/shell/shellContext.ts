@@ -1,4 +1,4 @@
-import type { AnalyticShellScope } from '../api/bff'
+import type { AnalyticShellScope, TurnEnsureResponse } from '../api/bff'
 import type { GameInfoShellContext } from '../stores/shell'
 import {
   perspectiveDisplayName,
@@ -7,6 +7,9 @@ import {
   viewpointOrdinalForLogin,
   type PerspectiveRow,
 } from '../lib/gameInfoShell'
+import { turnContentFingerprint } from '../lib/turnContentFingerprint'
+import { turnUsernamesByPlayerIdFromPayload } from '../lib/turnPlayerUsernames'
+import { turnRelationsFromPayload, type TurnRelationEdge } from '../lib/turnRelations'
 
 export type ShellViewpointRow = {
   ordinal: number
@@ -301,15 +304,6 @@ export function turnEnsureGameQueryKey(gameId: string) {
   return ['bff', 'turnData', gameId] as const
 }
 
-/** Prefix of the shell turn-ensure query keys of one scope's stored turn, under any login. */
-export function turnEnsureScopeQueryKey(analyticScope: AnalyticShellScope | null) {
-  return [
-    ...turnEnsureGameQueryKey(analyticScope?.gameId ?? ''),
-    analyticScope?.turn ?? 0,
-    analyticScope?.perspective ?? 0,
-  ] as const
-}
-
 /** TanStack Query key for the shell turn-ensure query; readers of its cache must use the same key. */
 export function turnEnsureQueryKey(
   analyticScope: AnalyticShellScope | null,
@@ -317,10 +311,28 @@ export function turnEnsureQueryKey(
   credentialsRevision: number
 ) {
   return [
-    ...turnEnsureScopeQueryKey(analyticScope),
+    ...turnEnsureGameQueryKey(analyticScope?.gameId ?? ''),
+    analyticScope?.turn ?? 0,
+    analyticScope?.perspective ?? 0,
     loginName?.trim() ?? '',
     credentialsRevision,
   ] as const
+}
+
+/** What the shell's turn-ensure query caches from one ensure answer. */
+export type TurnEnsureResult = {
+  turnUsernamesByPlayerId: Map<number, string>
+  turnRelations: TurnRelationEdge[]
+  /** Moves only when the stored turn content behind the answer changes. */
+  turnContentFingerprint: string
+}
+
+export function turnEnsureResultFromResponse(response: TurnEnsureResponse): TurnEnsureResult {
+  return {
+    turnUsernamesByPlayerId: turnUsernamesByPlayerIdFromPayload(response),
+    turnRelations: turnRelationsFromPayload(response),
+    turnContentFingerprint: turnContentFingerprint(response),
+  }
 }
 
 export function deriveTurnBlockedNoLogin(

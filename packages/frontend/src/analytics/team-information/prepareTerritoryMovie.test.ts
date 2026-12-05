@@ -6,6 +6,7 @@ import {
   fetchTerritoryMovie,
   publishTerritoryMoviePage,
 } from '../../api/bff'
+import { turnEnsureResponseFixture } from '../../lib/gameInfoTestFixtures'
 import {
   closeTerritoryMovieWindow,
   prepareTerritoryMovie,
@@ -47,12 +48,7 @@ describe('prepareTerritoryMovie', () => {
   })
 
   it('ensures every host turn through the game turn, then returns one document', async () => {
-    vi.mocked(ensureTurnData).mockResolvedValue({
-      ready: true,
-      turnContentFingerprint: 'turn-content',
-      turnUsernamesByPlayerId: new Map(),
-      turnRelations: [],
-    })
+    vi.mocked(ensureTurnData).mockResolvedValue(turnEnsureResponseFixture())
     vi.mocked(fetchTerritoryMovie).mockResolvedValue(payload)
     const html = await prepareTerritoryMovie({
       gameId: '628580',
@@ -77,12 +73,7 @@ describe('prepareTerritoryMovie', () => {
 
   it('stops before the payload when an ensure fails', async () => {
     vi.mocked(ensureTurnData)
-      .mockResolvedValueOnce({
-        ready: true,
-        turnContentFingerprint: 'turn-content',
-        turnUsernamesByPlayerId: new Map(),
-        turnRelations: [],
-      })
+      .mockResolvedValueOnce(turnEnsureResponseFixture())
       .mockRejectedValueOnce(new Error('missing turn 2'))
     await expect(
       prepareTerritoryMovie({
@@ -97,12 +88,7 @@ describe('prepareTerritoryMovie', () => {
   })
 
   it('does not build a document when the payload fails', async () => {
-    vi.mocked(ensureTurnData).mockResolvedValue({
-      ready: true,
-      turnContentFingerprint: 'turn-content',
-      turnUsernamesByPlayerId: new Map(),
-      turnRelations: [],
-    })
+    vi.mocked(ensureTurnData).mockResolvedValue(turnEnsureResponseFixture())
     vi.mocked(fetchTerritoryMovie).mockRejectedValue(new Error('payload failed'))
     await expect(
       prepareTerritoryMovie({
@@ -120,12 +106,7 @@ describe('prepareTerritoryMovie', () => {
   ])(
     'does not build a document when the ring blob is %s',
     async (_kind, rings) => {
-      vi.mocked(ensureTurnData).mockResolvedValue({
-        ready: true,
-        turnContentFingerprint: 'turn-content',
-        turnUsernamesByPlayerId: new Map(),
-        turnRelations: [],
-      })
+      vi.mocked(ensureTurnData).mockResolvedValue(turnEnsureResponseFixture())
       vi.mocked(fetchTerritoryMovie).mockResolvedValue({ ...payload, rings })
       vi.mocked(publishTerritoryMoviePage).mockClear()
       await expect(

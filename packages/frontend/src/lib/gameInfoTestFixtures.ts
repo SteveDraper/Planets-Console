@@ -1,4 +1,10 @@
-import type { Game, GameInfoResponse, GameSettings, Player } from '../api/bff'
+import type {
+  Game,
+  GameInfoResponse,
+  GameSettings,
+  Player,
+  TurnEnsureResponse,
+} from '../api/bff'
 
 /** A complete generated `Game` (a running game at turn 1) with neutral values, for tests. */
 export function gameFixture(overrides: Partial<Game> = {}): Game {
@@ -358,6 +364,47 @@ export function gameInfoFixture(overrides: Partial<GameInfoResponse> = {}): Game
     yearfrom: null,
     yearto: null,
     latest_turns: [],
+    ...overrides,
+  }
+}
+
+/** A complete BFF turn-ensure response for player 1 with nothing on the map, for tests. */
+export function turnEnsureResponseFixture(
+  overrides: Partial<TurnEnsureResponse> = {}
+): TurnEnsureResponse {
+  return {
+    settings: gameSettingsFixture(),
+    game: gameFixture(),
+    player: playerFixture(),
+    players: [],
+    scores: [],
+    maps: [],
+    planets: [],
+    ships: [],
+    ionstorms: [],
+    nebulas: [],
+    stars: [],
+    starbases: [],
+    stock: [],
+    minefields: [],
+    relations: [],
+    messages: [],
+    mymessages: [],
+    notes: [],
+    vcrs: [],
+    races: [],
+    hulls: [],
+    racehulls: [],
+    beams: [],
+    engines: [],
+    torpedos: [],
+    advantages: [],
+    activebadges: [],
+    badgechange: false,
+    blackholes: [],
+    artifacts: [],
+    wormholes: [],
+    cutscenes: [],
     ...overrides,
   }
 }

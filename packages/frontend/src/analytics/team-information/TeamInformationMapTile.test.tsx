@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import { fetchLeagueTeams, type MapDataResponse } from '../../api/bff'
 import { perspectiveRow } from '../../lib/perspectiveRowTestFixtures'
-import { turnEnsureQueryKey } from '../../shell/shellContext'
+import { turnEnsureQueryKey, type TurnEnsureResult } from '../../shell/shellContext'
 import { useSessionStore } from '../../stores/session'
 import { useShellStore } from '../../stores/shell'
 import { useTeamInformationHighlightStore } from '../../stores/teamInformationHighlight'
@@ -62,13 +62,13 @@ const mapPayload: MapDataResponse = {
 }
 
 function seedTurnRoster(client: QueryClient) {
-  client.setQueryData(turnEnsureQueryKey(sampleScope, 'alice', 0), {
-    ready: true,
+  client.setQueryData<TurnEnsureResult>(turnEnsureQueryKey(sampleScope, 'alice', 0), {
     turnUsernamesByPlayerId: new Map([
       [1, 'alice'],
       [2, 'carol'],
     ]),
     turnRelations: [],
+    turnContentFingerprint: 'turn-content',
   })
 }
 
