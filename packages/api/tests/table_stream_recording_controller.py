@@ -10,7 +10,7 @@ from typing import Literal
 
 from api.compute.orchestrator import ComputeOrchestrator
 from api.streaming.table_stream.connect import AdmissionDispatch, AdmissionSubmit
-from api.streaming.table_stream.controller_base import TableStreamControllerBase
+from api.streaming.table_stream.controller_base import RowReschedule, TableStreamControllerBase
 
 
 class RescheduleStepFailed(RuntimeError):
@@ -143,9 +143,8 @@ class RecordingController(TableStreamControllerBase[PlayerRow, Admission]):
                 return run_id
         return None
 
-    def reschedule_player(self, player_id: int) -> bool:
-        return self.reschedule_one(
-            player_id,
+    def row_reschedule(self) -> RowReschedule[Admission]:
+        return RowReschedule(
             cancel_run_id=self.cancel_run,
             resolve_admission=self.resolve,
             active_run_id_for_player=self.active_run_id,
@@ -153,7 +152,7 @@ class RecordingController(TableStreamControllerBase[PlayerRow, Admission]):
 
     def reschedule_player_without_run_lookup(self, player_id: int) -> bool:
         return self.reschedule_one(
-            player_id, cancel_run_id=self.cancel_run, resolve_admission=self.resolve
+            player_id, RowReschedule(cancel_run_id=self.cancel_run, resolve_admission=self.resolve)
         )
 
     def reschedule_every_player(self) -> bool:

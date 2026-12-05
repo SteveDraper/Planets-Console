@@ -24,7 +24,7 @@ from api.analytics.fleet.injected_services import FleetComputeServices
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.models.game import TurnInfo
 from api.streaming.table_stream.connect import AdmissionDispatch
-from api.streaming.table_stream.controller_base import TableStreamControllerBase
+from api.streaming.table_stream.controller_base import RowReschedule, TableStreamControllerBase
 from api.transport.fleet_table_stream import (
     fleet_error_event,
     fleet_table_stream_error_detail,
@@ -133,8 +133,10 @@ class FleetTableStreamController(
         admission = self.resolve_player_admission(player_id)
         return not isinstance(admission, CachedCompletePlayerAdmission)
 
-    def reschedule_player(self, player_id: int) -> bool:
-        """Cancel and re-admit one player without holding ``stream_lock`` across schedule.
+    def row_reschedule(self) -> RowReschedule[PlayerStreamAdmission]:
+        """Hooks that cancel the player's installed run and re-admit it, unforced.
+
+        The re-admit never holds ``stream_lock`` across schedule.
 
         Only the installed row's run is cancelled up front. Every fleet run
         belongs to an attempt, so a run from an overtaken attempt is released
@@ -144,8 +146,7 @@ class FleetTableStreamController(
         re-enter ``reschedule_player`` via invalidation. Holding ``stream_lock``
         across that path self-deadlocks (non-reentrant ``Lock``).
         """
-        return self.reschedule_one(
-            player_id,
+        return RowReschedule(
             cancel_run_id=self.scheduler.cancel_player_run,
             resolve_admission=self.resolve_player_admission,
         )

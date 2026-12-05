@@ -63,6 +63,7 @@ from api.serialization.backfill_earlier_turns import (
 )
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.memory_asset import MemoryAssetBackend
+from api.streaming.table_stream.connect import AdmissionDispatch
 
 from tests.export_chain_test_fixtures import enable_backfill_earlier_turns
 from tests.off_mode_catch_up_helpers import context_at_turn, player_ledger, write_evidence_mark
@@ -452,8 +453,14 @@ def open_scores_row(sample_turn):
 
 
 def _record_reschedules(controller, monkeypatch) -> list[int]:
+    """Record each player a re-admit reschedules; its dispatch registers nothing."""
     rescheduled: list[int] = []
-    monkeypatch.setattr(controller, "reschedule_player", rescheduled.append)
+
+    def dispatch(player_id: int, _admission) -> AdmissionDispatch:
+        rescheduled.append(player_id)
+        return AdmissionDispatch()
+
+    monkeypatch.setattr(controller, "dispatch_admission", dispatch)
     return rescheduled
 
 
@@ -530,6 +537,27 @@ def test_a_rescheduled_scores_row_is_painted_as_a_fresh_connect_paints_it(
     assert prelude["type"] == prelude_type
     assert prelude.get("evidenceGaps") == evidence_gaps
     assert row.player_id in row.controller.scheduled_rows
+
+
+@pytest.mark.parametrize("row_class", ["prior fleet incomplete", "no gaps"])
+def test_a_readmit_reloads_the_host_turn_once(open_scores_row, row_class):
+    """The decision and the reschedule read the one host turn the re-admit reloaded."""
+    set_up, _is_scheduled = _SCORES_ROW_CLASSES[row_class]
+    row = open_scores_row()
+    set_up(row)
+    controller = row.controller
+    host = controller.turn
+    reloads: list[object] = []
+
+    def reload_host_turn():
+        reloads.append(host)
+        return host
+
+    controller.reload_host_turn = reload_host_turn
+
+    row.readmit()
+
+    assert len(reloads) == 1
 
 
 def test_a_registered_row_is_readmitted_and_a_cached_one_keeps_its_run(open_scores_row):
