@@ -952,7 +952,8 @@ def test_saved_approximate_file_replaces_turn_load_rows() -> None:
         events.append(session.event_queue.get_nowait())
     ledger_events = [event for event in events if event.get("type") == "ledger_updated"]
     assert ledger_events
-    assert ledger_events[-1].get("replacesTurnLoad") is not False
+    assert ledger_events[-1]["replacesTurnLoad"] is True
+    assert "this_turn_scoreboard" in ledger_events[-1]["evidenceGaps"]
 
 
 def test_later_file_refresh_and_final_commit_fail_closed() -> None:

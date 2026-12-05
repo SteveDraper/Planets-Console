@@ -300,5 +300,6 @@ def refresh_following_approximate_fleets(
             turn_number=next_turn,
             player_id=player_id,
             persisted=put_result.stored,
+            evidence_gaps=put_result.evidence_gaps,
         )
         next_turn += 1

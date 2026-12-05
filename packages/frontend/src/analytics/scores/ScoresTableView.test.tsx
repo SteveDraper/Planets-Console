@@ -33,6 +33,7 @@ describe('ScoresTableView', () => {
   it('keeps priority points in the data column when build inference column is appended', () => {
     render(
       <ScoresTableView
+        isBackfillOn={false}
         analyticScope={testScope}
         data={tableData({
           columns: [
@@ -78,6 +79,7 @@ describe('ScoresTableView', () => {
   it('renders inference status from inferenceByRow when row has no placeholder cell', () => {
     render(
       <ScoresTableView
+        isBackfillOn={false}
         analyticScope={testScope}
         data={tableData({
           columns: ['Race (player)', 'Military', 'Build inference'],
@@ -104,6 +106,7 @@ describe('ScoresTableView', () => {
   it('ignores a legacy trailing empty cell when resolving data column values', () => {
     render(
       <ScoresTableView
+        isBackfillOn={false}
         analyticScope={testScope}
         data={tableData({
           columns: ['Race (player)', 'Military', 'Build inference'],
@@ -132,6 +135,7 @@ describe('ScoresTableView', () => {
   it('opens inference detail modal when failure icon is clicked', () => {
     render(
       <ScoresTableView
+        isBackfillOn={false}
         analyticScope={testScope}
         data={tableData({
           columns: ['Race (player)', 'Build inference'],
@@ -158,6 +162,7 @@ describe('ScoresTableView', () => {
   it('mutes skip cells and does not open a modal', () => {
     render(
       <ScoresTableView
+        isBackfillOn={false}
         analyticScope={testScope}
         data={tableData({
           columns: ['Race (player)', 'Build inference'],
@@ -186,6 +191,7 @@ describe('ScoresTableView', () => {
   it('renders distinct residual leftover markers and opens existing detail', () => {
     const { rerender } = render(
       <ScoresTableView
+        isBackfillOn={false}
         analyticScope={testScope}
         data={tableData({
           columns: ['Race (player)', 'Build inference'],
@@ -213,6 +219,7 @@ describe('ScoresTableView', () => {
 
     rerender(
       <ScoresTableView
+        isBackfillOn={false}
         analyticScope={testScope}
         data={tableData({
           columns: ['Race (player)', 'Build inference'],
@@ -242,6 +249,7 @@ describe('ScoresTableView', () => {
   it('shows a blue count badge for complete mine-score residual with ship-first near-solutions', () => {
     render(
       <ScoresTableView
+        isBackfillOn={false}
         analyticScope={testScope}
         data={tableData({
           columns: ['Race (player)', 'Build inference'],
@@ -287,6 +295,7 @@ describe('ScoresTableView', () => {
   it('renders uncharacterized roster as a distinct non-exact cell with bound leftover', () => {
     render(
       <ScoresTableView
+        isBackfillOn={false}
         analyticScope={testScope}
         data={tableData({
           columns: ['Race (player)', 'Build inference'],
@@ -344,6 +353,7 @@ describe('ScoresTableView', () => {
   it('opens inference detail modal when success icon is clicked', () => {
     render(
       <ScoresTableView
+        isBackfillOn={false}
         analyticScope={testScope}
         data={tableData({
           columns: ['Race (player)', 'Build inference'],
@@ -372,6 +382,7 @@ describe('ScoresTableView', () => {
   it('shows global pause control beside the build inference column title', () => {
     render(
       <ScoresTableView
+        isBackfillOn={false}
         analyticScope={testScope}
         globalInferencePause={idleGlobalInferencePause}
         data={tableData({
@@ -399,6 +410,7 @@ describe('ScoresTableView', () => {
   it('animates the solution count badge while search is ongoing', () => {
     const { container } = render(
       <ScoresTableView
+        isBackfillOn={false}
         analyticScope={testScope}
         data={tableData({
           columns: ['Race (player)', 'Build inference'],
@@ -425,6 +437,7 @@ describe('ScoresTableView', () => {
   it('shows dotted zero count for pending rows instead of an hourglass', () => {
     render(
       <ScoresTableView
+        isBackfillOn={false}
         analyticScope={testScope}
         data={tableData({
           columns: ['Race (player)', 'Build inference'],
@@ -451,6 +464,7 @@ describe('ScoresTableView', () => {
   it('does not animate paused rows', () => {
     const { container } = render(
       <ScoresTableView
+        isBackfillOn={false}
         analyticScope={testScope}
         data={tableData({
           columns: ['Race (player)', 'Build inference'],
@@ -477,6 +491,7 @@ describe('ScoresTableView', () => {
   it('shows dotted zero for paused rows that have not started yet', () => {
     render(
       <ScoresTableView
+        isBackfillOn={false}
         analyticScope={testScope}
         data={tableData({
           columns: ['Race (player)', 'Build inference'],
@@ -504,6 +519,7 @@ describe('ScoresTableView', () => {
   it('shows scope banner when any row has pending fleet torp input', () => {
     render(
       <ScoresTableView
+        isBackfillOn={false}
         analyticScope={testScope}
         data={tableData({
           columns: ['Race (player)', 'Build inference'],
@@ -535,6 +551,7 @@ describe('ScoresTableView', () => {
   it('scrolls the table body in a bounded region with a sticky header row', () => {
     const { container } = render(
       <ScoresTableView
+        isBackfillOn={false}
         analyticScope={testScope}
         data={tableData({
           columns: ['Race (player)', 'Military'],
@@ -566,6 +583,7 @@ describe('ScoresTableView', () => {
   it('shows turn load without inference status or the fleet torpedo indicator', () => {
     render(
       <ScoresTableView
+        isBackfillOn={false}
         analyticScope={testScope}
         data={tableData({
           columns: ['Race (player)', 'Build inference'],
@@ -580,7 +598,7 @@ describe('ScoresTableView', () => {
               isComplete: false,
               solutions: [],
               diagnostics: {},
-              freshness: 'turn-load',
+              freshness: { label: 'turn-load', gaps: [] },
               fleetTorpInputStatus: 'pending',
             },
           ],
@@ -596,9 +614,43 @@ describe('ScoresTableView', () => {
     expect(screen.queryByLabelText(/fleet torpedo/i)).toBeNull()
   })
 
+  it('passes the Backfill setting to the Partial hover', () => {
+    const partialRow = {
+      playerId: 3,
+      displayStatus: 'success' as const,
+      status: 'exact',
+      summary: 'Best build',
+      solutionCount: 0,
+      isComplete: true,
+      solutions: [],
+      diagnostics: {},
+      placeholders: [],
+      freshness: { label: 'partial' as const, gaps: ['prior_fleet_incomplete' as const] },
+    }
+    const data = tableData({
+      columns: ['Race (player)', 'Build inference'],
+      rows: [['Federation (alice)']],
+      inferenceByRow: [partialRow],
+    })
+    const { rerender } = render(
+      <ScoresTableView isBackfillOn={false} analyticScope={testScope} data={data} />
+    )
+    expect(screen.getByText('Partial')).toHaveAttribute(
+      'title',
+      'Built on a previous-turn fleet that is missing or not final. Turn on Backfill earlier turns to fill this in.'
+    )
+
+    rerender(<ScoresTableView isBackfillOn analyticScope={testScope} data={data} />)
+    expect(screen.getByText('Partial')).toHaveAttribute(
+      'title',
+      'Built on a previous-turn fleet that is missing or not final.'
+    )
+  })
+
   it('shows Provisional beside a stored skip and the searching badge', () => {
     const { rerender } = render(
       <ScoresTableView
+        isBackfillOn={false}
         analyticScope={testScope}
         data={tableData({
           columns: ['Race (player)', 'Build inference'],
@@ -614,7 +666,7 @@ describe('ScoresTableView', () => {
               solutions: [],
               diagnostics: {},
               placeholders: [],
-              freshness: 'provisional',
+              freshness: { label: 'provisional', gaps: ['fleet_history_behind_mark'] },
             },
           ],
         })}
@@ -624,12 +676,13 @@ describe('ScoresTableView', () => {
     expect(screen.getByText('Provisional').className).toContain('text-amber-300')
     expect(screen.getByText('Provisional')).toHaveAttribute(
       'title',
-      'This is a saved answer from before a newer result for this player. It may change once that result is included. Backfill earlier turns updates turns you are not viewing. Otherwise a turn updates when you open it.'
+      'Earlier fleet history may have changed since this was saved. Updating.'
     )
     expect(screen.getByLabelText('Player is dead')).toBeInTheDocument()
 
     rerender(
       <ScoresTableView
+        isBackfillOn={false}
         analyticScope={testScope}
         data={tableData({
           columns: ['Race (player)', 'Build inference'],
@@ -644,7 +697,7 @@ describe('ScoresTableView', () => {
               isComplete: false,
               solutions: [],
               diagnostics: {},
-              freshness: 'provisional',
+              freshness: { label: 'provisional', gaps: ['fleet_history_behind_mark'] },
             },
           ],
         })}

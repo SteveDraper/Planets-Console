@@ -239,7 +239,7 @@ describe('buildFleetLocationRingStacks', () => {
           isComplete: true,
           isFinal: true,
           ledgerWriting: false,
-          freshness: 'none',
+          freshness: null,
           summary: 'ok',
           error: null,
         },

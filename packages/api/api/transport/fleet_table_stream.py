@@ -5,64 +5,61 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Callable, Iterator
-from typing import Literal, TypeAlias
+from typing import TYPE_CHECKING, TypeAlias
 
 from api.errors import PlanetsConsoleError
+from api.serialization.evidence_gaps import evidence_gaps_to_wire
+
+if TYPE_CHECKING:
+    from api.analytics.evidence_gap import EvidenceGapKind
 
 logger = logging.getLogger(__name__)
 
 _FLEET_TABLE_STREAM_UNEXPECTED_ERROR_DETAIL = "Internal server error"
 
 
-def fleet_evidence_freshness_fields(
-    *,
-    evidence_generation: int | None = None,
-    evidence_mark: int | None = None,
-) -> dict[str, object]:
-    """Stored generation and the current mark. The table compares them."""
-    fields: dict[str, object] = {}
-    if evidence_generation is not None:
-        fields["evidenceGeneration"] = evidence_generation
-    if evidence_mark is not None:
-        fields["evidenceMark"] = evidence_mark
-    return fields
-
-
 def fleet_ledger_updated_event(
     *,
     ledger: dict[str, object],
-    replaces_turn_load: bool = True,
-    evidence_generation: int | None = None,
-    evidence_mark: int | None = None,
+    host_turn_evidence_gaps: frozenset[EvidenceGapKind] | None,
 ) -> dict[str, object]:
-    event: dict[str, object] = {"type": "ledger_updated", "ledger": ledger}
-    if not replaces_turn_load:
-        event["replacesTurnLoad"] = False
-    event.update(
-        fleet_evidence_freshness_fields(
-            evidence_generation=evidence_generation,
-            evidence_mark=evidence_mark,
-        )
-    )
-    return event
+    """One saved ledger, shaped to the host turn.
+
+    ``host_turn_evidence_gaps`` is the gaps of the host turn's own saved ledger,
+    which replaces turn-load rows: ``replacesTurnLoad`` is true and the event
+    carries ``evidenceGaps``. None is an earlier-turn leg of the walk:
+    ``replacesTurnLoad`` is false and no gaps are painted.
+    """
+    if host_turn_evidence_gaps is None:
+        return {"type": "ledger_updated", "ledger": ledger, "replacesTurnLoad": False}
+    return {
+        "type": "ledger_updated",
+        "ledger": ledger,
+        "replacesTurnLoad": True,
+        "evidenceGaps": evidence_gaps_to_wire(host_turn_evidence_gaps),
+    }
 
 
-def fleet_roster_paint_event(
+def fleet_ledger_roster_paint_event(
     *,
-    paint: Literal["sightings", "ledger"],
     ledger: dict[str, object],
-    evidence_generation: int | None = None,
-    evidence_mark: int | None = None,
+    evidence_gaps: frozenset[EvidenceGapKind],
 ) -> dict[str, object]:
-    """Turn-load roster. The table shows it until a host-turn ledger save."""
-    event: dict[str, object] = {"type": "roster_paint", "paint": paint, "ledger": ledger}
-    event.update(
-        fleet_evidence_freshness_fields(
-            evidence_generation=evidence_generation,
-            evidence_mark=evidence_mark,
-        )
-    )
-    return event
+    """Turn-load roster from this turn's stored ledger, with that ledger's gaps.
+
+    The table shows it until a host-turn ledger save.
+    """
+    return {
+        "type": "roster_paint",
+        "paint": "ledger",
+        "ledger": ledger,
+        "evidenceGaps": evidence_gaps_to_wire(evidence_gaps),
+    }
+
+
+def fleet_sightings_roster_paint_event(*, ledger: dict[str, object]) -> dict[str, object]:
+    """Turn-load roster of this turn's sighted ships; nothing is stored, so no gaps."""
+    return {"type": "roster_paint", "paint": "sightings", "ledger": ledger}
 
 
 def fleet_work_accepted_event() -> dict[str, object]:

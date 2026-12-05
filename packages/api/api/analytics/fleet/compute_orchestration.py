@@ -17,9 +17,9 @@ from api.analytics.fleet.off_mode_persist import (
 from api.analytics.fleet.serialization import (
     PERSISTED_LEDGER_WIRE_FIELD,
     persisted_fleet_ledger_from_json,
-    persisted_fleet_ledger_to_json,
+    persisted_ledger_paint_to_result_wire,
 )
-from api.analytics.fleet.types import PersistedFleetLedger
+from api.analytics.fleet.types import PersistedFleetLedger, PersistedLedgerPaint
 from api.analytics.off_mode_wire import parse_off_mode_wire, stamp_submission_open
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute.persistence import PersistDependencyRecovery
@@ -257,7 +257,9 @@ class FleetPersistencePolicy:
             persisted,
         ):
             return None
-        return {PERSISTED_LEDGER_WIRE_FIELD: persisted_fleet_ledger_to_json(persisted)}
+        return persisted_ledger_paint_to_result_wire(
+            PersistedLedgerPaint(stored=persisted, evidence_gaps=frozenset())
+        )
 
     def persist(
         self,
@@ -380,7 +382,7 @@ class FleetPersistencePolicy:
             evidence_generation=observation_merge_generation(services, scope, fields),
             expected_player_epoch=job_epoch,
         )
-        result_wire[PERSISTED_LEDGER_WIRE_FIELD] = persisted_fleet_ledger_to_json(put_result.stored)
+        result_wire.update(persisted_ledger_paint_to_result_wire(put_result.paint))
         if eliminated:
             return None
         publish_saved_host_turn_ledger(
@@ -389,6 +391,7 @@ class FleetPersistencePolicy:
             turn_number=scope.turn,
             player_id=scope.player_id,
             persisted=put_result.stored,
+            evidence_gaps=put_result.evidence_gaps,
         )
         if fields.catch_up:
             # Planned hops write the turns before the open turn. This hop does
@@ -537,7 +540,7 @@ class FleetPersistencePolicy:
             defer_ledger_persisted_notification=True,
             expected_player_epoch=player_invalidation_generation,
         )
-        result_wire[PERSISTED_LEDGER_WIRE_FIELD] = persisted_fleet_ledger_to_json(put_result.stored)
+        result_wire.update(persisted_ledger_paint_to_result_wire(put_result.paint))
         scores_notification = put_result.deferred_notification
         refresh = self._refresh_following_callback(
             services,
@@ -641,7 +644,7 @@ class FleetPersistencePolicy:
             defer_ledger_persisted_notification=True,
             expected_player_epoch=expected_player_epoch,
         )
-        result_wire[PERSISTED_LEDGER_WIRE_FIELD] = persisted_fleet_ledger_to_json(put_result.stored)
+        result_wire.update(persisted_ledger_paint_to_result_wire(put_result.paint))
         return put_result.deferred_notification
 
     def invalidation_generation(self, ctx: AnalyticQueryContext, scope: ComputeScope) -> int:

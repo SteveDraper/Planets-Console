@@ -147,6 +147,8 @@ describe('FleetAnalyticTableTile stream integration', () => {
         handlers.onEvent({
           type: 'ledger_updated',
           playerId: 9,
+          replacesTurnLoad: true,
+          evidenceGaps: [],
           ledger: {
             playerId: 9,
             playerName: 'Bob',
@@ -184,6 +186,8 @@ describe('FleetAnalyticTableTile stream integration', () => {
         handlers.onEvent({
           type: 'ledger_updated',
           playerId: 8,
+          replacesTurnLoad: true,
+          evidenceGaps: [],
           ledger: {
             playerId: 8,
             playerName: 'Alice',

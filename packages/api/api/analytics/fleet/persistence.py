@@ -7,11 +7,12 @@ from collections.abc import Callable, Iterable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 
+from api.analytics.evidence_gap import EvidenceGapKind
 from api.analytics.fleet.constants import (
     ANALYTIC_ID,
     FLEET_MATERIALIZATION_VERSION,
 )
-from api.analytics.fleet.evidence import fleet_ledger_is_ensure_final
+from api.analytics.fleet.evidence import fleet_ledger_evidence_gaps, fleet_ledger_is_ensure_final
 from api.analytics.fleet.evidence_mark_store import FleetEvidenceMarkStore
 from api.analytics.fleet.identity_change import (
     OnFleetAgeIdentityChangedCallback,
@@ -31,6 +32,7 @@ from api.analytics.fleet.types import (
     FleetLedgerWriteIntent,
     FleetTurnSnapshot,
     PersistedFleetLedger,
+    PersistedLedgerPaint,
     StampCurrentEvidenceMark,
 )
 from api.analytics.persistence_paths import (
@@ -86,17 +88,25 @@ def _supersedes_final_ledger(
 
 @dataclass(frozen=True)
 class PutLedgerResult:
-    """Ledger file written by ``put_ledger``, plus an optional deferred notify.
+    """Ledger file written by ``put_ledger``, its evidence gaps, and an optional deferred notify.
 
     ``stored`` is the stamped object on disk (materialization version and
     ``evidence_generation``). Callers that publish ``persistedLedgerWire`` must
-    serialize ``stored``, not the pre-stamp input. When
-    ``defer_ledger_persisted_notification`` is true, invoke
+    serialize ``stored``, not the pre-stamp input. ``evidence_gaps`` are the
+    gaps of ``stored`` under the mark read in the write's generation-lock hold,
+    after any ``appliesFromTurn`` advance that write made; paints of this save
+    carry them. When ``defer_ledger_persisted_notification`` is true, invoke
     ``deferred_notification`` after the orchestrator marks the node complete.
     """
 
     stored: PersistedFleetLedger
+    evidence_gaps: frozenset[EvidenceGapKind]
     deferred_notification: DeferredNotification | None = None
+
+    @property
+    def paint(self) -> PersistedLedgerPaint:
+        """The saved ledger and its gaps, as a fleet stream paints this save."""
+        return PersistedLedgerPaint(stored=self.stored, evidence_gaps=self.evidence_gaps)
 
 
 @dataclass(frozen=True)
@@ -264,7 +274,33 @@ class FleetSnapshotPersistenceService:
         turn_number: int,
         player_id: int,
     ) -> PersistedFleetLedger | None:
+        """The stored ledger, or None. A stale-version file is deleted and reads as None.
+
+        Deleting it bumps the player and turn invalidation epochs.
+        """
         return self._read_player_ledger(game_id, perspective, turn_number, player_id)
+
+    def peek_ledger(
+        self,
+        game_id: int,
+        perspective: int,
+        turn_number: int,
+        player_id: int,
+    ) -> PersistedFleetLedger | None:
+        """The stored ledger as written, with no side effect.
+
+        Unlike ``get_ledger``, a stale materialization version is returned as
+        stored (it is never ensure-final), and no file is deleted and no epoch
+        moves. For reads that must not write, such as a scoreboard paint under
+        the scores stream lock on an outcome listener.
+        """
+        data = read_json_object(
+            self._storage,
+            self.ledger_key(game_id, perspective, turn_number, player_id),
+        )
+        if data is None:
+            return None
+        return persisted_fleet_ledger_from_json(data)
 
     def put_ledger(
         self,
@@ -362,6 +398,11 @@ class FleetSnapshotPersistenceService:
                 )
                 if supersedes_final_ledger:
                     self._bump_turn_invalidations(game_id, perspective, player_id, (turn_number,))
+                evidence_gaps = fleet_ledger_evidence_gaps(
+                    to_store,
+                    turn_number=turn_number,
+                    mark=self.evidence_mark(game_id, perspective, player_id),
+                )
             notification = (
                 self._ledger_persisted_notification(
                     game_id, perspective, turn_number, player_id, persisted=to_store
@@ -379,10 +420,14 @@ class FleetSnapshotPersistenceService:
                 current=to_store,
             )
             if defer_ledger_persisted_notification:
-                return PutLedgerResult(stored=to_store, deferred_notification=notification)
+                return PutLedgerResult(
+                    stored=to_store,
+                    evidence_gaps=evidence_gaps,
+                    deferred_notification=notification,
+                )
             if notification is not None:
                 notification()
-            return PutLedgerResult(stored=to_store)
+            return PutLedgerResult(stored=to_store, evidence_gaps=evidence_gaps)
 
     def has_ledger(
         self,
@@ -810,13 +855,9 @@ class FleetSnapshotPersistenceService:
         turn_number: int,
         player_id: int,
     ) -> PersistedFleetLedger | None:
-        data = read_json_object(
-            self._storage,
-            self.ledger_key(game_id, perspective, turn_number, player_id),
-        )
-        if data is None:
+        persisted = self.peek_ledger(game_id, perspective, turn_number, player_id)
+        if persisted is None:
             return None
-        persisted = persisted_fleet_ledger_from_json(data)
         if not is_current_fleet_materialization_version(persisted.materialization_version):
             self._unlink_player_ledger(game_id, perspective, turn_number, player_id)
             self._forget_ledger_turn(game_id, perspective, player_id, turn_number)

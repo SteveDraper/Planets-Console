@@ -7,6 +7,7 @@ import weakref
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from api.analytics.evidence_gap import EvidenceGapKind
 from api.analytics.export_context import AnalyticQueryContext
 from api.analytics.fleet.compute_scope import fleet_compute_scope
 from api.analytics.fleet.constants import ANALYTIC_ID
@@ -25,11 +26,8 @@ from api.analytics.fleet.persistence import (
     FleetSnapshotPersistenceService,
     register_fleet_ledger_write_listener,
 )
-from api.analytics.fleet.serialization import (
-    PERSISTED_LEDGER_WIRE_FIELD,
-    persisted_fleet_ledger_from_json,
-)
-from api.analytics.fleet.types import PersistedFleetLedger
+from api.analytics.fleet.serialization import persisted_ledger_paint_from_result_wire
+from api.analytics.fleet.types import PersistedFleetLedger, PersistedLedgerPaint
 from api.compute.orchestrator import ComputeOrchestrator, ComputeRequest
 from api.compute.orchestrator_observers import ScopeLifecycleSnapshot
 from api.compute.runtime import get_compute_orchestrator
@@ -325,8 +323,9 @@ class FleetTableStreamScheduler:
         turn_number: int,
         player_id: int,
         persisted: PersistedFleetLedger,
+        evidence_gaps: frozenset[EvidenceGapKind],
     ) -> None:
-        """Emit a host-turn ledger save so the roster leaves turn-load rows."""
+        """Emit a host-turn ledger save, with its gaps, so the roster leaves turn-load rows."""
         with self._lock:
             runs = [
                 run
@@ -338,7 +337,10 @@ class FleetTableStreamScheduler:
                 and not run.session.cancel_token.is_cancelled()
             ]
         for run in runs:
-            events = run.progress_tracker.leg_progress_events(persisted)
+            events = run.progress_tracker.leg_progress_events(
+                persisted,
+                host_turn_evidence_gaps=evidence_gaps,
+            )
             for event in events:
                 run.session.event_queue.put(event)
             if events:
@@ -410,14 +412,14 @@ class FleetTableStreamScheduler:
                 continue
             if snapshot.state != "complete" or snapshot.result_wire is None:
                 continue
-            persisted = _persisted_ledger_from_result_wire_or_storage(
+            paint = _persisted_ledger_from_result_wire_or_storage(
                 scope,
                 snapshot.result_wire,
                 persistence=resolve_fleet_services(run.binding.query_context).persistence,
             )
             # Read after the reload so it reflects a cancel that lands during it.
             cancelled = session.cancel_token.is_cancelled()
-            if persisted is None:
+            if paint is None:
                 _emit_fleet_materialization_error(
                     session,
                     cancelled=cancelled,
@@ -428,7 +430,7 @@ class FleetTableStreamScheduler:
                 scope_turn=scope.turn,
                 host_turn_number=run.host_turn_number,
                 tracker=run.progress_tracker,
-                persisted=persisted,
+                paint=paint,
                 session_turn=session.turn,
                 cancelled=cancelled,
             )
@@ -544,18 +546,18 @@ def _persisted_ledger_from_result_wire_or_storage(
     result_wire: object | None,
     *,
     persistence: FleetSnapshotPersistenceService,
-) -> PersistedFleetLedger | None:
-    """Resolve a final ledger from the outcome wire or durable persistence.
+) -> PersistedLedgerPaint | None:
+    """Resolve the saved ledger and its gaps from the outcome wire or durable persistence.
 
-    Satisfaction short-circuit may complete with ``{}``; reload from
+    The outcome wire carries the gaps the persist computed, so no mark is read
+    here. Satisfaction short-circuit may complete with ``{}``; reload from
     ``persistence`` (the run's binding's) so the stream still emits progress
     instead of a false materialization error. A stored ledger counts only when
-    it is ensure-final.
+    it is ensure-final, so it has no gaps.
     """
-    if isinstance(result_wire, dict):
-        persisted_wire = result_wire.get(PERSISTED_LEDGER_WIRE_FIELD)
-        if isinstance(persisted_wire, dict):
-            return persisted_fleet_ledger_from_json(persisted_wire)
+    paint = persisted_ledger_paint_from_result_wire(result_wire)
+    if paint is not None:
+        return paint
     if scope.player_id == "*" or not isinstance(scope.player_id, int):
         return None
     if scope.turn == "*" or not isinstance(scope.turn, int):
@@ -573,7 +575,7 @@ def _persisted_ledger_from_result_wire_or_storage(
         scope.player_id,
         persisted,
     ):
-        return persisted
+        return PersistedLedgerPaint(stored=persisted, evidence_gaps=frozenset())
     return None
 
 
@@ -592,21 +594,30 @@ def _node_complete_stream_events(
     scope_turn: int,
     host_turn_number: int,
     tracker: FleetLedgerWireProgressTracker,
-    persisted: PersistedFleetLedger,
+    paint: PersistedLedgerPaint,
     session_turn: TurnInfo,
     cancelled: bool,
 ) -> tuple[dict[str, object], ...]:
+    """Stream events for one completed fleet node under a run at ``host_turn_number``.
+
+    An earlier-turn node is a walk leg and paints no gaps; the host turn's node
+    paints ``paint.evidence_gaps``.
+    """
+    persisted = paint.stored
     if scope_turn < host_turn_number:
         if cancelled:
             return ()
-        return tracker.leg_progress_events(persisted, replaces_turn_load=False)
+        return tracker.leg_progress_events(persisted, host_turn_evidence_gaps=None)
 
     if scope_turn != host_turn_number:
         return ()
 
     if tracker.emitted_progress:
         return (
-            *tracker.leg_progress_events(persisted),
+            *tracker.leg_progress_events(
+                persisted,
+                host_turn_evidence_gaps=paint.evidence_gaps,
+            ),
             wire_materialized_complete_event(persisted),
         )
 
@@ -617,6 +628,7 @@ def _node_complete_stream_events(
         before=tracker.wire_before,
         persisted=persisted,
         host_turn=session_turn,
+        evidence_gaps=paint.evidence_gaps,
     )
 
 
@@ -627,8 +639,12 @@ def publish_saved_host_turn_ledger(
     turn_number: int,
     player_id: int,
     persisted: PersistedFleetLedger,
+    evidence_gaps: frozenset[EvidenceGapKind],
 ) -> None:
-    """Tell an open roster that this turn's ledger file replaced turn-load rows."""
+    """Tell an open roster that this turn's ledger file, with its gaps, replaced turn-load rows.
+
+    ``evidence_gaps`` come from the ``put_ledger`` that saved ``persisted``.
+    """
     scheduler = fleet_table_stream_scheduler_if_initialized()
     if scheduler is None:
         return
@@ -638,6 +654,7 @@ def publish_saved_host_turn_ledger(
         turn_number=turn_number,
         player_id=player_id,
         persisted=persisted,
+        evidence_gaps=evidence_gaps,
     )
 
 

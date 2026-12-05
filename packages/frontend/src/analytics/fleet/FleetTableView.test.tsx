@@ -82,6 +82,7 @@ describe('FleetPlayerTableTile', () => {
   it('renders only active disposition rows', () => {
     render(
       <FleetPlayerTableTile
+        isBackfillOn={false}
         playerName="Alice"
         records={[activeRecord, lostRecord]}
         componentCatalog={testComponentCatalog}
@@ -95,6 +96,7 @@ describe('FleetPlayerTableTile', () => {
   it('shows discrepancy banner in the tile header', () => {
     render(
       <FleetPlayerTableTile
+        isBackfillOn={false}
         playerName="Alice"
         records={[activeRecord]}
         discrepancy={{
@@ -115,6 +117,7 @@ describe('FleetPlayerTableTile', () => {
   it('shows no freshness word before an admission paint', () => {
     render(
       <FleetPlayerTableTile
+        isBackfillOn={false}
         playerName="Alice"
         records={[]}
         streamSlice={pendingFleetPlayerStreamSlice()}
@@ -129,7 +132,7 @@ describe('FleetPlayerTableTile', () => {
   })
 
   it('does not treat a missing stream slice as turn load', () => {
-    render(<FleetPlayerTableTile playerName="Alice" records={[]} />)
+    render(<FleetPlayerTableTile isBackfillOn={false} playerName="Alice" records={[]} />)
 
     expect(screen.queryByText('Turn load')).not.toBeInTheDocument()
     expect(screen.queryByText('No active fleet records.')).not.toBeInTheDocument()
@@ -138,12 +141,13 @@ describe('FleetPlayerTableTile', () => {
   it('shows turn load for a sightings roster that is not yet accepted', () => {
     render(
       <FleetPlayerTableTile
+        isBackfillOn={false}
         playerName="Alice"
         records={[]}
         rosterPaint="sightings"
         streamSlice={{
           ...pendingFleetPlayerStreamSlice(),
-          freshness: 'turn-load',
+          freshness: { label: 'turn-load', gaps: [] },
           rosterPaint: 'sightings',
         }}
       />
@@ -156,11 +160,12 @@ describe('FleetPlayerTableTile', () => {
   it('shows the materialization spinner only while this turn ledger is being written', () => {
     render(
       <FleetPlayerTableTile
+        isBackfillOn={false}
         playerName="Alice"
         records={[]}
         streamSlice={{
           ...pendingFleetPlayerStreamSlice(),
-          freshness: 'none',
+          freshness: null,
           ledgerWriting: true,
           summary: 'Fleet materialization in progress',
         }}
@@ -174,6 +179,7 @@ describe('FleetPlayerTableTile', () => {
   it('shows an empty body for a player with zero sightings', () => {
     render(
       <FleetPlayerTableTile
+        isBackfillOn={false}
         playerName="Alice"
         records={[]}
         rosterPaint="sightings"
@@ -189,6 +195,7 @@ describe('FleetPlayerTableTile', () => {
   it('keeps the empty-ledger line for a stored complete ledger', () => {
     render(
       <FleetPlayerTableTile
+        isBackfillOn={false}
         playerName="Alice"
         records={[]}
         streamSlice={{
@@ -196,7 +203,7 @@ describe('FleetPlayerTableTile', () => {
           isComplete: true,
           isFinal: true,
           ledgerWriting: false,
-          freshness: 'none',
+          freshness: null,
           summary: 'Fleet ledger loaded from cache.',
           error: null,
         }}
@@ -209,10 +216,11 @@ describe('FleetPlayerTableTile', () => {
   it('shows the empty-ledger line for a stored ledger that is still open', () => {
     render(
       <FleetPlayerTableTile
+        isBackfillOn={false}
         playerName="Alice"
         records={[]}
         rosterPaint="ledger"
-        streamSlice={{ ...pendingFleetPlayerStreamSlice(), freshness: 'none' }}
+        streamSlice={{ ...pendingFleetPlayerStreamSlice(), freshness: null }}
       />
     )
 
@@ -222,6 +230,7 @@ describe('FleetPlayerTableTile', () => {
   it('uses the empty status mark on sighting rows', () => {
     render(
       <FleetPlayerTableTile
+        isBackfillOn={false}
         playerName="Alice"
         records={[
           {
@@ -244,6 +253,7 @@ describe('FleetPlayerTableTile', () => {
     const user = (await import('@testing-library/user-event')).default.setup()
     render(
       <FleetPlayerTableTile
+        isBackfillOn={false}
         playerName="Alice"
         records={[activeRecord]}
         componentCatalog={testComponentCatalog}
@@ -264,6 +274,7 @@ describe('FleetPlayerTableTile', () => {
   it('renders status icons for qualifiers', () => {
     render(
       <FleetPlayerTableTile
+        isBackfillOn={false}
         playerName="Alice"
         records={[activeRecord]}
       />
@@ -306,6 +317,7 @@ describe('FleetTableView', () => {
 
     renderTable(
       <FleetTableView
+        isBackfillOn={false}
         componentCatalog={testComponentCatalog}
         streamPlayersById={streamPlayersById}
         racePlayerLabels={new Map()}
@@ -339,6 +351,7 @@ describe('FleetTableView', () => {
 
     renderTable(
       <FleetTableView
+        isBackfillOn={false}
         componentCatalog={testComponentCatalog}
         streamPlayersById={streamPlayersById}
         racePlayerLabels={racePlayerLabels}
@@ -373,6 +386,7 @@ describe('FleetTableView', () => {
 
     renderTable(
       <FleetTableView
+        isBackfillOn={false}
         componentCatalog={testComponentCatalog}
         streamPlayersById={streamPlayersById}
         racePlayerLabels={new Map()}
@@ -399,6 +413,7 @@ describe('FleetTableView', () => {
 
     renderTable(
       <FleetTableView
+        isBackfillOn={false}
         componentCatalog={testComponentCatalog}
         streamPlayersById={streamPlayersById}
         racePlayerLabels={new Map()}
@@ -424,6 +439,7 @@ describe('FleetTableView', () => {
 
     renderTable(
       <FleetTableView
+        isBackfillOn={false}
         componentCatalog={testComponentCatalog}
         streamPlayersById={streamPlayersById}
         racePlayerLabels={new Map()}
@@ -442,7 +458,7 @@ describe('FleetTableView', () => {
         8,
         {
           ...pendingFleetPlayerStreamSlice(),
-          freshness: 'none' as const,
+          freshness: null,
           records: [],
           rosterPaint: 'ledger' as const,
         },
@@ -451,6 +467,7 @@ describe('FleetTableView', () => {
 
     renderTable(
       <FleetTableView
+        isBackfillOn={false}
         componentCatalog={testComponentCatalog}
         streamPlayersById={streamPlayersById}
         racePlayerLabels={new Map()}
@@ -472,6 +489,7 @@ describe('FleetTableView', () => {
 
     renderTable(
       <FleetTableView
+        isBackfillOn={false}
         componentCatalog={testComponentCatalog}
         streamPlayersById={streamPlayersById}
         racePlayerLabels={new Map()}

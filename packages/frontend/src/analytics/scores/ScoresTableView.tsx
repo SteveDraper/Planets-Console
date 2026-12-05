@@ -40,14 +40,18 @@ type ScoresTableViewProps = {
   data: ScoresTableWithInferenceData
   analyticScope: AnalyticShellScope
   globalInferencePause?: UseGlobalInferencePauseResult
+  /** The game's Backfill earlier turns setting, for the freshness hover. */
+  isBackfillOn: boolean
 }
 
 function InferenceStatusCell({
   detail,
+  isBackfillOn,
   onOpenDetail,
   onOpenHullCatalog,
 }: {
   detail: ScoresInferenceRowDetail
+  isBackfillOn: boolean
   onOpenDetail: () => void
   onOpenHullCatalog: () => void
 }) {
@@ -72,7 +76,8 @@ function InferenceStatusCell({
   const chromeProps = {
     fleetTorpStatus,
     hullCatalogButton,
-    freshness: detail.freshness,
+    freshness: detail.freshness ?? null,
+    isBackfillOn,
   }
 
   if (isIncompleteInferenceRow(detail)) {
@@ -208,6 +213,7 @@ export function ScoresTableView({
   data,
   analyticScope,
   globalInferencePause,
+  isBackfillOn,
 }: ScoresTableViewProps) {
   const [selectedRowIndex, setSelectedRowIndex] = useState<number | null>(null)
   const [hullCatalogRowIndex, setHullCatalogRowIndex] = useState<number | null>(null)
@@ -274,6 +280,7 @@ export function ScoresTableView({
                       <td key={column} className="px-3 py-2 text-gray-400">
                         <InferenceStatusCell
                           detail={inferenceByRow[rowIndex]}
+                          isBackfillOn={isBackfillOn}
                           onOpenDetail={() => setSelectedRowIndex(rowIndex)}
                           onOpenHullCatalog={() => setHullCatalogRowIndex(rowIndex)}
                         />

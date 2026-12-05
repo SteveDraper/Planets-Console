@@ -4,6 +4,7 @@ import {
   fleetPlayerFromStreamSlice,
   fleetPlayerStreamSliceFromState,
   initialFleetPlayerStreamState,
+  isFleetPlayerStreamSettled,
   reduceFleetPlayerStreamState,
 } from './fleetTablePlayerStreamState'
 import { isFleetTileMaterializing } from './fleetTileStatus'
@@ -58,6 +59,18 @@ const ledgerPlayer: FleetTablePlayer = {
   },
 }
 
+const BEHIND = ['fleet_history_behind_mark' as const]
+const PRIOR = ['prior_fleet_incomplete' as const]
+const TURN_LOAD = { label: 'turn-load', gaps: [] }
+const PROVISIONAL = { label: 'provisional', gaps: BEHIND }
+
+const sightingsPaint: FleetTableStreamEvent = {
+  type: 'roster_paint',
+  playerId: 8,
+  paint: 'sightings',
+  ledger: { playerId: 8, playerName: 'Alice', records: [baseRecord] },
+}
+
 describe('reduceFleetPlayerStreamState', () => {
   it('keeps sighting rows until a ledger save replaces them', () => {
     const sighting = reduceFleetPlayerStreamState(initialFleetPlayerStreamState(), {
@@ -79,10 +92,10 @@ describe('reduceFleetPlayerStreamState', () => {
       records: [baseRecord],
     })
     expect(sighting.discrepancyOverlay).toBe('clear')
-    expect(fleetPlayerStreamSliceFromState(sighting)?.freshness).toBe('turn-load')
+    expect(fleetPlayerStreamSliceFromState(sighting)?.freshness).toEqual(TURN_LOAD)
 
     const accepted = reduceFleetPlayerStreamState(sighting, { type: 'work_accepted' })
-    expect(fleetPlayerStreamSliceFromState(accepted)?.freshness).toBe('none')
+    expect(fleetPlayerStreamSliceFromState(accepted)?.freshness).toBeNull()
     expect(accepted.records).toEqual([baseRecord])
 
     const refined = reduceFleetPlayerStreamState(sighting, {
@@ -107,7 +120,7 @@ describe('reduceFleetPlayerStreamState', () => {
     expect(interim.summary).toBe('Refining fleet records')
 
     const interimSlice = fleetPlayerStreamSliceFromState(interim)
-    expect(interimSlice?.freshness).toBe('turn-load')
+    expect(interimSlice?.freshness).toEqual(TURN_LOAD)
     expect(interimSlice?.rosterPaint).toBe('sightings')
     expect(fleetPlayerFromStreamSlice(interimSlice ?? undefined, 'fallback').records).toEqual([
       baseRecord,
@@ -116,6 +129,8 @@ describe('reduceFleetPlayerStreamState', () => {
     const saved = reduceFleetPlayerStreamState(interim, {
       type: 'ledger_updated',
       playerId: 8,
+      replacesTurnLoad: true,
+      evidenceGaps: [],
       ledger: ledgerPlayer,
     })
     expect(saved.records).toEqual([refinedRecord])
@@ -128,7 +143,7 @@ describe('reduceFleetPlayerStreamState', () => {
     expect(saved.playerName).toBe('Alice')
     expect(saved.discrepancyOverlay).toBe('set')
     expect(saved.discrepancy).toEqual(ledgerPlayer.discrepancy)
-    expect(fleetPlayerStreamSliceFromState(saved)?.freshness).toBe('none')
+    expect(fleetPlayerStreamSliceFromState(saved)?.freshness).toBeNull()
     const savedSlice = fleetPlayerStreamSliceFromState(saved)
     expect(savedSlice?.rosterPaint).toBeUndefined()
     expect(fleetPlayerFromStreamSlice(savedSlice ?? undefined, 'fallback').records).toEqual([
@@ -154,6 +169,7 @@ describe('reduceFleetPlayerStreamState', () => {
       type: 'ledger_updated',
       playerId: 8,
       replacesTurnLoad: true,
+      evidenceGaps: [],
       ledger: ledgerPlayer,
     })
 
@@ -168,6 +184,8 @@ describe('reduceFleetPlayerStreamState', () => {
     const saved = reduceFleetPlayerStreamState(initialFleetPlayerStreamState(), {
       type: 'ledger_updated',
       playerId: 8,
+      replacesTurnLoad: true,
+      evidenceGaps: [],
       ledger: ledgerPlayer,
     })
     const refinedAgain: FleetTableRecord = {
@@ -226,6 +244,7 @@ describe('reduceFleetPlayerStreamState', () => {
       type: 'roster_paint',
       playerId: 8,
       paint: 'ledger',
+      evidenceGaps: [],
       ledger: ledgerPlayer,
     })
     const slice = fleetPlayerStreamSliceFromState(painted)
@@ -242,7 +261,7 @@ describe('reduceFleetPlayerStreamState', () => {
     expect(painted.discrepancyOverlay).toBe('set')
     expect(painted.discrepancy).toEqual(ledgerPlayer.discrepancy)
     expect(slice?.rosterPaint).toBe('ledger')
-    expect(slice?.freshness).toBe('none')
+    expect(slice?.freshness).toBeNull()
     expect(slice?.records).toEqual([refinedRecord])
     expect(merged.records).toEqual([refinedRecord])
     expect(merged.discrepancy).toEqual(ledgerPlayer.discrepancy)
@@ -254,11 +273,10 @@ describe('reduceFleetPlayerStreamState', () => {
       type: 'roster_paint',
       playerId: 8,
       paint: 'ledger',
-      evidenceGeneration: 1,
-      evidenceMark: 4,
+      evidenceGaps: BEHIND,
       ledger: ledgerPlayer,
     })
-    expect(fleetPlayerStreamSliceFromState(painted)?.freshness).toBe('provisional')
+    expect(fleetPlayerStreamSliceFromState(painted)?.freshness).toEqual(PROVISIONAL)
 
     const writing = reduceFleetPlayerStreamState(painted, {
       type: 'ledger_write',
@@ -266,9 +284,9 @@ describe('reduceFleetPlayerStreamState', () => {
       writing: true,
     })
     expect(writing.ledgerWriting).toBe(true)
-    expect(writing.freshness.hasStoredRow).toBe(true)
+    expect(writing.freshness.gaps).toEqual(BEHIND)
     const writingSlice = fleetPlayerStreamSliceFromState(writing)
-    expect(writingSlice?.freshness).toBe('provisional')
+    expect(writingSlice?.freshness).toEqual(PROVISIONAL)
     expect(isFleetTileMaterializing(writingSlice ?? undefined)).toBe(true)
   })
 
@@ -298,6 +316,7 @@ describe('reduceFleetPlayerStreamState', () => {
       type: 'roster_paint',
       playerId: 8,
       paint: 'ledger',
+      evidenceGaps: [],
       ledger: ledgerPlayer,
     })
     const accepted = reduceFleetPlayerStreamState(painted, { type: 'work_accepted' })
@@ -315,14 +334,13 @@ describe('reduceFleetPlayerStreamState', () => {
       type: 'roster_paint',
       playerId: 8,
       paint: 'ledger',
-      evidenceGeneration: 1,
-      evidenceMark: 4,
+      evidenceGaps: BEHIND,
       ledger: ledgerPlayer,
     })
     const accepted = reduceFleetPlayerStreamState(writing, { type: 'work_accepted' })
 
     expect(painted.ledgerWriting).toBe(false)
-    expect(fleetPlayerStreamSliceFromState(painted)?.freshness).toBe('provisional')
+    expect(fleetPlayerStreamSliceFromState(painted)?.freshness).toEqual(PROVISIONAL)
     expect(isFleetTileMaterializing(fleetPlayerStreamSliceFromState(painted) ?? undefined)).toBe(
       false
     )
@@ -332,67 +350,143 @@ describe('reduceFleetPlayerStreamState', () => {
     )
   })
 
-  it('a host-turn ledger save is never turn load', () => {
-    const onMark = reduceFleetPlayerStreamState(initialFleetPlayerStreamState(), {
+  it('a host-turn ledger save takes its gaps and is never turn load', () => {
+    const complete = reduceFleetPlayerStreamState(initialFleetPlayerStreamState(), {
       type: 'ledger_updated',
       playerId: 8,
-      evidenceGeneration: 2,
-      evidenceMark: 2,
+      replacesTurnLoad: true,
+      evidenceGaps: [],
       ledger: ledgerPlayer,
     })
-    expect(fleetPlayerStreamSliceFromState(onMark)?.freshness).toBe('none')
+    expect(fleetPlayerStreamSliceFromState(complete)?.freshness).toBeNull()
 
-    const behind = reduceFleetPlayerStreamState(initialFleetPlayerStreamState(), {
+    const sighting = reduceFleetPlayerStreamState(initialFleetPlayerStreamState(), sightingsPaint)
+    const behind = reduceFleetPlayerStreamState(sighting, {
       type: 'ledger_updated',
       playerId: 8,
-      evidenceGeneration: 1,
-      evidenceMark: 3,
+      replacesTurnLoad: true,
+      evidenceGaps: BEHIND,
       ledger: ledgerPlayer,
     })
-    expect(fleetPlayerStreamSliceFromState(behind)?.freshness).toBe('provisional')
+    expect(behind.freshness).toEqual({ gaps: BEHIND, runPhase: 'admitted', hasShownResult: true })
+    expect(fleetPlayerStreamSliceFromState(behind)?.freshness).toEqual(PROVISIONAL)
   })
 
-  it('records the evidence mark on sightings without treating them as a stored row', () => {
-    const sighting = reduceFleetPlayerStreamState(initialFleetPlayerStreamState(), {
+  it('an earlier-leg ledger leaves freshness and the run phase alone', () => {
+    const painted = reduceFleetPlayerStreamState(initialFleetPlayerStreamState(), {
       type: 'roster_paint',
       playerId: 8,
-      paint: 'sightings',
-      evidenceMark: 4,
-      ledger: {
-        playerId: 8,
-        playerName: 'Alice',
-        records: [baseRecord],
-      },
+      paint: 'ledger',
+      evidenceGaps: BEHIND,
+      ledger: ledgerPlayer,
     })
-    expect(sighting.freshness).toEqual({
-      phase: 'turn-load',
-      hasStoredRow: false,
-      evidenceGeneration: null,
-      evidenceMark: 4,
+    const accepted = reduceFleetPlayerStreamState(painted, { type: 'work_accepted' })
+    const earlierLeg = reduceFleetPlayerStreamState(accepted, {
+      type: 'ledger_updated',
+      playerId: 8,
+      replacesTurnLoad: false,
+      ledger: { ...ledgerPlayer, records: [baseRecord] },
     })
-    expect(fleetPlayerStreamSliceFromState(sighting)?.freshness).toBe('turn-load')
+    expect(earlierLeg.freshness).toBe(accepted.freshness)
+    expect(earlierLeg.records).toEqual([refinedRecord])
   })
 
-  it('does not return a provisional ledger to turn load when sightings arrive', () => {
+  it('admits sightings with nothing stored as Turn load', () => {
+    const sighting = reduceFleetPlayerStreamState(initialFleetPlayerStreamState(), sightingsPaint)
+    expect(sighting.freshness).toEqual({ gaps: null, runPhase: 'admitted', hasShownResult: false })
+    expect(fleetPlayerStreamSliceFromState(sighting)?.freshness).toEqual(TURN_LOAD)
+  })
+
+  it('shows no label when sightings replace a provisional ledger', () => {
     const stored = reduceFleetPlayerStreamState(initialFleetPlayerStreamState(), {
       type: 'roster_paint',
       playerId: 8,
       paint: 'ledger',
-      evidenceGeneration: 1,
-      evidenceMark: 4,
+      evidenceGaps: BEHIND,
       ledger: ledgerPlayer,
     })
-    const sightings = reduceFleetPlayerStreamState(stored, {
+    const sightings = reduceFleetPlayerStreamState(stored, sightingsPaint)
+    expect(sightings.freshness.gaps).toBeNull()
+    expect(fleetPlayerStreamSliceFromState(sightings)?.freshness).toBeNull()
+  })
+
+  it('settles on complete: Partial with gaps left, none without', () => {
+    const painted = reduceFleetPlayerStreamState(initialFleetPlayerStreamState(), {
       type: 'roster_paint',
       playerId: 8,
-      paint: 'sightings',
-      ledger: {
-        playerId: 8,
-        playerName: 'Alice',
-        records: [baseRecord],
-      },
+      paint: 'ledger',
+      evidenceGaps: PRIOR,
+      ledger: ledgerPlayer,
     })
-    expect(fleetPlayerStreamSliceFromState(sightings)?.freshness).toBe('provisional')
+    const settled = reduceFleetPlayerStreamState(painted, {
+      type: 'complete',
+      playerId: 8,
+      isFinal: false,
+      summary: 'Approximate fleet',
+    })
+    expect(isFleetPlayerStreamSettled(settled)).toBe(true)
+    expect(fleetPlayerStreamSliceFromState(settled)?.freshness).toEqual({
+      label: 'partial',
+      gaps: PRIOR,
+    })
+
+    const saved = reduceFleetPlayerStreamState(painted, {
+      type: 'ledger_updated',
+      playerId: 8,
+      replacesTurnLoad: true,
+      evidenceGaps: [],
+      ledger: ledgerPlayer,
+    })
+    const done = reduceFleetPlayerStreamState(saved, {
+      type: 'complete',
+      playerId: 8,
+      isFinal: true,
+      summary: 'done',
+    })
+    expect(fleetPlayerStreamSliceFromState(done)?.freshness).toBeNull()
+  })
+
+  it('settles on error and keeps the gaps', () => {
+    const painted = reduceFleetPlayerStreamState(initialFleetPlayerStreamState(), {
+      type: 'roster_paint',
+      playerId: 8,
+      paint: 'ledger',
+      evidenceGaps: BEHIND,
+      ledger: ledgerPlayer,
+    })
+    const failed = reduceFleetPlayerStreamState(painted, {
+      type: 'error',
+      playerId: 8,
+      detail: 'boom',
+    })
+    expect(isFleetPlayerStreamSettled(failed)).toBe(true)
+    expect(fleetPlayerStreamSliceFromState(failed)?.freshness?.label).toBe('partial')
+  })
+
+  it('keys reconnects on the run phase, not on the displayed completion', () => {
+    const seeded = initialFleetPlayerStreamState()
+    expect(isFleetPlayerStreamSettled(seeded)).toBe(false)
+
+    const painted = reduceFleetPlayerStreamState(seeded, {
+      type: 'roster_paint',
+      playerId: 8,
+      paint: 'ledger',
+      evidenceGaps: [],
+      ledger: ledgerPlayer,
+    })
+    expect(isFleetPlayerStreamSettled(painted)).toBe(false)
+
+    const cachedComplete = reduceFleetPlayerStreamState(seeded, {
+      type: 'complete',
+      playerId: 8,
+      isFinal: true,
+      summary: 'done',
+    })
+    expect(isFleetPlayerStreamSettled(cachedComplete)).toBe(true)
+    expect(fleetPlayerStreamSliceFromState(cachedComplete)?.freshness).toBeNull()
+
+    const reopened = reduceFleetPlayerStreamState(cachedComplete, { type: 'work_accepted' })
+    expect(isFleetPlayerStreamSettled(reopened)).toBe(false)
   })
 
   it('does not restore turn load when sightings arrive after accept', () => {
@@ -417,13 +511,15 @@ describe('reduceFleetPlayerStreamState', () => {
         records: [baseRecord],
       },
     })
-    expect(fleetPlayerStreamSliceFromState(again)?.freshness).toBe('none')
+    expect(fleetPlayerStreamSliceFromState(again)?.freshness).toBeNull()
   })
 
   it('replaces records from ledger_updated', () => {
     const event: FleetTableStreamEvent = {
       type: 'ledger_updated',
       playerId: 8,
+      replacesTurnLoad: true,
+      evidenceGaps: [],
       ledger: ledgerPlayer,
     }
 
@@ -439,6 +535,8 @@ describe('reduceFleetPlayerStreamState', () => {
     const event: FleetTableStreamEvent = {
       type: 'ledger_updated',
       playerId: 8,
+      replacesTurnLoad: true,
+      evidenceGaps: [],
       ledger: { ...ledgerPlayer, discrepancy: undefined },
     }
 
@@ -452,6 +550,8 @@ describe('reduceFleetPlayerStreamState', () => {
     const withBase = reduceFleetPlayerStreamState(initialFleetPlayerStreamState(), {
       type: 'ledger_updated',
       playerId: 8,
+      replacesTurnLoad: true,
+      evidenceGaps: [],
       ledger: { ...ledgerPlayer, records: [baseRecord] },
     })
 
@@ -477,13 +577,12 @@ describe('reduceFleetPlayerStreamState', () => {
     expect(next.summary).toBe('done')
   })
 
-  it('keeps an on-mark approximate fleet complete when the walk is accepted', () => {
+  it('reopens an approximate fleet with complete evidence when the walk is accepted', () => {
     const painted = reduceFleetPlayerStreamState(initialFleetPlayerStreamState(), {
       type: 'roster_paint',
       playerId: 8,
       paint: 'ledger',
-      evidenceGeneration: 4,
-      evidenceMark: 4,
+      evidenceGaps: [],
       ledger: ledgerPlayer,
     })
     const approximate = reduceFleetPlayerStreamState(painted, {
@@ -501,9 +600,10 @@ describe('reduceFleetPlayerStreamState', () => {
     })
     const accepted = reduceFleetPlayerStreamState(complete, { type: 'work_accepted' })
 
-    expect(accepted.isComplete).toBe(true)
+    expect(accepted.isComplete).toBe(false)
+    expect(isFleetPlayerStreamSettled(accepted)).toBe(false)
     expect(accepted.isFinal).toBe(false)
-    expect(fleetPlayerStreamSliceFromState(accepted)?.freshness).toBe('none')
+    expect(fleetPlayerStreamSliceFromState(accepted)?.freshness).toBeNull()
   })
 
   it('updates provenance summary while materializing', () => {
@@ -538,7 +638,7 @@ describe('fleetPlayerFromStreamSlice', () => {
     isComplete: true,
     isFinal: true,
     ledgerWriting: false,
-    freshness: 'none',
+    freshness: null,
     summary: 'ok',
     error: null,
   } as const
@@ -615,7 +715,7 @@ describe('fleetPlayerStreamSliceFromState', () => {
       isComplete: false,
       isFinal: false,
       ledgerWriting: false,
-      freshness: 'none',
+      freshness: null,
       summary: '',
       error: null,
     })
@@ -625,6 +725,8 @@ describe('fleetPlayerStreamSliceFromState', () => {
     const state = reduceFleetPlayerStreamState(initialFleetPlayerStreamState(), {
       type: 'ledger_updated',
       playerId: 8,
+      replacesTurnLoad: true,
+      evidenceGaps: [],
       ledger: ledgerPlayer,
     })
 
@@ -641,7 +743,7 @@ describe('fleetPlayerStreamSliceFromState', () => {
       isComplete: false,
       isFinal: false,
       ledgerWriting: false,
-      freshness: 'none',
+      freshness: null,
       summary: 'Refining fleet records',
       error: null,
     })
@@ -661,7 +763,7 @@ describe('fleetPlayerStreamSliceFromState', () => {
       isComplete: false,
       isFinal: false,
       ledgerWriting: false,
-      freshness: 'none',
+      freshness: null,
       summary: 'Collecting turn evidence',
       error: null,
     })
@@ -671,6 +773,8 @@ describe('fleetPlayerStreamSliceFromState', () => {
     const withRecords = reduceFleetPlayerStreamState(initialFleetPlayerStreamState(), {
       type: 'ledger_updated',
       playerId: 8,
+      replacesTurnLoad: true,
+      evidenceGaps: [],
       ledger: ledgerPlayer,
     })
     const betweenLegs = reduceFleetPlayerStreamState(withRecords, {

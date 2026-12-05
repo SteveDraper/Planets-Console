@@ -10,12 +10,15 @@ type FleetTableViewProps = {
   componentCatalog?: FleetComponentCatalog
   streamPlayersById: Map<number, FleetPlayerStreamSlice>
   racePlayerLabels: Map<number, string>
+  /** The game's Backfill earlier turns setting, for the freshness hover. */
+  isBackfillOn: boolean
 }
 
 export function FleetTableView({
   componentCatalog = EMPTY_FLEET_COMPONENT_CATALOG,
   streamPlayersById,
   racePlayerLabels,
+  isBackfillOn,
 }: FleetTableViewProps) {
   const { players: visiblePlayers } = useOrderedFleetPlayers({ visibleOnly: true })
 
@@ -43,6 +46,7 @@ export function FleetTableView({
             componentCatalog={componentCatalog}
             streamError={merged.streamError}
             streamSlice={merged.streamSlice}
+            isBackfillOn={isBackfillOn}
           />
         )
       })}

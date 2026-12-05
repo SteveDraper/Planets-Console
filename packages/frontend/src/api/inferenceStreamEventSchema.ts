@@ -3,6 +3,7 @@
  */
 
 import { z } from 'zod'
+import { evidenceGapsSchema } from './evidenceGapSchema'
 
 export const FLEET_TORP_INPUT_STATUSES = [
   'not_applicable',
@@ -133,8 +134,8 @@ export const inferenceStreamCompleteEventSchema = inferenceStreamPlayerScopeSche
   diagnostics: z.record(z.string(), z.unknown()).optional(),
   fleetTorpInputStatus: fleetTorpInputStatusSchema.optional(),
   fleetTorpOverlayBeliefSetTorpIds: z.array(z.number().int()).optional(),
-  evidenceGeneration: z.number().int().optional(),
-  evidenceMark: z.number().int().optional(),
+  /** Present exactly when a scoreboard row is stored for this player and turn. */
+  evidenceGaps: evidenceGapsSchema.optional(),
 })
 
 export const inferenceStreamWorkAcceptedEventSchema = inferenceStreamPlayerScopeSchema.extend({
@@ -145,9 +146,10 @@ export const inferenceStreamNoStoredRowEventSchema = inferenceStreamPlayerScopeS
   type: z.literal('no_stored_row'),
 })
 
-/** Non-terminal paint of a stored scoreboard row. Same fields as complete. */
+/** Non-terminal paint of a stored scoreboard row. Same fields as complete; gaps always present. */
 export const inferenceStreamStoredRowEventSchema = inferenceStreamCompleteEventSchema.extend({
   type: z.literal('stored_row'),
+  evidenceGaps: evidenceGapsSchema,
 })
 
 export const inferenceStreamErrorEventSchema = inferenceStreamPlayerScopeSchema.extend({

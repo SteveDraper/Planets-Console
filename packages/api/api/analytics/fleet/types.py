@@ -7,6 +7,7 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Literal
 
+from api.analytics.evidence_gap import EvidenceGapKind
 from api.analytics.fleet.constants import ANALYTIC_ID
 
 FleetShipDisposition = Literal["active", "lost", "traded", "unknown", "merged"]
@@ -290,6 +291,18 @@ class PersistedFleetLedger:
     )
     materialization_version: int = 0
     evidence_generation: int = 0
+
+
+@dataclass(frozen=True)
+class PersistedLedgerPaint:
+    """A stored ledger as a fleet stream paints it: the file and its evidence gaps.
+
+    ``evidence_gaps`` were computed when the ledger was written or read, under
+    the mark of that moment (``fleet_ledger_evidence_gaps``).
+    """
+
+    stored: PersistedFleetLedger
+    evidence_gaps: frozenset[EvidenceGapKind]
 
 
 @dataclass

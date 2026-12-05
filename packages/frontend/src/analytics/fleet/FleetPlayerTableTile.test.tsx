@@ -25,7 +25,7 @@ const provenanceStreamSlice: FleetPlayerStreamSlice = {
   isComplete: false,
   isFinal: false,
   ledgerWriting: false,
-  freshness: 'none',
+  freshness: null,
   summary: 'Collecting turn evidence',
   error: null,
 }
@@ -34,6 +34,7 @@ describe('FleetPlayerTableTile provenance progress', () => {
   it('does not show the materialization spinner for earlier-turn provenance', () => {
     render(
       <FleetPlayerTableTile
+        isBackfillOn={false}
         playerName="Alice"
         records={[]}
         streamSlice={provenanceStreamSlice}
@@ -48,6 +49,7 @@ describe('FleetPlayerTableTile provenance progress', () => {
   it('shows the materialization spinner alongside rows while this turn is written', () => {
     render(
       <FleetPlayerTableTile
+        isBackfillOn={false}
         playerName="Alice"
         records={[activeRecord]}
         streamSlice={{
@@ -56,7 +58,7 @@ describe('FleetPlayerTableTile provenance progress', () => {
           isComplete: false,
           isFinal: false,
           ledgerWriting: true,
-          freshness: 'provisional',
+          freshness: { label: 'provisional', gaps: ['fleet_history_behind_mark'] },
           summary: 'Fleet materialization in progress',
           error: null,
         }}
@@ -68,7 +70,7 @@ describe('FleetPlayerTableTile provenance progress', () => {
     const label = within(tile).getByText('Provisional')
     expect(label).toHaveAttribute(
       'title',
-      'This is a saved answer from before a newer result for this player. It may change once that result is included. Backfill earlier turns updates turns you are not viewing. Otherwise a turn updates when you open it.'
+      'Earlier fleet history may have changed since this was saved. Updating.'
     )
     expect(label.className).toContain('ml-2')
     expect(label.className).toContain('font-normal')

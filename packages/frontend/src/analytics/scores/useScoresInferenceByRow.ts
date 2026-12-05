@@ -10,6 +10,7 @@ import type { UseGlobalInferencePauseResult } from './useGlobalInferencePause'
 import {
   failureDetail,
   initialRowStreamState,
+  isRowStreamSettled,
   reduceRowStreamState,
   rowDetailFromStreamState,
   withTablePause,
@@ -41,7 +42,7 @@ function createScoresInferenceStreamPolicy(
   return {
     initialRefState: () => initialRowStreamState(),
     reduceRefState: (current, event) => reduceRowStreamState(current, event),
-    isRefStateComplete: (state) => state.isStreamSettled,
+    isRefStateComplete: isRowStreamSettled,
     publishedFromRefState: (playerId, state) => rowDetailFromStreamState(playerId, state),
     seedPublishedOnNewConnection: (playerIds) => {
       const initialDetails = new Map<number, ScoresInferenceRowDetail>()

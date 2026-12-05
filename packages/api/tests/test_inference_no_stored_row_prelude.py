@@ -257,8 +257,7 @@ def test_force_schedule_while_a_row_is_stored_paints_that_row_and_keeps_the_run(
     assert skip_event["summary"] == "Player is dead"
     assert skip_event["solutionCount"] == 0
     assert skip_event["isComplete"] is True
-    assert skip_event["evidenceGeneration"] == 0
-    assert skip_event["evidenceMark"] == 4
+    assert skip_event["evidenceGaps"] == []
     assert "displayStatus" not in skip_event
     skip_run_id = skip_dispatch.scheduled.session.run_id
     assert stream_drain.is_closed(skip_run_id) is False
@@ -276,8 +275,10 @@ def test_force_schedule_while_a_row_is_stored_paints_that_row_and_keeps_the_run(
     assert success_event["summary"] == "Best build"
     assert success_event["solutionCount"] == 1
     assert success_event["isComplete"] is True
-    assert success_event["evidenceGeneration"] == 0
-    assert success_event["evidenceMark"] == 4
+    assert success_event["evidenceGaps"] == [
+        "fleet_history_behind_mark",
+        "prior_fleet_incomplete",
+    ]
     success_run_id = success_dispatch.scheduled.session.run_id
     assert stream_drain.is_closed(success_run_id) is False
 

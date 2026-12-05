@@ -269,8 +269,7 @@ def test_stamp_inference_stream_display_status_on_scoreboard_paints() -> None:
                         "summary": "Best build",
                         "solutionCount": 1,
                         "isComplete": True,
-                        "evidenceGeneration": 0,
-                        "evidenceMark": 4,
+                        "evidenceGaps": ["prior_fleet_incomplete"],
                     },
                     {
                         "type": "stored_row",
@@ -317,8 +316,7 @@ def test_stamp_inference_stream_display_status_on_scoreboard_paints() -> None:
     assert events[0] == {"type": "progress", "policyStepId": "tier_1"}
     assert events[1]["type"] == "stored_row"
     assert events[1]["displayStatus"] == "success"
-    assert events[1]["evidenceGeneration"] == 0
-    assert events[1]["evidenceMark"] == 4
+    assert events[1]["evidenceGaps"] == ["prior_fleet_incomplete"]
     assert events[2]["type"] == "stored_row"
     assert events[2]["displayStatus"] == "skipped"
     assert events[2]["status"] == "dead"

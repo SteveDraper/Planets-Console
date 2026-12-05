@@ -18,6 +18,7 @@ from api.analytics.military_score_inference.analytic import build_inference_obse
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 from api.analytics.military_score_inference.inference_stream_rows import (
     ImmediateRowAdmission,
+    _stamp_live_complete_evidence,
     session_domain_event_to_wire_events,
 )
 from api.analytics.military_score_inference.inference_stream_scope import InferenceStreamScope
@@ -144,35 +145,7 @@ def _replay_dead_skip(controller, player_id: int) -> dict[str, object]:
     return dispatched.wire_events[0]
 
 
-def test_replay_of_omitted_generation_at_mark_zero_is_current(
-    sample_turn,
-    persistence,
-    memory_backend,
-):
-    player_id = sample_turn.scores[0].ownerid
-    turn = sample_turn.settings.turn
-    _stored_skip(persistence, turn=turn, player_id=player_id)
-    stored_json = memory_backend.get(persistence.row_store_key(GAME_ID, 1, turn, player_id))
-    assert "evidenceGeneration" not in stored_json
-
-    controller = _controller(
-        sample_turn,
-        persistence,
-        _context_with_mark(
-            memory_backend,
-            sample_turn,
-            player_id=player_id,
-            mark=0,
-            persistence=persistence,
-        ),
-    )
-    event = _replay_dead_skip(controller, player_id)
-    assert event["evidenceGeneration"] == 0
-    assert event["evidenceMark"] == 0
-    assert event["status"] == "dead"
-
-
-def test_replay_of_omitted_generation_behind_a_positive_mark(
+def test_replay_of_a_stored_skip_row_paints_no_gaps_behind_a_positive_mark(
     sample_turn,
     persistence,
     memory_backend,
@@ -196,8 +169,9 @@ def test_replay_of_omitted_generation_behind_a_positive_mark(
     )
     event = _replay_dead_skip(controller, player_id)
     assert event["status"] == "dead"
-    assert event["evidenceGeneration"] == 0
-    assert event["evidenceMark"] == 4
+    assert event["evidenceGaps"] == []
+    assert "evidenceGeneration" not in event
+    assert "evidenceMark" not in event
 
 
 def test_replay_without_a_stored_row_stays_unmarked(sample_turn, persistence, memory_backend):
@@ -216,8 +190,7 @@ def test_replay_without_a_stored_row_stays_unmarked(sample_turn, persistence, me
     event = _replay_dead_skip(controller, player_id)
     assert event["type"] == "complete"
     assert event["status"] == "dead"
-    assert "evidenceGeneration" not in event
-    assert "evidenceMark" not in event
+    assert "evidenceGaps" not in event
     assert event.get("type") != "no_stored_row"
 
 
@@ -304,8 +277,8 @@ def test_live_durable_complete_reads_the_generation_persist_just_wrote(
 ) -> None:
     """Ordering contract: persist stamps the row, then the live paint reads it.
 
-    ``evidenceGeneration`` is that stored integer. The paint does not copy the
-    mark it reads at the same moment onto both fields.
+    The row is stamped with mark 3 over a final prior on that mark, so the
+    paint has no gaps: it reads the generation the write stored.
     """
     player_id = sample_turn.scores[0].ownerid
     turn = sample_turn.settings.turn
@@ -315,6 +288,13 @@ def test_live_durable_complete_reads_the_generation_persist_just_wrote(
         player_id=player_id,
         mark=3,
         persistence=persistence,
+    )
+    FleetSnapshotPersistenceService(memory_backend).put_ledger(
+        GAME_ID,
+        1,
+        prior_chain_turn(sample_turn.settings, turn),
+        player_id,
+        final_fleet_ledger(player_id),
     )
     complete = row_complete_with_summary(
         InferenceResult(status=STATUS_EXACT, solutions=(), diagnostics={}),
@@ -344,11 +324,11 @@ def test_live_durable_complete_reads_the_generation_persist_just_wrote(
     stored = persistence.get_row(GAME_ID, 1, turn, player_id)
     assert stored is not None
     assert len(wire) == 1
-    assert wire[0]["evidenceGeneration"] == stored.evidence_generation == 3
-    assert wire[0]["evidenceMark"] == 3
+    assert stored.evidence_generation == 3
+    assert wire[0]["evidenceGaps"] == []
 
 
-def test_live_durable_complete_does_not_copy_the_mark_onto_both_fields(
+def test_live_complete_paints_the_stored_row_gaps_not_the_mark_it_reads(
     sample_turn,
     persistence,
     memory_backend,
@@ -378,8 +358,7 @@ def test_live_durable_complete_does_not_copy_the_mark_onto_both_fields(
         summary="Best build",
     )
     wire = session_domain_event_to_wire_events(session, complete)
-    assert wire[0]["evidenceGeneration"] == 0
-    assert wire[0]["evidenceMark"] == 4
+    assert wire[0]["evidenceGaps"] == ["fleet_history_behind_mark", "prior_fleet_incomplete"]
 
 
 def test_missing_generation_on_a_stored_row_is_zero_and_a_missing_row_is_unmarked(
@@ -387,9 +366,8 @@ def test_missing_generation_on_a_stored_row_is_zero_and_a_missing_row_is_unmarke
     persistence,
     memory_backend,
 ) -> None:
-    event = _dead_complete()
+    event = {**_dead_complete(), "status": STATUS_EXACT}
     player_id = sample_turn.scores[0].ownerid
-    turn = sample_turn.settings.turn
     stored = PersistedInferenceRow(
         status="dead",
         summary="Player is dead",
@@ -426,11 +404,11 @@ def test_missing_generation_on_a_stored_row_is_zero_and_a_missing_row_is_unmarke
         query_context=context,
         game_id=GAME_ID,
         perspective=1,
-        turn=turn,
+        settings=sample_turn.settings,
         player_id=player_id,
     )
-    assert marked["evidenceGeneration"] == 0
-    assert marked["evidenceMark"] == 2
+    # The bool generation reads as 0, which is off mark 2.
+    assert marked["evidenceGaps"] == ["fleet_history_behind_mark", "prior_fleet_incomplete"]
 
     unmarked = annotate_scoreboard_paint(
         event,
@@ -438,11 +416,11 @@ def test_missing_generation_on_a_stored_row_is_zero_and_a_missing_row_is_unmarke
         query_context=context,
         game_id=GAME_ID,
         perspective=1,
-        turn=turn,
+        settings=sample_turn.settings,
         player_id=player_id,
     )
     assert unmarked is event
-    assert "evidenceGeneration" not in unmarked
+    assert "evidenceGaps" not in unmarked
 
     progress = {"type": "progress"}
     assert (
@@ -452,7 +430,7 @@ def test_missing_generation_on_a_stored_row_is_zero_and_a_missing_row_is_unmarke
             query_context=context,
             game_id=GAME_ID,
             perspective=1,
-            turn=turn,
+            settings=sample_turn.settings,
             player_id=player_id,
         )
         is progress
@@ -711,4 +689,92 @@ def test_a_row_that_bumps_the_mark_reads_its_own_bump(
             prior_ledger=fleet_persistence.get_ledger(GAME_ID, 1, turn - 1, player_id),
         )
         == expected
+    )
+
+
+def test_every_live_complete_paints_the_stored_row(sample_turn, persistence, memory_backend):
+    """A non-durable complete does not replace the stored row, so it paints that row's gaps."""
+    player_id = sample_turn.scores[0].ownerid
+    turn = sample_turn.settings.turn
+    _stored_skip(persistence, turn=turn, player_id=player_id)
+    session = InferenceRowStreamSession(
+        player_id=player_id,
+        observation=build_inference_observation(sample_turn.scores[0], sample_turn),
+        turn=sample_turn,
+        game_id=GAME_ID,
+        perspective=1,
+        turn_number=turn,
+        persistence=persistence,
+        query_context=_context_with_mark(
+            memory_backend,
+            sample_turn,
+            player_id=player_id,
+            mark=4,
+            persistence=persistence,
+        ),
+    )
+    progress = {"type": "progress"}
+    painted = _stamp_live_complete_evidence(
+        session,
+        [progress, {"type": "complete", "status": "cancelled", "summary": "Cancelled"}],
+    )
+    assert painted[0] is progress
+    assert painted[1]["evidenceGaps"] == ["fleet_history_behind_mark", "prior_fleet_incomplete"]
+
+
+def test_a_stale_version_prior_is_peeked_and_reads_as_incomplete(
+    monkeypatch: pytest.MonkeyPatch,
+    sample_turn,
+    persistence,
+    memory_backend,
+) -> None:
+    """The paint reads the prior with ``peek_ledger``: no stale-version delete, no epoch bump."""
+    player_id = sample_turn.scores[0].ownerid
+    turn = sample_turn.settings.turn
+    prior_turn = prior_chain_turn(sample_turn.settings, turn)
+    assert prior_turn is not None
+    fleet_persistence = FleetSnapshotPersistenceService(memory_backend)
+    fleet_persistence.put_ledger(GAME_ID, 1, prior_turn, player_id, final_fleet_ledger(player_id))
+    prior_key = fleet_persistence.ledger_key(GAME_ID, 1, prior_turn, player_id)
+    stale = memory_backend.get(prior_key)
+    stale["materializationVersion"] = FLEET_MATERIALIZATION_VERSION - 1
+    memory_backend.put(prior_key, stale)
+    prior_epoch = fleet_persistence.turn_invalidation_generation(GAME_ID, 1, player_id, prior_turn)
+    persistence.put_row_without_notify(
+        GAME_ID,
+        1,
+        turn,
+        player_id,
+        PersistedInferenceRow(
+            status=STATUS_EXACT,
+            summary="Best build",
+            solution_count=0,
+            is_complete=True,
+            solutions=[],
+        ),
+    )
+
+    def no_side_effecting_read(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("a scoreboard paint must not call get_ledger")
+
+    monkeypatch.setattr(FleetSnapshotPersistenceService, "get_ledger", no_side_effecting_read)
+    context = _query_context(
+        sample_turn, fleet_persistence=fleet_persistence, persistence=persistence
+    )
+
+    painted = annotate_scoreboard_paint(
+        {"type": "stored_row", "status": STATUS_EXACT},
+        persistence=persistence,
+        query_context=context,
+        game_id=GAME_ID,
+        perspective=1,
+        settings=sample_turn.settings,
+        player_id=player_id,
+    )
+
+    assert painted["evidenceGaps"] == ["prior_fleet_incomplete"]
+    assert memory_backend.get(prior_key) is not None
+    assert (
+        fleet_persistence.turn_invalidation_generation(GAME_ID, 1, player_id, prior_turn)
+        == prior_epoch
     )

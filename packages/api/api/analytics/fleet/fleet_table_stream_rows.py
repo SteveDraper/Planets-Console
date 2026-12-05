@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from api.analytics.export_context import AnalyticQueryContext
+from api.analytics.fleet.evidence import fleet_ledger_evidence_gaps, fleet_ledger_is_ensure_final
 from api.analytics.fleet.fleet_table_player_run import (
     FleetPlayerStreamSession,
     ScheduledFleetPlayer,
@@ -30,7 +31,10 @@ from api.streaming.table_stream.multiplex import (
     iter_multiplexed_stream_events,
 )
 from api.streaming.table_stream.scoped_connect import iter_table_stream_connect_with_scope
-from api.transport.fleet_table_stream import fleet_roster_paint_event
+from api.transport.fleet_table_stream import (
+    fleet_ledger_roster_paint_event,
+    fleet_sightings_roster_paint_event,
+)
 
 _TERMINAL_EVENT_TYPES = frozenset({"complete", "error"})
 
@@ -81,71 +85,39 @@ def resolve_player_stream_admission(
 ) -> PlayerStreamAdmission:
     """Decide whether a fleet table player is cached-complete or needs scheduling.
 
-    A stored ledger is painted immediately, including one behind fleet evidence
-    generation. A missing ledger paints this turn's sighted ships. Ensure-final
-    ledgers still short-circuit. ``force_schedule`` skips that paint and recomputes.
+    An ensure-final stored ledger short-circuits as cached-complete. Any other
+    stored ledger is painted immediately with its evidence gaps, then scheduled.
+    A missing ledger paints this turn's sighted ships, which carry no gaps. The
+    mark is read once, and ensure-final and the gaps are both decided on that
+    snapshot. ``force_schedule`` skips the paint and recomputes.
     """
     if force_schedule:
         return SchedulePlayerAdmission()
     persisted = persistence.get_ledger(game_id, perspective, turn_number, player_id)
-    evidence_mark = persistence.evidence_mark(game_id, perspective, player_id).evidence_generation
-    if persisted is not None and persistence.ledger_is_ensure_final(
-        game_id,
-        perspective,
-        turn_number,
-        player_id,
-        persisted,
-    ):
-        return CachedCompletePlayerAdmission(
-            events=_annotate_ledger_evidence(
-                wire_cached_player_events(persisted, turn=turn),
-                evidence_generation=persisted.evidence_generation,
-                evidence_mark=evidence_mark,
-            )
-        )
-    if persisted is not None:
-        ledger = fleet_acquisition_ledger_to_table_wire(persisted.ledger, turn=turn)
+    if persisted is None:
+        sightings = turn_load_sighting_ledger(turn, player_id, perspective=perspective)
         return RosterThenScheduleAdmission(
             events=(
-                fleet_roster_paint_event(
-                    paint="ledger",
-                    ledger=ledger,
-                    evidence_generation=persisted.evidence_generation,
-                    evidence_mark=evidence_mark,
+                fleet_sightings_roster_paint_event(
+                    ledger=fleet_acquisition_ledger_to_table_wire(sightings, turn=turn),
                 ),
             )
         )
-    sightings = turn_load_sighting_ledger(turn, player_id, perspective=perspective)
+    mark = persistence.evidence_mark(game_id, perspective, player_id)
+    if fleet_ledger_is_ensure_final(persisted, turn_number=turn_number, mark=mark):
+        return CachedCompletePlayerAdmission(events=wire_cached_player_events(persisted, turn=turn))
     return RosterThenScheduleAdmission(
         events=(
-            fleet_roster_paint_event(
-                paint="sightings",
-                ledger=fleet_acquisition_ledger_to_table_wire(sightings, turn=turn),
-                evidence_mark=evidence_mark,
+            fleet_ledger_roster_paint_event(
+                ledger=fleet_acquisition_ledger_to_table_wire(persisted.ledger, turn=turn),
+                evidence_gaps=fleet_ledger_evidence_gaps(
+                    persisted,
+                    turn_number=turn_number,
+                    mark=mark,
+                ),
             ),
         )
     )
-
-
-def _annotate_ledger_evidence(
-    events: tuple[dict[str, object], ...],
-    *,
-    evidence_generation: int,
-    evidence_mark: int,
-) -> tuple[dict[str, object], ...]:
-    annotated: list[dict[str, object]] = []
-    for event in events:
-        if event.get("type") == "ledger_updated":
-            annotated.append(
-                {
-                    **event,
-                    "evidenceGeneration": evidence_generation,
-                    "evidenceMark": evidence_mark,
-                }
-            )
-        else:
-            annotated.append(event)
-    return tuple(annotated)
 
 
 def schedule_fleet_player_run(

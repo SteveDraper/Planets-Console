@@ -174,7 +174,7 @@ class InferenceTableStreamController(
             query_context=self.query_context,
             game_id=self.game_id,
             perspective=self.perspective,
-            turn=admission.turn.settings.turn,
+            settings=admission.turn.settings,
             player_id=player_id,
         )
         if painted is None:
@@ -192,7 +192,7 @@ class InferenceTableStreamController(
             query_context=self.query_context,
             game_id=self.game_id,
             perspective=self.perspective,
-            turn=self.turn.settings.turn,
+            settings=self.turn.settings,
             player_id=player_id,
         )
 

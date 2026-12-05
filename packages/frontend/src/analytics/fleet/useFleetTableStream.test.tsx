@@ -65,7 +65,7 @@ describe('useFleetTableStream', () => {
     seedShellViewpoint(1)
   })
 
-  it('seeds no freshness word for players on stream connect', async () => {
+  it('seeds no freshness label for players on stream connect', async () => {
     vi.spyOn(bff, 'fetchFleetTableStream').mockImplementation(
       async () => new Promise(() => {})
     )
@@ -75,8 +75,8 @@ describe('useFleetTableStream', () => {
     })
 
     await waitFor(() => {
-      expect(result.current.streamPlayersById.get(8)?.freshness).toBe('none')
-      expect(result.current.streamPlayersById.get(9)?.freshness).toBe('none')
+      expect(result.current.streamPlayersById.get(8)?.freshness).toBeNull()
+      expect(result.current.streamPlayersById.get(9)?.freshness).toBeNull()
     })
     expect(result.current.streamPlayersById.get(8)?.ledgerWriting).toBe(false)
     expect(result.current.streamPlayersById.get(9)?.ledgerWriting).toBe(false)
@@ -107,6 +107,8 @@ describe('useFleetTableStream', () => {
         handlers.onEvent({
           type: 'ledger_updated',
           playerId: 8,
+          replacesTurnLoad: true,
+          evidenceGaps: [],
           ledger: {
             playerId: 8,
             playerName: 'Alice',
@@ -126,6 +128,8 @@ describe('useFleetTableStream', () => {
             handlers.onEvent({
               type: 'ledger_updated',
               playerId: 8,
+              replacesTurnLoad: true,
+              evidenceGaps: [],
               ledger: {
                 playerId: 8,
                 playerName: 'Alice',
@@ -172,6 +176,8 @@ describe('useFleetTableStream', () => {
         handlers.onEvent({
           type: 'ledger_updated',
           playerId: 8,
+          replacesTurnLoad: true,
+          evidenceGaps: [],
           ledger: {
             playerId: 8,
             playerName: 'Alice',
