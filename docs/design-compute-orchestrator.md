@@ -585,7 +585,7 @@ Self-chained analytics (`turn_delta=-1`) need contiguous stored turns from the e
 | Scores `materialize` / `tier_solve` in-step admits | drain or lane step | Never: they submit nothing |
 | `prior_turn_fleet_torp_overlay` warm submits, `admit_export_scope_at_background`, `wake_fleet_scope` | request / MCP thread; lane for `wake_fleet_scope` | `submit_deferring_turn_fetch`: through the helper; a lane failure is logged (`log_deferred_submit_failure`) |
 | Dependency submits queued post-lock (`_submit_dependencies`: persist-deferred recovery, recreate of aborted dependencies) | post-lock drain (pool worker, submitter, lane) | Through the helper from a cursor: the lane resumes at the deferred request. Recovery settles its node, then logs; recreate logs |
-| On-walk submits (`on_walk_live._submit_shells`) | per-player `on-walk-submit-*` thread | On that thread, under `permit_turn_fetch()` for the whole submit |
+| On-walk re-admits (`on_walk_live._readmit_shells`) | per-player `on-walk-submit-*` thread | On that thread, under `permit_turn_fetch()` for the whole re-admit |
 | `wake_if_parked` | caller | Never: it attaches only |
 | Homeworld `baseline` and `ensure_homeworld_baseline` | drain, lane, request / MCP thread | Never: stored turns only |
 | Turn-stored fan-out invalidations and cancel | storer's thread | Never |

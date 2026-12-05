@@ -230,9 +230,10 @@ class GameService:
         """Store one Backfill earlier turns choice for ``game_id``.
 
         The Settings checkbox is the only writer. The value is shared by every
-        perspective of the game. Turning the setting from off to on starts
-        on-walks for live fleet and scoreboard streams of this game and
-        returns without waiting for their submits. The stored value is the
+        perspective of the game. Turning the setting from off to on re-admits
+        the live fleet and scoreboard rows of this game as a fresh connect
+        would admit them (``submit_on_walks_for_live_streams``), and returns
+        without waiting for the re-admits. The stored value is the
         outcome of the call: a listener that raises is logged with the game id
         and the call still returns ``enabled``. Turning it off leaves an
         accepted walk running.

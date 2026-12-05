@@ -23,3 +23,8 @@ WALK_ANALYTIC_RUNNING_DISPOSITION: Mapping[str, RunningDisposition] = MappingPro
 # Analytics whose compute nodes and live table streams carry a submission's
 # backfill choice: the fleet ledger walk and the scoreboard solves it feeds.
 FLEET_WALK_ANALYTIC_IDS = frozenset(WALK_ANALYTIC_RUNNING_DISPOSITION)
+
+# The order one player's live walk rows are re-admitted in when Backfill
+# earlier turns turns on: the scoreboard first, so the fleet walk's graft of
+# the scoreboard at its turn joins that scoreboard run instead of racing it.
+FLEET_WALK_READMIT_ORDER: tuple[str, ...] = (SCORES_ANALYTIC_ID, FLEET_ANALYTIC_ID)

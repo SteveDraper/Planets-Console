@@ -248,12 +248,7 @@ def iter_fleet_table_stream_events(
         return FleetTableStreamConnectPolicy(
             controller=controller,
             scheduler=resolved_scheduler,
-            stream_scope=stream_scope,
             stream_token=stream_token,
-            persistence=persistence,
-            game_id=game_id,
-            perspective=perspective,
-            turn_number=turn_number,
         )
 
     yield from iter_table_stream_connect_with_scope(

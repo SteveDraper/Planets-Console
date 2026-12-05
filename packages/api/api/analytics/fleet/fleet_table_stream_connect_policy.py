@@ -6,7 +6,6 @@ import threading
 from collections.abc import Iterator
 from dataclasses import dataclass
 
-from api.analytics.fleet import fleet_table_stream_rows
 from api.analytics.fleet.fleet_table_player_run import ScheduledFleetPlayer
 from api.analytics.fleet.fleet_table_stream_controller import FleetTableStreamController
 from api.analytics.fleet.fleet_table_stream_rows import (
@@ -16,8 +15,6 @@ from api.analytics.fleet.fleet_table_stream_rows import (
     tag_fleet_table_stream_event,
 )
 from api.analytics.fleet.fleet_table_stream_scheduler import FleetTableStreamScheduler
-from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
-from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.streaming.table_stream.connect import AdmissionAttempt, AdmissionDispatch
 from api.streaming.table_stream.controller_base import AdmissionInstallMode
 
@@ -26,12 +23,7 @@ from api.streaming.table_stream.controller_base import AdmissionInstallMode
 class FleetTableStreamConnectPolicy:
     controller: FleetTableStreamController
     scheduler: FleetTableStreamScheduler
-    stream_scope: FleetTableStreamScope
     stream_token: str
-    persistence: FleetSnapshotPersistenceService
-    game_id: int
-    perspective: int
-    turn_number: int
 
     def preamble_events(self) -> tuple[dict[str, object], ...]:
         return ()
@@ -46,14 +38,7 @@ class FleetTableStreamConnectPolicy:
         return self.scheduler.owns_table_stream(self.stream_token)
 
     def resolve_admission(self, player_id: int) -> PlayerStreamAdmission:
-        return fleet_table_stream_rows.resolve_player_stream_admission(
-            self.persistence,
-            game_id=self.game_id,
-            perspective=self.perspective,
-            turn_number=self.turn_number,
-            player_id=player_id,
-            turn=self.controller.turn,
-        )
+        return self.controller.resolve_player_admission(player_id)
 
     def dispatch_admission(
         self,

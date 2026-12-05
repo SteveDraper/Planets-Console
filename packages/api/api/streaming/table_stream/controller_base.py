@@ -49,13 +49,7 @@ ScheduledT = TypeVar("ScheduledT")
 AdmissionT = TypeVar("AdmissionT")
 
 
-class WorkAcceptedSink(Protocol):
-    """A live table stream that can tell one player's row that work was accepted."""
-
-    def emit_work_accepted(self, player_id: int) -> None: ...
-
-
-class OnWalkStreamController(WorkAcceptedSink, Protocol):
+class OnWalkStreamController(Protocol):
     """A live fleet or scoreboard stream controller, as an on-walk submit reads it.
 
     A controller with no query context has nothing to submit an on-walk with.
@@ -66,6 +60,19 @@ class OnWalkStreamController(WorkAcceptedSink, Protocol):
 
         A failed re-admit closes the row with an error instead of raising.
         Returns False only when the stream lost its scope.
+        """
+        ...
+
+    def readmit_player(self, player_id: int) -> None:
+        """Give ``player_id``'s row the admission a fresh connect would give it now.
+
+        Runs connect's own admission decision under the stored setting. When
+        it would schedule work, the row goes through ``reschedule_player``,
+        which cancels the row's run (or a run holding its scope) and submits
+        the row's on-walk; otherwise nothing is cancelled or painted, since
+        a fresh connect would show the same stored result. Called on the
+        player's on-walk thread when Backfill earlier turns turns on, never
+        under ``stream_lock``.
         """
         ...
 
@@ -132,24 +139,6 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
         with self.stream_lock:
             return self._scheduled_run_ids_locked()
 
-    def enqueue_on_scheduled_row(
-        self,
-        player_id: int,
-        enqueue: Callable[[ScheduledT], None],
-    ) -> None:
-        """Run ``enqueue`` on the player's scheduled row, then wake the multiplex.
-
-        The row is read and ``enqueue`` runs under ``stream_lock``, so it must not
-        re-enter the controller. A player with no scheduled row does not wake the
-        multiplex.
-        """
-        with self.stream_lock:
-            row = self.scheduled_rows.get(player_id)
-            if row is None:
-                return
-            enqueue(row)
-        self.wake_multiplex.set()
-
     def begin_connect_attempt(self, player_id: int) -> AdmissionAttempt | None:
         """Start connect's attempt for the player; None when an attempt already started.
 
@@ -167,6 +156,30 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
         admission: AdmissionT,
     ) -> AdmissionDispatch[ScheduledT]:
         raise NotImplementedError
+
+    def connect_admission_schedules(self, player_id: int) -> bool:
+        """Whether connect's admission of the player's row would schedule work now.
+
+        False for a row connect would finish from what is stored (cached
+        complete or immediate). Called outside ``stream_lock``.
+        """
+        raise NotImplementedError
+
+    def reschedule_player(self, player_id: int) -> bool:
+        """Cancel the player's row run and re-admit it; see ``reschedule_one``."""
+        raise NotImplementedError
+
+    def readmit_player(self, player_id: int) -> None:
+        """Re-admit the row through ``reschedule_player`` only when connect would schedule it.
+
+        One decision for every analytic: a row connect would finish from what
+        is stored keeps its run and paint, so it stays what a fresh connect
+        shows. A row connect would schedule is rescheduled as any other
+        re-admit, cancel first, so a reschedule that lands between the
+        decision and this one still leaves one live run.
+        """
+        if self.connect_admission_schedules(player_id):
+            self.reschedule_player(player_id)
 
     def readmit_failure_wire_events(
         self,

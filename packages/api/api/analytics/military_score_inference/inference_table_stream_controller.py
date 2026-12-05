@@ -9,7 +9,6 @@ from api.analytics.export_context import AnalyticQueryContext
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 from api.analytics.military_score_inference.inference_stream_domain_events import (
     InferenceStreamDomainEvent,
-    WorkAccepted,
 )
 from api.analytics.military_score_inference.inference_stream_rows import (
     _TERMINAL_EVENT_TYPES,
@@ -263,6 +262,16 @@ class InferenceTableStreamController(
     def release_attempt_run(self, run_id: str) -> None:
         self.scheduler.detach_failed_readmit_run(run_id)
 
+    def connect_admission_schedules(self, player_id: int) -> bool:
+        """Whether connect's admission schedules the row against a freshly loaded host turn.
+
+        The host turn is reloaded under ``stream_lock``, as ``reschedule_player``
+        reloads it, then the admission resolves as connect resolves it.
+        """
+        with self.stream_lock:
+            self._refresh_host_turn()
+        return isinstance(self.resolve_row_admission(player_id), ScheduleRowAdmission)
+
     def _refresh_host_turn(self) -> None:
         if self.reload_host_turn is not None:
             self.turn = self.reload_host_turn()
@@ -400,13 +409,6 @@ class InferenceTableStreamController(
                 force_schedule=force_schedule,
             ),
             before_collect_cancels=self._refresh_host_turn,
-        )
-
-    def emit_work_accepted(self, player_id: int) -> None:
-        """Queue this player's inference work_accepted event and wake the multiplex."""
-        self.enqueue_on_scheduled_row(
-            player_id,
-            lambda row: row.session.event_queue.put(WorkAccepted()),
         )
 
     def attach(self) -> None:

@@ -28,7 +28,6 @@ from api.streaming.table_stream.controller_base import TableStreamControllerBase
 from api.transport.fleet_table_stream import (
     fleet_error_event,
     fleet_table_stream_error_detail,
-    fleet_work_accepted_event,
 )
 
 
@@ -112,12 +111,13 @@ class FleetTableStreamController(
     def release_attempt_run(self, run_id: str) -> None:
         self.scheduler.cancel_player_run(run_id)
 
-    def _resolve_player_admission(
+    def resolve_player_admission(
         self,
         player_id: int,
         *,
         force_schedule: bool = False,
     ) -> PlayerStreamAdmission:
+        """The player's admission as connect resolves it; connect and every re-admit call this."""
         return resolve_player_stream_admission(
             self.persistence,
             game_id=self.fleet_services.game_id,
@@ -127,6 +127,11 @@ class FleetTableStreamController(
             turn=self.turn,
             force_schedule=force_schedule,
         )
+
+    def connect_admission_schedules(self, player_id: int) -> bool:
+        """Whether connect would schedule the player: no ledger, or one that is not ensure-final."""
+        admission = self.resolve_player_admission(player_id)
+        return not isinstance(admission, CachedCompletePlayerAdmission)
 
     def reschedule_player(self, player_id: int) -> bool:
         """Cancel and re-admit one player without holding ``stream_lock`` across schedule.
@@ -142,24 +147,17 @@ class FleetTableStreamController(
         return self.reschedule_one(
             player_id,
             cancel_run_id=self.scheduler.cancel_player_run,
-            resolve_admission=self._resolve_player_admission,
+            resolve_admission=self.resolve_player_admission,
         )
 
     def reschedule_all_players(self, *, force_schedule: bool = False) -> bool:
         """Cancel and re-admit every player; schedule/submit outside ``stream_lock``."""
         return self.reschedule_all(
             cancel_run_id=self.scheduler.cancel_player_run,
-            resolve_admission=lambda player_id: self._resolve_player_admission(
+            resolve_admission=lambda player_id: self.resolve_player_admission(
                 player_id,
                 force_schedule=force_schedule,
             ),
-        )
-
-    def emit_work_accepted(self, player_id: int) -> None:
-        """Queue this player's fleet work_accepted event and wake the multiplex."""
-        self.enqueue_on_scheduled_row(
-            player_id,
-            lambda row: row.session.event_queue.put(fleet_work_accepted_event()),
         )
 
     def attach(self) -> None:
