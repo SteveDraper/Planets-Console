@@ -1,5 +1,10 @@
 import { EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES } from '../analytics/stellar-cartography/layers'
-import type { GameInfoShellContext } from '../stores/shell'
+import {
+  useShellStore,
+  type ApplyGameInfoRefreshOptions,
+  type GameInfoChange,
+  type GameInfoShellContext,
+} from '../stores/shell'
 
 /**
  * A complete `GameInfoShellContext` for tests: a finished game at host turn 10 with no players.
@@ -22,4 +27,14 @@ export function gameInfoShellContextFixture(
     homeworldInactiveReason: null,
     ...overrides,
   }
+}
+
+/** Apply a game-info write whose fetch starts now, so it is never superseded. */
+export function applyFreshGameInfo(
+  gameId: string,
+  ctx: GameInfoShellContext,
+  options?: ApplyGameInfoRefreshOptions
+): GameInfoChange {
+  const { startGameInfoFetch, applyGameInfoRefresh } = useShellStore.getState()
+  return applyGameInfoRefresh(startGameInfoFetch(gameId), ctx, options)
 }

@@ -4,7 +4,7 @@ import { SHELL_STORAGE_KEY, useShellStore } from '../stores/shell'
 import { pendingBackfillWalkStop, resetPendingBackfillWalkStops } from './backfillWalkStop'
 import { installBackfillWalkStopOnShellGameChange } from './backfillWalkStopOnShellGameChange'
 import { deferredStopResponse, flushMicrotasks } from './backfillWalkStopTestFixtures'
-import { gameInfoShellContextFixture } from './gameInfoShellContextTestFixtures'
+import { applyFreshGameInfo, gameInfoShellContextFixture } from './gameInfoShellContextTestFixtures'
 
 vi.mock('../api/backfillWalksClient', () => ({
   postBackfillWalksStop: vi.fn(),
@@ -34,15 +34,15 @@ describe('installBackfillWalkStopOnShellGameChange', () => {
   })
 
   it('does not stop on the first game load', async () => {
-    useShellStore.getState().applyGameInfoRefresh('100', GAME_INFO)
+    applyFreshGameInfo('100', GAME_INFO)
     await flushMicrotasks()
 
     expect(postStop).not.toHaveBeenCalled()
   })
 
   it('does not stop on a same-game refresh', async () => {
-    useShellStore.getState().applyGameInfoRefresh('100', GAME_INFO)
-    useShellStore.getState().applyGameInfoRefresh('100', gameInfoShellContextFixture({ hostTurn: 11 }))
+    applyFreshGameInfo('100', GAME_INFO)
+    applyFreshGameInfo('100', gameInfoShellContextFixture({ hostTurn: 11 }))
     useShellStore.getState().setSelectedTurn(4)
     await flushMicrotasks()
 
@@ -63,8 +63,8 @@ describe('installBackfillWalkStopOnShellGameChange', () => {
   })
 
   it('stops the game left when the shell changes to another game', async () => {
-    useShellStore.getState().applyGameInfoRefresh('100', GAME_INFO)
-    useShellStore.getState().applyGameInfoRefresh('200', GAME_INFO)
+    applyFreshGameInfo('100', GAME_INFO)
+    applyFreshGameInfo('200', GAME_INFO)
 
     await pendingBackfillWalkStop('100')
     expect(postStop).toHaveBeenCalledTimes(1)
@@ -72,7 +72,7 @@ describe('installBackfillWalkStopOnShellGameChange', () => {
   })
 
   it('stops the game left when the shell clears its game', async () => {
-    useShellStore.getState().applyGameInfoRefresh('100', GAME_INFO)
+    applyFreshGameInfo('100', GAME_INFO)
     useShellStore.setState({ selectedGameId: null })
 
     await pendingBackfillWalkStop('100')
@@ -83,12 +83,10 @@ describe('installBackfillWalkStopOnShellGameChange', () => {
   it('chains the stops of a rapid G to H to G to H', async () => {
     const first = deferredStopResponse()
     postStop.mockReturnValueOnce(first.promise)
-    const { applyGameInfoRefresh } = useShellStore.getState()
-
-    applyGameInfoRefresh('100', GAME_INFO)
-    applyGameInfoRefresh('200', GAME_INFO)
-    applyGameInfoRefresh('100', GAME_INFO)
-    applyGameInfoRefresh('200', GAME_INFO)
+    applyFreshGameInfo('100', GAME_INFO)
+    applyFreshGameInfo('200', GAME_INFO)
+    applyFreshGameInfo('100', GAME_INFO)
+    applyFreshGameInfo('200', GAME_INFO)
     const pendingStop = pendingBackfillWalkStop('100')
     await Promise.resolve()
 

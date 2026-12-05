@@ -65,14 +65,16 @@ Rationale: **planets.nu** sometimes returns **502** for **non-transient** failur
 ### Turn maximum and selected turn
 
 - **Turn maximum per viewpoint.** The selectable (non-future) maximum is `deriveShellTurnMax(context, resolvedViewpoint)` in `shell/shellContext.ts`: Core's latest loadable turn for that perspective (`latestTurnByPerspective`, from BFF game info `latest_turns`). During an accelerated start a player's maximum is its own turn, ahead of `game.turn`; the spectator's is `game.turn`. Until the viewpoint resolves there is no maximum and no data turn, so no turn-scoped fetch starts.
+- **Turn-control maximum.** The selector, stepper and keyboard shortcuts work against `deriveTurnControlMax`: the viewpoint's maximum once one resolves, and until then the highest latest turn across perspectives. A storage-only session that lands on a turn with no stored perspective therefore can still step away; the stored-perspective probe follows the selected turn (`deriveStoredPerspectivesTurn`) and a viewpoint resolves on a turn where one is stored. The data turn stays null until then.
 - **Selected turn.** One pure function, `nextSelectedTurn`, sets it: a game switch resets it to null (`applyGameInfoRefresh`); a null turn takes the resolved viewpoint's maximum; a change between two resolved viewpoints to a lower maximum clamps a turn above that maximum; anything else leaves it alone, so future ("time machine") turns survive refresh and reload. `useShellContext` applies the viewpoint rules.
 - **`game.turn` users.** The context also carries `hostTurn` (`game.turn`) for host-turn features such as the territory movie.
 
 ### Invalidation on game-info change
 
+- **Write ordering.** Each fetch that feeds `applyGameInfoRefresh` (bootstrap, refresh, storage-only load, load-all rebuild) takes a `GameInfoFetchTicket` from `startGameInfoFetch` before it starts. The store keeps the latest applied ticket and drops (reporting `unchanged`) a write for the same game whose fetch started earlier, so a refresh still in flight when load-all finishes cannot overwrite the rebuild. A write for another game always applies and restarts the ordering.
 - `applyGameInfoRefresh` returns a `GameInfoChange` (`unchanged`, `game-switched`, `turns-changed`), classified against the snapshot it replaces before it writes. Every caller (bootstrap, refresh, storage-only load) passes it to `invalidateShellGameQueries`.
 - `invalidateShellGameQueries` always invalidates the games list and the game's load-all status and viewpoint eligibility. On any change other than `unchanged` it then **awaits** the game's `['bff', 'turnData', gameId, ...]` invalidation (the ensure refetch overwrites a superseded stored turn) and only **then** invalidates the game's analytic queries, matched on the game id in the scope slot of `['analytic', id, kind, scope, ...]`.
-- A successful load-all always rebuilds the context from stored game info and invalidates with the forced `turns-loaded` change. A refresh that also loads all turns runs the load-all from its own `onSuccess`, so that rebuild is the last context write.
+- A successful load-all always rebuilds the context from stored game info and invalidates with the forced `turns-loaded` change. Its fetch starts after the load-all, so write ordering keeps it over any refresh that started earlier.
 
 ### Turn data ensure: one request per scope, analytics only after storage is ready
 

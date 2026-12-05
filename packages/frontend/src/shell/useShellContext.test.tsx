@@ -288,7 +288,7 @@ describe('useShellContext', () => {
       await waitFor(() => {
         expect(useShellStore.getState().selectedTurn).toBe(3)
       })
-      expect(result.current.shellTurnMax).toBe(3)
+      expect(result.current.turnControlMax).toBe(3)
       expect(result.current.analyticScope?.turn).toBe(3)
     })
 
@@ -303,11 +303,11 @@ describe('useShellContext', () => {
       const { result } = renderShellContext()
 
       await waitFor(() => {
-        expect(result.current.shellTurnMax).toBe(3)
+        expect(result.current.analyticScope?.turn).toBe(3)
       })
+      expect(result.current.turnControlMax).toBe(3)
       expect(useShellStore.getState().selectedTurn).toBe(6)
       expect(result.current.isFuture).toBe(true)
-      expect(result.current.analyticScope?.turn).toBe(3)
     })
 
     it('clamps the turn on a change to a viewpoint with a lower maximum', async () => {
@@ -332,11 +332,11 @@ describe('useShellContext', () => {
       await waitFor(() => {
         expect(useShellStore.getState().selectedTurn).toBe(1)
       })
-      expect(result.current.shellTurnMax).toBe(1)
+      expect(result.current.turnControlMax).toBe(1)
     })
   })
 
-  it('setTurn clamps to minimum 1 and allows future turns beyond shellTurnMax', async () => {
+  it("setTurn clamps to minimum 1 and allows future turns beyond the viewpoint's latest turn", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     useShellStore.setState({
       selectedGameId: '628580',
@@ -350,7 +350,7 @@ describe('useShellContext', () => {
       wrapper: createWrapper(client),
     })
     await waitFor(() => {
-      expect(result.current.shellTurnMax).toBe(10)
+      expect(result.current.turnControlMax).toBe(10)
     })
 
     act(() => {
@@ -380,7 +380,7 @@ describe('useShellContext', () => {
       wrapper: createWrapper(client),
     })
     await waitFor(() => {
-      expect(result.current.shellTurnMax).toBe(10)
+      expect(result.current.turnControlMax).toBe(10)
     })
 
     act(() => {
@@ -392,6 +392,68 @@ describe('useShellContext', () => {
       result.current.stepTurn(-10)
     })
     expect(useShellStore.getState().selectedTurn).toBe(1)
+  })
+
+  it('lets a storage-only session step away from a turn with no stored perspective', async () => {
+    useSessionStore.setState({ name: '', password: '', credentialsRevision: 0 })
+    vi.mocked(fetchStoredTurnPerspectives).mockImplementation((_gameId, turn) =>
+      Promise.resolve({ perspectives: turn >= 5 ? [2] : [] })
+    )
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    useShellStore.setState({
+      selectedGameId: '628580',
+      gameInfoContext: gameInfoShellContextFixture({
+        perspectives: [perspectiveRow(1, 'Alice'), perspectiveRow(2, 'Bob')],
+        latestTurnByPerspective: new Map([
+          [0, 4],
+          [1, 9],
+          [2, 8],
+        ]),
+      }),
+      selectedTurn: 3,
+      storageOnlyLoad: true,
+      storageAvailablePerspectives: [],
+      perspectiveOverrideOrdinal: null,
+    })
+
+    const { result } = renderHook(() => useShellContext({ reportShellError }), {
+      wrapper: createWrapper(client),
+    })
+
+    await waitFor(() => {
+      expect(fetchStoredTurnPerspectives).toHaveBeenCalledWith('628580', 3)
+    })
+    expect(result.current.selectedViewpointOrdinal).toBeNull()
+    expect(result.current.turnControlMax).toBe(9)
+    expect(result.current.analyticScope).toBeNull()
+
+    act(() => {
+      result.current.stepTurn(1)
+    })
+    expect(useShellStore.getState().selectedTurn).toBe(4)
+    await waitFor(() => {
+      expect(fetchStoredTurnPerspectives).toHaveBeenCalledWith('628580', 4)
+    })
+    expect(result.current.analyticScope).toBeNull()
+    expect(ensureTurnData).not.toHaveBeenCalled()
+
+    act(() => {
+      result.current.setTurn(5)
+    })
+
+    await waitFor(() => {
+      expect(result.current.selectedViewpointOrdinal).toBe(2)
+    })
+    expect(result.current.turnControlMax).toBe(8)
+    expect(result.current.analyticScope).toEqual({ gameId: '628580', turn: 5, perspective: 2 })
+    await waitFor(() => {
+      expect(ensureTurnData).toHaveBeenCalledWith('628580', {
+        turn: 5,
+        perspective: 2,
+        username: '',
+      })
+    })
+    expect(ensureTurnData).toHaveBeenCalledTimes(1)
   })
 
   it('resyncs to spectator when turn change stores only pseudo perspective 0', async () => {

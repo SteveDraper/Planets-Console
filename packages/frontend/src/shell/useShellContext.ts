@@ -21,7 +21,9 @@ import {
   deriveSelectedViewpointOrdinal,
   deriveShellTurnMax,
   deriveShellViewpoints,
+  deriveStoredPerspectivesTurn,
   deriveTurnBlockedNoLogin,
+  deriveTurnControlMax,
   deriveTurnDataReady,
   deriveTurnEnsureEnabled,
   deriveTurnView,
@@ -49,7 +51,8 @@ export type ShellContext = {
   shellViewpoints: ShellViewpointRow[]
   selectedViewpointOrdinal: number | null
   onViewpointChange: (ordinal: number) => void
-  shellTurnMax: number | null
+  /** Upper bound of the turn controls; null disables them (see `deriveTurnControlMax`). */
+  turnControlMax: number | null
   selectedTurn: number | null
   isFuture: boolean
   futureTurnOffset: number
@@ -96,6 +99,11 @@ export function useShellContext({ reportShellError }: UseShellContextOptions): S
 
   const shellTurnMax = useMemo(
     () => deriveShellTurnMax(gameInfoContext, selectedViewpointOrdinal),
+    [gameInfoContext, selectedViewpointOrdinal]
+  )
+
+  const turnControlMax = useMemo(
+    () => deriveTurnControlMax(gameInfoContext, selectedViewpointOrdinal),
     [gameInfoContext, selectedViewpointOrdinal]
   )
 
@@ -306,18 +314,18 @@ export function useShellContext({ reportShellError }: UseShellContextOptions): S
 
   const setTurn = useCallback(
     (absolute: number) => {
-      if (shellTurnMax == null) return
+      if (turnControlMax == null) return
       setSelectedTurn(Math.max(1, Math.round(absolute)))
     },
-    [shellTurnMax, setSelectedTurn]
+    [turnControlMax, setSelectedTurn]
   )
 
   const stepTurn = useCallback(
     (delta: number) => {
-      if (shellTurnMax == null || selectedTurn == null) return
+      if (turnControlMax == null || selectedTurn == null) return
       setTurn(selectedTurn + delta)
     },
-    [shellTurnMax, selectedTurn, setTurn]
+    [turnControlMax, selectedTurn, setTurn]
   )
 
   const analyticScope = useMemo(() => deriveAnalyticScope(shellInputs), [shellInputs])
@@ -338,20 +346,21 @@ export function useShellContext({ reportShellError }: UseShellContextOptions): S
     }
   }, [turnEnsureIsError, turnEnsureError, reportShellError])
 
+  const storedPerspectivesTurn = deriveStoredPerspectivesTurn(selectedTurn, turnControlMax)
   const storageTurnResyncSeen = useRef<{ gameId: string; turn: number } | null>(null)
   useEffect(() => {
-    if (!storageOnlyLoad || loginTrimmed || !selectedGameId || dataTurn == null) {
+    if (!storageOnlyLoad || loginTrimmed || !selectedGameId || storedPerspectivesTurn == null) {
       storageTurnResyncSeen.current = null
       return
     }
     const seen = storageTurnResyncSeen.current
-    if (seen?.gameId === selectedGameId && seen.turn === dataTurn) {
+    if (seen?.gameId === selectedGameId && seen.turn === storedPerspectivesTurn) {
       return
     }
 
     let cancelled = false
-    const resyncKey = { gameId: selectedGameId, turn: dataTurn }
-    void fetchStoredTurnPerspectives(selectedGameId, dataTurn)
+    const resyncKey = { gameId: selectedGameId, turn: storedPerspectivesTurn }
+    void fetchStoredTurnPerspectives(selectedGameId, storedPerspectivesTurn)
       .then(({ perspectives }) => {
         if (cancelled) return
         if (perspectives.length === 0) {
@@ -388,7 +397,7 @@ export function useShellContext({ reportShellError }: UseShellContextOptions): S
     storageOnlyLoad,
     loginTrimmed,
     selectedGameId,
-    dataTurn,
+    storedPerspectivesTurn,
     setStorageAvailablePerspectives,
     setPerspectiveOverrideOrdinal,
     reportShellError,
@@ -408,7 +417,7 @@ export function useShellContext({ reportShellError }: UseShellContextOptions): S
     shellViewpoints,
     selectedViewpointOrdinal,
     onViewpointChange,
-    shellTurnMax,
+    turnControlMax,
     selectedTurn,
     isFuture,
     futureTurnOffset,

@@ -53,6 +53,36 @@ export function deriveShellTurnMax(
   return latestTurn != null && latestTurn >= 1 ? latestTurn : null
 }
 
+/**
+ * Upper bound of the turn controls (selector, stepper and keyboard shortcuts); null disables
+ * them. With a resolved viewpoint it is that viewpoint's data-turn maximum (`deriveShellTurnMax`).
+ * Until one resolves it is the highest latest turn across perspectives: a storage-only session
+ * can land on a turn where no perspective is stored, leaving no viewpoint, and the user must
+ * still be able to step to a turn where one is. The data-turn maximum stays null meanwhile, so
+ * there is no data turn and no turn fetch until a viewpoint resolves.
+ */
+export function deriveTurnControlMax(
+  gameInfoContext: GameInfoShellContext | null,
+  viewpointOrdinal: number | null
+): number | null {
+  const viewpointTurnMax = deriveShellTurnMax(gameInfoContext, viewpointOrdinal)
+  if (viewpointTurnMax != null || gameInfoContext == null) return viewpointTurnMax
+  const highestLatestTurn = Math.max(0, ...gameInfoContext.latestTurnByPerspective.values())
+  return highestLatestTurn >= 1 ? highestLatestTurn : null
+}
+
+/**
+ * Turn whose stored perspectives a storage-only session lists. With a resolved viewpoint it is
+ * the data turn; until one resolves it is the selected turn capped at the turn-control maximum,
+ * so stepping while unresolved finds the turns where a perspective is stored and resolves one.
+ */
+export function deriveStoredPerspectivesTurn(
+  selectedTurn: number | null,
+  turnControlMax: number | null
+): number | null {
+  return deriveTurnView(selectedTurn, turnControlMax).dataTurn
+}
+
 /** A resolved viewpoint and its turn maximum. */
 export type ResolvedViewpoint = {
   ordinal: number

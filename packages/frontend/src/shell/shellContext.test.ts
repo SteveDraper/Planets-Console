@@ -5,7 +5,9 @@ import {
   deriveSelectedViewpointOrdinal,
   deriveShellTurnMax,
   deriveShellViewpoints,
+  deriveStoredPerspectivesTurn,
   deriveTurnBlockedNoLogin,
+  deriveTurnControlMax,
   deriveTurnDataReady,
   deriveTurnEnsureEnabled,
   deriveTurnView,
@@ -71,6 +73,44 @@ describe('deriveShellTurnMax', () => {
     expect(
       deriveShellTurnMax(shellContext({ latestTurnByPerspective: new Map([[1, 0]]) }), 1)
     ).toBeNull()
+  })
+})
+
+describe('deriveTurnControlMax', () => {
+  const storedUnevenly = shellContext({
+    latestTurnByPerspective: new Map([
+      [0, 4],
+      [1, 9],
+      [2, 6],
+    ]),
+  })
+
+  it("is the resolved viewpoint's data-turn maximum", () => {
+    expect(deriveTurnControlMax(storedUnevenly, 2)).toBe(6)
+  })
+
+  it('is the highest latest turn across perspectives while no viewpoint resolves', () => {
+    expect(deriveTurnControlMax(storedUnevenly, null)).toBe(9)
+    expect(deriveTurnControlMax(storedUnevenly, 3)).toBe(9)
+  })
+
+  it('is null without game info or without any loadable turn', () => {
+    expect(deriveTurnControlMax(null, null)).toBeNull()
+    expect(
+      deriveTurnControlMax(shellContext({ latestTurnByPerspective: new Map([[1, 0]]) }), null)
+    ).toBeNull()
+  })
+})
+
+describe('deriveStoredPerspectivesTurn', () => {
+  it('is the selected turn capped at the turn-control maximum', () => {
+    expect(deriveStoredPerspectivesTurn(3, 9)).toBe(3)
+    expect(deriveStoredPerspectivesTurn(12, 9)).toBe(9)
+  })
+
+  it('is null without a selected turn or a turn-control maximum', () => {
+    expect(deriveStoredPerspectivesTurn(null, 9)).toBeNull()
+    expect(deriveStoredPerspectivesTurn(3, null)).toBeNull()
   })
 })
 

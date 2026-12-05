@@ -16,7 +16,7 @@ import {
 } from '../api/bff'
 import type { GameSelectionOptions } from '../components/GameControl'
 import { useSessionStore } from '../stores/session'
-import { useShellStore } from '../stores/shell'
+import { useShellStore, type GameInfoFetchTicket } from '../stores/shell'
 import { formatFinalTurnLoadFailuresMessage } from './finalTurnLoadFailuresMessage'
 import { invalidateShellGameQueries } from './invalidateShellGameQueries'
 import {
@@ -57,8 +57,8 @@ export function useShellGameSelection({
   const loginName = useSessionStore((s) => s.name)
   const selectedGameId = useShellStore((s) => s.selectedGameId)
   const gameInfoContext = useShellStore((s) => s.gameInfoContext)
+  const startGameInfoFetch = useShellStore((s) => s.startGameInfoFetch)
   const applyGameInfoRefresh = useShellStore((s) => s.applyGameInfoRefresh)
-  const clearStorageOnlyLoad = useShellStore((s) => s.clearStorageOnlyLoad)
 
   const [loadAllActivity, setLoadAllActivity] = useState<LoadAllActivity>(idleLoadAllActivity)
 
@@ -81,12 +81,12 @@ export function useShellGameSelection({
     },
     retry: false,
     // A load-all stores turns and may rewrite game info, so the context is always rebuilt from
-    // stored info. Refresh-with-load-all runs load-all from its own onSuccess, so this is the
-    // last context write.
+    // stored info. Its fetch starts after the load-all, so a game-info write whose fetch started
+    // earlier (a refresh still in flight) is dropped if it lands after this one.
     onSuccess: async (_data, vars) => {
-      clearStorageOnlyLoad()
+      const gameInfoFetch = startGameInfoFetch(vars.gameId)
       const storedGameInfo = await fetchStoredGameInfo(vars.gameId)
-      applyGameInfoRefresh(vars.gameId, buildGameInfoShellContext(storedGameInfo))
+      applyGameInfoRefresh(gameInfoFetch, buildGameInfoShellContext(storedGameInfo))
       await invalidateShellGameQueries(queryClient, vars.gameId, 'turns-loaded')
     },
     onError: (err) => {
@@ -114,24 +114,25 @@ export function useShellGameSelection({
       username: string
       loadAllTurns?: boolean
     }): Promise<
-      | { source: 'refresh'; gameInfo: GameInfoResponse }
-      | { source: 'storage'; load: StorageGameLoadResult }
+      | { source: 'refresh'; gameInfoFetch: GameInfoFetchTicket; gameInfo: GameInfoResponse }
+      | { source: 'storage'; gameInfoFetch: GameInfoFetchTicket; load: StorageGameLoadResult }
     > => {
+      const gameInfoFetch = startGameInfoFetch(vars.gameId)
       const username = vars.username.trim()
       if (username) {
         const gameInfo = await refreshGameInfo(vars.gameId, {
           username,
         })
-        return { source: 'refresh', gameInfo }
+        return { source: 'refresh', gameInfoFetch, gameInfo }
       }
-      return { source: 'storage', load: await loadGameFromStorage(vars.gameId) }
+      return { source: 'storage', gameInfoFetch, load: await loadGameFromStorage(vars.gameId) }
     },
     retry: false,
     onSuccess: async (data, vars) => {
       if (data.source === 'storage') {
         const { load } = data
         const change = applyGameInfoRefresh(
-          vars.gameId,
+          data.gameInfoFetch,
           buildGameInfoShellContext(load.gameInfo),
           {
             storageOnlyLoad: true,
@@ -142,8 +143,10 @@ export function useShellGameSelection({
         void invalidateShellGameQueries(queryClient, vars.gameId, change)
         return
       }
-      clearStorageOnlyLoad()
-      const change = applyGameInfoRefresh(vars.gameId, buildGameInfoShellContext(data.gameInfo))
+      const change = applyGameInfoRefresh(
+        data.gameInfoFetch,
+        buildGameInfoShellContext(data.gameInfo)
+      )
       void invalidateShellGameQueries(queryClient, vars.gameId, change)
       if (vars.loadAllTurns) {
         // Awaited so the refresh stays pending through the load-all and its context rebuild.

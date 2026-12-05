@@ -12,6 +12,28 @@ const SHELL_PERSIST_VERSION = 2
 
 export type ShellViewMode = 'tabular' | 'map'
 
+/**
+ * Ticket for one game-info fetch that will feed `applyGameInfoRefresh`. Take it from
+ * `startGameInfoFetch` before the fetch starts: the store orders context writes for a game by
+ * fetch start and drops a write whose fetch started before the latest applied one.
+ */
+class GameInfoFetchTicket {
+  readonly gameId: string
+  readonly #sequence: number
+
+  constructor(gameId: string, sequence: number) {
+    this.gameId = gameId
+    this.#sequence = sequence
+  }
+
+  /** Whether this fetch, for the same game, started before `other`. */
+  isSupersededBy(other: GameInfoFetchTicket): boolean {
+    return this.gameId === other.gameId && this.#sequence < other.#sequence
+  }
+}
+
+export type { GameInfoFetchTicket }
+
 /** Snapshot from the last successful game-info refresh (turn maxima and player order). */
 export type GameInfoShellContext = {
   /** `game.turn`: the last turn the host has run. */
@@ -45,18 +67,26 @@ type ShellState = {
   /** Perspective slots with stored turn data for the current storage-only session. */
   storageAvailablePerspectives: number[] | null
   viewMode: ShellViewMode
+  /** Sequence handed to the next `startGameInfoFetch` ticket. */
+  nextGameInfoFetchSequence: number
+  /** Ticket of the last game-info write applied; a game switch moves it to the new game. */
+  latestAppliedGameInfoFetch: GameInfoFetchTicket | null
   setSelectedTurn: (turn: number | null) => void
   setPerspectiveOverrideOrdinal: (ordinal: number | null) => void
   resetPerspectiveOverride: () => void
   setViewMode: (mode: ShellViewMode) => void
   setStorageAvailablePerspectives: (perspectives: number[] | null) => void
   clearStorageOnlyLoad: () => void
+  /** Take the ticket for a game-info fetch of `gameId`; call before the fetch starts. */
+  startGameInfoFetch: (gameId: string) => GameInfoFetchTicket
   /**
    * Apply game-info refresh success: updates context, turn, and override rules.
    * Returns how the turns the shell can show changed, classified before the write.
+   * A write whose fetch started before the latest applied one for the same game is dropped
+   * and reports `unchanged`.
    */
   applyGameInfoRefresh: (
-    gameId: string,
+    gameInfoFetch: GameInfoFetchTicket,
     ctx: GameInfoShellContext,
     options?: ApplyGameInfoRefreshOptions
   ) => GameInfoChange
@@ -104,6 +134,22 @@ function classifyGameInfoChange(
   return 'unchanged'
 }
 
+/**
+ * The viewpoint override after a game-info write: an explicit override from the options wins;
+ * a game switch otherwise clears it; a same-game write keeps it while the game still has that slot.
+ */
+function nextPerspectiveOverrideOrdinal(
+  current: number | null,
+  isGameSwitch: boolean,
+  ctx: GameInfoShellContext,
+  options: ApplyGameInfoRefreshOptions | undefined
+): number | null {
+  const fromOptions = options?.perspectiveOverrideOrdinal
+  if (fromOptions !== undefined) return fromOptions
+  if (isGameSwitch || current == null) return null
+  return ctx.perspectives.some((p) => p.ordinal === current) ? current : null
+}
+
 export const useShellStore = create<ShellState>()(
   persist(
     (set, get) => ({
@@ -115,6 +161,8 @@ export const useShellStore = create<ShellState>()(
       storageOnlyLoad: false,
       storageAvailablePerspectives: null,
       viewMode: 'map',
+      nextGameInfoFetchSequence: 0,
+      latestAppliedGameInfoFetch: null,
       setSelectedTurn: (turn) => set({ selectedTurn: turn }),
       setPerspectiveOverrideOrdinal: (ordinal) => set({ perspectiveOverrideOrdinal: ordinal }),
       resetPerspectiveOverride: () => set({ perspectiveOverrideOrdinal: null }),
@@ -123,41 +171,44 @@ export const useShellStore = create<ShellState>()(
         set({ storageAvailablePerspectives: perspectives }),
       clearStorageOnlyLoad: () =>
         set({ storageOnlyLoad: false, storageAvailablePerspectives: null }),
-      applyGameInfoRefresh: (gameId, ctx, options) => {
-        const prevGameId = get().lastShellGameId
-        const change = classifyGameInfoChange(prevGameId, get().gameInfoContext, gameId, ctx)
-        const isGameSwitch = change === 'game-switched'
-        const overrideFromOptions = options?.perspectiveOverrideOrdinal
-
-        if (isGameSwitch) {
-          set({ perspectiveOverrideOrdinal: overrideFromOptions ?? null })
-        } else if (overrideFromOptions !== undefined) {
-          set({ perspectiveOverrideOrdinal: overrideFromOptions })
-        } else {
-          const ordinals = new Set(ctx.perspectives.map((p) => p.ordinal))
-          set((s) => ({
-            perspectiveOverrideOrdinal:
-              s.perspectiveOverrideOrdinal != null &&
-              ordinals.has(s.perspectiveOverrideOrdinal)
-                ? s.perspectiveOverrideOrdinal
-                : null,
-          }))
+      startGameInfoFetch: (gameId) => {
+        const sequence = get().nextGameInfoFetchSequence
+        set({ nextGameInfoFetchSequence: sequence + 1 })
+        return new GameInfoFetchTicket(gameId, sequence)
+      },
+      applyGameInfoRefresh: (gameInfoFetch, ctx, options) => {
+        const state = get()
+        const latestApplied = state.latestAppliedGameInfoFetch
+        if (latestApplied != null && gameInfoFetch.isSupersededBy(latestApplied)) {
+          return 'unchanged'
         }
-
-        // Viewpoints resolve in the shell, not here, so the store reports only a game switch.
-        const selectedTurn = nextSelectedTurn(get().selectedTurn, {
-          isGameSwitch,
-          previousViewpoint: null,
-          viewpoint: null,
-        })
-
+        const { gameId } = gameInfoFetch
+        const change = classifyGameInfoChange(
+          state.lastShellGameId,
+          state.gameInfoContext,
+          gameId,
+          ctx
+        )
+        const isGameSwitch = change === 'game-switched'
         const storageOnlyLoad = options?.storageOnlyLoad ?? false
 
         set({
           selectedGameId: gameId,
           gameInfoContext: ctx,
-          selectedTurn,
+          // Viewpoints resolve in the shell, not here, so the store reports only a game switch.
+          selectedTurn: nextSelectedTurn(state.selectedTurn, {
+            isGameSwitch,
+            previousViewpoint: null,
+            viewpoint: null,
+          }),
+          perspectiveOverrideOrdinal: nextPerspectiveOverrideOrdinal(
+            state.perspectiveOverrideOrdinal,
+            isGameSwitch,
+            ctx,
+            options
+          ),
           lastShellGameId: gameId,
+          latestAppliedGameInfoFetch: gameInfoFetch,
           storageOnlyLoad,
           storageAvailablePerspectives: storageOnlyLoad
             ? (options?.storageAvailablePerspectives ?? null)

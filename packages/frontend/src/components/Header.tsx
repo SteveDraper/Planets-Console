@@ -28,9 +28,9 @@ type HeaderProps = {
   isLoadAllTurnsDisabled?: boolean
   onLoadAllTurns?: () => void
   reportShellError: (message: string) => void
-  /** Max turn from game info (inclusive); null if unknown or invalid. */
-  shellTurnMax: number | null
-  /** Selected turn; may exceed shellTurnMax when viewing predicted future turns. */
+  /** Upper bound of the turn controls; null disables them. */
+  turnControlMax: number | null
+  /** Selected turn; may exceed the viewpoint's latest turn when viewing predicted future turns. */
   shellTurnValue: number | null
   /** From shell context: selected turn is beyond latest stored turn. */
   isFuture: boolean
@@ -61,7 +61,7 @@ export function Header({
   isLoadAllTurnsDisabled = false,
   onLoadAllTurns,
   reportShellError,
-  shellTurnMax,
+  turnControlMax,
   shellTurnValue,
   isFuture,
   setTurn,
@@ -93,7 +93,7 @@ export function Header({
   const changeLoginButtonRef = useRef<HTMLButtonElement>(null)
   const [turnInputDraft, setTurnInputDraft] = useState<string | null>(null)
 
-  const turnReady = shellTurnMax != null && shellTurnValue != null
+  const turnReady = turnControlMax != null && shellTurnValue != null
   const showFutureTurn = turnReady && isFuture
   const committedTurnStr = shellTurnValue != null ? String(shellTurnValue) : ''
 

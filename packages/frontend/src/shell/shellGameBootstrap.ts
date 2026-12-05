@@ -2,25 +2,29 @@ import type { QueryClient } from '@tanstack/react-query'
 import { buildGameInfoShellContext } from '../lib/gameInfoShell'
 import { loadGameFromStorage, type StorageGameLoadResult } from '../lib/loadGameFromStorage'
 import { fetchStoredGameInfo, type GameInfoResponse } from '../api/bff'
-import type { ApplyGameInfoRefreshOptions } from '../stores/shell'
+import type { ApplyGameInfoRefreshOptions, GameInfoFetchTicket } from '../stores/shell'
 import { useShellStore } from '../stores/shell'
 import { invalidateShellGameQueries } from './invalidateShellGameQueries'
 
-export type ShellGameBootstrapResult =
+export type ShellGameBootstrapResult = { gameInfoFetch: GameInfoFetchTicket } & (
   | { kind: 'stored-info'; data: GameInfoResponse }
   | { kind: 'storage-only'; data: StorageGameLoadResult }
+)
 
 export async function fetchShellGameBootstrap(
   gameId: string,
   loginName: string
 ): Promise<ShellGameBootstrapResult> {
+  const gameInfoFetch = useShellStore.getState().startGameInfoFetch(gameId)
   if (loginName.trim()) {
     return {
+      gameInfoFetch,
       kind: 'stored-info',
       data: await fetchStoredGameInfo(gameId),
     }
   }
   return {
+    gameInfoFetch,
     kind: 'storage-only',
     data: await loadGameFromStorage(gameId),
   }
@@ -47,18 +51,18 @@ function storageOnlyRefreshOptions(
 
 export function applyShellGameBootstrapResult(
   queryClient: QueryClient,
-  gameId: string,
   result: ShellGameBootstrapResult,
   options?: ApplyShellGameBootstrapOptions
 ): void {
   const applyGameInfoRefresh = useShellStore.getState().applyGameInfoRefresh
+  const { gameInfoFetch } = result
   const change =
     result.kind === 'storage-only'
       ? applyGameInfoRefresh(
-          gameId,
+          gameInfoFetch,
           buildGameInfoShellContext(result.data.gameInfo),
           storageOnlyRefreshOptions(result.data, options)
         )
-      : applyGameInfoRefresh(gameId, buildGameInfoShellContext(result.data))
-  void invalidateShellGameQueries(queryClient, gameId, change)
+      : applyGameInfoRefresh(gameInfoFetch, buildGameInfoShellContext(result.data))
+  void invalidateShellGameQueries(queryClient, gameInfoFetch.gameId, change)
 }

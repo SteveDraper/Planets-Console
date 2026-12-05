@@ -10,7 +10,10 @@ import { useSessionStore } from '../stores/session'
 import { perspectiveRow } from '../lib/perspectiveRowTestFixtures'
 import { buildGameInfoShellContext } from '../lib/gameInfoShell'
 import { gameFixture, gameInfoFixture } from '../lib/gameInfoTestFixtures'
-import { gameInfoShellContextFixture } from '../lib/gameInfoShellContextTestFixtures'
+import {
+  applyFreshGameInfo,
+  gameInfoShellContextFixture,
+} from '../lib/gameInfoShellContextTestFixtures'
 
 vi.mock('../api/bff', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/bff')>()
@@ -317,9 +320,7 @@ describe('useShellGameSelection', () => {
       client.setQueryData(turnEnsureQueryKey(scope, 'Alice', 1), {})
       client.setQueryData(['analytic', 'scores', 'table', scope, false], {})
       useShellStore.setState({ lastShellGameId: '99' })
-      useShellStore
-        .getState()
-        .applyGameInfoRefresh('99', buildGameInfoShellContext(storedAfterLoadAll))
+      applyFreshGameInfo('99', buildGameInfoShellContext(storedAfterLoadAll))
       const { result } = renderHook(() => useShellGameSelection({ reportShellError }), {
         wrapper: createWrapper(client),
       })
@@ -362,6 +363,51 @@ describe('useShellGameSelection', () => {
         expect(result.current.isGameRefreshPending).toBe(false)
       })
       expect(loadAllTurnsWithProgress).toHaveBeenCalled()
+      expect(useShellStore.getState().gameInfoContext?.latestTurnByPerspective.get(1)).toBe(3)
+    })
+
+    it('drops a refresh still in flight when the load-all rebuild lands first', async () => {
+      let resolveRefresh!: (value: GameInfoResponse) => void
+      vi.mocked(refreshGameInfo).mockImplementation(
+        () =>
+          new Promise<GameInfoResponse>((resolve) => {
+            resolveRefresh = resolve
+          })
+      )
+      vi.mocked(fetchStoredGameInfo).mockResolvedValue(storedAfterLoadAll)
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      const { result } = renderHook(() => useShellGameSelection({ reportShellError }), {
+        wrapper: createWrapper(client),
+      })
+
+      act(() => {
+        result.current.refreshUnfinishedSelectedGame()
+      })
+      await waitFor(() => {
+        expect(refreshGameInfo).toHaveBeenCalled()
+      })
+      await act(async () => {
+        await result.current.handleLoadAllTurns()
+      })
+      await waitFor(() => {
+        expect(useShellStore.getState().gameInfoContext?.latestTurnByPerspective.get(1)).toBe(3)
+      })
+
+      await act(async () => {
+        resolveRefresh(
+          gameInfoFixture({
+            game: gameFixture({ id: 99, turn: 1 }),
+            latest_turns: [
+              { perspective: 0, turn: 1 },
+              { perspective: 1, turn: 2 },
+            ],
+          })
+        )
+      })
+
+      await waitFor(() => {
+        expect(result.current.isGameRefreshPending).toBe(false)
+      })
       expect(useShellStore.getState().gameInfoContext?.latestTurnByPerspective.get(1)).toBe(3)
     })
   })

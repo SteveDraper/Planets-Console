@@ -71,7 +71,7 @@ function ConsoleShell() {
     shellViewpoints,
     selectedViewpointOrdinal: shellSelectedViewpointOrdinal,
     onViewpointChange: handleShellViewpointChange,
-    shellTurnMax,
+    turnControlMax,
     selectedTurn,
     isFuture,
     futureTurnOffset,
@@ -170,7 +170,7 @@ function ConsoleShell() {
   useEffect(() => {
     if (!initialGameBootstrap || !configuredInitialGameId) return
     if (useShellStore.getState().selectedGameId != null) return
-    applyShellGameBootstrapResult(queryClient, configuredInitialGameId, initialGameBootstrap, {
+    applyShellGameBootstrapResult(queryClient, initialGameBootstrap, {
       storageOnlyUseDefaultViewpoint: true,
     })
   }, [initialGameBootstrap, configuredInitialGameId])
@@ -193,7 +193,7 @@ function ConsoleShell() {
   useEffect(() => {
     if (!restoredGameBootstrap || !selectedGameId) return
     if (useShellStore.getState().gameInfoContext != null) return
-    applyShellGameBootstrapResult(queryClient, selectedGameId, restoredGameBootstrap)
+    applyShellGameBootstrapResult(queryClient, restoredGameBootstrap)
   }, [restoredGameBootstrap, selectedGameId])
 
   const restoredGameBootstrapFailureSeen = useRef(false)
@@ -281,7 +281,7 @@ function ConsoleShell() {
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-black">
       <TurnKeyboardShortcuts
-        enabled={shellTurnMax != null && selectedTurn != null}
+        enabled={turnControlMax != null && selectedTurn != null}
         stepTurn={stepTurn}
       />
       <Header
@@ -296,7 +296,7 @@ function ConsoleShell() {
         isLoadAllTurnsDisabled={isLoadAllTurnsDisabled}
         onLoadAllTurns={handleLoadAllTurns}
         reportShellError={addShellError}
-        shellTurnMax={shellTurnMax}
+        turnControlMax={turnControlMax}
         shellTurnValue={selectedTurn}
         isFuture={isFuture}
         setTurn={setTurn}
