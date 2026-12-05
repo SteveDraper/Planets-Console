@@ -1,4 +1,5 @@
 import { fetchAnalyticMap } from '../api/bff'
+import { analyticQueryKey } from '../lib/analyticScopeKey'
 import type {
   AnalyticShellScope,
   CombinedMapData,
@@ -163,7 +164,7 @@ export function defaultMapAnalyticQuerySpec(
 ): MapAnalyticQuerySpec {
   return {
     // 'planet-v2' namespaces the cache to the current planet-map wire shape; bump it when that shape changes.
-    queryKey: ['analytic', analyticId, 'map', analyticScope, 'planet-v2'] as const,
+    queryKey: analyticQueryKey(analyticScope, analyticId, 'map', analyticScope, 'planet-v2'),
     queryFn: () => {
       if (analyticScope == null) {
         throw new Error('Map analytic query requires analytic scope')

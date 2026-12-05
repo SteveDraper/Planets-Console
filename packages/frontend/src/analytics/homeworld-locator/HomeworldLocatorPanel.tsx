@@ -8,6 +8,7 @@ import { useQuery } from '@tanstack/react-query'
 import type { AnalyticShellScope } from '../../api/bff'
 import type { MapRegionOverlay } from '../../api/mapRegionOverlayTypes'
 import { errorDetailFromUnknown } from '../../lib/queryRetry'
+import { analyticQueryKey } from '../../lib/analyticScopeKey'
 import type { PerspectiveRow } from '../../lib/gameInfoShell'
 import { fetchHomeworldLocatorTable } from './api'
 import {
@@ -65,7 +66,12 @@ export function HomeworldLocatorPanel({
   positionsError,
 }: HomeworldLocatorPanelProps) {
   const tableQuery = useQuery({
-    queryKey: ['analytic', HOMEWORLD_LOCATOR_ANALYTIC_ID, 'table', analyticScope] as const,
+    queryKey: analyticQueryKey(
+      analyticScope,
+      HOMEWORLD_LOCATOR_ANALYTIC_ID,
+      'table',
+      analyticScope
+    ),
     queryFn: () => fetchHomeworldLocatorTable(analyticScope!),
     enabled: fetchEnabled && analyticScope != null,
   })

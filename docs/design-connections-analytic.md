@@ -115,7 +115,7 @@ Controls live in the shared sidebar chevron pane on **`ConnectionsMapTile`**: **
 
 ### 6.2 Fetch and cache key
 
-`useMapAnalyticQueries` (via the Connections `buildQuerySpec`) includes sidebar params in the TanStack **query key** (in order): `'analytic'`, `'connections'`, `'map'`, `gameId`, `turn`, `perspective`, **`warpSpeed`**, **`gravitonicMovement`**, **`flareMode`**, **`flareDepth`**. Changing any of these refetches the connections overlay.
+`useMapAnalyticQueries` (via the Connections `buildQuerySpec`) includes sidebar params in the TanStack **query key** (in order, built by `analyticQueryKey`): `'analytic'`, `gameId`, `'connections'`, `'map'`, `turn`, `perspective`, **`warpSpeed`**, **`gravitonicMovement`**, **`flareMode`**, **`flareDepth`**. Changing any of these refetches the connections overlay.
 
 `fetchAnalyticMap` passes the connection parameters as query string fields on the GET (see `appendConnectionsMapQueryParams` in `src/analytics/connections/api.ts`).
 

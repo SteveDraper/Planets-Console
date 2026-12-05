@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { BffHttpError } from '../api/bffHttpError'
 import { useShellGameSelection } from './useShellGameSelection'
+import { scoresAnalyticTableQueryKey } from '../analytics/scores/api'
 import { useCredentialRequiredLoginStore } from './reportCredentialSensitiveFailure'
 import { useShellStore } from '../stores/shell'
 import { useSessionStore } from '../stores/session'
@@ -318,7 +319,7 @@ describe('useShellGameSelection', () => {
       const scope = { gameId: '99', turn: 3, perspective: 1 }
       const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
       client.setQueryData(turnEnsureQueryKey(scope, 'Alice', 1), {})
-      client.setQueryData(['analytic', 'scores', 'table', scope, false], {})
+      client.setQueryData(scoresAnalyticTableQueryKey(scope, { includeBuildInference: false }), {})
       useShellStore.setState({ lastShellGameId: '99' })
       applyFreshGameInfo('99', buildGameInfoShellContext(storedAfterLoadAll))
       const { result } = renderHook(() => useShellGameSelection({ reportShellError }), {
@@ -331,7 +332,7 @@ describe('useShellGameSelection', () => {
 
       await waitFor(() => {
         expect(fetchStoredGameInfo).toHaveBeenCalledWith('99')
-        expect(client.getQueryState(['analytic', 'scores', 'table', scope, false])?.isInvalidated).toBe(
+        expect(client.getQueryState(scoresAnalyticTableQueryKey(scope, { includeBuildInference: false }))?.isInvalidated).toBe(
           true
         )
       })

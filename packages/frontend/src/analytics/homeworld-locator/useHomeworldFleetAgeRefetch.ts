@@ -7,6 +7,7 @@ import {
 } from './api'
 import { HOMEWORLD_LOCATOR_ANALYTIC_ID } from './constants'
 import { homeworldLocatorMapQueryKey } from './mapAnalytic'
+import { analyticQueryKey } from '../../lib/analyticScopeKey'
 
 /** Poll while the locator is enabled. The map query's own fetch checks stamps. */
 export const HOMEWORLD_FLEET_AGE_REFETCH_INTERVAL_MS = 2000
@@ -58,13 +59,12 @@ type FleetAgeRefetchPoll = {
 export function homeworldFleetAgeRefetchQueryKey(
   scope: Pick<AnalyticShellScope, 'gameId' | 'perspective'> | null,
 ) {
-  return [
-    'analytic',
+  return analyticQueryKey(
+    scope,
     HOMEWORLD_LOCATOR_ANALYTIC_ID,
     'fleet-age-refetch',
-    scope?.gameId ?? null,
-    scope?.perspective ?? null,
-  ] as const
+    scope?.perspective ?? null
+  )
 }
 
 export function useHomeworldFleetAgeRefetch(

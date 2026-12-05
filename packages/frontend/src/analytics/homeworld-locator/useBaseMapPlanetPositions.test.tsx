@@ -67,7 +67,7 @@ describe('useBaseMapPlanetPositions', () => {
       .getQueryCache()
       .getAll()
       .map((entry) => entry.queryKey)
-    expect(keys).toContainEqual(['analytic', 'base-map', 'map', sampleScope, 'planet-v2'])
+    expect(keys).toContainEqual(['analytic', sampleScope.gameId, 'base-map', 'map', sampleScope, 'planet-v2'])
   })
 
   it('does not fetch when disabled', async () => {

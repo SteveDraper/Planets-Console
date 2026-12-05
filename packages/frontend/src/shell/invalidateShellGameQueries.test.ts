@@ -1,18 +1,34 @@
 import { describe, expect, it } from 'vitest'
 import { QueryClient, QueryObserver } from '@tanstack/react-query'
+import { connectionsMapQueryKey } from '../analytics/connections/mapAnalytic'
+import { homeworldFleetAgeRefetchQueryKey } from '../analytics/homeworld-locator/useHomeworldFleetAgeRefetch'
+import { scoresAnalyticTableQueryKey } from '../analytics/scores/api'
+import { stellarCartographyTurnSummaryQueryKey } from '../analytics/stellar-cartography/useStellarCartographyTurnSummary'
 import { invalidateShellGameQueries } from './invalidateShellGameQueries'
 import { turnEnsureQueryKey } from './shellContext'
 
 const scope = { gameId: '691384', turn: 3, perspective: 1 }
 const otherGameScope = { gameId: '628580', turn: 3, perspective: 1 }
+const scoresParams = { includeBuildInference: false }
+const connectionsParams = {
+  warpSpeed: 9,
+  gravitonicMovement: false,
+  flareMode: 'off',
+  flareDepth: 2,
+} as const
 const turnKey = turnEnsureQueryKey(scope, 'Alice', 0)
-const analyticKey = ['analytic', 'scores', 'table', scope, false] as const
-const spreadScopeAnalyticKey = ['analytic', 'connections', 'map', scope.gameId, 3, 1] as const
-const otherGameAnalyticKey = ['analytic', 'scores', 'table', otherGameScope, false] as const
+const analyticKey = scoresAnalyticTableQueryKey(scope, scoresParams)
+const gameAnalyticKeys = {
+  scores: analyticKey,
+  connections: connectionsMapQueryKey(scope, connectionsParams),
+  'stellar cartography summary': stellarCartographyTurnSummaryQueryKey(scope),
+  'homeworld fleet-age poll': homeworldFleetAgeRefetchQueryKey(scope),
+}
+const otherGameAnalyticKey = scoresAnalyticTableQueryKey(otherGameScope, scoresParams)
 
 function seededClient(): QueryClient {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  for (const key of [turnKey, analyticKey, spreadScopeAnalyticKey, otherGameAnalyticKey]) {
+  for (const key of [turnKey, ...Object.values(gameAnalyticKeys), otherGameAnalyticKey]) {
     client.setQueryData(key, {})
   }
   return client
@@ -40,8 +56,9 @@ describe('invalidateShellGameQueries', () => {
       await invalidateShellGameQueries(client, scope.gameId, change)
 
       expect(isInvalidated(client, turnKey)).toBe(true)
-      expect(isInvalidated(client, analyticKey)).toBe(true)
-      expect(isInvalidated(client, spreadScopeAnalyticKey)).toBe(true)
+      for (const [name, key] of Object.entries(gameAnalyticKeys)) {
+        expect(isInvalidated(client, key), name).toBe(true)
+      }
       expect(isInvalidated(client, otherGameAnalyticKey)).toBe(false)
     }
   )

@@ -117,6 +117,7 @@ describe('useBuildInferenceAvailable', () => {
     })
     expect(scoresAnalyticTableQueryKey(scope, scoresTableParams)).toEqual([
       'analytic',
+      scope.gameId,
       'scores',
       'table',
       scope,

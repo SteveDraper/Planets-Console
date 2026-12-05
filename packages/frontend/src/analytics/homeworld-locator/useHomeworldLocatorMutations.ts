@@ -16,12 +16,14 @@ import {
 } from './api'
 import { HOMEWORLD_LOCATOR_ANALYTIC_ID } from './constants'
 import type { HomeworldLocatorPayload } from './wireSchema'
+import { analyticQueryKey } from '../../lib/analyticScopeKey'
 
 async function invalidateHomeworldQueries(
-  queryClient: ReturnType<typeof useQueryClient>
+  queryClient: ReturnType<typeof useQueryClient>,
+  scope: AnalyticShellScope | null
 ): Promise<void> {
   await queryClient.invalidateQueries({
-    queryKey: ['analytic', HOMEWORLD_LOCATOR_ANALYTIC_ID],
+    queryKey: analyticQueryKey(scope, HOMEWORLD_LOCATOR_ANALYTIC_ID),
   })
 }
 
@@ -62,7 +64,7 @@ export function useHomeworldLocatorAssertionMutation(scope: AnalyticShellScope |
       return postHomeworldLocatorAssertion(scope, body)
     },
     onSuccess: async () => {
-      await invalidateHomeworldQueries(queryClient)
+      await invalidateHomeworldQueries(queryClient, scope)
     },
   })
 }
@@ -77,7 +79,7 @@ export function useHomeworldLocatorRefreshMutation(scope: AnalyticShellScope | n
       return postHomeworldLocatorRefresh(scope)
     },
     onSuccess: async () => {
-      await invalidateHomeworldQueries(queryClient)
+      await invalidateHomeworldQueries(queryClient, scope)
     },
   })
 }

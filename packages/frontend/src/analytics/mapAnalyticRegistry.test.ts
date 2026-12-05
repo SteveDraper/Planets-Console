@@ -87,6 +87,7 @@ describe('map analytic registry', () => {
     const spec = mapAnalyticQuerySpecFor(BASE_MAP_ANALYTIC_ID, queryContext)
     expect(spec.queryKey).toEqual([
       'analytic',
+      sampleScope.gameId,
       BASE_MAP_ANALYTIC_ID,
       'map',
       sampleScope,
@@ -117,6 +118,7 @@ describe('map analytic registry', () => {
     const spec = mapAnalyticQuerySpecFor(STELLAR_CARTOGRAPHY_ANALYTIC_ID, queryContext)
     expect(spec.queryKey).toEqual([
       'analytic',
+      sampleScope.gameId,
       STELLAR_CARTOGRAPHY_ANALYTIC_ID,
       'map',
       sampleScope,
@@ -133,6 +135,7 @@ describe('map analytic registry', () => {
     const spec = mapAnalyticQuerySpecFor(FLEET_ANALYTIC_ID, queryContext)
     expect(spec.queryKey).toEqual([
       'analytic',
+      sampleScope.gameId,
       FLEET_ANALYTIC_ID,
       'map',
       sampleScope,
@@ -150,6 +153,7 @@ describe('map analytic registry', () => {
     const spec = mapAnalyticQuerySpecFor(HOMEWORLD_LOCATOR_ANALYTIC_ID, queryContext)
     expect(spec.queryKey).toEqual([
       'analytic',
+      sampleScope.gameId,
       HOMEWORLD_LOCATOR_ANALYTIC_ID,
       'map',
       sampleScope,
@@ -167,6 +171,7 @@ describe('map analytic registry', () => {
     const spec = mapAnalyticQuerySpecFor(MINEFIELDS_ANALYTIC_ID, queryContext)
     expect(spec.queryKey).toEqual([
       'analytic',
+      sampleScope.gameId,
       MINEFIELDS_ANALYTIC_ID,
       'map',
       sampleScope,
@@ -185,6 +190,7 @@ describe('map analytic registry', () => {
     expect(spec.queryKey).toEqual(teamInformationMapQueryKey(sampleScope))
     expect(spec.queryKey).toEqual([
       'analytic',
+      sampleScope.gameId,
       TEAM_INFORMATION_ANALYTIC_ID,
       'map',
       sampleScope,

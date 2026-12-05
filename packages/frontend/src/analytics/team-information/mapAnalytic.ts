@@ -6,11 +6,18 @@ import type {
 } from '../mapAnalyticRegistry'
 import { TEAM_INFORMATION_ANALYTIC_ID } from '../mapAnalyticIds'
 import { fetchTeamInformationMap } from './api'
+import { analyticQueryKey } from '../../lib/analyticScopeKey'
 
 export function teamInformationMapQueryKey(
   analyticScope: MapAnalyticQueryContext['analyticScope']
 ) {
-  return ['analytic', TEAM_INFORMATION_ANALYTIC_ID, 'map', analyticScope, 'territory-v3'] as const
+  return analyticQueryKey(
+    analyticScope,
+    TEAM_INFORMATION_ANALYTIC_ID,
+    'map',
+    analyticScope,
+    'territory-v3'
+  )
 }
 
 /**

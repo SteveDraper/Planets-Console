@@ -3,6 +3,7 @@ import { fetchAnalyticTable } from '../api/bff'
 import type { AnalyticShellScope } from '../api/bff'
 import { AnalyticTableGrid } from './AnalyticTableGrid'
 import type { ShellAnalyticTableViewProps } from './shellAnalyticRegistry'
+import { analyticQueryKey } from '../lib/analyticScopeKey'
 
 function GenericAnalyticTableGrid({
   analyticId,
@@ -14,7 +15,7 @@ function GenericAnalyticTableGrid({
   fetchEnabled: boolean
 }) {
   const { data, isPending, error } = useQuery({
-    queryKey: ['analytic', analyticId, 'table', analyticScope] as const,
+    queryKey: analyticQueryKey(analyticScope, analyticId, 'table', analyticScope),
     queryFn: () => fetchAnalyticTable(analyticId, analyticScope),
     enabled: fetchEnabled,
   })

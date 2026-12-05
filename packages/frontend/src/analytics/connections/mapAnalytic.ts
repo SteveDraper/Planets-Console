@@ -4,41 +4,28 @@ import type {
   MapAnalyticQueryContext,
   MapAnalyticRegistration,
 } from '../mapAnalyticRegistry'
-import type { ConnectionsMapParams, ConnectionsFlareMode } from './api'
+import type { ConnectionsMapParams } from './api'
 import { CONNECTIONS_ANALYTIC_ID } from '../mapAnalyticIds'
 import { appendConnectionsMapLayer } from './mapLayer'
 import { useConnectionsMapParamsStore } from './connectionsMapParamsStore'
-
-export type ConnectionsMapQueryKey = readonly [
-  'analytic',
-  'connections',
-  'map',
-  string | null,
-  number | null,
-  number | null,
-  number,
-  boolean,
-  ConnectionsFlareMode,
-  number,
-]
+import { analyticQueryKey } from '../../lib/analyticScopeKey'
 
 /** Stable query key for the Connections map analytic. */
 export function connectionsMapQueryKey(
   analyticScope: AnalyticShellScope | null,
   connectionsMapParams: ConnectionsMapParams
-): ConnectionsMapQueryKey {
-  return [
-    'analytic',
-    'connections',
+) {
+  return analyticQueryKey(
+    analyticScope,
+    CONNECTIONS_ANALYTIC_ID,
     'map',
-    analyticScope?.gameId ?? null,
     analyticScope?.turn ?? null,
     analyticScope?.perspective ?? null,
     connectionsMapParams.warpSpeed,
     connectionsMapParams.gravitonicMovement,
     connectionsMapParams.flareMode,
-    connectionsMapParams.flareDepth,
-  ]
+    connectionsMapParams.flareDepth
+  )
 }
 
 export const connectionsMapAnalytic: MapAnalyticRegistration = {
