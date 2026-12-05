@@ -11,6 +11,7 @@ from api.analytics.fleet.constants import (
     ANALYTIC_ID,
     FLEET_MATERIALIZATION_VERSION,
 )
+from api.analytics.fleet.evidence import fleet_ledger_is_ensure_final
 from api.analytics.fleet.evidence_mark_store import FleetEvidenceMarkStore
 from api.analytics.fleet.identity_change import (
     OnFleetAgeIdentityChangedCallback,
@@ -19,7 +20,6 @@ from api.analytics.fleet.identity_change import (
 )
 from api.analytics.fleet.ledger_persisted_event import FleetLedgerPersistedEvent
 from api.analytics.fleet.serialization import (
-    fleet_ledger_is_ensure_final,
     is_current_fleet_materialization_version,
     persisted_fleet_ledger_from_json,
     persisted_fleet_ledger_to_json,

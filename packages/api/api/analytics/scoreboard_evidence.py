@@ -1,8 +1,13 @@
 """Scoreboard evidence generation compared with the fleet evidence mark.
 
-Write stamps and paint annotation both live here. The integer comes from
-fleet persistence ``evidence_mark``. None means fleet is not on the context:
-a row being written is left unchanged, and a paint omits ``evidenceMark``.
+Write stamps, a stored row's evidence gaps, and paint annotation live here.
+A row at turn T reads fleet at its prior chain turn
+(``prior_chain_turn(settings, T)``), so its gaps are the mark check of its
+stamp at that turn plus a prior fleet that is missing or not ensure-final.
+
+The stamped integer comes from fleet persistence ``evidence_mark``. None
+means fleet is not on the context: a row being written is left unchanged,
+and a paint omits ``evidenceMark``.
 Zero is a real mark. A stored row whose generation field is missing compares
 as 0. No stored row stays unmarked.
 
@@ -17,8 +22,13 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TYPE_CHECKING, Protocol
 
+from api.analytics.evidence_gap import EvidenceGapKind
 from api.analytics.export_context import AnalyticQueryContext
+from api.analytics.fleet.evidence import fleet_ledger_is_ensure_final
 from api.analytics.fleet.injected_services import lookup_fleet_compute_services
+from api.analytics.fleet.types import FleetEvidenceMark, PersistedFleetLedger
+from api.concepts.accelerated_scoreboard import prior_chain_turn
+from api.models.game import GameSettings
 from api.serialization.inference_row_persistence import wire_complete_from_persisted_row
 from api.transport.inference_stream import inference_stored_row_event
 
@@ -63,6 +73,53 @@ def stamp_scoreboard_row_for_context(
     if evidence_mark is None:
         return row
     return replace(row, evidence_generation=evidence_mark)
+
+
+def prior_fleet_is_incomplete(
+    prior_ledger: PersistedFleetLedger | None,
+    *,
+    prior_turn: int,
+    mark: FleetEvidenceMark,
+) -> bool:
+    """Whether a row's prior fleet at ``prior_turn`` is missing or not ensure-final.
+
+    A final prior behind the mark is not ensure-final, so it is incomplete.
+    The row's gaps and whether the row awaits its walk both read this.
+    """
+    return prior_ledger is None or not fleet_ledger_is_ensure_final(
+        prior_ledger, turn_number=prior_turn, mark=mark
+    )
+
+
+def scoreboard_row_evidence_gaps(
+    row_generation: int,
+    *,
+    is_skip: bool,
+    turn_number: int,
+    settings: GameSettings,
+    mark: FleetEvidenceMark | None,
+    prior_ledger: PersistedFleetLedger | None,
+) -> frozenset[EvidenceGapKind]:
+    """The evidence a stored scoreboard row at ``turn_number`` lacks.
+
+    No gaps for a skip row, without a fleet mark (fleet is not on the
+    context), and for a row with no prior chain turn, which reads no fleet.
+    Otherwise
+    ``fleet_history_behind_mark`` when ``row_generation`` is off the mark at
+    the prior turn, and ``prior_fleet_incomplete`` when ``prior_ledger``, the
+    stored fleet at that turn, is missing or not ensure-final.
+    """
+    if is_skip or mark is None:
+        return frozenset()
+    prior_turn = prior_chain_turn(settings, turn_number)
+    if prior_turn is None:
+        return frozenset()
+    gaps: set[EvidenceGapKind] = set()
+    if not mark.is_on_mark(prior_turn, row_generation):
+        gaps.add(EvidenceGapKind.FLEET_HISTORY_BEHIND_MARK)
+    if prior_fleet_is_incomplete(prior_ledger, prior_turn=prior_turn, mark=mark):
+        gaps.add(EvidenceGapKind.PRIOR_FLEET_INCOMPLETE)
+    return frozenset(gaps)
 
 
 def annotate_scoreboard_paint(

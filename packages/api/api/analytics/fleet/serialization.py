@@ -732,29 +732,6 @@ def fleet_evidence_mark_to_json(mark: FleetEvidenceMark) -> dict[str, Any]:
     return payload
 
 
-def fleet_ledger_is_ensure_final(
-    persisted: PersistedFleetLedger,
-    *,
-    turn_number: int,
-    mark: FleetEvidenceMark,
-) -> bool:
-    """Return whether a stored ledger may satisfy ensure for this turn.
-
-    Provenance and materialization version are necessary. A ledger at or after
-    the mark's ``appliesFromTurn`` is final only when its evidence generation
-    equals the mark. Earlier turns stay final: a later host turn's evidence
-    bump must not rebuild them or re-invalidate a ledger the scores cascade
-    just closed.
-    """
-    if not persisted.provenance.is_final:
-        return False
-    if not is_current_fleet_materialization_version(persisted.materialization_version):
-        return False
-    if mark.applies_from_turn is not None and turn_number < mark.applies_from_turn:
-        return True
-    return persisted.evidence_generation == mark.evidence_generation
-
-
 def fleet_turn_snapshot_to_compute_wire(
     snapshot: FleetTurnSnapshot,
     turn: TurnInfo,

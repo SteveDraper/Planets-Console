@@ -26,6 +26,8 @@ from api.models.turn_write import TurnWrite
 from api.serialization.inference_row_persistence import (
     INFERENCE_ROW_PERSISTENCE_VERSION,
     PersistedInferenceRow,
+    persisted_inference_row_from_json,
+    persisted_inference_row_to_json,
     upgrade_persisted_inference_row,
 )
 from api.serialization.turn import turn_info_from_json
@@ -886,3 +888,24 @@ def test_scores_persistence_policy_persists_when_rowrun_detached(
     finally:
         reset_tier_row_run_registry_for_tests()
         reset_stream_resolution_registry_for_tests()
+
+
+@pytest.mark.parametrize(
+    ("stored", "expected"),
+    [(3, 3), (0, 0), (True, None), ("3", None)],
+    ids=["int", "zero", "bool", "string"],
+)
+def test_a_stored_evidence_generation_must_be_an_int(stored, expected):
+    """JSON true is a Python int; it reads as an unstamped row, not generation 1."""
+    payload = persisted_inference_row_to_json(
+        PersistedInferenceRow(
+            status=STATUS_EXACT,
+            summary="Best build",
+            solution_count=0,
+            is_complete=True,
+            solutions=[],
+        )
+    )
+    payload["evidenceGeneration"] = stored
+
+    assert persisted_inference_row_from_json(payload).evidence_generation == expected

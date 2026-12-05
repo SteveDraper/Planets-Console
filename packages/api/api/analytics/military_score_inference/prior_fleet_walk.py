@@ -12,6 +12,7 @@ from api.analytics.export_context import AnalyticQueryContext
 from api.analytics.fleet.compute_scope import fleet_compute_scope
 from api.analytics.fleet.eliminated_player import player_has_on_walk_root
 from api.analytics.fleet.injected_services import lookup_fleet_compute_services
+from api.analytics.scoreboard_evidence import prior_fleet_is_incomplete
 from api.compute.scope import ComputeScope
 from api.concepts.accelerated_scoreboard import prior_chain_turn
 from api.models.game import GameSettings, TurnInfo
@@ -47,8 +48,9 @@ def row_awaits_its_walk(
 ) -> bool:
     """Whether this scoreboard row must submit its walk rather than show a stored row.
 
-    True with **Backfill earlier turns** on when the row's prior fleet is not
-    ensure-final under the current mark: the walk is what refreshes it, and a
+    True with **Backfill earlier turns** on when the row's prior fleet is
+    incomplete (``prior_fleet_is_incomplete``, the rule the row's
+    ``prior_fleet_incomplete`` gap uses): the walk is what refreshes it, and a
     stored row computed from the old prior would stand in for it. False with
     the setting off, without fleet services, for a player with no on-walk
     (eliminated on this turn), and for a turn at or below the ensure floor,
@@ -68,4 +70,9 @@ def row_awaits_its_walk(
     )
     if prior is None or not ctx.backfill_earlier_turns_enabled():
         return False
-    return not services.persistence.has_final_ledger(game_id, perspective, prior.turn, player_id)
+    fleet = services.persistence
+    return prior_fleet_is_incomplete(
+        fleet.get_ledger(game_id, perspective, prior.turn, player_id),
+        prior_turn=prior.turn,
+        mark=fleet.evidence_mark(game_id, perspective, player_id),
+    )
