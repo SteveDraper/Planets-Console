@@ -25,14 +25,11 @@ export async function loadGameFromStorage(gameId: string): Promise<StorageGameLo
   }
 
   const turn = getLatestTurnFromGameInfo(gameInfo)
-  if (turn == null || !Number.isFinite(turn) || turn < 1) {
+  if (turn < 1) {
     throw new Error(LOGIN_REQUIRED_FOR_GAME_SELECTION)
   }
 
-  const { perspectives: storedPerspectives } = await fetchStoredTurnPerspectives(
-    gameId,
-    Math.floor(turn)
-  )
+  const { perspectives: storedPerspectives } = await fetchStoredTurnPerspectives(gameId, turn)
   if (storedPerspectives.length === 0) {
     throw new Error(LOGIN_REQUIRED_FOR_GAME_SELECTION)
   }
@@ -44,7 +41,7 @@ export async function loadGameFromStorage(gameId: string): Promise<StorageGameLo
 
   return {
     gameInfo,
-    turn: Math.floor(turn),
+    turn,
     storedPerspectives,
     defaultViewpointOrdinal,
   }

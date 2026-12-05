@@ -9,15 +9,16 @@ import { useShellStore } from '../stores/shell'
 import { useSessionStore } from '../stores/session'
 import { EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES } from '../analytics/stellar-cartography/layers'
 import { perspectiveRow } from '../lib/perspectiveRowTestFixtures'
+import { gameFixture, gameInfoFixture } from '../lib/gameInfoTestFixtures'
 
 vi.mock('../api/bff', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/bff')>()
+  const { gameFixture, gameInfoFixture } = await import('../lib/gameInfoTestFixtures')
   return {
     ...actual,
-    refreshGameInfo: vi.fn().mockResolvedValue({
-      game: { id: 99, turn: 5 },
-      players: [],
-    }),
+    refreshGameInfo: vi.fn().mockResolvedValue(
+      gameInfoFixture({ game: gameFixture({ id: 99, turn: 5 }) })
+    ),
     loadAllTurnsWithProgress: vi.fn().mockResolvedValue({
       game_id: 99,
       is_game_finished: false,
@@ -92,7 +93,7 @@ describe('useShellGameSelection', () => {
     })
 
     await act(async () => {
-      resolveRefresh({ game: { id: 99, turn: 5 }, players: [] })
+      resolveRefresh(gameInfoFixture({ game: gameFixture({ id: 99, turn: 5 }) }))
     })
 
     await waitFor(() => {
@@ -124,7 +125,7 @@ describe('useShellGameSelection', () => {
     })
 
     await act(async () => {
-      resolveRefresh({ game: { id: 99, turn: 5 }, players: [] })
+      resolveRefresh(gameInfoFixture({ game: gameFixture({ id: 99, turn: 5 }) }))
     })
   })
 
@@ -279,10 +280,9 @@ describe('useShellGameSelection', () => {
         homeworldInactiveReason: null,
       },
     })
-    vi.mocked(refreshGameInfo).mockResolvedValue({
-      game: { id: 99, turn: 8 },
-      players: [],
-    })
+    vi.mocked(refreshGameInfo).mockResolvedValue(
+      gameInfoFixture({ game: gameFixture({ id: 99, turn: 8 }) })
+    )
 
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const { result } = renderHook(() => useShellGameSelection({ reportShellError }), {

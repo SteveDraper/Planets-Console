@@ -6,34 +6,18 @@ import {
   INACTIVE_REASON_NO_MINEFIELDS,
   MINEFIELDS_INACTIVE_HINT,
   minefieldsInactiveHint,
-  minefieldsInactiveReasonFromGameInfo,
+  minefieldsInactiveReasonFromGameSettings,
 } from './minefieldsAvailability'
+import { gameSettingsFixture } from '../../lib/gameInfoTestFixtures'
 
-describe('minefieldsInactiveReasonFromGameInfo', () => {
+describe('minefieldsInactiveReasonFromGameSettings', () => {
   it('returns null when minefields exist', () => {
-    expect(
-      minefieldsInactiveReasonFromGameInfo({
-        game: { id: 1 },
-        settings: { nominefields: false },
-      })
-    ).toBeNull()
+    expect(minefieldsInactiveReasonFromGameSettings(gameSettingsFixture())).toBeNull()
   })
 
-  it('detects nominefields from settings', () => {
+  it('detects nominefields', () => {
     expect(
-      minefieldsInactiveReasonFromGameInfo({
-        game: { id: 1 },
-        settings: { nominefields: true },
-      })
-    ).toBe(INACTIVE_REASON_NO_MINEFIELDS)
-  })
-
-  it('detects nominefields from the game block', () => {
-    expect(
-      minefieldsInactiveReasonFromGameInfo({
-        game: { id: 1, nominefields: true },
-        settings: {},
-      })
+      minefieldsInactiveReasonFromGameSettings(gameSettingsFixture({ nominefields: true }))
     ).toBe(INACTIVE_REASON_NO_MINEFIELDS)
   })
 })

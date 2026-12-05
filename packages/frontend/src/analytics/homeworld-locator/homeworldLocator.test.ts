@@ -7,9 +7,7 @@ import {
   INACTIVE_REASON_SCENARIO_OVERRIDE,
   INACTIVE_REASON_WANDERING_TRIBES,
 } from './constants'
-import {
-  homeworldLocatorInactiveReasonFromGameInfo,
-} from './homeworldAvailability'
+import { homeworldLocatorInactiveReasonFromGameSettings } from './homeworldAvailability'
 import { parseHomeworldLocatorPayload } from './wireSchema'
 import {
   fetchHomeworldLocatorMapDataResponse,
@@ -18,65 +16,48 @@ import {
 import * as homeworldApi from './api'
 import { foldAvailableEnabledAnalyticIds } from '../shellAnalyticRegistry'
 import { EMPTY_STELLAR_CARTOGRAPHY_SETTINGS_GATES } from '../stellar-cartography/layers'
+import { gameSettingsFixture } from '../../lib/gameInfoTestFixtures'
 
-
-describe('homeworldLocatorInactiveReasonFromGameInfo', () => {
+describe('homeworldLocatorInactiveReasonFromGameSettings', () => {
   it('returns null when traditional homeworlds exist', () => {
     expect(
-      homeworldLocatorInactiveReasonFromGameInfo({
-        game: { id: 1 },
-        settings: {
-          nohomeworld: false,
-          wanderingtribescount: 0,
-          hwdistribution: 2,
-          extraplanets: 0,
-        },
-      })
+      homeworldLocatorInactiveReasonFromGameSettings(gameSettingsFixture({ hwdistribution: 2 }))
     ).toBeNull()
   })
 
-  it('detects nohomeworld from settings', () => {
+  it('detects nohomeworld', () => {
     expect(
-      homeworldLocatorInactiveReasonFromGameInfo({
-        game: { id: 1 },
-        settings: { nohomeworld: true },
-      })
+      homeworldLocatorInactiveReasonFromGameSettings(gameSettingsFixture({ nohomeworld: true }))
     ).toBe(INACTIVE_REASON_NO_HOMEWORLD)
   })
 
-  it('detects wandering tribes from game block', () => {
+  it('detects wandering tribes', () => {
     expect(
-      homeworldLocatorInactiveReasonFromGameInfo({
-        game: { id: 1, wanderingtribescount: 2 },
-        settings: {},
-      })
+      homeworldLocatorInactiveReasonFromGameSettings(
+        gameSettingsFixture({ wanderingtribescount: 2 })
+      )
     ).toBe(INACTIVE_REASON_WANDERING_TRIBES)
   })
 
   it('detects Ashes via hwdistribution One vs. Circle', () => {
     expect(
-      homeworldLocatorInactiveReasonFromGameInfo({
-        game: { id: 1 },
-        settings: { hwdistribution: 4 },
-      })
+      homeworldLocatorInactiveReasonFromGameSettings(gameSettingsFixture({ hwdistribution: 4 }))
     ).toBe(INACTIVE_REASON_SCENARIO_OVERRIDE)
   })
 
   it('detects Crazy Intermix via extraplanets + random loc', () => {
     expect(
-      homeworldLocatorInactiveReasonFromGameInfo({
-        game: { id: 1 },
-        settings: { extraplanets: 3, extraplanetsrandomloc: true },
-      })
+      homeworldLocatorInactiveReasonFromGameSettings(
+        gameSettingsFixture({ extraplanets: 3, extraplanetsrandomloc: true })
+      )
     ).toBe(INACTIVE_REASON_SCENARIO_OVERRIDE)
   })
 
   it('detects Disunited Kingdoms via extraplanets without random loc', () => {
     expect(
-      homeworldLocatorInactiveReasonFromGameInfo({
-        game: { id: 1 },
-        settings: { extraplanets: 3, extraplanetsrandomloc: false },
-      })
+      homeworldLocatorInactiveReasonFromGameSettings(
+        gameSettingsFixture({ extraplanets: 3, extraplanetsrandomloc: false })
+      )
     ).toBe(INACTIVE_REASON_SCENARIO_OVERRIDE)
   })
 })

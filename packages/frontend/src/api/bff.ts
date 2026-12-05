@@ -44,6 +44,7 @@ import type {
 import { fetchAnalyticTableNdjsonStream } from './fetchAnalyticTableNdjsonStream'
 import { readNdjsonStream } from './readNdjsonStream'
 import type { components } from './schema-games'
+import type { components as shellComponents } from './schema-shell'
 import type { components as territoryMovieComponents } from './schema-territory-movie'
 import {
   throwBffHttpError,
@@ -250,13 +251,10 @@ export type RefreshGameInfoParams = {
   password?: string
 }
 
-/** Core/BFF game info shape (subset); full payload matches Planets loadinfo. */
-export type GameInfoResponse = {
-  game: { id: number; name?: string; turn?: number; [key: string]: unknown }
-  players?: unknown[]
-  settings?: { turn?: number; [key: string]: unknown }
-  [key: string]: unknown
-}
+export type GameInfoResponse = components['schemas']['BffGameInfoResponse']
+export type Game = components['schemas']['Game']
+export type GameSettings = components['schemas']['GameSettings']
+export type Player = components['schemas']['Player']
 
 export type EnsureTurnParams = {
   turn: number
@@ -265,10 +263,7 @@ export type EnsureTurnParams = {
   password?: string
 }
 
-export type ShellBootstrapResponse = {
-  showInitialGame: string | null
-  computeDiagnosticsEnabled?: boolean
-}
+export type ShellBootstrapResponse = shellComponents['schemas']['ShellBootstrapResponse']
 
 export async function fetchShellBootstrap(): Promise<ShellBootstrapResponse> {
   const path = '/bff/shell/bootstrap'

@@ -13,51 +13,45 @@ import {
   viewpointNameForStoredPerspective,
   viewpointNameForLogin,
 } from './gameInfoShell'
-import type { GameInfoResponse } from '../api/bff'
+import {
+  gameFixture,
+  gameInfoFixture,
+  gameSettingsFixture,
+  playerFixture,
+} from './gameInfoTestFixtures'
 import { perspectiveRow } from './perspectiveRowTestFixtures'
 
-const minimalInfo = (overrides: Partial<GameInfoResponse> = {}): GameInfoResponse => ({
-  game: { id: 1 },
-  ...overrides,
-})
-
 describe('isGameFinishedFromGameInfo', () => {
-  it('is false when game missing or status unknown', () => {
-    expect(isGameFinishedFromGameInfo(minimalInfo())).toBe(false)
-    expect(isGameFinishedFromGameInfo(minimalInfo({ game: { id: 1, status: 1 } }))).toBe(false)
+  it('is false for a running game', () => {
+    expect(isGameFinishedFromGameInfo(gameInfoFixture())).toBe(false)
   })
 
-  it('is true for numeric status 3 (planets.nu finished)', () => {
-    expect(isGameFinishedFromGameInfo(minimalInfo({ game: { id: 1, status: 3 } }))).toBe(true)
-  })
-
-  it('is true for string status "3"', () => {
-    expect(isGameFinishedFromGameInfo(minimalInfo({ game: { id: 1, status: '3' } }))).toBe(true)
+  it('is true for status 3 (planets.nu finished)', () => {
+    expect(isGameFinishedFromGameInfo(gameInfoFixture({ game: gameFixture({ status: 3 }) }))).toBe(
+      true
+    )
   })
 
   it('is true when statusname is Finished', () => {
     expect(
-      isGameFinishedFromGameInfo(minimalInfo({ game: { id: 1, statusname: 'Finished' } }))
+      isGameFinishedFromGameInfo(gameInfoFixture({ game: gameFixture({ statusname: 'Finished' }) }))
     ).toBe(true)
     expect(
-      isGameFinishedFromGameInfo(minimalInfo({ game: { id: 1, statusname: 'finished' } }))
+      isGameFinishedFromGameInfo(gameInfoFixture({ game: gameFixture({ statusname: 'finished' }) }))
     ).toBe(true)
   })
 })
 
 describe('getLatestTurnFromGameInfo', () => {
-  it('prefers game.turn', () => {
+  it('uses game.turn', () => {
     expect(
-      getLatestTurnFromGameInfo(minimalInfo({ game: { id: 1, turn: 42 }, settings: { turn: 1 } }))
+      getLatestTurnFromGameInfo(
+        gameInfoFixture({
+          game: gameFixture({ turn: 42 }),
+          settings: gameSettingsFixture({ turn: 1 }),
+        })
+      )
     ).toBe(42)
-  })
-
-  it('falls back to settings.turn', () => {
-    expect(getLatestTurnFromGameInfo(minimalInfo({ settings: { turn: 7 } }))).toBe(7)
-  })
-
-  it('returns null when missing', () => {
-    expect(getLatestTurnFromGameInfo(minimalInfo())).toBeNull()
   })
 })
 
@@ -82,67 +76,40 @@ describe('perspectiveDisplayName', () => {
 })
 
 describe('buildPerspectivesFromGameInfo', () => {
-  it('maps players order to 1-based ordinals and names', () => {
+  it('maps players order to 1-based ordinals, host player ids and names', () => {
     const rows = buildPerspectivesFromGameInfo(
-      minimalInfo({
-        players: [{ username: 'alice' }, { username: 'bob' }],
+      gameInfoFixture({
+        players: [
+          playerFixture({ id: 4, username: 'alice', raceid: 1 }),
+          playerFixture({ id: 9, username: 'bob', raceid: 8 }),
+        ],
       })
     )
     expect(rows).toEqual([
-      { ordinal: 1, name: 'alice', playerId: 1, raceName: null, eliminationTurn: null },
-      { ordinal: 2, name: 'bob', playerId: 2, raceName: null, eliminationTurn: null },
+      {
+        ordinal: 1,
+        name: 'alice',
+        playerId: 4,
+        raceName: 'The Solar Federation',
+        eliminationTurn: null,
+      },
+      { ordinal: 2, name: 'bob', playerId: 9, raceName: 'The Evil Empire', eliminationTurn: null },
     ])
   })
 
   it('uses placeholder when username empty', () => {
     const rows = buildPerspectivesFromGameInfo(
-      minimalInfo({
-        players: [{ username: '   ' }],
+      gameInfoFixture({
+        players: [playerFixture({ username: '   ' })],
       })
     )
     expect(rows[0].name).toBe('Player 1')
-    expect(rows[0].raceName).toBeNull()
-  })
-
-  it('prefers wire races[] over the static catalog when both exist', () => {
-    const rows = buildPerspectivesFromGameInfo(
-      minimalInfo({
-        players: [{ username: 'alice', raceid: 2 }],
-        races: [{ id: 2, name: 'Override From Turn RST' }],
-      })
-    )
-    expect(rows[0]).toEqual({
-      ordinal: 1,
-      playerId: 1,
-      name: 'alice',
-      raceName: 'Override From Turn RST',
-      eliminationTurn: null,
-    })
-  })
-
-  it('uses the static catalog when races[] is absent (planets.nu loadinfo)', () => {
-    const rows = buildPerspectivesFromGameInfo(
-      minimalInfo({
-        players: [{ username: 'bob', raceid: 8 }],
-      })
-    )
-    expect(rows[0].raceName).toBe('The Evil Empire')
-  })
-
-  it('uses host player id from game info when present', () => {
-    const rows = buildPerspectivesFromGameInfo(
-      minimalInfo({
-        players: [{ username: 'alice', id: 42 }, { username: 'bob' }],
-      })
-    )
-    expect(rows[0].playerId).toBe(42)
-    expect(rows[1].playerId).toBe(2)
   })
 
   it('records elimination turn from wire status 3', () => {
     const rows = buildPerspectivesFromGameInfo(
-      minimalInfo({
-        players: [{ username: 'dead', status: 3, statusturn: 49, id: 1 }],
+      gameInfoFixture({
+        players: [playerFixture({ username: 'dead', status: 3, statusturn: 49 })],
       })
     )
     expect(rows[0]?.eliminationTurn).toBe(49)
@@ -154,9 +121,9 @@ describe('getSectorDisplayNameFromGameInfo', () => {
   it('prefers game.name over settings.name', () => {
     expect(
       getSectorDisplayNameFromGameInfo(
-        minimalInfo({
-          game: { id: 1, name: 'Sector A' },
-          settings: { name: 'Sector B' },
+        gameInfoFixture({
+          game: gameFixture({ name: 'Sector A' }),
+          settings: gameSettingsFixture({ name: 'Sector B' }),
         })
       )
     ).toBe('Sector A')
@@ -164,12 +131,14 @@ describe('getSectorDisplayNameFromGameInfo', () => {
 
   it('falls back to settings.name', () => {
     expect(
-      getSectorDisplayNameFromGameInfo(minimalInfo({ settings: { name: 'Only Here' } }))
+      getSectorDisplayNameFromGameInfo(
+        gameInfoFixture({ settings: gameSettingsFixture({ name: 'Only Here' }) })
+      )
     ).toBe('Only Here')
   })
 
-  it('returns null when missing', () => {
-    expect(getSectorDisplayNameFromGameInfo(minimalInfo())).toBeNull()
+  it('returns null when both names are blank', () => {
+    expect(getSectorDisplayNameFromGameInfo(gameInfoFixture())).toBeNull()
   })
 })
 
