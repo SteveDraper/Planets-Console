@@ -49,6 +49,7 @@ describe('prepareTerritoryMovie', () => {
   it('ensures every host turn through the game turn, then returns one document', async () => {
     vi.mocked(ensureTurnData).mockResolvedValue({
       ready: true,
+      turnContentFingerprint: 'turn-content',
       turnUsernamesByPlayerId: new Map(),
       turnRelations: [],
     })
@@ -78,6 +79,7 @@ describe('prepareTerritoryMovie', () => {
     vi.mocked(ensureTurnData)
       .mockResolvedValueOnce({
         ready: true,
+        turnContentFingerprint: 'turn-content',
         turnUsernamesByPlayerId: new Map(),
         turnRelations: [],
       })
@@ -97,6 +99,7 @@ describe('prepareTerritoryMovie', () => {
   it('does not build a document when the payload fails', async () => {
     vi.mocked(ensureTurnData).mockResolvedValue({
       ready: true,
+      turnContentFingerprint: 'turn-content',
       turnUsernamesByPlayerId: new Map(),
       turnRelations: [],
     })
@@ -119,6 +122,7 @@ describe('prepareTerritoryMovie', () => {
     async (_kind, rings) => {
       vi.mocked(ensureTurnData).mockResolvedValue({
         ready: true,
+        turnContentFingerprint: 'turn-content',
         turnUsernamesByPlayerId: new Map(),
         turnRelations: [],
       })

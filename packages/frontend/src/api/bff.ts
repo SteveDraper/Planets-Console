@@ -1,5 +1,6 @@
 import { turnUsernamesByPlayerIdFromPayload } from '../lib/turnPlayerUsernames'
 import { turnRelationsFromPayload, type TurnRelationEdge } from '../lib/turnRelations'
+import { turnContentFingerprintFromPayload } from '../lib/turnContentFingerprint'
 import { pendingBackfillWalkStop } from '../lib/backfillWalkStop'
 
 import type { AnalyticFreshness } from '../analytics/analyticFreshness'
@@ -535,6 +536,15 @@ export async function fetchLoadAllTurnsStatus(
   return r.json()
 }
 
+/** What the shell's turn-ensure query caches from one ensure answer. */
+export type TurnEnsureResult = {
+  ready: true
+  turnUsernamesByPlayerId: Map<number, string>
+  turnRelations: TurnRelationEdge[]
+  /** Moves only when the stored turn content behind the answer changes. */
+  turnContentFingerprint: string
+}
+
 /**
  * Ensures turn data exists in Core storage (Planets.nu loadturn when missing).
  * Username may be empty when the turn is already stored (no upstream fetch).
@@ -542,11 +552,7 @@ export async function fetchLoadAllTurnsStatus(
 export async function ensureTurnData(
   gameId: string,
   params: EnsureTurnParams
-): Promise<{
-  ready: true
-  turnUsernamesByPlayerId: Map<number, string>
-  turnRelations: TurnRelationEdge[]
-}> {
+): Promise<TurnEnsureResult> {
   const trimmedUser = params.username.trim()
   const body: {
     turn: number
@@ -580,6 +586,7 @@ export async function ensureTurnData(
     ready: true,
     turnUsernamesByPlayerId: turnUsernamesByPlayerIdFromPayload(payload),
     turnRelations: turnRelationsFromPayload(payload),
+    turnContentFingerprint: turnContentFingerprintFromPayload(payload),
   }
 }
 

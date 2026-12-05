@@ -301,6 +301,15 @@ export function turnEnsureGameQueryKey(gameId: string) {
   return ['bff', 'turnData', gameId] as const
 }
 
+/** Prefix of the shell turn-ensure query keys of one scope's stored turn, under any login. */
+export function turnEnsureScopeQueryKey(analyticScope: AnalyticShellScope | null) {
+  return [
+    ...turnEnsureGameQueryKey(analyticScope?.gameId ?? ''),
+    analyticScope?.turn ?? 0,
+    analyticScope?.perspective ?? 0,
+  ] as const
+}
+
 /** TanStack Query key for the shell turn-ensure query; readers of its cache must use the same key. */
 export function turnEnsureQueryKey(
   analyticScope: AnalyticShellScope | null,
@@ -308,9 +317,7 @@ export function turnEnsureQueryKey(
   credentialsRevision: number
 ) {
   return [
-    ...turnEnsureGameQueryKey(analyticScope?.gameId ?? ''),
-    analyticScope?.turn ?? 0,
-    analyticScope?.perspective ?? 0,
+    ...turnEnsureScopeQueryKey(analyticScope),
     loginName?.trim() ?? '',
     credentialsRevision,
   ] as const

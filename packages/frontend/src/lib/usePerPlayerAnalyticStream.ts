@@ -8,7 +8,7 @@ import {
   type ClientStreamLifecycle,
   useComputeDiagnosticsStore,
 } from '../stores/computeDiagnostics'
-import { useTurnContentRevision } from '../stores/shell'
+import { useTurnContentFingerprint } from '../shell/useTurnContentFingerprint'
 
 type StreamErrorEvent = {
   type: string
@@ -101,13 +101,13 @@ export function usePerPlayerAnalyticStream<
   const { streamId, scope, enabled, playerIdsKey, policy } = options
 
   const scopeKey = scope != null ? analyticScopeKey(scope) : null
-  // A rewrite of the game's stored turns moves the revision, so the stream reconnects and
-  // replaces slices streamed from the superseded turn content.
-  const turnContentRevision = useTurnContentRevision(scope?.gameId ?? null)
+  // The stream reads the scope's stored turn content: a re-stored turn moves the fingerprint once
+  // its ensure resolves, so the stream reconnects and replaces slices from the superseded content.
+  const turnContentFingerprint = useTurnContentFingerprint(scope)
   const effectivePlayerIdsKey = enabled && playerIdsKey.length > 0 ? playerIdsKey : ''
   const connectionKey =
     enabled && scopeKey != null && effectivePlayerIdsKey.length > 0
-      ? `${streamId}:${scopeKey}:r${turnContentRevision}:${effectivePlayerIdsKey}`
+      ? `${streamId}:${scopeKey}:${turnContentFingerprint ?? ''}:${effectivePlayerIdsKey}`
       : null
 
   const [publishedByPlayerId, setPublishedByPlayerId] = useState<Map<number, TPublished>>(

@@ -1,4 +1,6 @@
-import { renderHook, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { renderHook, waitFor, type RenderHookOptions } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import type { TableDataResponse } from '../../api/bff'
 import * as bff from '../../api/bff'
@@ -14,6 +16,19 @@ import { useScoresInferenceByRow, type ScoresInferenceTablePause } from './useSc
 const unpausedTable: ScoresInferenceTablePause = {
   isGloballyPaused: false,
   syncPausedFromStream: () => {},
+}
+
+function renderInferenceHook<Result, Props>(
+  renderCallback: (props: Props) => Result,
+  options?: RenderHookOptions<Props>
+) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return renderHook(renderCallback, {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+    ...options,
+  })
 }
 
 function longLivedTableStream(
@@ -71,7 +86,7 @@ describe('useScoresInferenceByRow', () => {
       () => new Promise(() => {})
     )
 
-    const { result } = renderHook(() => useScoresInferenceByRow(tableData, scope, true, unpausedTable))
+    const { result } = renderInferenceHook(() => useScoresInferenceByRow(tableData, scope, true, unpausedTable))
 
     expect(result.current.inferenceByRow).toHaveLength(2)
     expect(result.current.inferenceByRow?.[0]).toMatchObject({
@@ -94,7 +109,7 @@ describe('useScoresInferenceByRow', () => {
       }
     )
 
-    const { result } = renderHook(() => useScoresInferenceByRow(tableData, scope, true, unpausedTable))
+    const { result } = renderInferenceHook(() => useScoresInferenceByRow(tableData, scope, true, unpausedTable))
 
     await waitFor(() => {
       expect(result.current.inferenceByRow?.[0]?.freshness).toBe('turn-load')
@@ -122,7 +137,7 @@ describe('useScoresInferenceByRow', () => {
       }
     )
 
-    const { result } = renderHook(() => useScoresInferenceByRow(tableData, scope, true, unpausedTable))
+    const { result } = renderInferenceHook(() => useScoresInferenceByRow(tableData, scope, true, unpausedTable))
 
     await waitFor(() => {
       expect(result.current.inferenceByRow?.[0]?.displayStatus).toBe('success')
@@ -149,7 +164,7 @@ describe('useScoresInferenceByRow', () => {
       }
     )
 
-    const { result } = renderHook(() => useScoresInferenceByRow(tableData, scope, true, unpausedTable))
+    const { result } = renderInferenceHook(() => useScoresInferenceByRow(tableData, scope, true, unpausedTable))
 
     await waitFor(() => {
       expect(result.current.inferenceByRow?.[0]?.solutionCount).toBe(1)
@@ -170,7 +185,7 @@ describe('useScoresInferenceByRow', () => {
       syncPausedFromStream: () => {},
     }
 
-    const { result } = renderHook(() =>
+    const { result } = renderInferenceHook(() =>
       useScoresInferenceByRow(tableData, scope, true, pausedTable)
     )
 
@@ -191,7 +206,7 @@ describe('useScoresInferenceByRow', () => {
       }
     )
 
-    renderHook(() =>
+    renderInferenceHook(() =>
       useScoresInferenceByRow(tableData, scope, true, { isGloballyPaused: false, syncPausedFromStream })
     )
 
@@ -211,7 +226,7 @@ describe('useScoresInferenceByRow', () => {
       }
     )
 
-    const { result } = renderHook(() => useScoresInferenceByRow(tableData, scope, true, unpausedTable))
+    const { result } = renderInferenceHook(() => useScoresInferenceByRow(tableData, scope, true, unpausedTable))
 
     await waitFor(() => {
       expect(result.current.inferenceByRow?.[0]?.displayStatus).toBe('failure')
@@ -226,7 +241,7 @@ describe('useScoresInferenceByRow', () => {
       () => new Promise(() => {})
     )
 
-    const { unmount } = renderHook(() =>
+    const { unmount } = renderInferenceHook(() =>
       useScoresInferenceByRow(tableData, scope, true, { isGloballyPaused: false, syncPausedFromStream })
     )
 
@@ -241,7 +256,7 @@ describe('useScoresInferenceByRow', () => {
       () => new Promise(() => {})
     )
 
-    const { rerender } = renderHook(
+    const { rerender } = renderInferenceHook(
       ({ enabled }) =>
         useScoresInferenceByRow(tableData, scope, enabled, {
           isGloballyPaused: false,
@@ -279,7 +294,7 @@ describe('useScoresInferenceByRow', () => {
       }
     )
 
-    const { result, rerender } = renderHook(
+    const { result, rerender } = renderInferenceHook(
       ({ activeScope }) => useScoresInferenceByRow(tableData, activeScope, true, unpausedTable),
       {
         initialProps: {
@@ -316,7 +331,7 @@ describe('useScoresInferenceByRow', () => {
         },
       ])
 
-      const { result } = renderHook(() => useScoresInferenceByRow(tableData, scope, true, unpausedTable))
+      const { result } = renderInferenceHook(() => useScoresInferenceByRow(tableData, scope, true, unpausedTable))
 
       await waitFor(() => {
         expect(result.current.inferenceByRow?.[0]?.summary).toBe('Player 8 after recompute')
@@ -338,7 +353,7 @@ describe('useScoresInferenceByRow', () => {
         },
       ])
 
-      const { result } = renderHook(() => useScoresInferenceByRow(tableData, scope, true, unpausedTable))
+      const { result } = renderInferenceHook(() => useScoresInferenceByRow(tableData, scope, true, unpausedTable))
 
       await waitFor(() => {
         expect(result.current.inferenceByRow?.[0]?.summary).toBe('Player 8 after recompute')
@@ -360,7 +375,7 @@ describe('useScoresInferenceByRow', () => {
         },
       ])
 
-      const { result } = renderHook(() => useScoresInferenceByRow(tableData, scope, true, unpausedTable))
+      const { result } = renderInferenceHook(() => useScoresInferenceByRow(tableData, scope, true, unpausedTable))
 
       await waitFor(() => {
         expect(result.current.inferenceByRow?.[0]?.summary).toBe('Player 8 after mask save')
@@ -381,7 +396,7 @@ describe('useScoresInferenceByRow', () => {
         },
       ])
 
-      const { result } = renderHook(() => useScoresInferenceByRow(tableData, scope, true, unpausedTable))
+      const { result } = renderInferenceHook(() => useScoresInferenceByRow(tableData, scope, true, unpausedTable))
 
       await waitFor(() => {
         expect(result.current.inferenceByRow?.[0]?.summary).toBe('Player 8 after mask save')
@@ -443,7 +458,7 @@ describe('useScoresInferenceByRow', () => {
         }
       )
 
-      const { result } = renderHook(() => useScoresInferenceByRow(tableData, scope, true, unpausedTable))
+      const { result } = renderInferenceHook(() => useScoresInferenceByRow(tableData, scope, true, unpausedTable))
 
       await waitFor(() => {
         expect(result.current.inferenceByRow?.[0]?.summary).toBe('Saved build')
@@ -486,7 +501,7 @@ describe('useScoresInferenceByRow', () => {
         }
       )
 
-      const { result } = renderHook(() =>
+      const { result } = renderInferenceHook(() =>
         useScoresInferenceByRow(threePlayerTable, scope, true, unpausedTable)
       )
 
@@ -524,7 +539,7 @@ describe('useScoresInferenceByRow', () => {
         }
       )
 
-      const { result, unmount } = renderHook(() =>
+      const { result, unmount } = renderInferenceHook(() =>
         useScoresInferenceByRow(threePlayerTable, scope, true, unpausedTable)
       )
 
@@ -535,7 +550,7 @@ describe('useScoresInferenceByRow', () => {
 
       unmount()
 
-      const { result: remounted } = renderHook(() =>
+      const { result: remounted } = renderInferenceHook(() =>
         useScoresInferenceByRow(threePlayerTable, scope, true, unpausedTable)
       )
 

@@ -21,6 +21,7 @@ vi.mock('../api/bff', async (importOriginal) => {
     ...actual,
     ensureTurnData: vi.fn().mockResolvedValue({
       ready: true,
+      turnContentFingerprint: 'turn-content',
       turnUsernamesByPlayerId: new Map(),
       turnRelations: [],
     }),
@@ -44,6 +45,7 @@ describe('useShellContext', () => {
     vi.clearAllMocks()
     vi.mocked(ensureTurnData).mockResolvedValue({
       ready: true,
+      turnContentFingerprint: 'turn-content',
       turnUsernamesByPlayerId: new Map(),
       turnRelations: [],
     })
@@ -201,6 +203,7 @@ describe('useShellContext', () => {
       .mockRejectedValueOnce(new Error('Bad password'))
       .mockResolvedValueOnce({
         ready: true,
+        turnContentFingerprint: 'turn-content',
         turnUsernamesByPlayerId: new Map(),
         turnRelations: [],
       })
@@ -501,6 +504,7 @@ describe('useShellContext', () => {
   it('installs player color paint context from ensure turn relations', async () => {
     vi.mocked(ensureTurnData).mockResolvedValue({
       ready: true,
+      turnContentFingerprint: 'turn-content',
       turnUsernamesByPlayerId: new Map(),
       turnRelations: [
         {
@@ -557,6 +561,7 @@ describe('useShellContext', () => {
   it('clears player color paint context when turn ensure is no longer ready', async () => {
     vi.mocked(ensureTurnData).mockResolvedValue({
       ready: true,
+      turnContentFingerprint: 'turn-content',
       turnUsernamesByPlayerId: new Map(),
       turnRelations: [
         {
