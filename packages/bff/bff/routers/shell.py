@@ -1,11 +1,8 @@
 """SPA shell bootstrap: config surfaced for first paint without hard-coding in the frontend."""
 
-from collections.abc import Callable
-from typing import Any
-
 from api.services.compute_diagnostics_service import compute_diagnostics_enabled
 from fastapi import APIRouter
-from pydantic import BaseModel, ConfigDict, Field, model_serializer
+from pydantic import ConfigDict, Field
 
 from bff.config import get_config
 from bff.diagnostics_dep import (
@@ -14,11 +11,12 @@ from bff.diagnostics_dep import (
     optional_request_root,
     with_timed_child,
 )
+from bff.transport.optional_diagnostics_responses import OmitNullDiagnosticsBase
 
 router = APIRouter()
 
 
-class ShellBootstrapResponse(BaseModel):
+class ShellBootstrapResponse(OmitNullDiagnosticsBase):
     model_config = ConfigDict(populate_by_name=True)
 
     show_initial_game: str | None = Field(
@@ -31,19 +29,6 @@ class ShellBootstrapResponse(BaseModel):
         serialization_alias="computeDiagnosticsEnabled",
         description="When true, the diagnostics modal exposes compute orchestrator controls.",
     )
-    diagnostics: dict[str, Any] | None = Field(
-        default=None,
-        description="Request timing tree; present when includeDiagnostics=true.",
-    )
-
-    @model_serializer(mode="wrap")
-    def _json_omit_diagnostics_when_none(self, handler: Callable[[BaseModel], Any]) -> Any:
-        data = handler(self)
-        if isinstance(data, dict) and data.get("diagnostics") is None:
-            out = dict(data)
-            out.pop("diagnostics", None)
-            return out
-        return data
 
 
 @router.get("/bootstrap", response_model=ShellBootstrapResponse)

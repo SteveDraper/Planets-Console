@@ -15,15 +15,7 @@ from api.transport.load_all_turns import (
 from pydantic import BaseModel, ConfigDict, Field, create_model
 from pydantic.fields import FieldInfo
 
-
-class OmitNullDiagnosticsBase(BaseModel):
-    """Optional BFF request diagnostics; omitted from JSON when null."""
-
-    diagnostics: dict[str, Any] | None = Field(
-        default=None,
-        description="Request timing tree; present when includeDiagnostics=true.",
-        exclude_if=lambda diagnostics: diagnostics is None,
-    )
+from bff.transport.optional_diagnostics_responses import OmitNullDiagnosticsBase
 
 
 def bff_dataclass_response_with_diagnostics(
@@ -160,7 +152,6 @@ __all__ = [
     "LoadAllTurnsRequest",
     "LoadAllTurnsResponse",
     "LoadAllTurnsStatusResponse",
-    "OmitNullDiagnosticsBase",
     "PerspectiveLatestTurnResponse",
     "StoredTurnPerspectivesResponse",
     "StellarCartographyTurnSummaryResponse",

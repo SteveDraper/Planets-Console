@@ -50,7 +50,27 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
-        ShellBootstrapResponse: unknown;
+        /** ShellBootstrapResponse */
+        ShellBootstrapResponse: {
+            /**
+             * Diagnostics
+             * @description Request timing tree; present when includeDiagnostics=true.
+             */
+            diagnostics?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Showinitialgame
+             * @description Stored game id to load automatically without login, or null when disabled.
+             */
+            showInitialGame?: string | null;
+            /**
+             * Computediagnosticsenabled
+             * @description When true, the diagnostics modal exposes compute orchestrator controls.
+             * @default false
+             */
+            computeDiagnosticsEnabled: boolean;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */

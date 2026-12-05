@@ -2,14 +2,15 @@
 
 import pytest
 from bff.app import app
+from bff.routers.shell import ShellBootstrapResponse
 from bff.transport.game_responses import (
     BffGameInfoResponse,
     BffTurnInfoResponse,
-    OmitNullDiagnosticsBase,
     StellarCartographyTurnSummaryResponse,
     StoredTurnPerspectivesResponse,
     ViewpointEligibilityResponse,
 )
+from bff.transport.optional_diagnostics_responses import OmitNullDiagnosticsBase
 
 DIAGNOSTICS_RESPONSES: list[type[OmitNullDiagnosticsBase]] = [
     BffGameInfoResponse,
@@ -17,13 +18,15 @@ DIAGNOSTICS_RESPONSES: list[type[OmitNullDiagnosticsBase]] = [
     StellarCartographyTurnSummaryResponse,
     StoredTurnPerspectivesResponse,
     ViewpointEligibilityResponse,
+    ShellBootstrapResponse,
 ]
 
 
 @pytest.mark.parametrize("model", DIAGNOSTICS_RESPONSES, ids=lambda model: model.__name__)
 def test_diagnostics_response_documents_every_field(model: type[OmitNullDiagnosticsBase]) -> None:
     documented = app.openapi()["components"]["schemas"][model.__name__]
-    assert set(documented["properties"]) == set(model.model_fields)
+    wire_names = {field.serialization_alias or name for name, field in model.model_fields.items()}
+    assert set(documented["properties"]) == wire_names
 
 
 def test_game_info_documents_latest_turns() -> None:
