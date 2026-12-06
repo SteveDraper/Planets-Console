@@ -77,7 +77,82 @@ describe('useShellGameSelection', () => {
       lastShellGameId: null,
       storageOnlyLoad: false,
       storageAvailablePerspectives: null,
+      latestAppliedGameInfoFetch: null,
+      targetGameSelection: null,
     })
+  })
+
+  it('still applies refreshes of the shown game after selecting another game fails', async () => {
+    useShellStore.getState().applyGameInfoRefresh(
+      useShellStore.getState().startGameSelection('99'),
+      gameInfoShellContextFixture({
+        hostTurn: 5,
+        perspectives: [perspectiveRow(1, 'Alice')],
+        isGameFinished: false,
+      })
+    )
+    vi.mocked(refreshGameInfo).mockImplementation(async (gameId: string) => {
+      if (gameId === '42') throw new Error('network down')
+      return gameInfoFixture({ game: gameFixture({ id: 99, turn: 7 }) })
+    })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const { result } = renderHook(() => useShellGameSelection({ reportShellError }), {
+      wrapper: createWrapper(client),
+    })
+
+    act(() => {
+      result.current.handleCommitGameSelection('42')
+    })
+    await waitFor(() => {
+      expect(reportShellError).toHaveBeenCalledWith('network down')
+    })
+    act(() => {
+      result.current.refreshUnfinishedSelectedGame()
+    })
+    await waitFor(() => {
+      expect(useShellStore.getState().gameInfoContext?.hostTurn).toBe(7)
+    })
+    expect(useShellStore.getState().selectedGameId).toBe('99')
+  })
+
+  it('keeps the newly selected game when a refresh of the previous game lands late', async () => {
+    const pendingRefreshByGameId = new Map<string, (value: GameInfoResponse) => void>()
+    vi.mocked(refreshGameInfo).mockImplementation(
+      (gameId: string) =>
+        new Promise<GameInfoResponse>((resolve) => {
+          pendingRefreshByGameId.set(gameId, resolve)
+        })
+    )
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const { result } = renderHook(() => useShellGameSelection({ reportShellError }), {
+      wrapper: createWrapper(client),
+    })
+
+    act(() => {
+      result.current.refreshUnfinishedSelectedGame()
+    })
+    act(() => {
+      result.current.handleCommitGameSelection('42')
+    })
+    await waitFor(() => {
+      expect(pendingRefreshByGameId.size).toBe(2)
+    })
+
+    await act(async () => {
+      pendingRefreshByGameId.get('42')?.(gameInfoFixture({ game: gameFixture({ id: 42, turn: 3 }) }))
+    })
+    await waitFor(() => {
+      expect(useShellStore.getState().selectedGameId).toBe('42')
+    })
+    await act(async () => {
+      pendingRefreshByGameId.get('99')?.(gameInfoFixture({ game: gameFixture({ id: 99, turn: 5 }) }))
+    })
+    await waitFor(() => {
+      expect(result.current.isGameRefreshPending).toBe(false)
+    })
+
+    expect(useShellStore.getState().selectedGameId).toBe('42')
+    expect(useShellStore.getState().gameInfoContext?.hostTurn).toBe(3)
   })
 
   it('marks load-all pending during commit with load-all option before refresh finishes', async () => {

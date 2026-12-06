@@ -58,6 +58,8 @@ export function useShellGameSelection({
   const selectedGameId = useShellStore((s) => s.selectedGameId)
   const gameInfoContext = useShellStore((s) => s.gameInfoContext)
   const startGameInfoFetch = useShellStore((s) => s.startGameInfoFetch)
+  const startGameSelection = useShellStore((s) => s.startGameSelection)
+  const abandonGameSelection = useShellStore((s) => s.abandonGameSelection)
   const applyGameInfoRefresh = useShellStore((s) => s.applyGameInfoRefresh)
 
   const [loadAllActivity, setLoadAllActivity] = useState<LoadAllActivity>(idleLoadAllActivity)
@@ -110,22 +112,22 @@ export function useShellGameSelection({
 
   const refreshGameMutation = useMutation({
     mutationFn: async (vars: {
-      gameId: string
+      gameInfoFetch: GameInfoFetchTicket
       username: string
       loadAllTurns?: boolean
     }): Promise<
       | { source: 'refresh'; gameInfoFetch: GameInfoFetchTicket; gameInfo: GameInfoResponse }
       | { source: 'storage'; gameInfoFetch: GameInfoFetchTicket; load: StorageGameLoadResult }
     > => {
-      const gameInfoFetch = startGameInfoFetch(vars.gameId)
+      const { gameInfoFetch } = vars
       const username = vars.username.trim()
       if (username) {
-        const gameInfo = await refreshGameInfo(vars.gameId, {
+        const gameInfo = await refreshGameInfo(gameInfoFetch.gameId, {
           username,
         })
         return { source: 'refresh', gameInfoFetch, gameInfo }
       }
-      return { source: 'storage', gameInfoFetch, load: await loadGameFromStorage(vars.gameId) }
+      return { source: 'storage', gameInfoFetch, load: await loadGameFromStorage(gameInfoFetch.gameId) }
     },
     retry: false,
     onSuccess: async (data, vars) => {
@@ -140,20 +142,24 @@ export function useShellGameSelection({
             perspectiveOverrideOrdinal: load.defaultViewpointOrdinal,
           }
         )
-        void invalidateShellGameQueries(queryClient, vars.gameId, change)
+        void invalidateShellGameQueries(queryClient, data.gameInfoFetch.gameId, change)
         return
       }
       const change = applyGameInfoRefresh(
         data.gameInfoFetch,
         buildGameInfoShellContext(data.gameInfo)
       )
-      void invalidateShellGameQueries(queryClient, vars.gameId, change)
+      void invalidateShellGameQueries(queryClient, data.gameInfoFetch.gameId, change)
       if (vars.loadAllTurns) {
         // Awaited so the refresh stays pending through the load-all and its context rebuild.
-        await executeLoadAllTurns({ gameId: vars.gameId, username: vars.username.trim() })
+        await executeLoadAllTurns({
+          gameId: data.gameInfoFetch.gameId,
+          username: vars.username.trim(),
+        })
       }
     },
-    onError: (err) => {
+    onError: (err, vars) => {
+      abandonGameSelection(vars.gameInfoFetch)
       if (reportCredentialSensitiveFailure(err)) {
         return
       }
@@ -182,12 +188,12 @@ export function useShellGameSelection({
         setLoadAllActivity({ phase: 'awaiting-refresh' })
       }
       refreshGameMutation.mutate({
-        gameId,
+        gameInfoFetch: startGameSelection(gameId),
         username: name?.trim() ?? '',
         loadAllTurns: options?.loadAllTurns,
       })
     },
-    [refreshGameMutation]
+    [refreshGameMutation, startGameSelection]
   )
 
   const handleLoadAllTurns = useCallback(() => {
@@ -211,8 +217,8 @@ export function useShellGameSelection({
     if (!username) return
     const { selectedGameId: gameId, gameInfoContext: ctx } = useShellStore.getState()
     if (!gameId || ctx == null || ctx.isGameFinished) return
-    refreshGameMutation.mutate({ gameId, username })
-  }, [refreshGameMutation])
+    refreshGameMutation.mutate({ gameInfoFetch: startGameInfoFetch(gameId), username })
+  }, [refreshGameMutation, startGameInfoFetch])
 
   const isLoadAllTurnsDisabled =
     !loginName?.trim() ||
