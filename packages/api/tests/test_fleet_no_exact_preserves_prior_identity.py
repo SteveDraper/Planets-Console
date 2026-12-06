@@ -49,6 +49,7 @@ from tests.export_chain_test_fixtures import (
 )
 from tests.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
 from tests.fleet_fixtures import ledger_for_player
+from tests.game_info_test_helpers import host_processed_turn_as
 from tests.scores_exports_helpers import (
     inference_solution,
     perspective,
@@ -71,24 +72,14 @@ def _turn_for_player(
     shipchange: int,
     acceleratedturns: int = 3,
 ):
+    turn = host_processed_turn_as(sample_turn, turn_number)
     return replace(
-        sample_turn,
+        turn,
         ships=[],
-        settings=replace(
-            sample_turn.settings,
-            turn=turn_number,
-            acceleratedturns=acceleratedturns,
-        ),
-        game=replace(sample_turn.game, turn=turn_number),
+        settings=replace(turn.settings, acceleratedturns=acceleratedturns),
         scores=[
-            replace(
-                score,
-                turn=turn_number,
-                ownerid=player_id,
-                shipchange=shipchange,
-                freighterchange=0,
-            )
-            for score in sample_turn.scores
+            replace(score, shipchange=shipchange, freighterchange=0)
+            for score in turn.scores
             if score.ownerid == player_id
         ],
     )

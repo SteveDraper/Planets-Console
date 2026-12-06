@@ -8,10 +8,11 @@ example into a 691384-shaped open game (``game.turn`` 1, players on turns 2..N).
 
 import copy
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from api.models.game import GameInfo
+from api.models.game import GameInfo, TurnInfo
 from api.serialization.game import game_info_from_json
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
@@ -65,13 +66,30 @@ def accelerated_turn_json(
     """``turn_rst`` as turn ``turn_number``, host turn ``game_turn``, N = ``accelerated_turns``.
 
     A ``game_turn`` below ``turn_number`` makes it pre-host: a turn played during
-    accelerated start, before the first full host.
+    accelerated start, before the first full host. Score rows report ``game_turn``, as a
+    stored pre-host turn carries the host turn's board.
     """
     rst = copy.deepcopy(turn_rst)
     rst["settings"]["turn"] = turn_number
     rst["settings"]["acceleratedturns"] = accelerated_turns
     rst["game"]["turn"] = game_turn
+    for score in rst["scores"]:
+        score["turn"] = game_turn
     return rst
+
+
+def host_processed_turn_as(turn: TurnInfo, turn_number: int) -> TurnInfo:
+    """``turn`` as host-processed turn ``turn_number``.
+
+    Settings, game and every score row report ``turn_number``, as a turn the host
+    has processed does.
+    """
+    return replace(
+        turn,
+        settings=replace(turn.settings, turn=turn_number),
+        game=replace(turn.game, turn=turn_number),
+        scores=[replace(score, turn=turn_number) for score in turn.scores],
+    )
 
 
 def stored_turn_stub_json(info: dict[str, Any], turn_number: int) -> dict[str, Any]:

@@ -2,25 +2,24 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
-
 from api.analytics.fleet.held_solutions import FleetInferenceMaterialization, FleetInferenceSupport
 from api.analytics.fleet.injected_services import FleetComputeServices
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.compute.scope_node_view import ScopeNodeViews
 from api.models.game import TurnInfo
 
+from tests.game_info_test_helpers import host_processed_turn_as
+
 
 def turn_chain_through(turn: TurnInfo) -> dict[int, TurnInfo]:
-    """Build stored turns 1..T from one shell snapshot (roster-stable chain scaffold)."""
-    chain: dict[int, TurnInfo] = {}
-    for turn_number in range(1, turn.settings.turn + 1):
-        chain[turn_number] = replace(
-            turn,
-            settings=replace(turn.settings, turn=turn_number),
-            game=replace(turn.game, turn=turn_number),
-        )
-    return chain
+    """Stored host-processed turns 1..T built from one shell snapshot (roster-stable chain).
+
+    Each entry is ``turn`` restamped by ``host_processed_turn_as``.
+    """
+    return {
+        turn_number: host_processed_turn_as(turn, turn_number)
+        for turn_number in range(1, turn.settings.turn + 1)
+    }
 
 
 def build_ephemeral_fleet_compute_services(

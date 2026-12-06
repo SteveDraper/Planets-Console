@@ -50,6 +50,7 @@ from api.storage.memory_asset import MemoryAssetBackend
 
 from tests.export_chain_test_fixtures import fixed_turn_settings, scores_export_context
 from tests.fleet_compute_services_helpers import turn_chain_through
+from tests.game_info_test_helpers import host_processed_turn_as
 from tests.submission_open_helpers import live_execution
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
@@ -255,42 +256,21 @@ def minimal_stream_query_context(
 
 
 def prior_turn_chain(sample_turn, *, prior_turn: int = 110):
-
-    prior_prior_turn = prior_turn - 1
-    prior_turn_obj = replace(
-        sample_turn,
-        settings=replace(sample_turn.settings, turn=prior_turn),
-        game=replace(sample_turn.game, turn=prior_turn),
-    )
-    prior_prior_turn_obj = replace(
-        sample_turn,
-        settings=replace(sample_turn.settings, turn=prior_prior_turn),
-        game=replace(sample_turn.game, turn=prior_prior_turn),
-    )
+    """The stored chain through ``sample_turn``, with its ``prior_turn`` and the turn before."""
     stored_turns = turn_chain_through(sample_turn)
-    stored_turns[prior_prior_turn] = prior_prior_turn_obj
-    stored_turns[prior_turn] = prior_turn_obj
-    stored_turns[sample_turn.settings.turn] = sample_turn
-    return stored_turns, prior_turn_obj, prior_prior_turn_obj
+    return stored_turns, stored_turns[prior_turn], stored_turns[prior_turn - 1]
 
 
 def first_turn_from(sample_turn):
-    return replace(
-        sample_turn,
-        settings=replace(sample_turn.settings, turn=1),
-        game=replace(sample_turn.game, turn=1),
-    )
+    """``sample_turn`` as host-processed turn 1."""
+    return host_processed_turn_as(sample_turn, 1)
 
 
 def first_reliable_turn_from(sample_turn):
     """``sample_turn`` as its accelerated game's first reliable scoreboard turn N."""
     first_reliable_turn = sample_turn.settings.acceleratedturns
     assert first_reliable_turn > 1
-    return replace(
-        sample_turn,
-        settings=replace(sample_turn.settings, turn=first_reliable_turn),
-        game=replace(sample_turn.game, turn=first_reliable_turn),
-    )
+    return host_processed_turn_as(sample_turn, first_reliable_turn)
 
 
 def prior_turn_ensure_context(

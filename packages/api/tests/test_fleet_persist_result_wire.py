@@ -47,6 +47,7 @@ from tests.export_chain_test_fixtures import (
 )
 from tests.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
 from tests.fleet_fixtures import ledger_for_player
+from tests.game_info_test_helpers import host_processed_turn_as
 from tests.scores_exports_helpers import (
     inference_solution,
     perspective,
@@ -63,20 +64,13 @@ _FLEET_ANALYTIC_ID = "fleet"
 def _turn_with_warship_delta(sample_turn, *, shipchange: int, turn_number: int | None = None):
     player_id = sample_turn.scores[0].ownerid
     resolved_turn = sample_turn.settings.turn if turn_number is None else turn_number
+    turn = host_processed_turn_as(sample_turn, resolved_turn)
     turn = replace(
-        sample_turn,
+        turn,
         ships=[],
-        settings=replace(sample_turn.settings, turn=resolved_turn),
-        game=replace(sample_turn.game, turn=resolved_turn),
         scores=[
-            replace(
-                score,
-                turn=resolved_turn,
-                ownerid=player_id,
-                shipchange=shipchange,
-                freighterchange=0,
-            )
-            for score in sample_turn.scores
+            replace(score, shipchange=shipchange, freighterchange=0)
+            for score in turn.scores
             if score.ownerid == player_id
         ],
     )
