@@ -16,7 +16,7 @@ These conventions apply across all Python packages (`api`, `bff`, `mcp_adapter`,
 ```toml
 # Root pyproject.toml
 [tool.uv.workspace]
-members = ["packages/api", "packages/bff", "packages/mcp_adapter"]
+members = ["packages/server", "packages/api", "packages/bff", "packages/mcp_adapter"]
 
 # packages/api/pyproject.toml
 [project]
