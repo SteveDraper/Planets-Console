@@ -14,8 +14,11 @@ from api.analytics.military_score_inference.inference_scheduler import Inference
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.scores.exports import EXPORT_CATALOG as SCORES_EXPORT_CATALOG
 from api.serialization.inference_row_persistence import PersistedInferenceRow
+from api_test_support.fleet_compute_services_helpers import (
+    turn_chain_through,
+    turn_chain_with_empty_earlier_boards,
+)
 
-from tests.fleet_compute_services_helpers import turn_chain_through
 from tests.fleet_exports_helpers import (
     export_chain_query_context,
     host_turn_at,
@@ -35,17 +38,6 @@ from tests.scores_exports_helpers import (
 )
 
 pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
-
-
-def _chain_with_empty_earlier_boards(turn):
-    """Stored chain through ``turn`` whose earlier turns carry no scoreboard.
-
-    The sample board at the first reliable accelerated turn would seed placeholders
-    from its totals; these tests assert on the last turn's placeholders alone.
-    """
-    stored_turns = turn_chain_through(replace(turn, scores=[]))
-    stored_turns[turn.settings.turn] = turn
-    return stored_turns
 
 
 def test_export_registry_includes_non_empty_fleet_catalog():
@@ -108,7 +100,7 @@ def test_materialized_tree_composition_omits_unknown_placeholder_launchers(
     sighting = single_ship_turn(turn_number=5, ship_id=99, owner_id=player_id, x=100, y=100)
     turn = turn_with_score_delta(sighting, turn_number=5, owner_id=player_id, shipchange=1)
     turn = replace(turn, ships=sighting.ships)
-    stored_turns = _chain_with_empty_earlier_boards(turn)
+    stored_turns = turn_chain_with_empty_earlier_boards(turn)
 
     ctx = export_chain_query_context(
         turn,
@@ -272,7 +264,7 @@ def test_materialized_tree_omits_placeholders_while_search_is_incomplete(sample_
         owner_id=player_id,
         shipchange=2,
     )
-    stored_turns = _chain_with_empty_earlier_boards(turn)
+    stored_turns = turn_chain_with_empty_earlier_boards(turn)
 
     ctx = export_chain_query_context(
         turn,

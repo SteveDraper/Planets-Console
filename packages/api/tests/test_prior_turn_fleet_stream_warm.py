@@ -48,13 +48,13 @@ from api.compute.orchestrator_observers import OrchestratorObservers
 from api.models.game import TurnInfo
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.services.inference_invalidation_service import InferenceInvalidationService
-
-from tests.export_chain_test_fixtures import (
+from api_test_support.export_chain_test_fixtures import (
     PROCESS_SCOPE_NODE_VIEWS,
     enable_backfill_earlier_turns,
     export_chain_query_context,
     turn_settings_from,
 )
+
 from tests.fleet_chain_test_turns import HOST_TURN
 from tests.fleet_exports_helpers import host_turn_at
 from tests.scores_exports_helpers import inference_target_player_id

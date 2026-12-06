@@ -41,10 +41,10 @@ from api.storage.memory_asset import MemoryAssetBackend
 from api.streaming.table_stream import stream_drain
 from api.streaming.table_stream.row_stream_resolution import RowStreamResolutionState
 from api.streaming.table_stream.row_stream_resolution_registry import get_stream_resolution
+from api_test_support.export_chain_test_fixtures import NO_STORED_TURNS, PROCESS_SCOPE_NODE_VIEWS
+from api_test_support.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
 
 from tests.compute_orchestrator_fixtures import LANE_FILL_WAIT_SECONDS
-from tests.export_chain_test_fixtures import NO_STORED_TURNS, PROCESS_SCOPE_NODE_VIEWS
-from tests.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
 from tests.fleet_table_stream_test_helpers import query_context_for_fleet_services
 from tests.scores_row_lifecycle_test_helpers import (
     _patch_scores_dag_without_fleet_deps,

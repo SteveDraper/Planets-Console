@@ -7,12 +7,12 @@ from api.analytics.military_score_inference.analytic import build_inference_obse
 from api.models.game import TurnInfo
 from api.models.player import Score
 from api.serialization.turn import turn_info_from_json
-
-from tests.game_info_test_helpers import (
+from api_test_support.game_info_test_helpers import (
     accelerated_turn_json,
     host_processed_turn_as,
     load_turn_sample_json,
 )
+
 from tests.inference_corpus.case_helpers import score_for_player
 from tests.inference_corpus.fixtures import load_turn_fixture
 from tests.inference_corpus.manifest import FIXTURES_ROOT, load_manifest, resolve_player_id

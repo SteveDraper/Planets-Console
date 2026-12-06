@@ -47,10 +47,10 @@ from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.memory_asset import MemoryAssetBackend
+from api_test_support.export_chain_test_fixtures import fixed_turn_settings, scores_export_context
+from api_test_support.fleet_compute_services_helpers import turn_chain_through
+from api_test_support.game_info_test_helpers import host_processed_turn_as
 
-from tests.export_chain_test_fixtures import fixed_turn_settings, scores_export_context
-from tests.fleet_compute_services_helpers import turn_chain_through
-from tests.game_info_test_helpers import host_processed_turn_as
 from tests.submission_open_helpers import live_execution
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
@@ -281,7 +281,7 @@ def prior_turn_ensure_context(
     game_id: int = GAME_ID,
     scheduler: InferenceRowScheduler | None = None,
 ):
-    from tests.export_chain_test_fixtures import (
+    from api_test_support.export_chain_test_fixtures import (
         export_chain_query_context,
         seed_fleet_unwind_through,
     )

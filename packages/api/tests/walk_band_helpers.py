@@ -47,15 +47,15 @@ from api.models.player import Score
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.memory_asset import MemoryAssetBackend
-
-from tests.compute_pool_test_helpers import complete_running_pool_step
-from tests.compute_published_band_helpers import published_band
-from tests.export_chain_test_fixtures import (
+from api_test_support.export_chain_test_fixtures import (
     enable_backfill_earlier_turns,
     export_chain_query_context,
     fixed_turn_settings,
 )
-from tests.fleet_compute_services_helpers import turn_chain_through
+from api_test_support.fleet_compute_services_helpers import turn_chain_through
+
+from tests.compute_pool_test_helpers import complete_running_pool_step
+from tests.compute_published_band_helpers import published_band
 from tests.fleet_exports_helpers import host_turn_at
 from tests.fleet_player_scoped_gap_fill_helpers import install_mid_chain_put_ledger_gate
 from tests.off_mode_catch_up_helpers import FLEET_SCORES_REGISTRY, context_at_turn

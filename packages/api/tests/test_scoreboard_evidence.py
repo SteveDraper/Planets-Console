@@ -44,8 +44,11 @@ from api.services.evidence_bump import ledger_deletes_for
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.services.player_scores_row_sweep import RowsSuperseded, ScoresRowLocation
+from api_test_support.export_chain_test_fixtures import (
+    PROCESS_SCOPE_NODE_VIEWS,
+    fixed_turn_settings,
+)
 
-from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, fixed_turn_settings
 from tests.fleet_fixtures import final_fleet_ledger
 from tests.scores_exports_helpers import ADMIT_EVERY_WRITE, GAME_ID, scores_export_context
 

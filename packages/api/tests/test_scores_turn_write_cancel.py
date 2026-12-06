@@ -38,8 +38,8 @@ from api.services.inference_row_persistence_service import InferenceRowPersisten
 from api.storage.memory_asset import MemoryAssetBackend
 from api.streaming.table_stream import stream_drain
 from api.streaming.table_stream.row_run_admission import PersistAdmission
+from api_test_support.export_chain_test_fixtures import NO_STORED_TURNS
 
-from tests.export_chain_test_fixtures import NO_STORED_TURNS
 from tests.scores_row_lifecycle_test_helpers import (
     _patch_scores_dag_without_fleet_deps,
     attach_active_table_stream,

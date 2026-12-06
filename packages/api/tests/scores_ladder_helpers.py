@@ -61,9 +61,9 @@ from api.compute import ComputeOrchestrator, ComputeRequest, ComputeScope, build
 from api.compute.pools import PoolStepWork
 from api.compute.submission_open import SubmissionOpen
 from api.compute.wire import DependencyOutputs
+from api_test_support.export_chain_test_fixtures import export_chain_query_context
 
 from tests.compute_pool_test_helpers import complete_running_pool_step
-from tests.export_chain_test_fixtures import export_chain_query_context
 from tests.scores_exports_helpers import (
     GAME_ID,
     first_reliable_turn_from,

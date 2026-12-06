@@ -46,9 +46,9 @@ from api.services.stored_turn_info_reader import StoredTurnInfoReader, turn_stor
 from api.services.turn_stored_fan_out import TurnStoredFanOut
 from api.storage.memory_asset import MemoryAssetBackend
 from api.streaming.table_stream.controller_base import AdmissionInstallMode
+from api_test_support.export_chain_test_fixtures import fixed_turn_settings
 
 from tests.compute_pool_test_helpers import complete_running_pool_step
-from tests.export_chain_test_fixtures import fixed_turn_settings
 from tests.scores_exports_helpers import minimal_stream_query_context
 from tests.scores_row_lifecycle_test_helpers import (
     _patch_scores_dag_without_fleet_deps,

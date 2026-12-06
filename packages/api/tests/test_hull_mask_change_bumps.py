@@ -17,8 +17,8 @@ from api.services.inference_invalidation_service import (
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.services.player_scores_row_sweep import RowsSuperseded, ScoresRowLocation
 from api.storage.memory_asset import MemoryAssetBackend
+from api_test_support.export_chain_test_fixtures import NO_STORED_TURNS
 
-from tests.export_chain_test_fixtures import NO_STORED_TURNS
 from tests.on_walk_live_helpers import attach_stream
 
 GAME_ID = 10

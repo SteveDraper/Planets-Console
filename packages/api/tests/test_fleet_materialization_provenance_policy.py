@@ -11,8 +11,8 @@ from api.analytics.fleet.materialization_provenance import (
 )
 from api.analytics.fleet.turn_context import FleetTurnContext
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
+from api_test_support.export_chain_test_fixtures import fixed_turn_settings
 
-from tests.export_chain_test_fixtures import fixed_turn_settings
 from tests.scores_exports_helpers import (
     GAME_ID,
     first_player_id,

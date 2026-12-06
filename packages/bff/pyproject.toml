@@ -20,4 +20,4 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = [".", "../api", "../api/tests"]
+pythonpath = [".", "../api"]

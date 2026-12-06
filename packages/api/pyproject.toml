@@ -19,6 +19,9 @@ dev = [
     "pytest-timeout>=2.4.0",
 ]
 
+[tool.setuptools.packages.find]
+include = ["api", "api.*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]

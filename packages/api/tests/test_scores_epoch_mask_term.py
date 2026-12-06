@@ -21,8 +21,8 @@ from api.analytics.scores.compute_orchestration import (
 from api.analytics.scores.tier_row_run_registry import get_row_run
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute import ComputeScope
+from api_test_support.export_chain_test_fixtures import fixed_turn_settings
 
-from tests.export_chain_test_fixtures import fixed_turn_settings
 from tests.scores_exports_helpers import GAME_ID, scores_export_context
 from tests.scores_ladder_helpers import durable_row_complete, scripted_tier_job
 

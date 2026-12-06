@@ -10,8 +10,8 @@ from api.services.load_all_completeness import (
     is_finished_game_load_all_complete,
     is_finished_game_load_all_complete_for_prior_mining,
 )
+from api_test_support.game_info_test_helpers import stored_turn_stub_json
 
-from tests.game_info_test_helpers import stored_turn_stub_json
 from tests.inference_corpus.storage_loader import (
     configure_file_storage,
     make_game_service,

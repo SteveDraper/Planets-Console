@@ -41,12 +41,15 @@ from api.compute.scope import WILDCARD, ComputeScope
 from api.compute.wire import DependencyOutputs
 from api.errors import FleetScoresEvidenceOpenError
 from api.models.enums import PlayerStatus
+from api_test_support.export_chain_test_fixtures import (
+    PROCESS_SCOPE_NODE_VIEWS,
+    memory_fleet_persistence,
+)
+from api_test_support.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
+from api_test_support.game_info_test_helpers import host_processed_turn_as
 
-from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, memory_fleet_persistence
-from tests.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
 from tests.fleet_fixtures import single_ship_turn
 from tests.fleet_table_stream_test_helpers import fleet_orchestrator_run
-from tests.game_info_test_helpers import host_processed_turn_as
 from tests.submission_open_helpers import explicit_submission_open
 
 _FLEET = "fleet"

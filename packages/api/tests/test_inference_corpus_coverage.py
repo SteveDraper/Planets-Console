@@ -10,8 +10,8 @@ from api.analytics.military_score_inference.actions import (
 from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.analytics.military_score_inference.models import CandidateAction
 from api.serialization.turn import turn_info_from_json
+from api_test_support.game_info_test_helpers import accelerated_turn_json, load_turn_sample_json
 
-from tests.game_info_test_helpers import accelerated_turn_json, load_turn_sample_json
 from tests.inference_corpus.case_helpers import score_for_player
 from tests.inference_corpus.catalog_coverage import (
     COVERAGE_REASON_ACTION_NOT_IN_CATALOG,

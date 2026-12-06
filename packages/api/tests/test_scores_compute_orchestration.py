@@ -71,20 +71,20 @@ from api.compute import (
 from api.compute.dag import plan_compute_dag
 from api.exceptions import ScoresTierOutcomeError
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
-
-from tests.compute_pool_test_helpers import complete_running_pool_step
-from tests.export_chain_test_fixtures import (
+from api_test_support.export_chain_test_fixtures import (
     PROCESS_SCOPE_NODE_VIEWS,
     enable_backfill_earlier_turns,
     export_chain_query_context,
     fixed_turn_settings,
     memory_fleet_persistence,
 )
-from tests.fleet_chain_test_turns import HOST_TURN
-from tests.fleet_compute_services_helpers import (
+from api_test_support.fleet_compute_services_helpers import (
     build_ephemeral_fleet_compute_services,
     turn_chain_through,
 )
+
+from tests.compute_pool_test_helpers import complete_running_pool_step
+from tests.fleet_chain_test_turns import HOST_TURN
 from tests.fleet_exports_helpers import host_turn_at
 from tests.scores_exports_helpers import (
     LIVE_STEP,

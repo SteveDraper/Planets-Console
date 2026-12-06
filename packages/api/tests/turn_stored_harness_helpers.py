@@ -26,8 +26,7 @@ from api.services.stored_turn_info_reader import turn_store_key
 from api.services.turn_stored_fan_out import TurnStoredFanOut
 from api.storage.memory_asset import MemoryAssetBackend
 from api.transport.game_info_update import RefreshGameInfoParams
-
-from tests.game_info_test_helpers import host_processed_turn_as
+from api_test_support.game_info_test_helpers import host_processed_turn_as
 
 GAME_ID = 628580
 PERSPECTIVE = 1

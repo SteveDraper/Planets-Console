@@ -25,9 +25,12 @@ from api.analytics.military_score_inference.inference_table_stream_controller im
 )
 from api.streaming.table_stream.connect import AdmissionDispatch
 from api.streaming.table_stream.scoped_connect import iter_table_stream_connect_with_scope
+from api_test_support.export_chain_test_fixtures import (
+    PROCESS_SCOPE_NODE_VIEWS,
+    memory_fleet_persistence,
+)
+from api_test_support.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
 
-from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, memory_fleet_persistence
-from tests.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
 from tests.fleet_table_stream_test_helpers import query_context_for_fleet_services
 from tests.table_stream_test_helpers import wait_for_stream_ends
 

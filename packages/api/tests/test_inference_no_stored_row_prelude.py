@@ -30,8 +30,11 @@ from api.analytics.options import TurnAnalyticsOptions
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.streaming.table_stream import stream_drain
 from api.transport.inference_stream import inference_no_stored_row_event
+from api_test_support.export_chain_test_fixtures import (
+    PROCESS_SCOPE_NODE_VIEWS,
+    fixed_turn_settings,
+)
 
-from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, fixed_turn_settings
 from tests.scores_exports_helpers import (
     GAME_ID,
     minimal_stream_query_context,

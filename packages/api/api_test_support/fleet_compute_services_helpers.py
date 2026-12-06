@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from api.analytics.fleet.held_solutions import FleetInferenceMaterialization, FleetInferenceSupport
 from api.analytics.fleet.injected_services import FleetComputeServices
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.compute.scope_node_view import ScopeNodeViews
 from api.models.game import TurnInfo
 
-from tests.game_info_test_helpers import host_processed_turn_as
+from api_test_support.game_info_test_helpers import host_processed_turn_as
 
 
 def turn_chain_through(turn: TurnInfo) -> dict[int, TurnInfo]:
@@ -20,6 +22,18 @@ def turn_chain_through(turn: TurnInfo) -> dict[int, TurnInfo]:
         turn_number: host_processed_turn_as(turn, turn_number)
         for turn_number in range(1, turn.settings.turn + 1)
     }
+
+
+def turn_chain_with_empty_earlier_boards(turn: TurnInfo) -> dict[int, TurnInfo]:
+    """Stored chain through ``turn`` whose earlier turns carry no scoreboard.
+
+    The sample board at the first reliable accelerated turn would seed placeholders
+    from its totals; callers that assert on the last turn's fleet alone start from
+    empty earlier boards.
+    """
+    stored_turns = turn_chain_through(replace(turn, scores=[]))
+    stored_turns[turn.settings.turn] = turn
+    return stored_turns
 
 
 def build_ephemeral_fleet_compute_services(

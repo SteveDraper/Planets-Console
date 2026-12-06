@@ -19,9 +19,8 @@ from api.compute.runtime import get_compute_orchestrator
 from api.compute.scope import ComputeScope
 from api.models.game import TurnInfo
 from api.streaming.table_stream.connect import AdmissionSubmit
-
-from tests.export_chain_test_fixtures import fixed_turn_settings, scores_export_context
-from tests.fleet_compute_services_helpers import FleetComputeServices
+from api_test_support.export_chain_test_fixtures import fixed_turn_settings, scores_export_context
+from api_test_support.fleet_compute_services_helpers import FleetComputeServices
 
 
 def query_context_for_fleet_services(

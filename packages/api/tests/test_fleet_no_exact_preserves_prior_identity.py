@@ -40,16 +40,16 @@ from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute.scope import ComputeScope
 from api.compute.wire import DependencyOutputs
 from api.serialization.inference_row_persistence import PersistedInferenceRow
-
-from tests.export_chain_test_fixtures import (
+from api_test_support.export_chain_test_fixtures import (
     PROCESS_SCOPE_NODE_VIEWS,
     fixed_turn_settings,
     memory_fleet_persistence,
     scheduler_inference_support,
 )
-from tests.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
+from api_test_support.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
+from api_test_support.game_info_test_helpers import host_processed_turn_as
+
 from tests.fleet_fixtures import ledger_for_player
-from tests.game_info_test_helpers import host_processed_turn_as
 from tests.scores_exports_helpers import (
     inference_solution,
     perspective,

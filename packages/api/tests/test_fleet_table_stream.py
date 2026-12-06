@@ -39,13 +39,13 @@ from api.transport.fleet_table_stream import (
     fleet_complete_event,
     stream_fleet_table_ndjson,
 )
-
-from tests.export_chain_test_fixtures import (
+from api_test_support.export_chain_test_fixtures import (
     PROCESS_SCOPE_NODE_VIEWS,
     memory_fleet_persistence,
     turn_settings_from,
 )
-from tests.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
+from api_test_support.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
+
 from tests.fleet_fixtures import put_non_final_snapshot
 from tests.fleet_table_stream_test_helpers import (
     fleet_orchestrator_run,

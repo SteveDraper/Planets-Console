@@ -36,9 +36,9 @@ from api.services.player_scores_row_sweep import RowsSuperseded
 from api.services.stack import build_service_stack
 from api.services.stored_turn_info_reader import StoredTurnInfoReader
 from api.storage.memory_asset import MemoryAssetBackend
+from api_test_support.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, turn_settings_from
+from api_test_support.fleet_compute_services_helpers import turn_chain_through
 
-from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, turn_settings_from
-from tests.fleet_compute_services_helpers import turn_chain_through
 from tests.fleet_fixtures import legacy_fleet_ledgers_document, put_non_final_snapshot
 from tests.scores_exports_helpers import scores_export_context
 
@@ -1270,8 +1270,8 @@ def test_get_or_materialize_fleet_ledger_for_player_raises_on_epoch_abort(
     from api.analytics.military_score_inference.solver import STATUS_EXACT
     from api.errors import FleetGapFillEpochInvalidated
     from api.serialization.inference_row_persistence import PersistedInferenceRow
+    from api_test_support.export_chain_test_fixtures import export_chain_query_context
 
-    from tests.export_chain_test_fixtures import export_chain_query_context
     from tests.scores_exports_helpers import (
         GAME_ID,
         first_player_id,

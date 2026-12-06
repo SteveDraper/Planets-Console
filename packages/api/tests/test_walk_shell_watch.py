@@ -35,8 +35,8 @@ from api.streaming.table_stream.registry_catalog import (
     register_table_stream_registry,
     reset_table_stream_registry_catalog_for_tests,
 )
+from api_test_support.export_chain_test_fixtures import enable_backfill_earlier_turns
 
-from tests.export_chain_test_fixtures import enable_backfill_earlier_turns
 from tests.off_mode_catch_up_helpers import context_at_turn
 from tests.on_walk_live_helpers import attach_stream
 from tests.scores_exports_helpers import first_player_id

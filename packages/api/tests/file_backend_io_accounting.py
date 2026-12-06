@@ -17,9 +17,9 @@ from typing import Any
 from unittest.mock import patch
 
 from api.storage.base import JSONValue, StorageBackend
+from api_test_support.game_info_test_helpers import load_game_info_sample_json
 
 from tests.file_storage_helpers import open_file_storage_backend
-from tests.game_info_test_helpers import load_game_info_sample_json
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
 

@@ -12,8 +12,7 @@ from api.services.game_service import GameService, clear_sector_title_cache
 from api.services.stack import build_service_stack
 from api.storage.memory_asset import MemoryAssetBackend
 from api.transport.game_info_update import GameInfoUpdateRequest
-
-from tests.game_info_test_helpers import accelerated_game_info
+from api_test_support.game_info_test_helpers import accelerated_game_info
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
 

@@ -32,12 +32,15 @@ from api.services.inference_invalidation_service import InferenceInvalidationSer
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.memory_asset import MemoryAssetBackend
 from api.transport.fleet_table_stream import fleet_complete_event
-
-from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, fixed_turn_settings
-from tests.fleet_compute_services_helpers import (
+from api_test_support.export_chain_test_fixtures import (
+    PROCESS_SCOPE_NODE_VIEWS,
+    fixed_turn_settings,
+)
+from api_test_support.fleet_compute_services_helpers import (
     build_ephemeral_fleet_compute_services,
     turn_chain_through,
 )
+
 from tests.fleet_table_stream_test_helpers import (
     query_context_for_fleet_services,
     registration_submitting_nothing,

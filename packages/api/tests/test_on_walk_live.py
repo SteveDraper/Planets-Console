@@ -30,8 +30,8 @@ from api.serialization.backfill_earlier_turns import (
     backfill_earlier_turns_document,
     backfill_earlier_turns_store_key,
 )
+from api_test_support.export_chain_test_fixtures import enable_backfill_earlier_turns
 
-from tests.export_chain_test_fixtures import enable_backfill_earlier_turns
 from tests.off_mode_catch_up_helpers import context_at_turn
 from tests.on_walk_live_helpers import (
     READMIT_TIMEOUT_SECONDS,

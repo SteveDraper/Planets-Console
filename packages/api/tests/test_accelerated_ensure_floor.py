@@ -40,12 +40,12 @@ from api.concepts.accelerated_scoreboard import (
 )
 from api.errors import ConflictError
 from api.storage.memory_asset import MemoryAssetBackend
-
-from tests.export_chain_test_fixtures import (
+from api_test_support.export_chain_test_fixtures import (
     PROCESS_SCOPE_NODE_VIEWS,
     enable_backfill_earlier_turns,
     export_chain_query_context,
 )
+
 from tests.scores_exports_helpers import first_player_id
 
 REPO_ROOT = Path(__file__).resolve().parents[3]

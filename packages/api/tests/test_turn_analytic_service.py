@@ -13,8 +13,7 @@ from api.errors import NotFoundError
 from api.services.stack import build_analytic_state_services, build_service_stack
 from api.services.turn_analytic_service import TurnAnalyticService
 from api.storage.memory_asset import MemoryAssetBackend
-
-from tests.export_chain_test_fixtures import NO_STORED_TURNS, turn_settings_from
+from api_test_support.export_chain_test_fixtures import NO_STORED_TURNS, turn_settings_from
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
 

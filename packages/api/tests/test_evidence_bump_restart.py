@@ -42,14 +42,14 @@ from api.services.inference_invalidation_service import InferenceInvalidationSer
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.memory_asset import MemoryAssetBackend
 from api.streaming.table_stream.connect import AdmissionDispatch
-
-from tests.compute_lifecycle_records import record_lifecycle
-from tests.compute_orchestrator_fixtures import BACKGROUND_LANE_WAIT_SECONDS
-from tests.export_chain_test_fixtures import (
+from api_test_support.export_chain_test_fixtures import (
     enable_backfill_earlier_turns,
     fixed_turn_settings,
     turn_settings_from,
 )
+
+from tests.compute_lifecycle_records import record_lifecycle
+from tests.compute_orchestrator_fixtures import BACKGROUND_LANE_WAIT_SECONDS
 from tests.off_mode_catch_up_helpers import context_at_turn, write_evidence_mark
 from tests.on_walk_helpers import fleet_persistence
 from tests.scores_exports_helpers import first_player_id, inference_target_player_id

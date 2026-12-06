@@ -7,8 +7,8 @@ from api.storage.file_json_jobs import (
     open_probe_file_backend,
     synthetic_large_fleet_document,
 )
+from api_test_support.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
 
-from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
 from tests.file_storage_helpers import DEFAULT_DOCUMENT_CACHE_CAPS
 
 

@@ -24,8 +24,8 @@ from api.concepts.accelerated_scoreboard import accelerated_ensure_floor
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.memory_asset import MemoryAssetBackend
+from api_test_support.export_chain_test_fixtures import enable_backfill_earlier_turns
 
-from tests.export_chain_test_fixtures import enable_backfill_earlier_turns
 from tests.off_mode_catch_up_helpers import context_at_turn, player_ledger, write_evidence_mark
 from tests.scores_exports_helpers import inference_target_player_id
 

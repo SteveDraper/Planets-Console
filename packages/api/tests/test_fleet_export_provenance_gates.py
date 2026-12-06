@@ -20,13 +20,13 @@ from api.analytics.fleet.types import (
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.turn_roster import iter_turn_players
 from api.serialization.inference_row_persistence import PersistedInferenceRow
-
-from tests.export_chain_test_fixtures import (
+from api_test_support.export_chain_test_fixtures import (
     GAME_ID,
     PROCESS_SCOPE_NODE_VIEWS,
     enable_backfill_earlier_turns,
     export_chain_query_context,
 )
+
 from tests.fleet_exports_helpers import host_turn_at, materialize_fleet_tree
 from tests.scores_exports_helpers import (
     ensure_missing_step,

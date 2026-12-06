@@ -15,8 +15,8 @@ from api.analytics.fleet.serialization import persisted_fleet_ledger_to_json
 from api.compute.scope import ComputeScope
 from api.compute.scope_node_view import ScopeNodeView, ScopeNodeViews
 from api.compute.submission_open import SubmissionOpen
+from api_test_support.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
 
-from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
 from tests.test_approximate_fleet import (
     _bind,
     _known_ship_ids,

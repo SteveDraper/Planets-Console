@@ -34,9 +34,12 @@ from api.analytics.fleet.injected_services import FleetComputeServices
 from api.compute.pools import reset_compute_worker_pool_for_tests
 from api.models.game import TurnInfo
 from api.transport.fleet_table_stream import fleet_table_stream_error_detail
+from api_test_support.export_chain_test_fixtures import (
+    PROCESS_SCOPE_NODE_VIEWS,
+    memory_fleet_persistence,
+)
+from api_test_support.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
 
-from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, memory_fleet_persistence
-from tests.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
 from tests.fleet_table_stream_test_helpers import query_context_for_fleet_services
 
 GAME_ID = 628580

@@ -12,8 +12,7 @@ from api.concepts.accelerated_start_turns import (
     superseded_pre_host_turn,
     turnless_latest_turn,
 )
-
-from tests.game_info_test_helpers import accelerated_game_info
+from api_test_support.game_info_test_helpers import accelerated_game_info
 
 # 691384-shaped: N=5, the host has not run, players on their own accelerated turns.
 OPEN_GAME = accelerated_game_info(accelerated_turns=5, game_turn=1, player_turns=(4, 1, 5))

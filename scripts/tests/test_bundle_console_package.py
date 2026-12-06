@@ -79,6 +79,7 @@ def test_collect_policy_does_not_add_tests_scripts_docs_or_frontend_src():
     policy = collect_policy(REPO_ROOT)
     blob = " ".join(f"{src} {dest}" for src, dest in policy.datas)
     assert "packages/api/tests" not in blob
+    assert "api_test_support" not in blob
     assert "/scripts/" not in blob.replace(str(REPO_ROOT), "")
     assert "/docs/" not in blob
     assert "node_modules" not in blob

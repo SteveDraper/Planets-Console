@@ -15,12 +15,12 @@ from api.analytics.military_score_inference.inference_table_stream_registry impo
 from api.analytics.military_score_inference.solver import STATUS_EXACT, STATUS_STOPPED
 from api.analytics.scores.exports import EXPORT_CATALOG, admit_scores_export_work
 from api.serialization.inference_row_persistence import PersistedInferenceRow
-
-from tests.export_chain_test_fixtures import (
+from api_test_support.export_chain_test_fixtures import (
     enable_backfill_earlier_turns,
     export_chain_query_context,
     seed_fleet_unwind_through,
 )
+
 from tests.scores_exports_helpers import (
     GAME_ID,
     LIVE_STEP,

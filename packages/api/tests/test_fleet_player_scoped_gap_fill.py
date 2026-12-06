@@ -28,8 +28,8 @@ from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.serialization.turn import turn_info_from_json
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.storage.memory_asset import MemoryAssetBackend
+from api_test_support.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, turn_settings_from
 
-from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, turn_settings_from
 from tests.fleet_player_scoped_gap_fill_helpers import (
     ensure_fleet_export_gap_fill_context,
     require_turns,
@@ -173,7 +173,7 @@ def test_ensure_fleet_export_fills_two_turn_gap_without_other_players(
     )
     host_turn = ctx.load_turn(turn_number)
     assert host_turn is not None
-    from tests.export_chain_test_fixtures import enable_backfill_earlier_turns
+    from api_test_support.export_chain_test_fixtures import enable_backfill_earlier_turns
 
     enable_backfill_earlier_turns(ctx)
 

@@ -35,18 +35,18 @@ from api.models.game import TurnInfo
 from api.models.turn_write import TurnWrite
 from api.serialization.turn import turn_info_from_json, turn_info_to_json
 from api.services.stored_turn_info_reader import turn_store_key
-
-from tests.compute_orchestrator_fixtures import (
-    StubPersistencePolicy,
-)
-from tests.export_chain_test_fixtures import (
+from api_test_support.export_chain_test_fixtures import (
     PROCESS_SCOPE_NODE_VIEWS,
     enable_backfill_earlier_turns,
     fixed_turn_settings,
     memory_fleet_persistence,
 )
+from api_test_support.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
+
+from tests.compute_orchestrator_fixtures import (
+    StubPersistencePolicy,
+)
 from tests.fixtures.export_framework.harness import build_stored_turn_chain
-from tests.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
 from tests.scores_exports_helpers import scores_export_context
 from tests.submission_open_helpers import explicit_submission_open
 
@@ -609,8 +609,7 @@ def test_cache_get_after_a_hidden_turn_miss_returns_nothing_stale() -> None:
     from api.errors import NotFoundError
     from api.services.stored_turn_info_reader import StoredTurnInfoReader
     from api.storage.memory_asset import MemoryAssetBackend
-
-    from tests.game_info_test_helpers import (
+    from api_test_support.game_info_test_helpers import (
         accelerated_game_info_json,
         accelerated_turn_json,
         load_turn_sample_json,
