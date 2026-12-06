@@ -6,6 +6,7 @@ import type {
   ScoresTableWithInferenceData,
   TableDataResponse,
 } from '../../api/bff'
+import { useBackfillEarlierTurnsSetting } from '../../components/useBackfillEarlierTurnsSetting'
 import { usePersistStoreHydrated } from '../../lib/usePersistStoreHydrated'
 import { useAnalyticDiagnosticsStore } from '../../stores/analyticDiagnostics'
 import { useScoresTablePreferencesStore } from '../../stores/scoresTablePreferences'
@@ -43,6 +44,7 @@ function ScoresAnalyticTableBody({
     enabled: fetchEnabled,
   })
   const { inferenceByRow, globalInferencePause } = useScoresShellStreamSession()
+  const { isOn: isBackfillOn } = useBackfillEarlierTurnsSetting(analyticScope.gameId)
   const scoresTableWithInference =
     data != null && inferenceByRow != null
       ? buildScoresTableWithInference(data, inferenceByRow)
@@ -62,6 +64,7 @@ function ScoresAnalyticTableBody({
         data={scoresTableWithInference}
         analyticScope={analyticScope}
         globalInferencePause={globalInferencePause}
+        isBackfillOn={isBackfillOn}
       />
     )
   }

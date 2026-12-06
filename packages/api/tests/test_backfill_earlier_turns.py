@@ -180,7 +180,7 @@ def test_concurrent_enables_notify_once(storage):
     assert read_backfill_earlier_turns(storage, _GAME_ID) is True
 
 
-def test_service_stack_submits_live_on_walks_when_backfill_turns_on(storage):
+def test_service_stack_readmits_live_rows_when_backfill_turns_on(storage):
     stack = build_service_stack(storage)
     assert stack.games._on_backfill_enabled is submit_on_walks_for_live_streams
 

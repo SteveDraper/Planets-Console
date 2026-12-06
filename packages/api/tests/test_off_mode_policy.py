@@ -686,3 +686,36 @@ def test_observation_merge_uses_the_carried_backfill_and_does_not_read_the_recor
     )
     assert stamped is STAMP_CURRENT_EVIDENCE_MARK
     assert persistence.backfill_reads == 0
+
+
+@pytest.mark.parametrize(
+    ("mark", "turn", "generation", "is_before", "is_on"),
+    [
+        (FleetEvidenceMark(3, 40), 39, 1, True, True),
+        (FleetEvidenceMark(3, 40), 39, 3, True, True),
+        (FleetEvidenceMark(3, 40), 40, 1, False, False),
+        (FleetEvidenceMark(3, 40), 40, 3, False, True),
+        (FleetEvidenceMark(3, 40), 41, 2, False, False),
+        (FleetEvidenceMark(3, None), 1, 2, False, False),
+        (FleetEvidenceMark(3, None), 1, 3, False, True),
+        (FleetEvidenceMark(), 10, 0, False, True),
+        (FleetEvidenceMark(), 10, 1, False, False),
+    ],
+    ids=[
+        "before appliesFromTurn, behind",
+        "before appliesFromTurn, on the generation",
+        "at appliesFromTurn, behind",
+        "at appliesFromTurn, on the generation",
+        "after appliesFromTurn, behind",
+        "unset appliesFromTurn, behind",
+        "unset appliesFromTurn, on the generation",
+        "absent mark, generation 0",
+        "absent mark, a later generation",
+    ],
+)
+def test_the_mark_puts_turns_before_applies_from_on_the_mark(
+    mark, turn, generation, is_before, is_on
+):
+    """One mark rule: before ``appliesFromTurn``, or the generation equals the mark."""
+    assert mark.is_before_applies_from(turn) is is_before
+    assert mark.is_on_mark(turn, generation) is is_on

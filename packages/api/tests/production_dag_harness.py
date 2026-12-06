@@ -39,6 +39,7 @@ from api.serialization.backfill_earlier_turns import (
     backfill_earlier_turns_document,
     backfill_earlier_turns_store_key,
 )
+from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.streaming.table_stream import stream_drain
 
 from tests.scores_exports_helpers import inference_target_player_id
@@ -84,6 +85,10 @@ class ProductionDag:
     @property
     def fleet(self) -> FleetSnapshotPersistenceService:
         return self.game.query_context(STREAM_TURN).export_services["fleet"].persistence
+
+    @property
+    def scores_rows(self) -> InferenceRowPersistenceService:
+        return self.game.query_context(STREAM_TURN).export_services["scores"].persistence
 
     def set_backfill_earlier_turns(self, enabled: bool) -> None:
         self.game.storage.put(

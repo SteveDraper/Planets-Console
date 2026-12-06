@@ -1,5 +1,6 @@
 import { FleetTableView } from './FleetTableView'
 import type { AnalyticShellScope } from '../../api/bff'
+import { useBackfillEarlierTurnsSetting } from '../../components/useBackfillEarlierTurnsSetting'
 import { useTurnRacePlayerLabels } from '../../lib/turnRacePlayerLabels'
 import { useFleetStreamPlayersById } from './FleetStreamPlayersContext'
 import { useFleetComponentCatalogQuery } from './useFleetComponentCatalogQuery'
@@ -17,6 +18,7 @@ export function FleetAnalyticTableTile({
   const catalogEnabled = fetchEnabled && analyticScope != null
   const componentCatalog = useFleetComponentCatalogQuery(analyticScope, catalogEnabled)
   const racePlayerLabels = useTurnRacePlayerLabels(analyticScope, catalogEnabled)
+  const { isOn: isBackfillOn } = useBackfillEarlierTurnsSetting(analyticScope?.gameId ?? null)
 
   if (analyticScope == null) {
     return (
@@ -31,6 +33,7 @@ export function FleetAnalyticTableTile({
       componentCatalog={componentCatalog}
       streamPlayersById={streamPlayersById}
       racePlayerLabels={racePlayerLabels}
+      isBackfillOn={isBackfillOn}
     />
   )
 }

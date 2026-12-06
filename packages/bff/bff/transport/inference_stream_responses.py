@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+from bff.transport.evidence_gaps import EvidenceGapKindWire
 
 
 class InferenceStreamSolutionEvent(BaseModel):
@@ -49,8 +51,13 @@ class InferenceStreamCompleteEvent(BaseModel):
     diagnostics: dict[str, Any] | None = None
     fleetTorpInputStatus: str | None = None
     fleetTorpOverlayBeliefSetTorpIds: list[int] | None = None
-    evidenceGeneration: int | None = None
-    evidenceMark: int | None = None
+    evidenceGaps: list[EvidenceGapKindWire] | None = Field(
+        default=None,
+        description=(
+            "Evidence the stored scoreboard row lacks. Present exactly when a row is "
+            "stored for this player and turn; an empty list means the evidence is complete."
+        ),
+    )
 
 
 class InferenceStreamWorkAcceptedEvent(BaseModel):
@@ -68,6 +75,9 @@ class InferenceStreamStoredRowEvent(InferenceStreamCompleteEvent):
 
     type: Literal["stored_row"] = "stored_row"
     playerId: int | None = None
+    evidenceGaps: list[EvidenceGapKindWire] = Field(
+        description="Evidence the stored row lacks; an empty list means the evidence is complete.",
+    )
 
 
 class InferenceStreamErrorEvent(BaseModel):

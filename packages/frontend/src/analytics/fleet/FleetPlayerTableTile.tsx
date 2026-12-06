@@ -30,7 +30,7 @@ import {
 import { FleetRecordHullCell } from './FleetRecordHullCell'
 import type { FleetCountDiscrepancy, FleetTableRecord } from './fleetTableWireSchema'
 import { AnalyticFreshnessLabel } from '../AnalyticFreshnessLabel'
-import type { AnalyticFreshness } from '../analyticFreshness'
+import type { FreshnessDisplay } from '../analyticFreshness'
 import type { FleetPlayerStreamSlice, FleetRosterPaint } from './fleetTablePlayerStreamState'
 import { fleetTileProgressSummary, isFleetTileMaterializing } from './fleetTileStatus'
 
@@ -42,6 +42,8 @@ type FleetPlayerTableTileProps = {
   streamError?: string | null
   streamSlice?: FleetPlayerStreamSlice
   rosterPaint?: FleetRosterPaint
+  /** The game's Backfill earlier turns setting, for the freshness hover. */
+  isBackfillOn: boolean
 }
 
 const columnHelper = createColumnHelper<FleetTableRecord>()
@@ -81,9 +83,9 @@ function FleetStatusIcons({ record }: { record: FleetTableRecord }) {
 function emptyFleetRosterMessage(
   rosterPaint: FleetRosterPaint | undefined,
   streamSlice: FleetPlayerStreamSlice | undefined,
-  freshness: AnalyticFreshness
+  freshness: FreshnessDisplay | null
 ): string | null {
-  if (rosterPaint === 'sightings' || freshness === 'turn-load') {
+  if (rosterPaint === 'sightings' || freshness?.label === 'turn-load') {
     return null
   }
   const hasSavedLedger =
@@ -121,10 +123,11 @@ export function FleetPlayerTableTile({
   streamError = null,
   streamSlice,
   rosterPaint,
+  isBackfillOn,
 }: FleetPlayerTableTileProps) {
   const [expanded, setExpanded] = useState<ExpandedState>({})
   const activeRecords = useMemo(() => activeFleetRecords(records), [records])
-  const freshness = streamSlice?.freshness ?? 'none'
+  const freshness = streamSlice?.freshness ?? null
   const emptyMessage = emptyFleetRosterMessage(rosterPaint, streamSlice, freshness)
 
   const columns = useMemo(
@@ -227,7 +230,11 @@ export function FleetPlayerTableTile({
       <header className="border-b border-[#52575d]/70 px-4 py-2">
         <h3 className="text-sm font-medium text-slate-200">
           {playerName}
-          <AnalyticFreshnessLabel freshness={freshness} className="ml-2 font-normal" />
+          <AnalyticFreshnessLabel
+            freshness={freshness}
+            isBackfillOn={isBackfillOn}
+            className="ml-2 font-normal"
+          />
         </h3>
         {discrepancy != null ? (
           <p

@@ -11,7 +11,6 @@ import { formatFleetRecordField } from './fleetRecordDisplay'
 import {
   fleetPlayerStreamSliceFromState,
   initialFleetPlayerStreamState,
-  pendingFleetPlayerStreamSlice,
   reduceFleetPlayerStreamState,
   type FleetPlayerStreamSlice,
   type FleetPlayerStreamState,
@@ -92,11 +91,14 @@ const savedSeenB = ship({
   lastSeen: { turn: DISPLAY_TURN, x: STACK_X, y: STACK_Y },
 })
 
-function reducePlayer(events: readonly FleetTableStreamEvent[]): FleetPlayerStreamSlice {
-  let state = initialFleetPlayerStreamState()
-  for (const event of events) {
-    state = reduceFleetPlayerStreamState(state, event)
-  }
+function reducePlayer(
+  events: readonly FleetTableStreamEvent[],
+  from: FleetPlayerStreamState = initialFleetPlayerStreamState()
+): FleetPlayerStreamState {
+  return events.reduce(reduceFleetPlayerStreamState, from)
+}
+
+function sliceOf(state: FleetPlayerStreamState): FleetPlayerStreamSlice {
   const slice = fleetPlayerStreamSliceFromState(state)
   if (slice == null) {
     throw new Error('expected a fleet stream slice')
@@ -104,10 +106,13 @@ function reducePlayer(events: readonly FleetTableStreamEvent[]): FleetPlayerStre
   return slice
 }
 
-function project(playersById: ReadonlyMap<number, FleetPlayerStreamSlice>): {
+function project(statesById: ReadonlyMap<number, FleetPlayerStreamState>): {
   stacks: readonly FleetLocationRingStack[]
   trails: ReturnType<typeof collectFleetHeadingTrails>
 } {
+  const playersById = new Map(
+    [...statesById].map(([playerId, state]) => [playerId, sliceOf(state)] as const)
+  )
   const painted = fleetMapPaintSlices(playersById)
   const visible = [...playersById.keys()].map((playerId) => ({
     playerId,
@@ -143,6 +148,7 @@ describe('fleet map paint', () => {
       type: 'roster_paint',
       playerId: 3,
       paint: 'ledger',
+      evidenceGaps: [],
       ledger: {
         playerId: 3,
         playerName: 'Cara',
@@ -181,14 +187,17 @@ describe('fleet map paint', () => {
     expect(stacks).toHaveLength(1)
     expect(stack.ships.map((entry) => entry.recordId)).toEqual(['ledger-seen', 'sighting-seen'])
     expect(stack.hostMilitaryPointsSum).toBe(250)
-    expect(stack.arcs.map((arc) => ({ playerId: arc.playerId, share: arc.share }))).toEqual(
-      [
-        { playerId: 3, share: 0.5 },
-        { playerId: 5, share: 0.5 },
-      ]
-    )
+    expect(stack.arcs.map((arc) => ({ playerId: arc.playerId, share: arc.share }))).toEqual([
+      { playerId: 3, share: 0.5 },
+      { playerId: 5, share: 0.5 },
+    ])
     expect(stack.arcs.map((arc) => arc.playerName)).toEqual(['Cara', 'Bob'])
-    expect(trails.map((trail) => ({ recordId: trail.recordId, heading: trail.heading }))).toEqual([
+    expect(
+      trails.map((trail) => ({
+        recordId: trail.recordId,
+        heading: trail.heading,
+      }))
+    ).toEqual([
       { recordId: 'ledger-seen', heading: 0 },
       { recordId: 'sighting-seen', heading: 90 },
     ])
@@ -229,10 +238,10 @@ describe('fleet map paint', () => {
     let heldSightings = sightingPlayer
     for (const event of chatter) {
       if (event.playerId === 3) {
-        heldLedger = reducePlayerFrom(heldLedger, event)
+        heldLedger = reducePlayer([event], heldLedger)
       }
       if (event.playerId === 5) {
-        heldSightings = reducePlayerFrom(heldSightings, event)
+        heldSightings = reducePlayer([event], heldSightings)
       }
     }
 
@@ -249,15 +258,22 @@ describe('fleet map paint', () => {
       'sighting-seen',
     ])
 
-    const savedLedger = reducePlayerFrom(heldLedger, {
-      type: 'ledger_updated',
-      playerId: 3,
-      ledger: {
-        playerId: 3,
-        playerName: 'Cara',
-        records: [ledgerEarlierTurn, ledgerInactive, savedSeenA, savedSeenB],
-      },
-    })
+    const savedLedger = reducePlayer(
+      [
+        {
+          type: 'ledger_updated',
+          playerId: 3,
+          replacesTurnLoad: true,
+          evidenceGaps: [],
+          ledger: {
+            playerId: 3,
+            playerName: 'Cara',
+            records: [ledgerEarlierTurn, ledgerInactive, savedSeenA, savedSeenB],
+          },
+        },
+      ],
+      heldLedger
+    )
     expect(savedLedger.mapPaint?.source).toBe('ledger')
 
     const saved = project(
@@ -279,12 +295,15 @@ describe('fleet map paint', () => {
       { playerId: 5, share: 1 / 3 },
     ])
     expect(stack.opacity).not.toBe(held.stacks[0]?.opacity)
-    expect(saved.trails.map((trail) => ({ recordId: trail.recordId, heading: trail.heading }))).toEqual(
-      [
-        { recordId: 'saved-a', heading: 180 },
-        { recordId: 'sighting-seen', heading: 90 },
-      ]
-    )
+    expect(
+      saved.trails.map((trail) => ({
+        recordId: trail.recordId,
+        heading: trail.heading,
+      }))
+    ).toEqual([
+      { recordId: 'saved-a', heading: 180 },
+      { recordId: 'sighting-seen', heading: 90 },
+    ])
   })
 
   it('paints a cached ledger without a turn-load frame', () => {
@@ -292,6 +311,8 @@ describe('fleet map paint', () => {
       {
         type: 'ledger_updated',
         playerId: 4,
+        replacesTurnLoad: true,
+        evidenceGaps: [],
         ledger: {
           playerId: 4,
           playerName: 'Dee',
@@ -306,87 +327,4 @@ describe('fleet map paint', () => {
       'ledger-seen',
     ])
   })
-
-  it('reconstructs a freshness-none slice with no stored roster as unlabeled', () => {
-    const painted = reducePlayerFrom(pendingFleetPlayerStreamSlice(), {
-      type: 'roster_paint',
-      playerId: 5,
-      paint: 'sightings',
-      ledger: {
-        playerId: 5,
-        playerName: 'Bob',
-        records: [sightingSeen],
-      },
-    })
-
-    expect(painted.freshness).toBe('turn-load')
-    expect(painted.mapPaint?.source).toBe('sightings')
-  })
-
-  it('keeps a stored ledger current when freshness has no word', () => {
-    const again = reducePlayerFrom(ledgerPlayer, {
-      type: 'roster_paint',
-      playerId: 3,
-      paint: 'sightings',
-      ledger: {
-        playerId: 3,
-        playerName: 'Cara',
-        records: [sightingSeen],
-      },
-    })
-
-    expect(ledgerPlayer.freshness).toBe('none')
-    expect(again.freshness).toBe('none')
-  })
 })
-
-function hasStoredRoster(slice: FleetPlayerStreamSlice): boolean {
-  return slice.rosterPaint === 'ledger' || slice.mapPaint?.source === 'ledger'
-}
-
-function phaseFromSlice(
-  slice: FleetPlayerStreamSlice
-): FleetPlayerStreamState['freshness']['phase'] {
-  if (slice.freshness === 'turn-load') {
-    return 'turn-load'
-  }
-  if (slice.freshness === 'provisional') {
-    return 'behind-mark'
-  }
-  // Freshness none covers unlabeled and current. A stored ledger is current.
-  // Anything else is still the pre-admission gap, so a sightings paint can enter turn load.
-  if (!hasStoredRoster(slice)) {
-    return 'unlabeled'
-  }
-  return 'current'
-}
-
-function reducePlayerFrom(
-  slice: FleetPlayerStreamSlice,
-  event: FleetTableStreamEvent
-): FleetPlayerStreamSlice {
-  const state: FleetPlayerStreamState = {
-    ...initialFleetPlayerStreamState(),
-    playerName: slice.playerName ?? null,
-    records: slice.records == null ? null : [...slice.records],
-    rosterPaint: slice.rosterPaint ?? null,
-    mapPaint: slice.mapPaint ?? null,
-    discrepancyOverlay: slice.discrepancyOverlay,
-    discrepancy: slice.discrepancy,
-    isComplete: slice.isComplete,
-    isFinal: slice.isFinal,
-    summary: slice.summary,
-    error: slice.error,
-    ledgerWriting: slice.ledgerWriting,
-    freshness: {
-      ...initialFleetPlayerStreamState().freshness,
-      hasStoredRow: slice.freshness === 'provisional' || hasStoredRoster(slice),
-      phase: phaseFromSlice(slice),
-    },
-  }
-  const next = fleetPlayerStreamSliceFromState(reduceFleetPlayerStreamState(state, event))
-  if (next == null) {
-    throw new Error('expected a fleet stream slice')
-  }
-  return next
-}

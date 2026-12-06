@@ -2,19 +2,23 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from api.analytics.evidence_gap import EvidenceGapKind
 from api.analytics.export_context import make_analytic_query_context
 from api.analytics.export_types import ExportScope
+from api.analytics.fleet.constants import FLEET_MATERIALIZATION_VERSION
 from api.analytics.fleet.injected_services import FleetComputeServices
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.fleet.serialization import fleet_evidence_mark_to_json
-from api.analytics.fleet.types import FleetEvidenceMark
+from api.analytics.fleet.types import FleetEvidenceMark, PersistedFleetLedger
 from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 from api.analytics.military_score_inference.inference_stream_rows import (
     ImmediateRowAdmission,
+    _stamp_live_complete_evidence,
     session_domain_event_to_wire_events,
 )
 from api.analytics.military_score_inference.inference_stream_scope import InferenceStreamScope
@@ -30,13 +34,19 @@ from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.options import TurnAnalyticsOptions
 from api.analytics.scoreboard_evidence import (
     annotate_scoreboard_paint,
+    scoreboard_row_evidence_gaps,
     stamp_scoreboard_row_for_context,
 )
 from api.analytics.scores.exports import _persist_immediate_row_admission
+from api.concepts.accelerated_scoreboard import prior_chain_turn
 from api.serialization.inference_row_persistence import PersistedInferenceRow
+from api.services.evidence_bump import ledger_deletes_for
+from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
+from api.services.player_scores_row_sweep import RowsSuperseded, ScoresRowLocation
 
 from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, fixed_turn_settings
+from tests.fleet_fixtures import final_fleet_ledger
 from tests.scores_exports_helpers import ADMIT_EVERY_WRITE, GAME_ID, scores_export_context
 
 _API_ROOT = Path(__file__).resolve().parents[1] / "api"
@@ -81,6 +91,10 @@ def _context_with_mark(storage, turn, *, player_id: int, mark: int, persistence)
             fleet_persistence.evidence_mark_key(GAME_ID, 1, player_id),
             fleet_evidence_mark_to_json(FleetEvidenceMark(evidence_generation=mark)),
         )
+    return _query_context(turn, fleet_persistence=fleet_persistence, persistence=persistence)
+
+
+def _query_context(turn, *, fleet_persistence, persistence):
     return make_analytic_query_context(
         turn,
         TurnAnalyticsOptions(),
@@ -131,35 +145,7 @@ def _replay_dead_skip(controller, player_id: int) -> dict[str, object]:
     return dispatched.wire_events[0]
 
 
-def test_replay_of_omitted_generation_at_mark_zero_is_current(
-    sample_turn,
-    persistence,
-    memory_backend,
-):
-    player_id = sample_turn.scores[0].ownerid
-    turn = sample_turn.settings.turn
-    _stored_skip(persistence, turn=turn, player_id=player_id)
-    stored_json = memory_backend.get(persistence.row_store_key(GAME_ID, 1, turn, player_id))
-    assert "evidenceGeneration" not in stored_json
-
-    controller = _controller(
-        sample_turn,
-        persistence,
-        _context_with_mark(
-            memory_backend,
-            sample_turn,
-            player_id=player_id,
-            mark=0,
-            persistence=persistence,
-        ),
-    )
-    event = _replay_dead_skip(controller, player_id)
-    assert event["evidenceGeneration"] == 0
-    assert event["evidenceMark"] == 0
-    assert event["status"] == "dead"
-
-
-def test_replay_of_omitted_generation_behind_a_positive_mark(
+def test_replay_of_a_stored_skip_row_paints_no_gaps_behind_a_positive_mark(
     sample_turn,
     persistence,
     memory_backend,
@@ -183,8 +169,9 @@ def test_replay_of_omitted_generation_behind_a_positive_mark(
     )
     event = _replay_dead_skip(controller, player_id)
     assert event["status"] == "dead"
-    assert event["evidenceGeneration"] == 0
-    assert event["evidenceMark"] == 4
+    assert event["evidenceGaps"] == []
+    assert "evidenceGeneration" not in event
+    assert "evidenceMark" not in event
 
 
 def test_replay_without_a_stored_row_stays_unmarked(sample_turn, persistence, memory_backend):
@@ -203,8 +190,7 @@ def test_replay_without_a_stored_row_stays_unmarked(sample_turn, persistence, me
     event = _replay_dead_skip(controller, player_id)
     assert event["type"] == "complete"
     assert event["status"] == "dead"
-    assert "evidenceGeneration" not in event
-    assert "evidenceMark" not in event
+    assert "evidenceGaps" not in event
     assert event.get("type") != "no_stored_row"
 
 
@@ -291,8 +277,8 @@ def test_live_durable_complete_reads_the_generation_persist_just_wrote(
 ) -> None:
     """Ordering contract: persist stamps the row, then the live paint reads it.
 
-    ``evidenceGeneration`` is that stored integer. The paint does not copy the
-    mark it reads at the same moment onto both fields.
+    The row is stamped with mark 3 over a final prior on that mark, so the
+    paint has no gaps: it reads the generation the write stored.
     """
     player_id = sample_turn.scores[0].ownerid
     turn = sample_turn.settings.turn
@@ -302,6 +288,13 @@ def test_live_durable_complete_reads_the_generation_persist_just_wrote(
         player_id=player_id,
         mark=3,
         persistence=persistence,
+    )
+    FleetSnapshotPersistenceService(memory_backend).put_ledger(
+        GAME_ID,
+        1,
+        prior_chain_turn(sample_turn.settings, turn),
+        player_id,
+        final_fleet_ledger(player_id),
     )
     complete = row_complete_with_summary(
         InferenceResult(status=STATUS_EXACT, solutions=(), diagnostics={}),
@@ -331,11 +324,11 @@ def test_live_durable_complete_reads_the_generation_persist_just_wrote(
     stored = persistence.get_row(GAME_ID, 1, turn, player_id)
     assert stored is not None
     assert len(wire) == 1
-    assert wire[0]["evidenceGeneration"] == stored.evidence_generation == 3
-    assert wire[0]["evidenceMark"] == 3
+    assert stored.evidence_generation == 3
+    assert wire[0]["evidenceGaps"] == []
 
 
-def test_live_durable_complete_does_not_copy_the_mark_onto_both_fields(
+def test_live_complete_paints_the_stored_row_gaps_not_the_mark_it_reads(
     sample_turn,
     persistence,
     memory_backend,
@@ -365,8 +358,7 @@ def test_live_durable_complete_does_not_copy_the_mark_onto_both_fields(
         summary="Best build",
     )
     wire = session_domain_event_to_wire_events(session, complete)
-    assert wire[0]["evidenceGeneration"] == 0
-    assert wire[0]["evidenceMark"] == 4
+    assert wire[0]["evidenceGaps"] == ["fleet_history_behind_mark", "prior_fleet_incomplete"]
 
 
 def test_missing_generation_on_a_stored_row_is_zero_and_a_missing_row_is_unmarked(
@@ -374,9 +366,8 @@ def test_missing_generation_on_a_stored_row_is_zero_and_a_missing_row_is_unmarke
     persistence,
     memory_backend,
 ) -> None:
-    event = _dead_complete()
+    event = {**_dead_complete(), "status": STATUS_EXACT}
     player_id = sample_turn.scores[0].ownerid
-    turn = sample_turn.settings.turn
     stored = PersistedInferenceRow(
         status="dead",
         summary="Player is dead",
@@ -413,11 +404,11 @@ def test_missing_generation_on_a_stored_row_is_zero_and_a_missing_row_is_unmarke
         query_context=context,
         game_id=GAME_ID,
         perspective=1,
-        turn=turn,
+        settings=sample_turn.settings,
         player_id=player_id,
     )
-    assert marked["evidenceGeneration"] == 0
-    assert marked["evidenceMark"] == 2
+    # The bool generation reads as 0, which is off mark 2.
+    assert marked["evidenceGaps"] == ["fleet_history_behind_mark", "prior_fleet_incomplete"]
 
     unmarked = annotate_scoreboard_paint(
         event,
@@ -425,11 +416,11 @@ def test_missing_generation_on_a_stored_row_is_zero_and_a_missing_row_is_unmarke
         query_context=context,
         game_id=GAME_ID,
         perspective=1,
-        turn=turn,
+        settings=sample_turn.settings,
         player_id=player_id,
     )
     assert unmarked is event
-    assert "evidenceGeneration" not in unmarked
+    assert "evidenceGaps" not in unmarked
 
     progress = {"type": "progress"}
     assert (
@@ -439,7 +430,7 @@ def test_missing_generation_on_a_stored_row_is_zero_and_a_missing_row_is_unmarke
             query_context=context,
             game_id=GAME_ID,
             perspective=1,
-            turn=turn,
+            settings=sample_turn.settings,
             player_id=player_id,
         )
         is progress
@@ -476,3 +467,314 @@ def test_mark_readers_do_not_import_the_fleet_analytic() -> None:
         text = path.read_text()
         assert "fleet.injected_services" not in text
         assert "fleet_evidence_generation_for_player" not in text
+
+
+BEHIND = EvidenceGapKind.FLEET_HISTORY_BEHIND_MARK
+PRIOR = EvidenceGapKind.PRIOR_FLEET_INCOMPLETE
+
+
+def _prior(generation: int, *, is_final: bool = True) -> PersistedFleetLedger:
+    final = final_fleet_ledger(1)
+    if not is_final:
+        final = replace(
+            final, provenance=replace(final.provenance, prior_ledger_at_n_minus_1=False)
+        )
+    return replace(
+        final, materialization_version=FLEET_MATERIALIZATION_VERSION, evidence_generation=generation
+    )
+
+
+def _row_gaps(
+    settings,
+    *,
+    turn: int,
+    row_generation: int,
+    mark: FleetEvidenceMark | None,
+    prior_ledger: PersistedFleetLedger | None,
+    is_skip: bool = False,
+) -> frozenset[EvidenceGapKind]:
+    return scoreboard_row_evidence_gaps(
+        row_generation,
+        is_skip=is_skip,
+        turn_number=turn,
+        settings=settings,
+        mark=mark,
+        prior_ledger=prior_ledger,
+    )
+
+
+@pytest.mark.parametrize(
+    ("row_generation", "mark", "prior_generation"),
+    [
+        (0, FleetEvidenceMark(9, 24), 7),
+        (0, FleetEvidenceMark(47, 49), 7),
+        (1, FleetEvidenceMark(1, 11), 1),
+    ],
+    ids=["players 2-11, lowest mark", "players 2-11, highest mark", "player 1"],
+)
+def test_turn_ten_rows_from_the_report_have_no_gaps(
+    sample_turn, row_generation, mark, prior_generation
+):
+    """Every player's prior (turn 9) is below ``appliesFromTurn`` or on the generation."""
+    settings = replace(sample_turn.settings, acceleratedturns=0)
+
+    assert (
+        _row_gaps(
+            settings,
+            turn=10,
+            row_generation=row_generation,
+            mark=mark,
+            prior_ledger=_prior(prior_generation),
+        )
+        == frozenset()
+    )
+
+
+@pytest.mark.parametrize("applies_from_turn", [8, 9], ids=["prior after", "prior at"])
+def test_a_stale_stamp_with_its_prior_at_or_after_applies_from_is_behind_the_mark(
+    sample_turn, applies_from_turn
+):
+    settings = replace(sample_turn.settings, acceleratedturns=0)
+
+    assert _row_gaps(
+        settings,
+        turn=10,
+        row_generation=4,
+        mark=FleetEvidenceMark(5, applies_from_turn),
+        prior_ledger=_prior(5),
+    ) == {BEHIND}
+
+
+@pytest.mark.parametrize(
+    ("accelerated_turns", "turn"),
+    [(0, 1), (6, 6)],
+    ids=["turn 1", "first reliable accelerated turn"],
+)
+def test_a_row_with_no_prior_chain_turn_has_no_gaps(sample_turn, accelerated_turns, turn):
+    """It reads no fleet, so neither the stamp nor a missing prior is a gap."""
+    settings = replace(sample_turn.settings, acceleratedturns=accelerated_turns)
+    assert prior_chain_turn(settings, turn) is None
+
+    assert (
+        _row_gaps(
+            settings, turn=turn, row_generation=0, mark=FleetEvidenceMark(5, 1), prior_ledger=None
+        )
+        == frozenset()
+    )
+
+
+def test_accelerated_window_rows_take_the_turn_before_as_prior(sample_turn):
+    """Rows 2..N-1 chain to T-1, and superseding row N deletes every such prior but turn 1."""
+    accelerated_turns = 6
+    settings = replace(sample_turn.settings, acceleratedturns=accelerated_turns)
+    mark = FleetEvidenceMark(5, 3)
+    window = range(2, accelerated_turns)
+
+    for turn in window:
+        assert prior_chain_turn(settings, turn) == turn - 1
+        assert (
+            _row_gaps(settings, turn=turn, row_generation=5, mark=mark, prior_ledger=_prior(5))
+            == frozenset()
+        ), turn
+        assert _row_gaps(settings, turn=turn, row_generation=5, mark=mark, prior_ledger=None) == {
+            PRIOR
+        }, turn
+
+    (stale,) = ledger_deletes_for(
+        RowsSuperseded.from_listing(GAME_ID, (ScoresRowLocation(1, accelerated_turns, 7),)),
+        fixed_turn_settings(settings),
+    )
+    assert {turn - 1 for turn in window if turn - 1 > 1} <= stale.turns
+
+
+def test_a_skip_row_has_no_gaps(sample_turn):
+    settings = replace(sample_turn.settings, acceleratedturns=0)
+
+    assert (
+        _row_gaps(
+            settings,
+            turn=10,
+            row_generation=0,
+            mark=FleetEvidenceMark(5, 1),
+            prior_ledger=None,
+            is_skip=True,
+        )
+        == frozenset()
+    )
+
+
+def test_a_row_without_a_fleet_mark_has_no_gaps(sample_turn):
+    settings = replace(sample_turn.settings, acceleratedturns=0)
+
+    assert (
+        _row_gaps(settings, turn=10, row_generation=0, mark=None, prior_ledger=None) == frozenset()
+    )
+
+
+@pytest.mark.parametrize(
+    "prior_ledger",
+    [None, _prior(5, is_final=False), _prior(4)],
+    ids=["missing", "not final", "final but behind the mark"],
+)
+def test_a_prior_that_is_not_ensure_final_is_incomplete(sample_turn, prior_ledger):
+    settings = replace(sample_turn.settings, acceleratedturns=0)
+
+    assert _row_gaps(
+        settings,
+        turn=10,
+        row_generation=5,
+        mark=FleetEvidenceMark(5, 8),
+        prior_ledger=prior_ledger,
+    ) == {PRIOR}
+
+
+@pytest.mark.parametrize(
+    ("applies_from_offset", "expected"),
+    [(-1, frozenset({BEHIND, PRIOR})), (2, frozenset())],
+    ids=["appliesFromTurn at or below T-1", "appliesFromTurn above T"],
+)
+def test_a_row_that_bumps_the_mark_reads_its_own_bump(
+    sample_turn, persistence, memory_backend, applies_from_offset, expected
+):
+    """A durable persist at T stamps the old generation, then the bump widens the mark to T.
+
+    Below T-1 the prior stays behind the new generation; above T the mark moves
+    back to T, which leaves the prior below it.
+    """
+    player_id = sample_turn.scores[0].ownerid
+    turn = sample_turn.settings.turn
+    fleet_persistence = FleetSnapshotPersistenceService(memory_backend)
+    fleet_persistence.put_ledger(
+        GAME_ID, 1, turn - 1, player_id, final_fleet_ledger(player_id), evidence_generation=3
+    )
+    fleet_persistence.update_evidence_mark(
+        GAME_ID,
+        1,
+        player_id,
+        lambda _stored: FleetEvidenceMark(3, turn + applies_from_offset),
+    )
+    InferenceInvalidationService(
+        persistence,
+        fleet_persistence=fleet_persistence,
+        turn_settings=fixed_turn_settings(sample_turn.settings),
+    ).wire_fleet_invalidation_to_persistence()
+
+    persistence.persist_row_complete_guarded(
+        row_complete_with_summary(
+            InferenceResult(status=STATUS_EXACT, solutions=(), diagnostics={}),
+            summary="Best build",
+        ),
+        guard=ADMIT_EVERY_WRITE,
+        game_id=GAME_ID,
+        perspective=1,
+        host_turn=turn,
+        player_id=player_id,
+        query_context=_query_context(
+            sample_turn, fleet_persistence=fleet_persistence, persistence=persistence
+        ),
+        on_walk=False,
+    )
+
+    mark = fleet_persistence.evidence_mark(GAME_ID, 1, player_id)
+    stored = persistence.get_row(GAME_ID, 1, turn, player_id)
+    assert stored is not None and stored.evidence_generation == 3
+    assert mark.evidence_generation == 4
+    assert mark.applies_from_turn == min(turn, turn + applies_from_offset)
+    assert (
+        _row_gaps(
+            sample_turn.settings,
+            turn=turn,
+            row_generation=stored.evidence_generation,
+            mark=mark,
+            prior_ledger=fleet_persistence.get_ledger(GAME_ID, 1, turn - 1, player_id),
+        )
+        == expected
+    )
+
+
+def test_every_live_complete_paints_the_stored_row(sample_turn, persistence, memory_backend):
+    """A non-durable complete does not replace the stored row, so it paints that row's gaps."""
+    player_id = sample_turn.scores[0].ownerid
+    turn = sample_turn.settings.turn
+    _stored_skip(persistence, turn=turn, player_id=player_id)
+    session = InferenceRowStreamSession(
+        player_id=player_id,
+        observation=build_inference_observation(sample_turn.scores[0], sample_turn),
+        turn=sample_turn,
+        game_id=GAME_ID,
+        perspective=1,
+        turn_number=turn,
+        persistence=persistence,
+        query_context=_context_with_mark(
+            memory_backend,
+            sample_turn,
+            player_id=player_id,
+            mark=4,
+            persistence=persistence,
+        ),
+    )
+    progress = {"type": "progress"}
+    painted = _stamp_live_complete_evidence(
+        session,
+        [progress, {"type": "complete", "status": "cancelled", "summary": "Cancelled"}],
+    )
+    assert painted[0] is progress
+    assert painted[1]["evidenceGaps"] == ["fleet_history_behind_mark", "prior_fleet_incomplete"]
+
+
+def test_a_stale_version_prior_is_peeked_and_reads_as_incomplete(
+    monkeypatch: pytest.MonkeyPatch,
+    sample_turn,
+    persistence,
+    memory_backend,
+) -> None:
+    """The paint reads the prior with ``peek_ledger``: no stale-version delete, no epoch bump."""
+    player_id = sample_turn.scores[0].ownerid
+    turn = sample_turn.settings.turn
+    prior_turn = prior_chain_turn(sample_turn.settings, turn)
+    assert prior_turn is not None
+    fleet_persistence = FleetSnapshotPersistenceService(memory_backend)
+    fleet_persistence.put_ledger(GAME_ID, 1, prior_turn, player_id, final_fleet_ledger(player_id))
+    prior_key = fleet_persistence.ledger_key(GAME_ID, 1, prior_turn, player_id)
+    stale = memory_backend.get(prior_key)
+    stale["materializationVersion"] = FLEET_MATERIALIZATION_VERSION - 1
+    memory_backend.put(prior_key, stale)
+    prior_epoch = fleet_persistence.turn_invalidation_generation(GAME_ID, 1, player_id, prior_turn)
+    persistence.put_row_without_notify(
+        GAME_ID,
+        1,
+        turn,
+        player_id,
+        PersistedInferenceRow(
+            status=STATUS_EXACT,
+            summary="Best build",
+            solution_count=0,
+            is_complete=True,
+            solutions=[],
+        ),
+    )
+
+    def no_side_effecting_read(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("a scoreboard paint must not call get_ledger")
+
+    monkeypatch.setattr(FleetSnapshotPersistenceService, "get_ledger", no_side_effecting_read)
+    context = _query_context(
+        sample_turn, fleet_persistence=fleet_persistence, persistence=persistence
+    )
+
+    painted = annotate_scoreboard_paint(
+        {"type": "stored_row", "status": STATUS_EXACT},
+        persistence=persistence,
+        query_context=context,
+        game_id=GAME_ID,
+        perspective=1,
+        settings=sample_turn.settings,
+        player_id=player_id,
+    )
+
+    assert painted["evidenceGaps"] == ["prior_fleet_incomplete"]
+    assert memory_backend.get(prior_key) is not None
+    assert (
+        fleet_persistence.turn_invalidation_generation(GAME_ID, 1, player_id, prior_turn)
+        == prior_epoch
+    )

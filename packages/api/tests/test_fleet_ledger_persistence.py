@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from api.analytics.evidence_gap import EvidenceGapKind
 from api.analytics.fleet.constants import FLEET_MATERIALIZATION_VERSION
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.fleet.storage_migration import (
@@ -225,6 +226,35 @@ def test_stale_per_ledger_materialization_version_is_deleted_on_read(
     assert persistence.player_invalidation_generation(628580, 1, 8) == generation_before + 1
     assert persistence.turn_invalidation_generation(628580, 1, 8, 111) == 1
     assert persistence.player_invalidation_generation(628580, 1, 3) == 0
+
+
+def test_peek_returns_a_stale_version_ledger_without_deleting_it(
+    persistence,
+    memory_backend,
+    sample_ledger,
+):
+    persistence.put_ledger(
+        628580,
+        1,
+        111,
+        8,
+        PersistedFleetLedger(ledger=sample_ledger, provenance=_final_provenance()),
+    )
+    key = persistence.ledger_key(628580, 1, 111, 8)
+    document = memory_backend.get(key)
+    document["materializationVersion"] = FLEET_MATERIALIZATION_VERSION - 1
+    memory_backend.put(key, document)
+    player_epoch = persistence.player_invalidation_generation(628580, 1, 8)
+    turn_epoch = persistence.turn_invalidation_generation(628580, 1, 8, 111)
+
+    peeked = persistence.peek_ledger(628580, 1, 111, 8)
+
+    assert peeked is not None
+    assert peeked.materialization_version == FLEET_MATERIALIZATION_VERSION - 1
+    assert memory_backend.get(key) is not None
+    assert persistence.player_invalidation_generation(628580, 1, 8) == player_epoch
+    assert persistence.turn_invalidation_generation(628580, 1, 8, 111) == turn_epoch
+    assert persistence.peek_ledger(628580, 1, 112, 8) is None
 
 
 def test_list_ledger_player_ids_returns_sorted_ids(persistence, sample_ledger):
@@ -523,6 +553,54 @@ def test_refined_put_ledger_stamps_current_generation_only_for_that_player(
     assert untouched["evidenceGeneration"] == 0
     assert persistence.has_final_ledger(628580, 1, 111, 8) is True
     assert persistence.get_ledger(628580, 1, 111, 3) is not None
+
+
+def test_put_ledger_reports_the_written_ledger_gaps_under_the_mark_after_the_write(
+    persistence,
+    sample_ledger,
+):
+    persistence.put_ledger(
+        628580,
+        1,
+        111,
+        8,
+        PersistedFleetLedger(ledger=sample_ledger, provenance=_final_provenance()),
+    )
+    persistence.invalidate_player_ledgers_from_turn(628580, 1, 111, 8, durable=True)
+
+    behind = persistence.put_ledger(
+        628580,
+        1,
+        111,
+        8,
+        PersistedFleetLedger(ledger=sample_ledger, provenance=_final_provenance()),
+        evidence_generation=0,
+    )
+    approximate = persistence.put_ledger(
+        628580,
+        1,
+        112,
+        8,
+        PersistedFleetLedger(
+            ledger=sample_ledger,
+            provenance=FleetMaterializationProvenance(prior_ledger_at_n_minus_1=True),
+        ),
+    )
+    final = persistence.put_ledger(
+        628580,
+        1,
+        111,
+        8,
+        PersistedFleetLedger(ledger=sample_ledger, provenance=_final_provenance()),
+    )
+
+    assert behind.evidence_gaps == frozenset({EvidenceGapKind.FLEET_HISTORY_BEHIND_MARK})
+    assert approximate.evidence_gaps == frozenset({EvidenceGapKind.THIS_TURN_SCOREBOARD})
+    assert final.evidence_gaps == frozenset()
+    # The final write at appliesFromTurn moved the mark past 111 before the gaps were read.
+    assert persistence.evidence_mark(628580, 1, 8).applies_from_turn == 112
+    assert final.paint.stored is final.stored
+    assert final.paint.evidence_gaps == final.evidence_gaps
 
 
 def test_a_bump_waits_for_a_held_turn_generation(persistence):

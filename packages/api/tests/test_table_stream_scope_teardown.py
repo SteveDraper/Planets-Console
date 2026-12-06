@@ -395,7 +395,7 @@ def test_fleet_lost_ownership_mid_connect_releases_scope_for_reconnect(
         return original_resolve(*args, **kwargs)
 
     monkeypatch.setattr(
-        "api.analytics.fleet.fleet_table_stream_rows.resolve_player_stream_admission",
+        "api.analytics.fleet.fleet_table_stream_controller.resolve_player_stream_admission",
         _resolve_then_preempt,
     )
 

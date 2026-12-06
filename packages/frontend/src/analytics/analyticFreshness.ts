@@ -1,142 +1,108 @@
-/** Freshness phase shared by fleet and scoreboard rows. */
+/**
+ * Freshness shared by fleet and scoreboard rows.
+ *
+ * The backend paints what a stored artefact lacks (`gaps`; null while nothing
+ * is stored). The row's run phase says whether work in flight may still replace
+ * it. Together they pick the label: no label is complete evidence, Provisional
+ * is missing evidence while the run is open, Partial is missing evidence with
+ * nothing in flight, and Turn load is only before any result has been shown.
+ */
 
-export type AnalyticFreshness = 'turn-load' | 'provisional' | 'none'
+import type { EvidenceGapKind } from '../api/evidenceGapSchema'
+
+export type AnalyticFreshness = 'turn-load' | 'provisional' | 'partial' | 'none'
 
 /**
- * Set by stream events. Unlabeled is the gap before any admission signal.
- * Turn load is only the gap before accept when no row is stored.
- * Current has no word. Behind-mark is Provisional, including while busy.
+ * Where the row's run is. `connecting` is the seed before any admission signal
+ * and counts as open; `admitted` follows an admission paint; `accepted` is
+ * work accepted for the row; `settled` is its terminal.
  */
-export type AnalyticFreshnessPhase = 'unlabeled' | 'turn-load' | 'current' | 'behind-mark'
-
-/** Evidence carried on a paint event. Absent fields keep the previous value. */
-export type FreshnessEvidenceEvent = {
-  evidenceGeneration?: number | null
-  evidenceMark?: number | null
-}
+export type AnalyticRunPhase = 'connecting' | 'admitted' | 'accepted' | 'settled'
 
 export type FreshnessState = {
-  phase: AnalyticFreshnessPhase
-  hasStoredRow: boolean
-  evidenceGeneration: number | null
-  evidenceMark: number | null
+  /** The stored artefact's gaps, or null when nothing is stored. */
+  gaps: readonly EvidenceGapKind[] | null
+  runPhase: AnalyticRunPhase
+  /** A computed result was shown since this connection began. */
+  hasShownResult: boolean
 }
 
 export function initialFreshnessState(): FreshnessState {
-  return {
-    phase: 'unlabeled',
-    hasStoredRow: false,
-    evidenceGeneration: null,
-    evidenceMark: null,
-  }
+  return { gaps: null, runPhase: 'connecting', hasShownResult: false }
 }
 
-function evidenceFrom(
-  state: FreshnessState,
-  event: FreshnessEvidenceEvent
-): Pick<FreshnessState, 'evidenceGeneration' | 'evidenceMark'> {
-  return {
-    evidenceGeneration:
-      event.evidenceGeneration != null ? event.evidenceGeneration : state.evidenceGeneration,
-    evidenceMark: event.evidenceMark != null ? event.evidenceMark : state.evidenceMark,
-  }
+/** An admission paint of a stored artefact, with its gaps. */
+export function freshnessAfterStoredPaint(gaps: readonly EvidenceGapKind[]): FreshnessState {
+  return { gaps, runPhase: 'admitted', hasShownResult: true }
 }
 
-function withPhase(state: FreshnessState, phase: AnalyticFreshnessPhase): FreshnessState {
-  if (state.phase === phase) {
-    return state
-  }
-  return { ...state, phase }
-}
-
-function phaseForStoredEvidence(
-  evidenceGeneration: number | null,
-  evidenceMark: number | null
-): 'current' | 'behind-mark' {
-  if (evidenceGeneration == null || evidenceMark == null) {
-    return 'current'
-  }
-  return evidenceGeneration === evidenceMark ? 'current' : 'behind-mark'
+/** An admission signal with nothing stored. A result shown earlier stays shown. */
+export function freshnessAfterAbsentPaint(state: FreshnessState): FreshnessState {
+  return { ...state, gaps: null, runPhase: 'admitted' }
 }
 
 /**
- * Evidence from a paint that is not a stored row.
- * Phase is left for the absent or current paint that follows.
+ * Run activity opens the row: work accepted, progress, or a held result.
+ * Accepted work and a held result show a result; progress alone does not.
  */
-function freshnessClearingStoredRow(
+export function freshnessAfterRunActivity(
   state: FreshnessState,
-  event: FreshnessEvidenceEvent
+  { showsResult }: { showsResult: boolean }
 ): FreshnessState {
   return {
-    phase: state.phase,
-    hasStoredRow: false,
-    ...evidenceFrom(state, event),
+    ...state,
+    runPhase: 'accepted',
+    hasShownResult: state.hasShownResult || showsResult,
   }
 }
 
-/**
- * An absent admission signal is turn load only before accept.
- * Current and behind-mark stay: accept already happened, or a stored row is showing.
- */
-export function freshnessAfterAbsent(state: FreshnessState): FreshnessState {
-  if (state.phase === 'current' || state.phase === 'behind-mark') {
-    return state
-  }
-  return withPhase(state, 'turn-load')
+/** A host-turn save paints its artefact's gaps; the run phase is unchanged. */
+export function freshnessAfterSave(
+  state: FreshnessState,
+  gaps: readonly EvidenceGapKind[]
+): FreshnessState {
+  return { ...state, gaps, hasShownResult: true }
 }
 
 /**
- * A paint that is not a stored row. Evidence updates when the event carries it.
- * Phase follows the absent-signal rule, so a provisional row stays provisional.
+ * The row's terminal. `gaps` replaces the stored gaps when the terminal paints
+ * a stored artefact; otherwise they are unchanged.
  */
-export function freshnessAfterAbsentPaint(
+export function freshnessAfterSettle(
   state: FreshnessState,
-  event: FreshnessEvidenceEvent
+  { gaps, showsResult }: { gaps?: readonly EvidenceGapKind[]; showsResult: boolean }
 ): FreshnessState {
-  return freshnessAfterAbsent(freshnessClearingStoredRow(state, event))
-}
-
-/**
- * A stored row is current or behind the mark.
- * Evidence fields update when the event carries them.
- */
-export function freshnessAfterStoredPaint(
-  state: FreshnessState,
-  event: FreshnessEvidenceEvent
-): FreshnessState {
-  const evidence = evidenceFrom(state, event)
   return {
-    phase: phaseForStoredEvidence(evidence.evidenceGeneration, evidence.evidenceMark),
-    hasStoredRow: true,
-    ...evidence,
+    gaps: gaps ?? state.gaps,
+    runPhase: 'settled',
+    hasShownResult: state.hasShownResult || showsResult,
   }
 }
 
-/**
- * A painted result that is not a stored row is current.
- * Evidence updates when the event carries it.
- */
-export function freshnessAfterCurrentPaint(
-  state: FreshnessState,
-  event: FreshnessEvidenceEvent
-): FreshnessState {
-  return withPhase(freshnessClearingStoredRow(state, event), 'current')
+export function freshnessLabel(state: FreshnessState): AnalyticFreshness {
+  if (state.runPhase === 'connecting') {
+    return 'none'
+  }
+  if (state.gaps == null) {
+    return state.runPhase === 'admitted' && !state.hasShownResult ? 'turn-load' : 'none'
+  }
+  if (state.gaps.length === 0) {
+    return 'none'
+  }
+  return state.runPhase === 'settled' ? 'partial' : 'provisional'
 }
 
-/** Accept ends turn load when nothing is stored. A stored row keeps its phase. */
-export function freshnessAfterAccept(state: FreshnessState): FreshnessState {
-  if (state.hasStoredRow) {
-    return state
-  }
-  return withPhase(state, 'current')
+/** A labelled row's word and the gaps its hover explains. */
+export type FreshnessDisplay = {
+  label: Exclude<AnalyticFreshness, 'none'>
+  gaps: readonly EvidenceGapKind[]
 }
 
-export function analyticFreshnessForPhase(phase: AnalyticFreshnessPhase): AnalyticFreshness {
-  if (phase === 'turn-load') {
-    return 'turn-load'
+/** What a row shows, or null when it has no label. */
+export function freshnessDisplay(state: FreshnessState): FreshnessDisplay | null {
+  const label = freshnessLabel(state)
+  if (label === 'none') {
+    return null
   }
-  if (phase === 'behind-mark') {
-    return 'provisional'
-  }
-  return 'none'
+  return { label, gaps: state.gaps ?? [] }
 }

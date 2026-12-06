@@ -136,7 +136,13 @@ games/{gameId}/{perspective}/analytics/fleet-evidence/{playerId}
 
 It stores a monotonic `evidenceGeneration` and `appliesFromTurn`. Each ledger records the generation it was written under.
 
-A ledger at turn T is ensure-final only when the file exists, provenance is `(true, true)`, the materialization version is current, and either T is before `appliesFromTurn` or the ledger generation equals the mark. A generation mismatch is the same recalc signal as a missing ledger. The file stays readable.
+A ledger at turn T is ensure-final only when the file exists, the materialization version is current, and it has no **evidence gap** (`fleet_ledger_evidence_gaps` in `api/analytics/fleet/evidence.py`; `fleet_ledger_is_ensure_final` is that check and nothing else). The gaps are:
+
+- `this_turn_scoreboard` when `turnEvidenceAtN` is false;
+- `prior_fleet_incomplete` when `priorLedgerAtNMinus1` is false;
+- `fleet_history_behind_mark` when the ledger is off the mark, unless `this_turn_scoreboard` already holds: an **approximate fleet** carries the off-mode placeholder generation, and its missing scoreboard is its real gap.
+
+A ledger for a player eliminated on turn T claims neither provenance flag, so only the mark check applies to it. The mark check is one comparison, `FleetEvidenceMark.is_on_mark(T, generation)`: T is before `appliesFromTurn`, or the generation equals the mark. A scoreboard row uses the same comparison at its prior chain turn, and its `prior_fleet_incomplete` gap is the prior ledger missing or not ensure-final. A ledger off the mark is the same recalc signal as a missing ledger. The file stays readable. The gaps are painted on stored fleet and scoreboard paints as `evidenceGaps`, which **analytic freshness** reads ([#751](https://github.com/SteveDraper/Planets-Console/issues/751)).
 
 `appliesFromTurn` keeps turns before the invalidated host turn final, so a scores persist at H+1 does not rebuild fleet@H. It does not move forward across a gap of turns that have not been rewritten. After a final `put_ledger` of the bound turn, the bound advances by one. That write does not clear the generation. A crash before the advance leaves the new ledger matching the generation and later turns unmatched.
 

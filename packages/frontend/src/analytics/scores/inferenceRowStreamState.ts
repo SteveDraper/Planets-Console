@@ -8,13 +8,12 @@ import type {
   UnknownLossLeftover,
 } from '../../api/inferenceStreamEventSchema'
 import {
-  analyticFreshnessForPhase,
-  freshnessAfterAbsent,
-  freshnessAfterAccept,
-  freshnessAfterCurrentPaint,
+  freshnessAfterAbsentPaint,
+  freshnessAfterRunActivity,
+  freshnessAfterSettle,
   freshnessAfterStoredPaint,
+  freshnessDisplay,
   initialFreshnessState,
-  type AnalyticFreshness,
   type FreshnessState,
 } from '../analyticFreshness'
 import { readMilitaryScoreArithmetic } from './inferenceConstraints'
@@ -76,9 +75,8 @@ export type RowStreamState = {
   unexplainedMilitaryDelta2x?: number
   fleetTorpInputStatus?: FleetTorpInputStatus
   fleetTorpOverlayBeliefSetTorpIds?: number[]
+  /** Stored gaps and run phase. A real complete or error settles the run; a stored paint does not. */
   freshness: FreshnessState
-  /** Real complete or error. A stored paint does not settle the run. */
-  isStreamSettled: boolean
 }
 
 const BUILD_INFERENCE_IN_PROGRESS_SUMMARY = 'Build inference in progress'
@@ -92,8 +90,12 @@ export function initialRowStreamState(): RowStreamState {
     diagnostics: {},
     placeholders: [],
     freshness: initialFreshnessState(),
-    isStreamSettled: false,
   }
+}
+
+/** The row's run has reached its terminal (a real complete or error). */
+export function isRowStreamSettled(state: RowStreamState): boolean {
+  return state.freshness.runPhase === 'settled'
 }
 
 function pausedSummary(solutionCount: number): string {
@@ -134,10 +136,6 @@ function inFlightDisplayStatus(state: RowStreamState): InferenceDisplayStatus {
   return 'failure'
 }
 
-function freshnessForRow(state: RowStreamState): AnalyticFreshness {
-  return analyticFreshnessForPhase(state.freshness.phase)
-}
-
 function searchingSummary(policyStepId: string | undefined): string {
   return policyStepId
     ? `Searching (${policyStepId.replace(/_/g, ' ')})`
@@ -152,24 +150,30 @@ type RowRunActivity = {
   restart: 'always' | 'when-complete'
   summary: string
   updates: RowRunUpdate
+  /** The event shows a result (accepted work or held solutions), not only progress. */
+  showsResult: boolean
 }
 
 /**
+ * Run activity opens the row's run in any phase.
  * A restart keeps a stored row and shows it as pending.
- * With nothing stored, the row is replaced by a fresh current row.
+ * With nothing stored, the row is replaced by a fresh row.
  * An open run that is not restarting only applies the event updates.
  */
 function rowForRunActivity(state: RowStreamState, activity: RowRunActivity): RowStreamState {
+  const freshness = freshnessAfterRunActivity(state.freshness, {
+    showsResult: activity.showsResult,
+  })
   const restarting = activity.restart === 'always' || state.isComplete
   if (!restarting) {
-    return { ...state, ...activity.updates }
+    return { ...state, ...activity.updates, freshness }
   }
-  if (state.freshness.hasStoredRow) {
+  if (state.freshness.gaps != null) {
     return {
       ...state,
       ...activity.updates,
+      freshness,
       isComplete: false,
-      isStreamSettled: false,
       status: 'pending',
       displayStatus: 'pending',
       summary: activity.summary,
@@ -178,16 +182,9 @@ function rowForRunActivity(state: RowStreamState, activity: RowRunActivity): Row
   return {
     ...initialRowStreamState(),
     ...activity.updates,
-    freshness: freshnessAfterAccept(initialFreshnessState()),
+    freshness,
     summary: activity.summary,
   }
-}
-
-function freshnessField(freshness: AnalyticFreshness): Pick<ScoresInferenceRowDetail, 'freshness'> {
-  if (freshness === 'none') {
-    return {}
-  }
-  return { freshness }
 }
 
 export function rowDetailFromStreamState(
@@ -218,8 +215,13 @@ export function rowDetailFromStreamState(
     ...(state.fleetTorpOverlayBeliefSetTorpIds != null
       ? { fleetTorpOverlayBeliefSetTorpIds: state.fleetTorpOverlayBeliefSetTorpIds }
       : {}),
-    ...freshnessField(freshnessForRow(state)),
+    ...freshnessField(state.freshness),
   }
+}
+
+function freshnessField(freshness: FreshnessState): Pick<ScoresInferenceRowDetail, 'freshness'> {
+  const display = freshnessDisplay(freshness)
+  return display != null ? { freshness: display } : {}
 }
 
 export function pendingDetail(
@@ -262,25 +264,28 @@ function fleetTorpFieldsFromPaint(
   return fields
 }
 
-function scoreboardPaintIsStored(freshness: FreshnessState, event: ScoreboardPaintEvent): boolean {
-  return event.type === 'stored_row' || event.evidenceGeneration != null || freshness.hasStoredRow
+/** A stored paint admits the row with its gaps; a complete settles it, with gaps when a row is stored. */
+function freshnessAfterScoreboardPaint(
+  freshness: FreshnessState,
+  event: ScoreboardPaintEvent
+): FreshnessState {
+  if (event.type === 'stored_row') {
+    return freshnessAfterStoredPaint(event.evidenceGaps)
+  }
+  return freshnessAfterSettle(freshness, { gaps: event.evidenceGaps, showsResult: true })
 }
 
 function applyScoreboardPaint(
   state: RowStreamState,
   event: ScoreboardPaintEvent
 ): RowStreamState {
-  const freshness = scoreboardPaintIsStored(state.freshness, event)
-    ? freshnessAfterStoredPaint(state.freshness, event)
-    : freshnessAfterCurrentPaint(state.freshness, event)
   return {
     ...state,
-    freshness,
+    freshness: freshnessAfterScoreboardPaint(state.freshness, event),
     status: event.status,
     displayStatus: event.displayStatus,
     summary: event.summary,
     isComplete: event.isComplete,
-    isStreamSettled: event.type === 'complete',
     diagnostics: event.diagnostics ?? {},
     placeholders: event.placeholders ?? [],
     ...(event.leftover != null ? { leftover: event.leftover } : {}),
@@ -303,14 +308,7 @@ export function reduceRowStreamState(
   event: InferenceStreamEvent
 ): RowStreamState {
   if (event.type === 'no_stored_row') {
-    const freshness = freshnessAfterAbsent(state.freshness)
-    if (freshness === state.freshness) {
-      return state
-    }
-    return {
-      ...state,
-      freshness,
-    }
+    return { ...state, freshness: freshnessAfterAbsentPaint(state.freshness) }
   }
 
   if (event.type === 'work_accepted') {
@@ -318,6 +316,7 @@ export function reduceRowStreamState(
       restart: 'always',
       summary: BUILD_INFERENCE_IN_PROGRESS_SUMMARY,
       updates: { heldSolutions: state.heldSolutions },
+      showsResult: true,
     })
   }
 
@@ -327,6 +326,7 @@ export function reduceRowStreamState(
       restart: 'when-complete',
       summary,
       updates: { summary },
+      showsResult: false,
     })
   }
 
@@ -342,6 +342,7 @@ export function reduceRowStreamState(
         heldSolutions: streamSolutionsToRowSolutions(event.solutions),
         ...fleetTorpInputStatus,
       },
+      showsResult: true,
     })
   }
 
@@ -356,7 +357,7 @@ export function reduceRowStreamState(
       displayStatus: 'failure',
       summary: event.detail,
       isComplete: true,
-      isStreamSettled: true,
+      freshness: freshnessAfterSettle(state.freshness, { showsResult: false }),
     }
   }
 

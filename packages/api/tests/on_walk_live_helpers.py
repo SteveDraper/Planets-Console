@@ -16,7 +16,7 @@ from api.analytics.turn_roster import iter_turn_players
 from api.compute.orchestrator import ComputeOrchestrator
 from api.streaming.table_stream.registry_catalog import TableStreamScopeBinding
 
-SUBMIT_TIMEOUT_SECONDS = 5.0
+READMIT_TIMEOUT_SECONDS = 5.0
 
 
 class _EventQueue:
@@ -48,8 +48,8 @@ class LiveStream:
     """Typed stand-in for a fleet or inference table-stream controller.
 
     Calls the compute side makes on an open stream are recorded in order:
-    ``rescheduled_player_ids`` for ``reschedule_player`` and ``delivered_events``
-    for ``deliver_domain_event``.
+    ``rescheduled_player_ids`` for ``reschedule_player``, ``readmitted_player_ids``
+    for ``readmit_player`` and ``delivered_events`` for ``deliver_domain_event``.
     """
 
     def __init__(
@@ -78,6 +78,7 @@ class LiveStream:
         }
         self.wake_multiplex = threading.Event()
         self.rescheduled_player_ids: list[int] = []
+        self.readmitted_player_ids: list[int] = []
         self.delivered_events: list[tuple[int, object]] = []
 
     def reschedule_player(self, player_id: int) -> bool:
@@ -93,15 +94,10 @@ class LiveStream:
         self.delivered_events.append((session.player_id, event))
         self.wake_multiplex.set()
 
-    def emit_work_accepted(self, player_id: int) -> None:
-        row = self.scheduled_rows.get(player_id)
-        if row is None:
-            return
-        row.session.event_queue.put({"type": "work_accepted"})
+    def readmit_player(self, player_id: int) -> None:
+        """Record a Backfill-on re-admit of the row and wake the multiplex."""
+        self.readmitted_player_ids.append(player_id)
         self.wake_multiplex.set()
-
-    def accepted_events(self, player_id: int) -> list[object]:
-        return self.scheduled_rows[player_id].session.event_queue.events
 
 
 def roster_player_ids(turn) -> list[int]:
@@ -123,26 +119,20 @@ def attach_stream(
     return controller
 
 
-def recording_orchestrator(monkeypatch) -> tuple[ComputeOrchestrator, list]:
-    orchestrator = ComputeOrchestrator(compute_registry={})
-    submitted: list = []
-
-    def record(request):
-        submitted.append(request)
-
-    monkeypatch.setattr(orchestrator, "submit", record)
-    return orchestrator, submitted
+def bare_orchestrator() -> ComputeOrchestrator:
+    """An orchestrator with no analytics: it holds the off-setting nodes a test plants."""
+    return ComputeOrchestrator(compute_registry={})
 
 
-def wait_for_submits(futures: Iterable[Future[None]]) -> None:
-    """Wait until every player's background on-walk submit has ended."""
+def wait_for_readmits(futures: Iterable[Future[None]]) -> None:
+    """Wait until every player's background on-walk re-admit has ended."""
     for future in futures:
-        future.result(timeout=SUBMIT_TIMEOUT_SECONDS)
+        future.result(timeout=READMIT_TIMEOUT_SECONDS)
 
 
-def wait_for_unblocked_submits(
+def wait_for_unblocked_readmits(
     orchestrator: ComputeOrchestrator, futures: Iterable[Future[None]]
 ) -> None:
-    """Wait for every submit except those still behind an off-setting walk."""
+    """Wait for every re-admit except those still behind an off-setting walk."""
     waiting = {waiter.submitted for waiter in _pending_on_walks(orchestrator).waiters.values()}
-    wait_for_submits(future for future in futures if future not in waiting)
+    wait_for_readmits(future for future in futures if future not in waiting)

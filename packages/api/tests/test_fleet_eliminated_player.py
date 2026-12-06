@@ -256,7 +256,10 @@ def test_eliminated_player_empty_final_ledger_without_prior_or_scores(
     assert stored.provenance.eliminated_at_turn is True
     assert stored.provenance.is_final is True
     hydrated = FleetPersistencePolicy().satisfied_result_wire(ctx, compute_scope)
-    assert hydrated == {"persistedLedgerWire": persisted_fleet_ledger_to_json(stored)}
+    assert hydrated == {
+        "persistedLedgerWire": persisted_fleet_ledger_to_json(stored),
+        "persistedLedgerEvidenceGaps": [],
+    }
     complete = wire_materialized_complete_event(
         persisted_fleet_ledger_from_json(hydrated["persistedLedgerWire"])
     )

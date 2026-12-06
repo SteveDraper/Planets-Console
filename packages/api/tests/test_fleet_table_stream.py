@@ -396,6 +396,7 @@ def test_wire_ledger_progress_events_use_host_turn_roster_names(sample_turn):
         before=None,
         persisted=persisted,
         host_turn=turn_111,
+        host_turn_evidence_gaps=frozenset(),
     )
 
     ledger_event = next(event for event in events if event["type"] == "ledger_updated")
@@ -669,8 +670,12 @@ def test_orchestrator_node_complete_emits_complete_after_progress_when_session_c
         FleetPlayerStreamSession,
         _initial_wire_before_ledger,
     )
-    from api.analytics.fleet.serialization import persisted_fleet_ledger_to_json
-    from api.analytics.fleet.types import FleetMaterializationProvenance, PersistedFleetLedger
+    from api.analytics.fleet.serialization import persisted_ledger_paint_to_result_wire
+    from api.analytics.fleet.types import (
+        FleetMaterializationProvenance,
+        PersistedFleetLedger,
+        PersistedLedgerPaint,
+    )
     from api.compute.orchestrator_observers import ScopeLifecycleSnapshot
     from api.compute.scope import ComputeScope
 
@@ -707,7 +712,9 @@ def test_orchestrator_node_complete_emits_complete_after_progress_when_session_c
             prior_ledger_at_n_minus_1=True,
         ),
     )
-    for event in progress_tracker.leg_progress_events(final_persisted):
+    for event in progress_tracker.leg_progress_events(
+        final_persisted, host_turn_evidence_gaps=frozenset()
+    ):
         session.event_queue.put(event)
     session.cancel_token.cancel()
 
@@ -739,9 +746,9 @@ def test_orchestrator_node_complete_emits_complete_after_progress_when_session_c
             scope=scope,
             state="complete",
             execution_generation=0,
-            result_wire={
-                "persistedLedgerWire": persisted_fleet_ledger_to_json(final_persisted),
-            },
+            result_wire=persisted_ledger_paint_to_result_wire(
+                PersistedLedgerPaint(stored=final_persisted, evidence_gaps=frozenset())
+            ),
             error=None,
         ),
     )

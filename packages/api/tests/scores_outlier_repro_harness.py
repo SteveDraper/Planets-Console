@@ -36,11 +36,11 @@ import pytest
 from api.analytics.export_context import make_analytic_query_context
 from api.analytics.export_types import ExportScope
 from api.analytics.fleet.constants import ANALYTIC_ID as FLEET_ANALYTIC_ID
+from api.analytics.fleet.evidence import fleet_ledger_is_ensure_final
 from api.analytics.fleet.injected_services import FleetComputeServices
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.fleet.serialization import (
     fleet_evidence_mark_from_json,
-    fleet_ledger_is_ensure_final,
     persisted_fleet_ledger_from_json,
 )
 from api.analytics.fleet.types import FleetEvidenceMark, FleetTurnSnapshot

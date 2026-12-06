@@ -155,3 +155,68 @@ def test_reschedule_row_does_not_hold_stream_lock_across_schedule(
 
     assert nest_depth["n"] >= 2
     assert player_id in controller.scheduled_rows
+
+
+def test_readmit_player_does_not_hold_stream_lock_across_its_decision_or_schedule(
+    sample_turn,
+    monkeypatch,
+) -> None:
+    """A Backfill-on re-admit follows the same lock rule as ``reschedule_player``.
+
+    Its decision reloads the host turn under ``stream_lock`` and releases it
+    before resolving and rescheduling, so a schedule that re-enters the
+    controller (another re-admit here) does not self-deadlock.
+    """
+    player_id = sample_turn.scores[0].ownerid
+    stream_scope = InferenceStreamScope(
+        game_id=628580,
+        perspective=1,
+        turn_number=sample_turn.settings.turn,
+    )
+    scheduler = InferenceRowScheduler(defer_orchestrator_submit=True)
+    controller = InferenceTableStreamController(
+        scope=stream_scope,
+        stream_token=scheduler.begin_scope(stream_scope),
+        turn=sample_turn,
+        player_ids=(player_id,),
+        scheduler=scheduler,
+        game_id=stream_scope.game_id,
+        perspective=stream_scope.perspective,
+        reload_host_turn=lambda: sample_turn,
+    )
+    controller.attach()
+    monkeypatch.setattr(
+        controller,
+        "resolve_row_admission",
+        lambda player_id, **_kwargs: schedule_row_admission(sample_turn, player_id),
+    )
+    nest_depth = {"n": 0}
+
+    def schedule_that_reenters_readmit(
+        _player_id: int,
+        _admission: ScheduleRowAdmission,
+    ) -> RegisteredInferenceRow:
+        nest_depth["n"] += 1
+        if nest_depth["n"] == 1:
+            assert_stream_lock_not_held(
+                controller.stream_lock,
+                message="readmit_player held stream_lock across its schedule",
+            )
+            controller.readmit_player(player_id)
+        session = _session(sample_turn, player_id=player_id)
+        return RegisteredInferenceRow(
+            row=ScheduledInferenceRow(player_id=player_id, session=session),
+            registration=SubmitDeferredRegistration(),
+        )
+
+    monkeypatch.setattr(controller, "schedule_player_row", schedule_that_reenters_readmit)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(controller.readmit_player, player_id)
+        try:
+            future.result(timeout=5.0)
+        except concurrent.futures.TimeoutError as exc:
+            raise AssertionError("readmit_player deadlocked on stream_lock") from exc
+
+    assert nest_depth["n"] >= 2
+    assert player_id in controller.scheduled_rows

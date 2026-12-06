@@ -10,6 +10,7 @@ import { connectFleetTableStreamUntilComplete } from './fleetTableStreamConnect'
 import {
   fleetPlayerStreamSliceFromState,
   initialFleetPlayerStreamState,
+  isFleetPlayerStreamSettled,
   pendingFleetPlayerStreamSlice,
   reduceFleetPlayerStreamState,
   type FleetPlayerStreamSlice,
@@ -28,7 +29,7 @@ export const fleetTableStreamPolicy: PerPlayerAnalyticStreamPolicy<
 > = {
   initialRefState: () => initialFleetPlayerStreamState(),
   reduceRefState: (current, event) => reduceFleetPlayerStreamState(current, event),
-  isRefStateComplete: (state) => state.isComplete,
+  isRefStateComplete: isFleetPlayerStreamSettled,
   publishedFromRefState: (_playerId, state) => fleetPlayerStreamSliceFromState(state),
   seedPublishedOnNewConnection: (playerIds) => {
     const initialSlices = new Map<number, FleetPlayerStreamSlice>()

@@ -1,11 +1,13 @@
 import type { FleetTableStreamEvent } from '../../api/fleetTableStreamEventSchema'
 import {
-  analyticFreshnessForPhase,
   freshnessAfterAbsentPaint,
-  freshnessAfterAccept,
+  freshnessAfterRunActivity,
+  freshnessAfterSave,
+  freshnessAfterSettle,
   freshnessAfterStoredPaint,
+  freshnessDisplay,
   initialFreshnessState,
-  type AnalyticFreshness,
+  type FreshnessDisplay,
   type FreshnessState,
 } from '../analyticFreshness'
 import type { FleetCountDiscrepancy, FleetTablePlayer, FleetTableRecord } from './fleetTableWireSchema'
@@ -39,7 +41,8 @@ export type FleetPlayerStreamSlice = {
   isComplete: boolean
   isFinal: boolean
   ledgerWriting: boolean
-  freshness: AnalyticFreshness
+  /** The row's label and the gaps its hover explains; null when it has no label. */
+  freshness: FreshnessDisplay | null
   summary: string
   error: string | null
 }
@@ -51,12 +54,19 @@ export type FleetPlayerStreamState = {
   mapPaint: FleetMapPaint | null
   discrepancyOverlay: FleetDiscrepancyOverlay
   discrepancy?: FleetCountDiscrepancy
+  /** Display only: the shown ledger is finished. The run phase in `freshness` decides reconnects. */
   isComplete: boolean
   isFinal: boolean
   ledgerWriting: boolean
+  /** Stored gaps and the row's run phase. */
   freshness: FreshnessState
   summary: string
   error: string | null
+}
+
+/** The player's run has reached its terminal (a complete or an error). */
+export function isFleetPlayerStreamSettled(state: FleetPlayerStreamState): boolean {
+  return state.freshness.runPhase === 'settled'
 }
 
 export function initialFleetPlayerStreamState(): FleetPlayerStreamState {
@@ -75,14 +85,14 @@ export function initialFleetPlayerStreamState(): FleetPlayerStreamState {
   }
 }
 
-/** Connection seed. No freshness word until an admission paint arrives. */
+/** Connection seed. No label until an admission paint arrives. */
 export function pendingFleetPlayerStreamSlice(): FleetPlayerStreamSlice {
   return {
     discrepancyOverlay: 'inherit',
     isComplete: false,
     isFinal: false,
     ledgerWriting: false,
-    freshness: 'none',
+    freshness: null,
     summary: '',
     error: null,
   }
@@ -111,10 +121,6 @@ function ledgerDisplayState(
     discrepancyOverlay: hasDiscrepancy ? 'set' : 'clear',
     discrepancy: ledger.discrepancy,
   }
-}
-
-function freshnessForState(state: FleetPlayerStreamState): AnalyticFreshness {
-  return analyticFreshnessForPhase(state.freshness.phase)
 }
 
 function mapPaintFromLedger(
@@ -148,12 +154,13 @@ export function reduceFleetPlayerStreamState(
   if (event.type === 'roster_paint') {
     const freshness =
       event.paint === 'ledger'
-        ? freshnessAfterStoredPaint(state.freshness, event)
-        : freshnessAfterAbsentPaint(state.freshness, event)
+        ? freshnessAfterStoredPaint(event.evidenceGaps)
+        : freshnessAfterAbsentPaint(state.freshness)
     return {
       ...state,
       ...ledgerDisplayState(event.ledger),
       freshness,
+      isComplete: false,
       rosterPaint: event.paint,
       mapPaint: mapPaintFromLedger(event.paint, event.ledger),
       ledgerWriting: false,
@@ -164,7 +171,8 @@ export function reduceFleetPlayerStreamState(
   if (event.type === 'work_accepted') {
     return {
       ...state,
-      freshness: freshnessAfterAccept(state.freshness),
+      freshness: freshnessAfterRunActivity(state.freshness, { showsResult: true }),
+      isComplete: false,
       ledgerWriting: false,
     }
   }
@@ -181,25 +189,26 @@ export function reduceFleetPlayerStreamState(
     const summary = state.isComplete ? state.summary : 'Refining fleet records'
     // Hold the painted roster. An unpainted stream still shows this ledger.
     // Map paint changes only when this event saves the host-turn ledger.
-    if (state.rosterPaint != null && event.replacesTurnLoad === false) {
+    if (!event.replacesTurnLoad) {
+      if (state.rosterPaint != null) {
+        return { ...state, summary }
+      }
       return {
         ...state,
+        ...ledgerDisplayState(event.ledger),
         summary,
+        rosterPaint: null,
+        error: null,
       }
     }
-    const savesHostTurnLedger = event.replacesTurnLoad !== false
     return {
       ...state,
       ...ledgerDisplayState(event.ledger),
       summary,
-      freshness: savesHostTurnLedger
-        ? freshnessAfterStoredPaint(state.freshness, event)
-        : state.freshness,
+      freshness: freshnessAfterSave(state.freshness, event.evidenceGaps),
       rosterPaint: null,
-      ledgerWriting: savesHostTurnLedger ? false : state.ledgerWriting,
-      mapPaint: savesHostTurnLedger
-        ? mapPaintFromLedger('ledger', event.ledger)
-        : state.mapPaint,
+      ledgerWriting: false,
+      mapPaint: mapPaintFromLedger('ledger', event.ledger),
       error: null,
     }
   }
@@ -228,6 +237,7 @@ export function reduceFleetPlayerStreamState(
   if (event.type === 'complete') {
     return {
       ...state,
+      freshness: freshnessAfterSettle(state.freshness, { showsResult: false }),
       isComplete: true,
       isFinal: event.isFinal,
       ledgerWriting: false,
@@ -239,6 +249,7 @@ export function reduceFleetPlayerStreamState(
   if (event.type === 'error') {
     return {
       ...state,
+      freshness: freshnessAfterSettle(state.freshness, { showsResult: false }),
       isComplete: true,
       ledgerWriting: false,
       error: event.detail,
@@ -254,8 +265,7 @@ export function fleetPlayerStreamSliceFromState(
 ): FleetPlayerStreamSlice | null {
   const hasProgressMetadata =
     state.summary !== FLEET_MATERIALIZATION_PENDING_SUMMARY || state.isFinal
-  const publishesFreshness =
-    state.freshness.phase === 'turn-load' || state.freshness.phase === 'behind-mark'
+  const freshness = freshnessDisplay(state.freshness)
 
   if (
     !state.ledgerWriting &&
@@ -265,7 +275,7 @@ export function fleetPlayerStreamSliceFromState(
     state.error == null &&
     !state.isComplete &&
     !hasProgressMetadata &&
-    !publishesFreshness
+    freshness == null
   ) {
     return null
   }
@@ -275,7 +285,7 @@ export function fleetPlayerStreamSliceFromState(
     isComplete: state.isComplete,
     isFinal: state.isFinal,
     ledgerWriting: state.ledgerWriting,
-    freshness: freshnessForState(state),
+    freshness,
     summary: state.summary,
     error: state.error,
   }

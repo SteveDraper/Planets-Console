@@ -7,6 +7,7 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Literal
 
+from api.analytics.evidence_gap import EvidenceGapKind
 from api.analytics.fleet.constants import ANALYTIC_ID
 
 FleetShipDisposition = Literal["active", "lost", "traded", "unknown", "merged"]
@@ -212,8 +213,12 @@ class FleetEvidenceMark:
     """Durable scores-evidence generation for one player.
 
     ``applies_from_turn`` is the earliest host turn whose fleet ledgers must
-    carry ``evidence_generation``. Turns before that stay ensure-final without
-    a matching generation. ``None`` means no durable bump has narrowed the range.
+    carry ``evidence_generation``. Turns before that are on the mark whatever
+    generation they carry. ``None`` means no durable bump has narrowed the
+    range, so every turn must carry the generation.
+
+    ``is_on_mark`` is the one comparison of a stored generation with the mark,
+    for fleet ledgers and scoreboard rows alike.
     """
 
     evidence_generation: int = 0
@@ -223,6 +228,18 @@ class FleetEvidenceMark:
     def is_absent(self) -> bool:
         """Whether no mark was ever written: generation 0 with ``appliesFromTurn`` unset."""
         return self.evidence_generation == 0 and self.applies_from_turn is None
+
+    def is_before_applies_from(self, turn: int) -> bool:
+        """Whether ``turn`` is before ``appliesFromTurn``, so its fleet is on the mark."""
+        return self.applies_from_turn is not None and turn < self.applies_from_turn
+
+    def is_on_mark(self, turn: int, generation: int) -> bool:
+        """Whether fleet at ``turn``, stamped with ``generation``, is on this mark.
+
+        A turn before ``appliesFromTurn`` is on the mark. Otherwise the
+        generation must equal the mark's.
+        """
+        return self.is_before_applies_from(turn) or generation == self.evidence_generation
 
     @classmethod
     def first_at(cls, baseline_turn: int) -> FleetEvidenceMark:
@@ -274,6 +291,18 @@ class PersistedFleetLedger:
     )
     materialization_version: int = 0
     evidence_generation: int = 0
+
+
+@dataclass(frozen=True)
+class PersistedLedgerPaint:
+    """A stored ledger as a fleet stream paints it: the file and its evidence gaps.
+
+    ``evidence_gaps`` were computed when the ledger was written or read, under
+    the mark of that moment (``fleet_ledger_evidence_gaps``).
+    """
+
+    stored: PersistedFleetLedger
+    evidence_gaps: frozenset[EvidenceGapKind]
 
 
 @dataclass

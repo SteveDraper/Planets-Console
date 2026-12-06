@@ -97,7 +97,7 @@ describe('useScoresInferenceByRow', () => {
     const { result } = renderHook(() => useScoresInferenceByRow(tableData, scope, true, unpausedTable))
 
     await waitFor(() => {
-      expect(result.current.inferenceByRow?.[0]?.freshness).toBe('turn-load')
+      expect(result.current.inferenceByRow?.[0]?.freshness).toEqual({ label: 'turn-load', gaps: [] })
     })
     expect(result.current.inferenceByRow?.[1]?.freshness).toBeUndefined()
   })
@@ -420,8 +420,7 @@ describe('useScoresInferenceByRow', () => {
               summary: 'Saved build',
               solutionCount: 1,
               isComplete: true,
-              evidenceGeneration: 1,
-              evidenceMark: 4,
+              evidenceGaps: ['fleet_history_behind_mark'],
               solutions: [solution],
             })
             handlers.onEvent({
@@ -432,8 +431,7 @@ describe('useScoresInferenceByRow', () => {
               summary: 'Player is dead',
               solutionCount: 0,
               isComplete: true,
-              evidenceGeneration: 0,
-              evidenceMark: 4,
+              evidenceGaps: ['fleet_history_behind_mark'],
               solutions: [],
             })
             return
@@ -450,9 +448,9 @@ describe('useScoresInferenceByRow', () => {
       })
       expect(result.current.inferenceByRow?.[0]?.displayStatus).toBe('success')
       expect(result.current.inferenceByRow?.[0]?.isComplete).toBe(true)
-      expect(result.current.inferenceByRow?.[0]?.freshness).toBe('provisional')
+      expect(result.current.inferenceByRow?.[0]?.freshness?.label).toBe('provisional')
       expect(result.current.inferenceByRow?.[1]?.displayStatus).toBe('skipped')
-      expect(result.current.inferenceByRow?.[1]?.freshness).toBe('provisional')
+      expect(result.current.inferenceByRow?.[1]?.freshness?.label).toBe('provisional')
       expect(streamGeneration).toBe(1)
 
       await waitFor(() => {

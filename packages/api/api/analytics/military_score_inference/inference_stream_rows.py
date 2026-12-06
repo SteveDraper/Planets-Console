@@ -9,9 +9,6 @@ from typing import Literal
 from api.analytics.export_context import AnalyticQueryContext
 from api.analytics.fleet.types import FleetShipRecord
 from api.analytics.military_score_inference.analytic import build_inference_observation
-from api.analytics.military_score_inference.durable_turn_evidence import (
-    is_durable_turn_evidence_row_status,
-)
 from api.analytics.military_score_inference.fleet_torp_overlay import FleetTorpOverlay
 from api.analytics.military_score_inference.inference_admission import (
     InferenceAdmissionSkip,
@@ -82,20 +79,12 @@ def _stamp_live_complete_evidence(
     session: InferenceRowStreamSession,
     events: list[dict[str, object]],
 ) -> list[dict[str, object]]:
-    """Paint durable completes from the row persist stored before delivery.
+    """Paint every ``complete`` with the evidence gaps of the row stored when it is delivered.
 
-    The generation on the paint is the stored integer. See
-    ``annotate_scoreboard_paint``.
+    Durable completes are delivered after their persist wrote the row; a
+    non-durable complete paints the row already stored, if any, which it does
+    not replace. See ``annotate_scoreboard_paint``.
     """
-
-    def is_durable_complete(item: dict[str, object]) -> bool:
-        status = item.get("status")
-        return item.get("type") == "complete" and is_durable_turn_evidence_row_status(
-            status if isinstance(status, str) else ""
-        )
-
-    if not any(is_durable_complete(item) for item in events):
-        return events
     return [
         annotate_scoreboard_paint(
             item,
@@ -103,10 +92,10 @@ def _stamp_live_complete_evidence(
             query_context=session.query_context,
             game_id=session.game_id,
             perspective=session.perspective,
-            turn=session.turn_number,
+            settings=session.turn.settings,
             player_id=session.player_id,
         )
-        if is_durable_complete(item)
+        if item.get("type") == "complete"
         else item
         for item in events
     ]

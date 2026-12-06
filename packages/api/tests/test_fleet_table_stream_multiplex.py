@@ -153,10 +153,14 @@ def test_fleet_connect_multiplexes_progress_across_players_before_complete(
 
     empty_ledger: dict[str, object] = {"ships": []}
     session_b.event_queue.put(
-        fleet_ledger_updated_event(ledger={**empty_ledger, "playerId": player_b})
+        fleet_ledger_updated_event(
+            ledger={**empty_ledger, "playerId": player_b}, host_turn_evidence_gaps=frozenset()
+        )
     )
     session_a.event_queue.put(
-        fleet_ledger_updated_event(ledger={**empty_ledger, "playerId": player_a})
+        fleet_ledger_updated_event(
+            ledger={**empty_ledger, "playerId": player_a}, host_turn_evidence_gaps=frozenset()
+        )
     )
     session_b.event_queue.put(fleet_complete_event(is_final=True, summary="player B done"))
     session_a.event_queue.put(fleet_complete_event(is_final=True, summary="player A done"))

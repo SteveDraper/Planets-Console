@@ -24,7 +24,9 @@ started with.
 
 ``off_mode_prior_relation`` classifies the fleet one turn back as a hop, a
 ledger already on the mark, or a stop. The catch-up edge and the scores prior
-both read that classification.
+both read that classification. "On the mark" is ``FleetEvidenceMark.is_on_mark``
+on the stored generation, including an approximate ledger whose provenance is
+still open; it is not ensure-final.
 
 The homeworld locator does not call this module, so opening it does not start
 the walk. The stored record is read by the game service.
@@ -43,22 +45,6 @@ from api.analytics.fleet.types import (
 )
 from api.concepts.accelerated_scoreboard import prior_chain_turn
 from api.models.game import GameSettings, TurnInfo
-
-
-def ledger_matches_evidence_mark(
-    turn_number: int,
-    persisted: PersistedFleetLedger,
-    mark: FleetEvidenceMark,
-) -> bool:
-    """Whether this file is already on the current mark, including an approximate fleet.
-
-    A turn before ``appliesFromTurn`` is on the mark. Otherwise the stored
-    generation must equal the mark. This is not ensure-final: provenance can
-    still be open.
-    """
-    if mark.applies_from_turn is not None and turn_number < mark.applies_from_turn:
-        return True
-    return persisted.evidence_generation == mark.evidence_generation
 
 
 class MarkPersist(StrEnum):
@@ -128,8 +114,10 @@ def off_mode_merge_generation(
     ``STAMP_CURRENT_EVIDENCE_MARK`` stamps the current mark. A catch-up hop,
     and any turn where ``is_backfill_off_open_turn`` does not hold, stamps.
     The open turn's own merge keeps ``stored_generation``, or 0 when the file
-    is missing, so that approximate file does not look complete before its
-    scoreboard is stored.
+    is missing. That placeholder keeps the approximate file off the mark for
+    ``off_mode_prior_relation`` until its scoreboard is stored. Its evidence
+    gaps name the missing scoreboard (``this_turn_scoreboard``), not the
+    placeholder generation.
     """
     if is_catch_up or not is_backfill_off_open_turn(
         backfill_enabled=backfill_enabled,
@@ -167,9 +155,10 @@ def off_mode_prior_relation(
     ``load_prior_turn`` returns that host turn when it is stored, and None when
     it is not. It runs only when stored-ness can change the result.
 
-    ``on_mark`` is a stored ledger already on the mark. A turn before
-    ``appliesFromTurn`` is on the mark when its ledger is stored. An absent
-    mark matches a stored ledger at generation 0.
+    ``on_mark`` is a stored ledger already on the mark
+    (``FleetEvidenceMark.is_on_mark``). A turn before ``appliesFromTurn`` is
+    on the mark when its ledger is stored. An absent mark matches a stored
+    ledger at generation 0.
 
     ``hop_needed`` is a stored turn the mark applies to, whose ledger is missing
     or behind the mark. That hop is a fleet merge, not a scoreboard solve.
@@ -182,12 +171,10 @@ def off_mode_prior_relation(
     if prior_turn_number is None:
         return PriorFleetRelation.STOP
 
-    ledger_matches_mark = prior_ledger is not None and ledger_matches_evidence_mark(
-        prior_turn_number, prior_ledger, mark
+    ledger_matches_mark = prior_ledger is not None and mark.is_on_mark(
+        prior_turn_number, prior_ledger.evidence_generation
     )
-    cannot_hop = mark.is_absent or (
-        mark.applies_from_turn is not None and prior_turn_number < mark.applies_from_turn
-    )
+    cannot_hop = mark.is_absent or mark.is_before_applies_from(prior_turn_number)
     if cannot_hop and not ledger_matches_mark:
         return PriorFleetRelation.STOP
     if load_prior_turn() is None:

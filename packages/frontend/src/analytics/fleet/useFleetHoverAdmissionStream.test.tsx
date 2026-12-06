@@ -70,6 +70,8 @@ describe('useFleetHoverAdmissionStream', () => {
           handlers.onEvent({
             type: 'ledger_updated',
             playerId,
+            replacesTurnLoad: true,
+            evidenceGaps: [],
             ledger: {
               playerId,
               playerName: `Player ${playerId}`,

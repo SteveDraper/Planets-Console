@@ -112,8 +112,7 @@ describe('useScoresShellStream table pause', () => {
           summary: 'Stored build',
           solutionCount: 0,
           isComplete: true,
-          evidenceGeneration: 1,
-          evidenceMark: 2,
+          evidenceGaps: ['fleet_history_behind_mark'],
           solutions: [],
         })
         handlers.onEvent({ type: 'globalPause', paused: true })

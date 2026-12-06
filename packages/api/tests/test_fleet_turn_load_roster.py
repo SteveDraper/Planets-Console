@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from api.analytics.evidence_gap import EvidenceGapKind
 from api.analytics.fleet.compute_services import build_ephemeral_fleet_compute_services
 from api.analytics.fleet.fleet_table_player_run import (
     FleetLedgerWireProgressTracker,
@@ -29,6 +30,7 @@ from api.analytics.fleet.types import (
     FleetShipRecord,
     FleetShipRecordFields,
     PersistedFleetLedger,
+    PersistedLedgerPaint,
 )
 
 from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, memory_fleet_persistence
@@ -123,6 +125,7 @@ def test_generation_behind_ledger_is_painted_before_scheduling(sample_turn):
 
     ledger = _paint_ledger(admission)
     assert admission.events[0]["paint"] == "ledger"
+    assert admission.events[0]["evidenceGaps"] == ["fleet_history_behind_mark"]
     records = ledger["records"]
     assert isinstance(records, list)
     assert records[0]["recordId"] == "stored-ship"
@@ -152,6 +155,7 @@ def test_missing_ledger_lists_this_turn_sightings_in_turn_file_order(sample_turn
 
     ledger = _paint_ledger(admission)
     assert admission.events[0]["paint"] == "sightings"
+    assert "evidenceGaps" not in admission.events[0]
     records = ledger["records"]
     assert isinstance(records, list)
     painted_ids = [record["fields"]["shipId"]["value"] for record in records]
@@ -218,7 +222,48 @@ def test_stored_empty_final_ledger_stays_cached_complete(sample_turn):
     ledger_event = next(event for event in admission.events if event["type"] == "ledger_updated")
     complete = next(event for event in admission.events if event["type"] == "complete")
     assert ledger_event["ledger"]["records"] == []
+    assert ledger_event["replacesTurnLoad"] is True
+    assert ledger_event["evidenceGaps"] == []
     assert complete["isFinal"] is True
+
+
+def test_admission_reads_the_mark_once_for_ensure_final_and_gaps(sample_turn, monkeypatch):
+    services = _services(sample_turn)
+    player_id = sample_turn.scores[0].ownerid
+    turn_number = sample_turn.settings.turn
+    services.persistence.put_ledger(
+        sample_turn.game.id,
+        sample_turn.player.id,
+        turn_number,
+        player_id,
+        _stored_ship_ledger(sample_turn, player_id),
+    )
+    services.persistence._evidence_mark_store.bump_durable(
+        sample_turn.game.id,
+        sample_turn.player.id,
+        player_id,
+        turn_number,
+    )
+    reads: list[int] = []
+    real_mark = services.persistence.evidence_mark
+
+    def counted_mark(game_id: int, perspective: int, mark_player_id: int):
+        reads.append(mark_player_id)
+        return real_mark(game_id, perspective, mark_player_id)
+
+    monkeypatch.setattr(services.persistence, "evidence_mark", counted_mark)
+
+    admission = resolve_player_stream_admission(
+        services.persistence,
+        game_id=sample_turn.game.id,
+        perspective=sample_turn.player.id,
+        turn_number=turn_number,
+        player_id=player_id,
+        turn=sample_turn,
+    )
+
+    assert isinstance(admission, RosterThenScheduleAdmission)
+    assert reads == [player_id]
 
 
 def test_stream_yields_stored_ledger_without_running_the_chain(
@@ -287,30 +332,36 @@ def test_earlier_turn_progress_does_not_replace_the_turn_load_roster(sample_turn
             prior_ledger_at_n_minus_1=True,
         ),
     )
+    paint = PersistedLedgerPaint(
+        stored=persisted,
+        evidence_gaps=frozenset({EvidenceGapKind.FLEET_HISTORY_BEHIND_MARK}),
+    )
     tracker = FleetLedgerWireProgressTracker(host_turn=sample_turn)
     events = _node_complete_stream_events(
         scope_turn=sample_turn.settings.turn - 1,
         host_turn_number=sample_turn.settings.turn,
         tracker=tracker,
-        persisted=persisted,
+        paint=paint,
         session_turn=sample_turn,
         cancelled=False,
     )
     updated = [event for event in events if event.get("type") == "ledger_updated"]
     assert updated
     assert updated[0]["replacesTurnLoad"] is False
+    assert "evidenceGaps" not in updated[0]
 
     host_events = _node_complete_stream_events(
         scope_turn=sample_turn.settings.turn,
         host_turn_number=sample_turn.settings.turn,
         tracker=FleetLedgerWireProgressTracker(host_turn=sample_turn),
-        persisted=persisted,
+        paint=paint,
         session_turn=sample_turn,
         cancelled=False,
     )
     host_updated = [event for event in host_events if event.get("type") == "ledger_updated"]
     assert host_updated
-    assert "replacesTurnLoad" not in host_updated[0]
+    assert host_updated[0]["replacesTurnLoad"] is True
+    assert host_updated[0]["evidenceGaps"] == ["fleet_history_behind_mark"]
 
 
 def test_turn_load_paint_does_not_read_a_previous_turn_ledger(sample_turn):

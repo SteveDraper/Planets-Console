@@ -99,7 +99,8 @@ def persisted_inference_row_from_json(data: dict) -> PersistedInferenceRow:
     )
     if isinstance(fleet_torp_input_status, str):
         row = replace(row, fleet_torp_input_status=fleet_torp_input_status)  # type: ignore[arg-type]
-    if isinstance(raw_evidence_generation, int):
+    # JSON true is a Python int, and it is not a generation: such a row is unstamped.
+    if isinstance(raw_evidence_generation, int) and not isinstance(raw_evidence_generation, bool):
         row = replace(row, evidence_generation=raw_evidence_generation)
     if isinstance(raw_tier_emissions, list):
         compact = compact_tier_emissions_from_step_diagnostics(raw_tier_emissions)

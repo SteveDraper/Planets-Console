@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { AnalyticFreshnessLabel } from '../AnalyticFreshnessLabel'
-import type { AnalyticFreshness } from '../analyticFreshness'
+import type { FreshnessDisplay } from '../analyticFreshness'
 import { FleetTorpInputStatusIndicator } from './FleetTorpInputStatusIndicator'
 import {
   fleetTorpInputShowsTableIndicator,
@@ -11,19 +11,22 @@ type InferenceCellChromeProps = {
   children: ReactNode
   fleetTorpStatus: FleetTorpInputStatus | null
   hullCatalogButton: ReactNode
-  freshness?: AnalyticFreshness
+  /** Null when the row has no label. */
+  freshness: FreshnessDisplay | null
+  isBackfillOn: boolean
 }
 
 export function InferenceCellChrome({
   children,
   fleetTorpStatus,
   hullCatalogButton,
-  freshness = 'none',
+  freshness,
+  isBackfillOn,
 }: InferenceCellChromeProps) {
-  const showInferenceStatus = freshness !== 'turn-load'
+  const showInferenceStatus = freshness?.label !== 'turn-load'
   return (
     <div className="inline-flex items-center gap-1">
-      <AnalyticFreshnessLabel freshness={freshness} />
+      <AnalyticFreshnessLabel freshness={freshness} isBackfillOn={isBackfillOn} />
       {showInferenceStatus ? children : null}
       {showInferenceStatus &&
       fleetTorpStatus != null &&

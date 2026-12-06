@@ -281,16 +281,62 @@ describe('parseInferenceStreamEvent', () => {
         solutionCount: 0,
         isComplete: true,
         solutions: [],
-        evidenceGeneration: 0,
-        evidenceMark: 4,
+        evidenceGaps: ['this_turn_scoreboard'],
       })
     )
     expect(event).toMatchObject({
       type: 'stored_row',
       displayStatus: 'skipped',
-      evidenceGeneration: 0,
-      evidenceMark: 4,
+      evidenceGaps: ['this_turn_scoreboard'],
     })
+  })
+
+  it('rejects a stored row without its evidence gaps', () => {
+    expect(() =>
+      parseInferenceStreamEvent(
+        JSON.stringify({
+          type: 'stored_row',
+          playerId: 4,
+          status: 'exact',
+          displayStatus: 'success',
+          summary: 'Best build',
+          solutionCount: 0,
+          isComplete: true,
+          solutions: [],
+        })
+      )
+    ).toThrow(/invalid shape/i)
+  })
+
+  it('parses a complete with and without evidence gaps', () => {
+    const base = {
+      type: 'complete',
+      status: 'exact',
+      displayStatus: 'success',
+      summary: 'Best build',
+      solutionCount: 0,
+      isComplete: true,
+    }
+    expect(parseInferenceStreamEvent(JSON.stringify(base))).not.toHaveProperty('evidenceGaps')
+    expect(
+      parseInferenceStreamEvent(JSON.stringify({ ...base, evidenceGaps: [] }))
+    ).toMatchObject({ evidenceGaps: [] })
+  })
+
+  it('rejects an unknown evidence gap kind', () => {
+    expect(() =>
+      parseInferenceStreamEvent(
+        JSON.stringify({
+          type: 'complete',
+          status: 'exact',
+          displayStatus: 'success',
+          summary: 'Best build',
+          solutionCount: 0,
+          isComplete: true,
+          evidenceGaps: ['stale'],
+        })
+      )
+    ).toThrow(/invalid shape/i)
   })
 
   it('parses global pause events', () => {

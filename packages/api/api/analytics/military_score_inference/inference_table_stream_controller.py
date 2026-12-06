@@ -9,7 +9,6 @@ from api.analytics.export_context import AnalyticQueryContext
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 from api.analytics.military_score_inference.inference_stream_domain_events import (
     InferenceStreamDomainEvent,
-    WorkAccepted,
 )
 from api.analytics.military_score_inference.inference_stream_rows import (
     _TERMINAL_EVENT_TYPES,
@@ -47,7 +46,7 @@ from api.analytics.scoreboard_evidence import (
 from api.models.game import TurnInfo
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.streaming.table_stream.connect import AdmissionDispatch, AdmissionSubmit
-from api.streaming.table_stream.controller_base import TableStreamControllerBase
+from api.streaming.table_stream.controller_base import RowReschedule, TableStreamControllerBase
 from api.streaming.table_stream.row_stream_resolution import SoftTransition
 from api.streaming.table_stream.row_stream_resolution_registry import (
     transition_soft_provisional,
@@ -174,7 +173,7 @@ class InferenceTableStreamController(
             query_context=self.query_context,
             game_id=self.game_id,
             perspective=self.perspective,
-            turn=admission.turn.settings.turn,
+            settings=admission.turn.settings,
             player_id=player_id,
         )
         if painted is None:
@@ -192,7 +191,7 @@ class InferenceTableStreamController(
             query_context=self.query_context,
             game_id=self.game_id,
             perspective=self.perspective,
-            turn=self.turn.settings.turn,
+            settings=self.turn.settings,
             player_id=player_id,
         )
 
@@ -263,6 +262,14 @@ class InferenceTableStreamController(
     def release_attempt_run(self, run_id: str) -> None:
         self.scheduler.detach_failed_readmit_run(run_id)
 
+    def connect_admission_schedules(self, player_id: int) -> bool:
+        """Whether connect's admission schedules the row against the controller's host turn.
+
+        A re-admit asks after its reschedule's host-turn reload
+        (``row_reschedule``), so the decision reads the turn it reschedules on.
+        """
+        return isinstance(self.resolve_row_admission(player_id), ScheduleRowAdmission)
+
     def _refresh_host_turn(self) -> None:
         if self.reload_host_turn is not None:
             self.turn = self.reload_host_turn()
@@ -273,8 +280,10 @@ class InferenceTableStreamController(
             return None
         return active.session.run_id
 
-    def reschedule_player(self, player_id: int) -> bool:
-        """Cancel and re-admit one row without holding ``stream_lock`` across schedule.
+    def row_reschedule(self) -> RowReschedule[RowStreamAdmission]:
+        """Hooks that reload the host turn, cancel the row's run or its scope's, and re-admit.
+
+        The re-admit never holds ``stream_lock`` across schedule.
 
         ``dispatch_admission`` may ``enqueue_tier_ladder`` / ``orchestrator.submit``, and
         fleet ledger persist can re-enter ``reschedule_player`` or
@@ -297,8 +306,7 @@ class InferenceTableStreamController(
             cancelled = True
             self.scheduler.cancel_run(run_id)
 
-        return self.reschedule_one(
-            player_id,
+        return RowReschedule(
             cancel_run_id=cancel_run_id,
             resolve_admission=lambda pid: self.resolve_row_admission(pid, force_schedule=cancelled),
             active_run_id_for_player=self._active_run_id_for_player,
@@ -400,13 +408,6 @@ class InferenceTableStreamController(
                 force_schedule=force_schedule,
             ),
             before_collect_cancels=self._refresh_host_turn,
-        )
-
-    def emit_work_accepted(self, player_id: int) -> None:
-        """Queue this player's inference work_accepted event and wake the multiplex."""
-        self.enqueue_on_scheduled_row(
-            player_id,
-            lambda row: row.session.event_queue.put(WorkAccepted()),
         )
 
     def attach(self) -> None:

@@ -18,6 +18,7 @@ from api.analytics.fleet.compute_orchestration import (
 )
 from api.analytics.fleet.compute_plane.observation_leg import run_fleet_observation_leg
 from api.analytics.fleet.compute_services import build_ephemeral_fleet_compute_services
+from api.analytics.fleet.evidence import fleet_ledger_evidence_gaps
 from api.analytics.fleet.held_solutions import FleetInferenceSupport
 from api.analytics.fleet.inferred_acquisition_ingest import ingest_turn_inferred_acquisitions
 from api.analytics.fleet.serialization import (
@@ -37,6 +38,7 @@ from api.analytics.options import TurnAnalyticsOptions
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute.scope import ComputeScope
 from api.compute.wire import DependencyOutputs
+from api.serialization.evidence_gaps import evidence_gaps_to_wire
 
 from tests.export_chain_test_fixtures import (
     PROCESS_SCOPE_NODE_VIEWS,
@@ -379,6 +381,13 @@ def test_persist_publishes_non_zero_evidence_generation_on_result_wire(sample_tu
     assert stored is not None
     assert stored.evidence_generation == mark.evidence_generation
     assert persisted_fleet_ledger_to_json(stored) == published
+    assert result_wire["persistedLedgerEvidenceGaps"] == evidence_gaps_to_wire(
+        fleet_ledger_evidence_gaps(
+            stored,
+            turn_number=turn.settings.turn,
+            mark=fleet_services.persistence.evidence_mark(628580, game_perspective, player_id),
+        )
+    )
 
 
 def test_observation_persist_keeps_option_sets_from_the_stored_prior(sample_turn):
@@ -594,7 +603,8 @@ def test_empty_prior_dependency_wire_falls_back_to_persistence(sample_turn):
     stored = fleet_services.persistence.get_ledger(628580, game_perspective, 5, player_id)
     assert stored is not None
     assert FleetPersistencePolicy().satisfied_result_wire(ctx, prior_scope) == {
-        "persistedLedgerWire": persisted_fleet_ledger_to_json(stored)
+        "persistedLedgerWire": persisted_fleet_ledger_to_json(stored),
+        "persistedLedgerEvidenceGaps": [],
     }
 
 

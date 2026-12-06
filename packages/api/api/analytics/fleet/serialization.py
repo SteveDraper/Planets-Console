@@ -30,10 +30,12 @@ from api.analytics.fleet.types import (
     FleetShipRecordFields,
     FleetTurnSnapshot,
     PersistedFleetLedger,
+    PersistedLedgerPaint,
 )
 from api.analytics.turn_roster import iter_turn_players
 from api.exceptions import ValidationError
 from api.models.game import TurnInfo
+from api.serialization.evidence_gaps import evidence_gaps_from_wire, evidence_gaps_to_wire
 
 
 def _require_object_list(raw: object, *, field_name: str) -> list[dict[str, Any]]:
@@ -732,29 +734,6 @@ def fleet_evidence_mark_to_json(mark: FleetEvidenceMark) -> dict[str, Any]:
     return payload
 
 
-def fleet_ledger_is_ensure_final(
-    persisted: PersistedFleetLedger,
-    *,
-    turn_number: int,
-    mark: FleetEvidenceMark,
-) -> bool:
-    """Return whether a stored ledger may satisfy ensure for this turn.
-
-    Provenance and materialization version are necessary. A ledger at or after
-    the mark's ``appliesFromTurn`` is final only when its evidence generation
-    equals the mark. Earlier turns stay final: a later host turn's evidence
-    bump must not rebuild them or re-invalidate a ledger the scores cascade
-    just closed.
-    """
-    if not persisted.provenance.is_final:
-        return False
-    if not is_current_fleet_materialization_version(persisted.materialization_version):
-        return False
-    if mark.applies_from_turn is not None and turn_number < mark.applies_from_turn:
-        return True
-    return persisted.evidence_generation == mark.evidence_generation
-
-
 def fleet_turn_snapshot_to_compute_wire(
     snapshot: FleetTurnSnapshot,
     turn: TurnInfo,
@@ -779,6 +758,46 @@ def fleet_materialization_version_from_json(data: dict[str, Any]) -> int:
 
 # The fleet orchestrator result-wire field holding the stored ledger's JSON.
 PERSISTED_LEDGER_WIRE_FIELD = "persistedLedgerWire"
+# The result-wire field holding that stored ledger's evidence gaps.
+PERSISTED_LEDGER_EVIDENCE_GAPS_WIRE_FIELD = "persistedLedgerEvidenceGaps"
+
+
+def persisted_ledger_paint_to_result_wire(paint: PersistedLedgerPaint) -> dict[str, object]:
+    """Result-wire fields for a stored ledger and its evidence gaps.
+
+    Every fleet persist that stores a ledger, and the satisfied short-circuit,
+    writes both fields, so an outcome listener paints the gaps without reading
+    the evidence mark.
+    """
+    return {
+        PERSISTED_LEDGER_WIRE_FIELD: persisted_fleet_ledger_to_json(paint.stored),
+        PERSISTED_LEDGER_EVIDENCE_GAPS_WIRE_FIELD: evidence_gaps_to_wire(paint.evidence_gaps),
+    }
+
+
+def persisted_ledger_paint_from_result_wire(
+    result_wire: object | None,
+) -> PersistedLedgerPaint | None:
+    """The stored ledger and its gaps on one fleet result wire, or None when it has no ledger.
+
+    A wire that carries the ledger without its gaps is invalid.
+    """
+    if not isinstance(result_wire, dict):
+        return None
+    persisted_wire = result_wire.get(PERSISTED_LEDGER_WIRE_FIELD)
+    if not isinstance(persisted_wire, dict):
+        return None
+    if PERSISTED_LEDGER_EVIDENCE_GAPS_WIRE_FIELD not in result_wire:
+        raise ValidationError(
+            f"fleet result wire {PERSISTED_LEDGER_WIRE_FIELD} has no "
+            f"{PERSISTED_LEDGER_EVIDENCE_GAPS_WIRE_FIELD}"
+        )
+    return PersistedLedgerPaint(
+        stored=persisted_fleet_ledger_from_json(persisted_wire),
+        evidence_gaps=evidence_gaps_from_wire(
+            result_wire[PERSISTED_LEDGER_EVIDENCE_GAPS_WIRE_FIELD]
+        ),
+    )
 
 
 def _persisted_ledger_wire_with(result_wire: object | None, field: str) -> dict[str, Any] | None:

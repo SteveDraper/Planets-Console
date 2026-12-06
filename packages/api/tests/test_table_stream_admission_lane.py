@@ -21,7 +21,6 @@ from api.analytics.export_turn_fill import DependencyChainFillError
 from api.analytics.fleet import fleet_table_stream_registry
 from api.analytics.fleet.compute_services import build_ephemeral_fleet_compute_services
 from api.analytics.fleet.fleet_table_stream_rows import (
-    SchedulePlayerAdmission,
     iter_fleet_table_stream_events,
 )
 from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
@@ -148,10 +147,6 @@ def _open_fleet_stream(
     scheduler = make_fleet_table_stream_scheduler()
     scope = FleetTableStreamScope(
         game_id=GAME_ID, perspective=PERSPECTIVE, turn_number=sample_turn.settings.turn
-    )
-    monkeypatch.setattr(
-        "api.analytics.fleet.fleet_table_stream_controller.resolve_player_stream_admission",
-        lambda *_args, **_kwargs: SchedulePlayerAdmission(),
     )
 
     def controller() -> TableStreamControllerBase:

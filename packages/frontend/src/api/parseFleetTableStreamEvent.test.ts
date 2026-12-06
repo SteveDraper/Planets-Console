@@ -11,6 +11,7 @@ describe('parseFleetTableStreamEvent', () => {
       JSON.stringify({
         type: 'ledger_updated',
         playerId: 8,
+        replacesTurnLoad: false,
         ledger: {
           playerId: 8,
           playerName: 'Alice',
@@ -27,6 +28,7 @@ describe('parseFleetTableStreamEvent', () => {
       JSON.stringify({
         type: 'ledger_updated',
         playerId: 8,
+        replacesTurnLoad: false,
         ledger: {
           playerId: 8,
           playerName: 'Alice',
@@ -59,6 +61,7 @@ describe('parseFleetTableStreamEvent', () => {
       JSON.stringify({
         type: 'ledger_updated',
         playerId: 8,
+        replacesTurnLoad: false,
         ledger: {
           playerId: 8,
           playerName: 'Alice',
@@ -126,6 +129,7 @@ describe('parseFleetTableStreamEvent', () => {
         JSON.stringify({
           type: 'ledger_updated',
           playerId: 8,
+          replacesTurnLoad: false,
           ledger: {
             playerId: 8,
             playerName: 'Alice',
@@ -157,6 +161,79 @@ describe('parseFleetTableStreamEvent', () => {
     expect(() =>
       parseFleetTableStreamEvent(JSON.stringify({ type: 'unknown', playerId: 8 }))
     ).toThrow(/unknown event type/i)
+  })
+
+  describe('evidence gaps on stored ledger paints', () => {
+    const ledger = { playerId: 8, playerName: 'Alice', records: [] }
+
+    it.each([
+      [
+        'a host-turn save with its gaps',
+        {
+          type: 'ledger_updated',
+          playerId: 8,
+          replacesTurnLoad: true,
+          evidenceGaps: ['prior_fleet_incomplete'],
+          ledger,
+        },
+      ],
+      [
+        'a stored ledger paint with no gaps',
+        { type: 'roster_paint', playerId: 8, paint: 'ledger', evidenceGaps: [], ledger },
+      ],
+      [
+        'an earlier-leg ledger without gaps',
+        { type: 'ledger_updated', playerId: 8, replacesTurnLoad: false, ledger },
+      ],
+      [
+        'a sightings paint without gaps',
+        { type: 'roster_paint', playerId: 8, paint: 'sightings', ledger },
+      ],
+    ])('accepts %s', (_name, event) => {
+      expect(fleetTableStreamEventSchema.safeParse(event).success).toBe(true)
+    })
+
+    it.each([
+      [
+        'a host-turn save without gaps',
+        { type: 'ledger_updated', playerId: 8, replacesTurnLoad: true, ledger },
+      ],
+      [
+        'a stored ledger paint without gaps',
+        { type: 'roster_paint', playerId: 8, paint: 'ledger', ledger },
+      ],
+      [
+        'an earlier-leg ledger with gaps',
+        { type: 'ledger_updated', playerId: 8, replacesTurnLoad: false, evidenceGaps: [], ledger },
+      ],
+      [
+        'a sightings paint with gaps',
+        { type: 'roster_paint', playerId: 8, paint: 'sightings', evidenceGaps: [], ledger },
+      ],
+      [
+        'a ledger_updated without replacesTurnLoad',
+        { type: 'ledger_updated', playerId: 8, ledger },
+      ],
+      [
+        'an unknown gap kind',
+        { type: 'roster_paint', playerId: 8, paint: 'ledger', evidenceGaps: ['stale'], ledger },
+      ],
+    ])('rejects %s', (_name, event) => {
+      expect(fleetTableStreamEventSchema.safeParse(event).success).toBe(false)
+    })
+
+    it('names the missing gaps in the parse error path', () => {
+      const result = fleetTableStreamEventSchema.safeParse({
+        type: 'roster_paint',
+        playerId: 8,
+        paint: 'ledger',
+        ledger,
+      })
+      expect(result.success).toBe(false)
+      if (!result.success) {
+        expect(result.error.issues[0]?.path).toEqual(['evidenceGaps'])
+      }
+    })
   })
 
   it('formats validation errors consistently', () => {

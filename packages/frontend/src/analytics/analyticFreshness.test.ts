@@ -1,111 +1,112 @@
 import { describe, expect, it } from 'vitest'
 import {
-  analyticFreshnessForPhase,
-  freshnessAfterAbsent,
   freshnessAfterAbsentPaint,
-  freshnessAfterAccept,
-  freshnessAfterCurrentPaint,
+  freshnessAfterRunActivity,
+  freshnessAfterSave,
+  freshnessAfterSettle,
   freshnessAfterStoredPaint,
+  freshnessDisplay,
+  freshnessLabel,
   initialFreshnessState,
+  type FreshnessState,
 } from './analyticFreshness'
 
-describe('analytic freshness phase', () => {
-  it('shows no word before any admission signal and after accept with nothing stored', () => {
-    const initial = initialFreshnessState()
-    expect(analyticFreshnessForPhase(initial.phase)).toBe('none')
-    const accepted = freshnessAfterAccept(freshnessAfterAbsent(initial))
-    expect(accepted.phase).toBe('current')
-    expect(analyticFreshnessForPhase(accepted.phase)).toBe('none')
-    expect(freshnessAfterAccept(initial).phase).toBe('current')
+const COMPLETE = [] as const
+const BEHIND = ['fleet_history_behind_mark'] as const
+
+function state(overrides: Partial<FreshnessState>): FreshnessState {
+  return { ...initialFreshnessState(), ...overrides }
+}
+
+describe('freshnessLabel', () => {
+  it.each([
+    ['connecting with gaps', state({ gaps: BEHIND, runPhase: 'connecting' }), 'none'],
+    ['admitted, nothing stored, no result shown', state({ runPhase: 'admitted' }), 'turn-load'],
+    [
+      'admitted, nothing stored, after a shown result',
+      state({ runPhase: 'admitted', hasShownResult: true }),
+      'none',
+    ],
+    ['accepted, nothing stored', state({ runPhase: 'accepted' }), 'none'],
+    ['settled, nothing stored', state({ runPhase: 'settled' }), 'none'],
+    ['admitted, complete evidence', state({ gaps: COMPLETE, runPhase: 'admitted' }), 'none'],
+    ['settled, complete evidence', state({ gaps: COMPLETE, runPhase: 'settled' }), 'none'],
+    ['admitted with gaps', state({ gaps: BEHIND, runPhase: 'admitted' }), 'provisional'],
+    ['accepted with gaps', state({ gaps: BEHIND, runPhase: 'accepted' }), 'provisional'],
+    ['settled with gaps', state({ gaps: BEHIND, runPhase: 'settled' }), 'partial'],
+  ] as const)('%s is %s', (_name, freshness, label) => {
+    expect(freshnessLabel(freshness)).toBe(label)
   })
+})
 
-  it('shows turn load only from the turn-load phase', () => {
-    expect(analyticFreshnessForPhase('turn-load')).toBe('turn-load')
-    expect(analyticFreshnessForPhase(freshnessAfterAbsent(initialFreshnessState()).phase)).toBe(
-      'turn-load'
-    )
-  })
-
-  it('turns an absent signal into turn load only before accept', () => {
-    const turnLoad = freshnessAfterAbsent(initialFreshnessState())
-    expect(turnLoad.phase).toBe('turn-load')
-    expect(freshnessAfterAbsent(turnLoad)).toBe(turnLoad)
-
-    const current = freshnessAfterAccept(turnLoad)
-    expect(current.phase).toBe('current')
-    expect(freshnessAfterAbsent(current)).toBe(current)
-
-    const behind = freshnessAfterStoredPaint(initialFreshnessState(), {
-      evidenceGeneration: 1,
-      evidenceMark: 2,
-    })
-    expect(behind.phase).toBe('behind-mark')
-    expect(freshnessAfterAbsent(behind)).toBe(behind)
-  })
-
-  it('maps a stored row to current or behind-mark, never turn load', () => {
-    expect(
-      freshnessAfterStoredPaint(initialFreshnessState(), {
-        evidenceGeneration: 3,
-        evidenceMark: 3,
-      })
-    ).toMatchObject({ phase: 'current', hasStoredRow: true, evidenceGeneration: 3, evidenceMark: 3 })
-    expect(
-      freshnessAfterStoredPaint(initialFreshnessState(), {
-        evidenceGeneration: 1,
-        evidenceMark: 2,
-      }).phase
-    ).toBe('behind-mark')
-    expect(
-      freshnessAfterStoredPaint(initialFreshnessState(), { evidenceMark: 2 }).phase
-    ).toBe('current')
-    expect(
-      freshnessAfterStoredPaint(initialFreshnessState(), {
-        evidenceGeneration: 0,
-        evidenceMark: 1,
-      })
-    ).toMatchObject({ phase: 'behind-mark', hasStoredRow: true, evidenceGeneration: 0 })
-    expect(analyticFreshnessForPhase('behind-mark')).toBe('provisional')
-
-    const behind = freshnessAfterStoredPaint(initialFreshnessState(), {
-      evidenceGeneration: 1,
-      evidenceMark: 2,
-    })
-    expect(freshnessAfterAccept(behind)).toBe(behind)
-    const kept = freshnessAfterStoredPaint(behind, {})
-    expect(kept).toMatchObject({
-      phase: 'behind-mark',
-      hasStoredRow: true,
-      evidenceGeneration: 1,
-      evidenceMark: 2,
+describe('freshness transitions', () => {
+  it('seeds connecting with nothing stored and no result shown', () => {
+    expect(initialFreshnessState()).toEqual({
+      gaps: null,
+      runPhase: 'connecting',
+      hasShownResult: false,
     })
   })
 
-  it('keeps a provisional phase when an absent paint replaces the stored row', () => {
-    const behind = freshnessAfterStoredPaint(initialFreshnessState(), {
-      evidenceGeneration: 1,
-      evidenceMark: 4,
+  it('a stored paint admits the row with its gaps and shows a result', () => {
+    expect(freshnessAfterStoredPaint(BEHIND)).toEqual({
+      gaps: BEHIND,
+      runPhase: 'admitted',
+      hasShownResult: true,
     })
-    const sightings = freshnessAfterAbsentPaint(behind, { evidenceMark: 5 })
-    expect(sightings).toEqual({
-      phase: 'behind-mark',
-      hasStoredRow: false,
-      evidenceGeneration: 1,
-      evidenceMark: 5,
-    })
-    expect(freshnessAfterAccept(sightings).phase).toBe('current')
-    expect(freshnessAfterAccept(sightings).evidenceMark).toBe(5)
   })
 
-  it('paints an unstored result as current and still records a mark', () => {
-    const turnLoad = freshnessAfterAbsent(initialFreshnessState())
-    const current = freshnessAfterCurrentPaint(turnLoad, { evidenceMark: 4 })
-    expect(current).toEqual({
-      phase: 'current',
-      hasStoredRow: false,
-      evidenceGeneration: null,
-      evidenceMark: 4,
+  it('an absent paint clears the gaps and keeps a shown result', () => {
+    const shown = state({ gaps: BEHIND, runPhase: 'settled', hasShownResult: true })
+    expect(freshnessAfterAbsentPaint(shown)).toEqual({
+      gaps: null,
+      runPhase: 'admitted',
+      hasShownResult: true,
     })
-    expect(freshnessAfterCurrentPaint(current, {})).toEqual(current)
+  })
+
+  it('accept then re-admission with nothing stored shows no Turn load', () => {
+    const accepted = freshnessAfterRunActivity(freshnessAfterAbsentPaint(initialFreshnessState()), {
+      showsResult: true,
+    })
+    expect(freshnessLabel(accepted)).toBe('none')
+    expect(freshnessLabel(freshnessAfterAbsentPaint(accepted))).toBe('none')
+  })
+
+  it('progress alone opens the run without showing a result', () => {
+    const progressed = freshnessAfterRunActivity(state({ runPhase: 'settled', gaps: BEHIND }), {
+      showsResult: false,
+    })
+    expect(progressed).toEqual({ gaps: BEHIND, runPhase: 'accepted', hasShownResult: false })
+  })
+
+  it('a save replaces the gaps without moving the run phase', () => {
+    expect(freshnessAfterSave(state({ runPhase: 'accepted' }), COMPLETE)).toEqual({
+      gaps: COMPLETE,
+      runPhase: 'accepted',
+      hasShownResult: true,
+    })
+  })
+
+  it('a settle takes painted gaps when present and keeps them otherwise', () => {
+    const open = state({ gaps: BEHIND, runPhase: 'accepted' })
+    expect(freshnessAfterSettle(open, { gaps: COMPLETE, showsResult: true }).gaps).toEqual([])
+    expect(freshnessAfterSettle(open, { showsResult: false })).toEqual({
+      gaps: BEHIND,
+      runPhase: 'settled',
+      hasShownResult: false,
+    })
+  })
+
+  it('displays the label with the gaps the hover explains', () => {
+    expect(freshnessDisplay(state({ gaps: BEHIND, runPhase: 'settled' }))).toEqual({
+      label: 'partial',
+      gaps: BEHIND,
+    })
+    expect(freshnessDisplay(state({ runPhase: 'admitted' }))).toEqual({
+      label: 'turn-load',
+      gaps: [],
+    })
+    expect(freshnessDisplay(state({ gaps: COMPLETE, runPhase: 'settled' }))).toBeNull()
   })
 })

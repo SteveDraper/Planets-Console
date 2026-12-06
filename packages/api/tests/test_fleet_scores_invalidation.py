@@ -30,6 +30,7 @@ from tests.export_chain_test_fixtures import (
     PROCESS_SCOPE_NODE_VIEWS,
     turn_settings_from,
 )
+from tests.fleet_fixtures import final_fleet_ledger
 from tests.fleet_scores_sample_turns import (
     memory_backend_with_sample_turns,
     sample_turn_loader,
@@ -548,3 +549,59 @@ def test_waiting_deps_fleet_leaves_dependents_waiting_failed_fleet_cascades(samp
 
     assert cascade_scores.state == "failed"
     assert cascade_scores.error is fleet_failure
+
+
+@pytest.mark.parametrize("bump_offset", [0, 1], ids=["bump at P", "bump below P"])
+@pytest.mark.parametrize("is_stored_at_p", [True, False], ids=["stored at P", "nothing at P"])
+def test_rewriting_the_final_prior_deletes_the_row_that_read_it(
+    persistence, load_turn, memory_backend, monkeypatch, bump_offset, is_stored_at_p
+):
+    """A bump at H <= P, then final rewrites from H through P, delete row P+1 and pass P.
+
+    This is what lets a scoreboard row whose prior is below ``appliesFromTurn``
+    count as computed after the last change to that prior: ``appliesFromTurn``
+    moves past P only by a final write at P, and that write drops row P+1.
+    """
+    from api.analytics.turn_roster import iter_turn_players
+
+    game_id, prior_turn = 628580, 111
+    bump_turn = prior_turn - bump_offset
+    inference_persistence, _ = _inference_materialization_for_fleet(
+        memory_backend, load_turn, persistence
+    )
+    turn_112 = load_turn(112)
+    assert turn_112 is not None
+    players = list(iter_turn_players(turn_112))
+    player_p, player_q = players[0].id, players[1].id
+    _seed_scores_rows_for_all_players(inference_persistence, turn_112)
+    for turn in range(bump_turn, prior_turn + (1 if is_stored_at_p else 0)):
+        persistence.put_ledger(game_id, 1, turn, player_p, final_fleet_ledger(player_p))
+    monkeypatch.setattr(
+        "api.services.inference_invalidation_service.reschedule_inference_row",
+        lambda _scope, _player_id: None,
+    )
+    InferenceInvalidationService(
+        inference_persistence,
+        fleet_persistence=persistence,
+        turn_settings=turn_settings_from(load_turn),
+    ).wire_scores_invalidation_to_fleet_persistence()
+
+    persistence.invalidate_player_ledgers_from_turn(game_id, 1, bump_turn, player_p, durable=True)
+    assert persistence.evidence_mark(game_id, 1, player_p).applies_from_turn == bump_turn
+    for turn in range(bump_turn, prior_turn + 1):
+        deferred = persistence.put_ledger(
+            game_id,
+            1,
+            turn,
+            player_p,
+            final_fleet_ledger(player_p),
+            defer_ledger_persisted_notification=True,
+        ).deferred_notification
+        assert deferred is not None, turn
+        assert inference_persistence.get_row(game_id, 1, 112, player_p) is not None
+        deferred()
+
+    applies_from_turn = persistence.evidence_mark(game_id, 1, player_p).applies_from_turn
+    assert applies_from_turn is not None and applies_from_turn > prior_turn
+    assert inference_persistence.get_row(game_id, 1, 112, player_p) is None
+    assert inference_persistence.get_row(game_id, 1, 112, player_q) is not None

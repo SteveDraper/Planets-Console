@@ -1,4 +1,4 @@
-"""Live on-walk submission: players submit independently, one pending waiter per player."""
+"""Live on-walk re-admission: players re-admit independently, one pending waiter per player."""
 
 from __future__ import annotations
 
@@ -15,7 +15,14 @@ from api.analytics.fleet.fleet_table_stream_registry import (
     reset_fleet_table_stream_registry_for_tests,
 )
 from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
+from api.analytics.fleet_walk_analytics import FLEET_WALK_ANALYTIC_IDS, FLEET_WALK_READMIT_ORDER
+from api.analytics.military_score_inference.inference_stream_scope import InferenceStreamScope
+from api.analytics.military_score_inference.inference_table_stream_registry import (
+    get_inference_table_stream_registry,
+    reset_inference_table_stream_registry_for_tests,
+)
 from api.analytics.on_walk_live import _pending_on_walks, submit_on_walks_for_live_streams
+from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute.orchestrator import ComputeNodeRun, ComputeOrchestrator
 from api.compute.scope import ComputeScope
 from api.compute.submission_open import SubmissionOpen
@@ -27,15 +34,14 @@ from api.serialization.backfill_earlier_turns import (
 from tests.export_chain_test_fixtures import enable_backfill_earlier_turns
 from tests.off_mode_catch_up_helpers import context_at_turn
 from tests.on_walk_live_helpers import (
-    SUBMIT_TIMEOUT_SECONDS,
+    READMIT_TIMEOUT_SECONDS,
+    LiveStream,
     attach_stream,
-    recording_orchestrator,
+    bare_orchestrator,
     roster_player_ids,
-    wait_for_submits,
+    wait_for_readmits,
 )
 from tests.scores_exports_helpers import first_player_id
-
-_WORK_ACCEPTED = {"type": "work_accepted"}
 
 
 def _store_backfill(ctx, enabled: bool) -> None:
@@ -69,36 +75,25 @@ def _finish(orchestrator, node: ComputeNodeRun, state: str) -> None:
     orchestrator.observers.drain_post_lock_callbacks()
 
 
-def _requests_for(submitted: list, player_id: int) -> list:
-    return [request for request in submitted if request.scope.player_id == player_id]
+def _attach_fleet_stream(host, ctx, player_ids: list[int]) -> LiveStream:
+    return attach_stream(
+        get_fleet_table_stream_registry(),
+        FleetTableStreamScope(ctx.game_id, ctx.perspective, 10),
+        host,
+        ctx,
+        player_ids,
+    )
 
 
-def _failing_orchestrator(failing_player_id: int) -> tuple[ComputeOrchestrator, list]:
-    orchestrator = ComputeOrchestrator(compute_registry={})
-    submitted: list = []
+def _fail_readmit_for(stream: LiveStream, monkeypatch, failing_player_id: int) -> None:
+    record = stream.readmit_player
 
-    def submit(request):
-        if request.scope.player_id == failing_player_id:
+    def readmit_player(player_id: int) -> None:
+        if player_id == failing_player_id:
             raise RuntimeError("mark write failed")
-        submitted.append(request)
+        record(player_id)
 
-    orchestrator.submit = submit
-    return orchestrator, submitted
-
-
-def _slow_orchestrator(slow_player_id: int) -> tuple[ComputeOrchestrator, list, threading.Event]:
-    """Orchestrator whose submit for ``slow_player_id`` holds until released."""
-    orchestrator = ComputeOrchestrator(compute_registry={})
-    submitted: list = []
-    release = threading.Event()
-
-    def submit(request):
-        if request.scope.player_id == slow_player_id:
-            assert release.wait(timeout=SUBMIT_TIMEOUT_SECONDS)
-        submitted.append(request)
-
-    orchestrator.submit = submit
-    return orchestrator, submitted, release
+    monkeypatch.setattr(stream, "readmit_player", readmit_player)
 
 
 def _error_records_for(caplog, game_id: int, player_id: int) -> list[logging.LogRecord]:
@@ -111,134 +106,170 @@ def _error_records_for(caplog, game_id: int, player_id: int) -> list[logging.Log
     ]
 
 
-def test_one_failing_player_is_logged_and_the_others_still_submit(sample_turn, caplog):
+def test_one_failing_player_is_logged_and_the_others_still_readmit(
+    sample_turn, monkeypatch, caplog
+):
     host, ctx = context_at_turn(sample_turn, 10)
     enable_backfill_earlier_turns(ctx)
     player_ids = roster_player_ids(host)
     failing = player_ids[0]
-    stream = attach_stream(
-        get_fleet_table_stream_registry(),
-        FleetTableStreamScope(ctx.game_id, ctx.perspective, 10),
-        host,
-        ctx,
-        player_ids,
-    )
-    orchestrator, submitted = _failing_orchestrator(failing)
+    stream = _attach_fleet_stream(host, ctx, player_ids)
+    _fail_readmit_for(stream, monkeypatch, failing)
     try:
         with caplog.at_level(logging.ERROR):
-            wait_for_submits(
-                submit_on_walks_for_live_streams(ctx.game_id, orchestrator=orchestrator)
+            wait_for_readmits(
+                submit_on_walks_for_live_streams(ctx.game_id, orchestrator=bare_orchestrator())
             )
     finally:
         reset_fleet_table_stream_registry_for_tests()
 
-    assert {request.scope.player_id for request in submitted} == set(player_ids[1:])
-    assert stream.accepted_events(failing) == []
-    for player_id in player_ids[1:]:
-        assert stream.accepted_events(player_id) == [_WORK_ACCEPTED]
+    assert set(stream.readmitted_player_ids) == set(player_ids[1:])
     assert _error_records_for(caplog, ctx.game_id, failing)
 
 
-def test_an_on_walk_submit_may_fetch_turns_on_its_own_thread(sample_turn, caplog):
+def test_an_on_walk_readmit_may_fetch_turns_on_its_own_thread(sample_turn, monkeypatch, caplog):
     host, ctx = context_at_turn(sample_turn, 10)
     enable_backfill_earlier_turns(ctx)
     player_id = roster_player_ids(host)[0]
-    stream = attach_stream(
-        get_fleet_table_stream_registry(),
-        FleetTableStreamScope(ctx.game_id, ctx.perspective, 10),
-        host,
-        ctx,
-        [player_id],
-    )
-    orchestrator = ComputeOrchestrator(compute_registry={})
+    stream = _attach_fleet_stream(host, ctx, [player_id])
+    orchestrator = bare_orchestrator()
     fetch_threads: list[str] = []
 
-    def submit(_request) -> None:
+    def readmit_player(_player_id: int) -> None:
         # A chain fill with holes asks for the permission before its first fetch.
         orchestrator.observers.require_turn_fetch_permit()
         fetch_threads.append(threading.current_thread().name)
 
-    orchestrator.submit = submit
+    monkeypatch.setattr(stream, "readmit_player", readmit_player)
     try:
         with caplog.at_level(logging.ERROR):
-            wait_for_submits(
+            wait_for_readmits(
                 submit_on_walks_for_live_streams(ctx.game_id, orchestrator=orchestrator)
             )
     finally:
         reset_fleet_table_stream_registry_for_tests()
 
     assert fetch_threads == [f"on-walk-submit-{ctx.game_id}-{ctx.perspective}-{player_id}"]
-    assert stream.accepted_events(player_id) == [_WORK_ACCEPTED]
     assert [record for record in caplog.records if record.levelno >= logging.ERROR] == []
 
 
-def test_a_slow_player_holds_neither_the_caller_nor_another_player(sample_turn):
+def test_a_slow_player_holds_neither_the_caller_nor_another_player(sample_turn, monkeypatch):
     host, ctx = context_at_turn(sample_turn, 10)
     enable_backfill_earlier_turns(ctx)
     slow, other = roster_player_ids(host)[:2]
-    stream = attach_stream(
-        get_fleet_table_stream_registry(),
-        FleetTableStreamScope(ctx.game_id, ctx.perspective, 10),
-        host,
-        ctx,
-        [slow, other],
-    )
-    orchestrator, submitted, release = _slow_orchestrator(slow)
+    stream = _attach_fleet_stream(host, ctx, [slow, other])
+    release = threading.Event()
+    record = stream.readmit_player
+
+    def readmit_player(player_id: int) -> None:
+        if player_id == slow:
+            assert release.wait(timeout=READMIT_TIMEOUT_SECONDS)
+        record(player_id)
+
+    monkeypatch.setattr(stream, "readmit_player", readmit_player)
     try:
-        started = submit_on_walks_for_live_streams(ctx.game_id, orchestrator=orchestrator)
+        started = submit_on_walks_for_live_streams(ctx.game_id, orchestrator=bare_orchestrator())
         try:
             finished, still_running = wait(
-                started, timeout=SUBMIT_TIMEOUT_SECONDS, return_when=FIRST_COMPLETED
+                started, timeout=READMIT_TIMEOUT_SECONDS, return_when=FIRST_COMPLETED
             )
             assert len(finished) == 1 and len(still_running) == 1
-            assert [request.scope.player_id for request in submitted] == [other]
-            assert stream.accepted_events(other) == [_WORK_ACCEPTED]
-            assert stream.accepted_events(slow) == []
+            assert stream.readmitted_player_ids == [other]
         finally:
             release.set()
-        wait_for_submits(started)
+        wait_for_readmits(started)
     finally:
         reset_fleet_table_stream_registry_for_tests()
 
-    assert {request.scope.player_id for request in submitted} == {slow, other}
-    assert stream.accepted_events(slow) == [_WORK_ACCEPTED]
+    assert set(stream.readmitted_player_ids) == {slow, other}
 
 
-def test_a_failing_deferred_submission_is_logged_and_does_not_escape_the_drain(sample_turn, caplog):
+def test_a_players_scoreboard_row_is_readmitted_before_its_fleet_row(sample_turn, monkeypatch):
+    """Fleet's graft of the scoreboard at its turn joins the scoreboard run, not races it."""
     host, ctx = context_at_turn(sample_turn, 10)
     enable_backfill_earlier_turns(ctx)
     player_id = first_player_id(host)
-    attach_stream(
-        get_fleet_table_stream_registry(),
-        FleetTableStreamScope(ctx.game_id, ctx.perspective, 10),
-        host,
-        ctx,
-        [player_id],
-    )
-    orchestrator, submitted = _failing_orchestrator(player_id)
+    # Attach fleet first, so registry order would put fleet first.
+    streams = {
+        FLEET_ANALYTIC_ID: _attach_fleet_stream(host, ctx, [player_id]),
+        SCORES_ANALYTIC_ID: attach_stream(
+            get_inference_table_stream_registry(),
+            InferenceStreamScope(ctx.game_id, ctx.perspective, 10),
+            host,
+            ctx,
+            [player_id],
+        ),
+    }
+    order: list[str] = []
+    for analytic_id, stream in streams.items():
+        monkeypatch.setattr(
+            stream,
+            "readmit_player",
+            lambda _player_id, analytic_id=analytic_id: order.append(analytic_id),
+        )
+    try:
+        wait_for_readmits(
+            submit_on_walks_for_live_streams(ctx.game_id, orchestrator=bare_orchestrator())
+        )
+    finally:
+        reset_fleet_table_stream_registry_for_tests()
+        reset_inference_table_stream_registry_for_tests()
+
+    assert order == [SCORES_ANALYTIC_ID, FLEET_ANALYTIC_ID]
+
+
+def test_the_readmit_order_names_every_walk_analytic_once():
+    assert sorted(FLEET_WALK_READMIT_ORDER) == sorted(FLEET_WALK_ANALYTIC_IDS)
+
+
+def test_a_failing_deferred_readmit_is_logged_and_does_not_escape_the_drain(
+    sample_turn, monkeypatch, caplog
+):
+    host, ctx = context_at_turn(sample_turn, 10)
+    enable_backfill_earlier_turns(ctx)
+    player_id = first_player_id(host)
+    stream = _attach_fleet_stream(host, ctx, [player_id])
+    _fail_readmit_for(stream, monkeypatch, player_id)
+    orchestrator = bare_orchestrator()
     node = _off_setting_fleet_blocker(orchestrator, ctx, player_id)
     try:
         started = submit_on_walks_for_live_streams(ctx.game_id, orchestrator=orchestrator)
         with caplog.at_level(logging.ERROR):
             _finish(orchestrator, node, "complete")
-            wait_for_submits(started)
+            wait_for_readmits(started)
     finally:
         reset_fleet_table_stream_registry_for_tests()
 
-    assert _requests_for(submitted, player_id) == []
+    assert stream.readmitted_player_ids == []
     assert _error_records_for(caplog, ctx.game_id, player_id)
 
 
-def test_on_off_on_while_blocked_submits_each_shell_once_with_the_latest_stream(
-    sample_turn, monkeypatch
-):
+def test_an_off_setting_walk_then_a_toggle_readmits_once_after_the_walk_ends(sample_turn):
+    host, ctx = context_at_turn(sample_turn, 10)
+    enable_backfill_earlier_turns(ctx)
+    player_id = first_player_id(host)
+    stream = _attach_fleet_stream(host, ctx, [player_id])
+    orchestrator = bare_orchestrator()
+    node = _off_setting_fleet_blocker(orchestrator, ctx, player_id)
+    try:
+        started = submit_on_walks_for_live_streams(ctx.game_id, orchestrator=orchestrator)
+        assert stream.readmitted_player_ids == []
+        _finish(orchestrator, node, "complete")
+        wait_for_readmits(started)
+    finally:
+        reset_fleet_table_stream_registry_for_tests()
+
+    assert stream.readmitted_player_ids == [player_id]
+
+
+def test_on_off_on_while_blocked_readmits_each_shell_once_on_the_latest_stream(sample_turn):
     host, ctx = context_at_turn(sample_turn, 10)
     enable_backfill_earlier_turns(ctx)
     player_id = first_player_id(host)
     registry = get_fleet_table_stream_registry()
     scope = FleetTableStreamScope(ctx.game_id, ctx.perspective, 10)
     first_stream = attach_stream(registry, scope, host, ctx, [player_id])
-    orchestrator, submitted = recording_orchestrator(monkeypatch)
+    orchestrator = bare_orchestrator()
     node = _off_setting_fleet_blocker(orchestrator, ctx, player_id)
     latest_ctx = replace(ctx)
     try:
@@ -248,75 +279,56 @@ def test_on_off_on_while_blocked_submits_each_shell_once_with_the_latest_stream(
         latest_stream = attach_stream(registry, scope, host, latest_ctx, [player_id])
         latest_started = submit_on_walks_for_live_streams(ctx.game_id, orchestrator=orchestrator)
         assert latest_started == first_started
-        assert _requests_for(submitted, player_id) == []
+        assert first_stream.readmitted_player_ids == []
+        assert latest_stream.readmitted_player_ids == []
 
         _finish(orchestrator, node, "complete")
-        wait_for_submits(latest_started)
+        wait_for_readmits(latest_started)
     finally:
         reset_fleet_table_stream_registry_for_tests()
 
-    blocked_requests = _requests_for(submitted, player_id)
-    assert len(blocked_requests) == 1
-    assert blocked_requests[0].ctx is latest_ctx
-    assert latest_stream.accepted_events(player_id) == [_WORK_ACCEPTED]
-    assert first_stream.accepted_events(player_id) == []
+    assert latest_stream.readmitted_player_ids == [player_id]
+    assert first_stream.readmitted_player_ids == []
 
 
-def test_a_deduplicated_waiter_skips_when_the_setting_turned_off_and_then_lets_go(
-    sample_turn, monkeypatch
-):
+def test_a_deduplicated_waiter_skips_when_the_setting_turned_off_and_then_lets_go(sample_turn):
     host, ctx = context_at_turn(sample_turn, 10)
     enable_backfill_earlier_turns(ctx)
     player_id = first_player_id(host)
-    attach_stream(
-        get_fleet_table_stream_registry(),
-        FleetTableStreamScope(ctx.game_id, ctx.perspective, 10),
-        host,
-        ctx,
-        [player_id],
-    )
-    orchestrator, submitted = recording_orchestrator(monkeypatch)
+    stream = _attach_fleet_stream(host, ctx, [player_id])
+    orchestrator = bare_orchestrator()
     first_blocker = _off_setting_fleet_blocker(orchestrator, ctx, player_id)
     try:
         first_started = submit_on_walks_for_live_streams(ctx.game_id, orchestrator=orchestrator)
         submit_on_walks_for_live_streams(ctx.game_id, orchestrator=orchestrator)
         _store_backfill(ctx, False)
         _finish(orchestrator, first_blocker, "complete")
-        wait_for_submits(first_started)
-        assert _requests_for(submitted, player_id) == []
+        wait_for_readmits(first_started)
+        assert stream.readmitted_player_ids == []
 
         _store_backfill(ctx, True)
         second_blocker = _off_setting_fleet_blocker(orchestrator, ctx, player_id)
-        before_clear = len(submitted)
         second_started = submit_on_walks_for_live_streams(ctx.game_id, orchestrator=orchestrator)
-        assert _requests_for(submitted[before_clear:], player_id) == []
+        assert stream.readmitted_player_ids == []
         _finish(orchestrator, second_blocker, "failed")
-        wait_for_submits(second_started)
+        wait_for_readmits(second_started)
     finally:
         reset_fleet_table_stream_registry_for_tests()
 
-    assert len(_requests_for(submitted[before_clear:], player_id)) == 1
+    assert stream.readmitted_player_ids == [player_id]
 
 
 def _pending_players(orchestrator: ComputeOrchestrator) -> set[int]:
     return {player.player_id for player in _pending_on_walks(orchestrator).waiters}
 
 
-def test_pending_waiters_belong_to_their_orchestrator_and_end_when_they_finish(
-    sample_turn, monkeypatch
-):
+def test_pending_waiters_belong_to_their_orchestrator_and_end_when_they_finish(sample_turn):
     host, ctx = context_at_turn(sample_turn, 10)
     enable_backfill_earlier_turns(ctx)
     player_id = first_player_id(host)
-    attach_stream(
-        get_fleet_table_stream_registry(),
-        FleetTableStreamScope(ctx.game_id, ctx.perspective, 10),
-        host,
-        ctx,
-        [player_id],
-    )
-    first, first_submitted = recording_orchestrator(monkeypatch)
-    second, second_submitted = recording_orchestrator(monkeypatch)
+    stream = _attach_fleet_stream(host, ctx, [player_id])
+    first = bare_orchestrator()
+    second = bare_orchestrator()
     first_blocker = _off_setting_fleet_blocker(first, ctx, player_id)
     second_blocker = _off_setting_fleet_blocker(second, ctx, player_id)
     try:
@@ -326,33 +338,26 @@ def test_pending_waiters_belong_to_their_orchestrator_and_end_when_they_finish(
         assert _pending_players(second) == {player_id}
 
         _finish(first, first_blocker, "complete")
-        wait_for_submits(first_started)
+        wait_for_readmits(first_started)
         assert _pending_players(first) == set()
         assert _pending_players(second) == {player_id}
-        assert len(_requests_for(first_submitted, player_id)) == 1
-        assert _requests_for(second_submitted, player_id) == []
+        assert stream.readmitted_player_ids == [player_id]
 
         _finish(second, second_blocker, "complete")
-        wait_for_submits(second_started)
+        wait_for_readmits(second_started)
     finally:
         reset_fleet_table_stream_registry_for_tests()
 
     assert _pending_players(second) == set()
-    assert len(_requests_for(second_submitted, player_id)) == 1
+    assert stream.readmitted_player_ids == [player_id, player_id]
 
 
 def test_a_pending_waiter_does_not_outlive_an_abandoned_orchestrator(sample_turn):
     host, ctx = context_at_turn(sample_turn, 10)
     enable_backfill_earlier_turns(ctx)
     player_id = first_player_id(host)
-    stream = attach_stream(
-        get_fleet_table_stream_registry(),
-        FleetTableStreamScope(ctx.game_id, ctx.perspective, 10),
-        host,
-        ctx,
-        [player_id],
-    )
-    orchestrator = ComputeOrchestrator(compute_registry={})
+    stream = _attach_fleet_stream(host, ctx, [player_id])
+    orchestrator = bare_orchestrator()
     # A live scheduler's controller holds the process orchestrator, so the
     # waiter's shells reach the orchestrator strongly.
     stream.orchestrator = orchestrator
