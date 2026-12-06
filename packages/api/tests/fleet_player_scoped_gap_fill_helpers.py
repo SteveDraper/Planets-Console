@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable
-from dataclasses import replace
 from typing import Any
 
 from api.analytics.export_types import ExportScope
@@ -19,8 +18,8 @@ from api_test_support.export_chain_test_fixtures import (
     PROCESS_SCOPE_NODE_VIEWS,
     export_chain_query_context,
 )
-from api_test_support.fleet_compute_services_helpers import turn_chain_through
 
+from tests.fleet_exports_helpers import host_turn_at
 from tests.scores_exports_helpers import GAME_ID, first_player_id, perspective, put_persisted_row
 from tests.test_fleet_persistence import _put_provenance_final_snapshot
 
@@ -86,12 +85,7 @@ def ensure_fleet_export_gap_fill_context(
 
     player_id = first_player_id(sample_turn)
     other_player_id = sample_turn.scores[1].ownerid
-    host_turn = replace(
-        sample_turn,
-        settings=replace(sample_turn.settings, turn=turn_number),
-        game=replace(sample_turn.game, turn=turn_number),
-    )
-    stored_turns = turn_chain_through(host_turn)
+    host_turn, stored_turns = host_turn_at(sample_turn, turn_number)
     inference_persistence = InferenceRowPersistenceService(memory_backend)
     fleet_persistence = FleetSnapshotPersistenceService(memory_backend)
     persp = perspective(sample_turn)
