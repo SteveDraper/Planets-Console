@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { MAP_ZOOM_MAX, MAP_ZOOM_MIN } from '../../lib/mapZoom'
-import { useCenteredViewportZoom } from './mapZoomKeyboardShortcuts'
+import { useCenteredViewportZoom } from './useCenteredViewportZoom'
 
 const setViewport = vi.fn()
 const getViewport = vi.fn(() => ({ x: 0, y: 0, zoom: 1 }))

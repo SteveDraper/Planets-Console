@@ -97,13 +97,14 @@ export function Header({
   const showFutureTurn = turnReady && isFuture
   const committedTurnStr = shellTurnValue != null ? String(shellTurnValue) : ''
 
-  useEffect(() => {
-    setTurnInputDraft((prev) => (prev === null ? null : committedTurnStr))
-  }, [committedTurnStr])
-
-  useEffect(() => {
-    if (!turnReady) setTurnInputDraft(null)
-  }, [turnReady])
+  const [turnInputDraftBasis, setTurnInputDraftBasis] = useState(committedTurnStr)
+  if (turnInputDraftBasis !== committedTurnStr) {
+    setTurnInputDraftBasis(committedTurnStr)
+    if (turnInputDraft !== null) setTurnInputDraft(committedTurnStr)
+  }
+  if (!turnReady && turnInputDraft !== null) {
+    setTurnInputDraft(null)
+  }
 
   const displayTurnInput = turnInputDraft ?? committedTurnStr
 
@@ -112,11 +113,17 @@ export function Header({
     setIsLoginModalOpen(true)
   }
 
+  const [isForceLoginModalOpenSeen, setIsForceLoginModalOpenSeen] = useState(false)
+  if (forceLoginModalOpen !== isForceLoginModalOpenSeen) {
+    setIsForceLoginModalOpenSeen(forceLoginModalOpen)
+    if (forceLoginModalOpen) {
+      setLoginModalKey((k) => k + 1)
+      setIsLoginModalOpen(true)
+    }
+  }
+
   useEffect(() => {
-    if (!forceLoginModalOpen) return
-    setLoginModalKey((k) => k + 1)
-    setIsLoginModalOpen(true)
-    onForceLoginModalOpenConsumed?.()
+    if (forceLoginModalOpen) onForceLoginModalOpenConsumed?.()
   }, [forceLoginModalOpen, onForceLoginModalOpenConsumed])
 
   const closeHeaderMenu = useCallback(() => {

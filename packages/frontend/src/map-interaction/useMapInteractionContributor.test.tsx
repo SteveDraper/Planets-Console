@@ -2,10 +2,10 @@ import { render } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { MapInteractionContributor } from './mapInteractionContributorTypes'
 import {
-  MapInteractionRegistryProvider,
   useMapInteractionRegistry,
   type MapInteractionHitState,
 } from './mapInteractionRegistry'
+import { MapInteractionRegistryProvider } from './MapInteractionRegistryProvider'
 import { useMapInteractionContributor } from './useMapInteractionContributor'
 
 const HIT: MapInteractionHitState = {

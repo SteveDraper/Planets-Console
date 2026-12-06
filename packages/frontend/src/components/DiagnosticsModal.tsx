@@ -6,7 +6,6 @@ import {
   isIncludeDiagnosticsSessionEnabled,
   setIncludeDiagnosticsSessionEnabled,
 } from '../api/bffSend'
-import type { LayoutPriorReportsResponse } from '../api/bffLayoutPriorDiagnostics'
 import { useModalKeydownFocusTrap } from '../lib/modalKeydownFocusTrap'
 import { restoreFocusToElementOrFallback } from '../lib/restoreFocus'
 import { cn } from '../lib/utils'
@@ -14,12 +13,16 @@ import { useAnalyticDiagnosticsStore } from '../stores/analyticDiagnostics'
 import { useComputeDiagnosticsStore } from '../stores/computeDiagnostics'
 import { DiagnosticsComputeTab } from './diagnostics/DiagnosticsComputeTab'
 import { DiagnosticsHomeworldsTab } from './diagnostics/DiagnosticsHomeworldsTab'
+import { DiagnosticsRequestsTab } from './diagnostics/DiagnosticsRequestsTab'
 import {
-  DiagnosticsRequestsTab,
   formatAllDiagnosticsItems,
   loadDiagnosticsRecentItems,
-} from './diagnostics/DiagnosticsRequestsTab'
+} from './diagnostics/diagnosticsRecentItems'
 import { DiagnosticsScoresTab } from './diagnostics/DiagnosticsScoresTab'
+import {
+  hasAnyHomeworldDiagnostics,
+  useHomeworldDiagnosticsQuery,
+} from './diagnostics/useHomeworldDiagnosticsQuery'
 import {
   DIAGNOSTICS_TAB_IDS,
   DIAGNOSTICS_TAB_IDS_WITHOUT_COMPUTE,
@@ -35,32 +38,49 @@ type DiagnosticsModalProps = {
   getFocusRestoreFallback?: () => HTMLElement | null
 }
 
-export function DiagnosticsModal({
-  isOpen,
+export function DiagnosticsModal({ isOpen, ...dialogProps }: DiagnosticsModalProps) {
+  if (!isOpen) return null
+  return <DiagnosticsDialog {...dialogProps} />
+}
+
+type DiagnosticsDialogProps = Omit<DiagnosticsModalProps, 'isOpen'>
+
+/** Mounted only while the modal is open, so every open starts from fresh state. */
+function DiagnosticsDialog({
   onClose,
   analyticScope,
   computeDiagnosticsEnabled,
   getFocusRestoreFallback,
-}: DiagnosticsModalProps) {
+}: DiagnosticsDialogProps) {
   const queryClient = useQueryClient()
   const dialogRef = useRef<HTMLDivElement>(null)
   const returnFocusRef = useRef<HTMLElement | null>(null)
-  const [activeTab, setActiveTab] = useState<DiagnosticsTabId>('requests')
+  const [selectedTab, setSelectedTab] = useState<DiagnosticsTabId>('requests')
   const [items, setItems] = useState<Awaited<
     ReturnType<typeof loadDiagnosticsRecentItems>
   > | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [clipboardError, setClipboardError] = useState<string | null>(null)
-  const [recordBffDiagnostics, setRecordBffDiagnostics] = useState(false)
+  const [recordBffDiagnostics, setRecordBffDiagnostics] = useState(
+    isIncludeDiagnosticsSessionEnabled
+  )
   const scoresSnapshot = useAnalyticDiagnosticsStore((state) => state.scores)
   const computeSnapshot = useComputeDiagnosticsStore((state) => state.snapshot)
-  const [homeworldsSnapshot, setHomeworldsSnapshot] = useState<LayoutPriorReportsResponse | null>(
-    null
-  )
 
   const visibleTabIds: readonly DiagnosticsTabId[] = computeDiagnosticsEnabled
     ? DIAGNOSTICS_TAB_IDS
     : DIAGNOSTICS_TAB_IDS_WITHOUT_COMPUTE
+  const activeTab: DiagnosticsTabId = visibleTabIds.includes(selectedTab)
+    ? selectedTab
+    : 'requests'
+
+  const homeworldDiagnosticsQuery = useHomeworldDiagnosticsQuery(
+    analyticScope,
+    activeTab === 'homeworlds'
+  )
+  const homeworldsSnapshot = homeworldDiagnosticsQuery.isError
+    ? null
+    : (homeworldDiagnosticsQuery.data ?? null)
 
   const closeAndReturnFocus = useCallback(() => {
     const target = returnFocusRef.current
@@ -69,7 +89,6 @@ export function DiagnosticsModal({
   }, [onClose, getFocusRestoreFallback])
 
   useLayoutEffect(() => {
-    if (!isOpen) return
     returnFocusRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null
     const el = dialogRef.current
@@ -85,26 +104,9 @@ export function DiagnosticsModal({
       return
     }
     el.focus()
-  }, [isOpen])
+  }, [])
 
   useEffect(() => {
-    if (!isOpen) return
-    if (!visibleTabIds.includes(activeTab)) {
-      setActiveTab('requests')
-    }
-  }, [activeTab, isOpen, visibleTabIds])
-
-  useEffect(() => {
-    if (isOpen) return
-    setHomeworldsSnapshot(null)
-  }, [isOpen])
-
-  useEffect(() => {
-    if (!isOpen) return
-    setLoadError(null)
-    setClipboardError(null)
-    setItems(null)
-    setRecordBffDiagnostics(isIncludeDiagnosticsSessionEnabled())
     let cancelled = false
     void loadDiagnosticsRecentItems()
       .then((recentItems) => {
@@ -118,9 +120,9 @@ export function DiagnosticsModal({
     return () => {
       cancelled = true
     }
-  }, [isOpen])
+  }, [])
 
-  useModalKeydownFocusTrap(isOpen, dialogRef, closeAndReturnFocus)
+  useModalKeydownFocusTrap(true, dialogRef, closeAndReturnFocus)
 
   const runClipboardCopy = useCallback((text: string) => {
     if (typeof globalThis.isSecureContext === 'boolean' && !globalThis.isSecureContext) {
@@ -174,19 +176,13 @@ export function DiagnosticsModal({
     }
   }
 
-  if (!isOpen) return null
-
   const canCopyActiveTab =
     activeTab === 'requests'
       ? Boolean(items?.length)
       : activeTab === 'scores'
         ? scoresSnapshot != null
         : activeTab === 'homeworlds'
-          ? homeworldsSnapshot != null &&
-            (homeworldsSnapshot.reports.length > 0 ||
-              homeworldsSnapshot.evidenceRefineReports.length > 0 ||
-              homeworldsSnapshot.baselineReports.length > 0 ||
-              homeworldsSnapshot.ensureFailures.length > 0)
+          ? homeworldsSnapshot != null && hasAnyHomeworldDiagnostics(homeworldsSnapshot)
           : computeSnapshot != null
 
   return (
@@ -247,7 +243,7 @@ export function DiagnosticsModal({
               type="button"
               role="tab"
               aria-selected={activeTab === tabId}
-              onClick={() => setActiveTab(tabId)}
+              onClick={() => setSelectedTab(tabId)}
               className={cn(
                 'rounded-t px-3 py-2 text-xs font-medium',
                 activeTab === tabId
@@ -298,12 +294,7 @@ export function DiagnosticsModal({
           ) : activeTab === 'scores' ? (
             <DiagnosticsScoresTab snapshot={scoresSnapshot} onCopy={runClipboardCopy} />
           ) : activeTab === 'homeworlds' ? (
-            <DiagnosticsHomeworldsTab
-              scope={analyticScope}
-              onCopy={runClipboardCopy}
-              isActive={isOpen && activeTab === 'homeworlds'}
-              onSnapshotChange={setHomeworldsSnapshot}
-            />
+            <DiagnosticsHomeworldsTab scope={analyticScope} onCopy={runClipboardCopy} />
           ) : (
             <DiagnosticsComputeTab scope={analyticScope} onCopy={runClipboardCopy} />
           )}

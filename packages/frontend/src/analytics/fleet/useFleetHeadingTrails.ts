@@ -8,7 +8,7 @@ import {
 } from './fleetHeadingTrails'
 import { fleetTrailPlanetStopsFromMapNodes } from './fleetTrailPlanetStopsFromMapNodes'
 import { fleetMapPaintSlices } from './fleetMapPaint'
-import { useFleetStreamPlayersById } from './FleetStreamPlayersContext'
+import { useFleetStreamPlayersById } from './fleetStreamPlayersContext'
 import { useOrderedFleetPlayers } from './useOrderedFleetPlayers'
 
 /** Project each player's held map picture into heading trail segments. */

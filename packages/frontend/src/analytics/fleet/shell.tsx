@@ -1,6 +1,6 @@
 import { FleetAnalyticTile } from './FleetAnalyticTile'
 import { FleetAnalyticTableTile } from './FleetAnalyticTableTile'
-import { FleetStreamPlayersProvider } from './FleetStreamPlayersContext'
+import { FleetStreamPlayersProvider } from './FleetStreamPlayersProvider'
 import { useFleetTableStream } from './useFleetTableStream'
 import { shellLivedStream } from '../shellLivedStream'
 import { sidebarTileChrome, type ShellAnalyticChrome } from '../shellAnalyticRegistry'

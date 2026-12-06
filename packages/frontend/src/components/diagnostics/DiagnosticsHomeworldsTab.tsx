@@ -1,74 +1,29 @@
 import { ClipboardCopy } from 'lucide-react'
-import { useEffect, useState } from 'react'
 import type { AnalyticShellScope } from '../../api/bff'
-import {
-  fetchLayoutPriorReports,
-  type LayoutPriorReportsResponse,
-} from '../../api/bffLayoutPriorDiagnostics'
+import { errorDetailFromUnknown } from '../../lib/queryRetry'
 import { cn } from '../../lib/utils'
 import { DiagnosticsJsonBlock } from './DiagnosticsJsonBlock'
+import {
+  hasAnyHomeworldDiagnostics,
+  useHomeworldDiagnosticsQuery,
+} from './useHomeworldDiagnosticsQuery'
 
 type DiagnosticsHomeworldsTabProps = {
   scope: AnalyticShellScope | null
   onCopy: (text: string) => void
-  /** When true, reload reports (modal open / tab focus). */
-  isActive: boolean
-  onSnapshotChange?: (snapshot: LayoutPriorReportsResponse | null) => void
-}
-
-function hasAnyHomeworldDiagnostics(snapshot: LayoutPriorReportsResponse): boolean {
-  return (
-    snapshot.reports.length > 0 ||
-    snapshot.evidenceRefineReports.length > 0 ||
-    snapshot.baselineReports.length > 0 ||
-    snapshot.ensureFailures.length > 0
-  )
 }
 
 function hasMeaningfulRefineSummary(summary: Record<string, unknown>): boolean {
   return typeof summary.reportCount === 'number' && summary.reportCount > 0
 }
 
-export function DiagnosticsHomeworldsTab({
-  scope,
-  onCopy,
-  isActive,
-  onSnapshotChange,
-}: DiagnosticsHomeworldsTabProps) {
-  const [snapshot, setSnapshot] = useState<LayoutPriorReportsResponse | null>(null)
-  const [loadError, setLoadError] = useState<string | null>(null)
-  const [isLoading, setIsLoading] = useState(false)
-
-  useEffect(() => {
-    if (!isActive) return
-    if (scope == null) {
-      setSnapshot(null)
-      onSnapshotChange?.(null)
-      setLoadError(null)
-      return
-    }
-    let cancelled = false
-    setIsLoading(true)
-    setLoadError(null)
-    void fetchLayoutPriorReports(scope)
-      .then((body) => {
-        if (cancelled) return
-        setSnapshot(body)
-        onSnapshotChange?.(body)
-      })
-      .catch((e: unknown) => {
-        if (cancelled) return
-        setSnapshot(null)
-        onSnapshotChange?.(null)
-        setLoadError(e instanceof Error ? e.message : String(e))
-      })
-      .finally(() => {
-        if (!cancelled) setIsLoading(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [isActive, scope, onSnapshotChange])
+/** Mounted only while the Homeworlds tab is selected; each mount reloads the reports. */
+export function DiagnosticsHomeworldsTab({ scope, onCopy }: DiagnosticsHomeworldsTabProps) {
+  const homeworldDiagnosticsQuery = useHomeworldDiagnosticsQuery(scope, true)
+  const snapshot = homeworldDiagnosticsQuery.isError ? null : (homeworldDiagnosticsQuery.data ?? null)
+  const loadError = homeworldDiagnosticsQuery.isError
+    ? errorDetailFromUnknown(homeworldDiagnosticsQuery.error)
+    : null
 
   if (scope == null) {
     return (
@@ -86,7 +41,7 @@ export function DiagnosticsHomeworldsTab({
     )
   }
 
-  if (isLoading && snapshot == null) {
+  if (homeworldDiagnosticsQuery.isPending) {
     return <p className="text-sm text-slate-400">Loading homeworld diagnostics…</p>
   }
 

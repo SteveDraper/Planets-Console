@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useState } from 'react'
 import type { CombinedMapData } from '../api/bff'
 import {
   deriveMapShellView,
@@ -28,6 +28,11 @@ export type UseRetainedMapDisplayInput = {
 
 export type UseRetainedMapDisplayResult = {
   mapShellView: MapShellView
+}
+
+type RetainedMapDisplay = {
+  key: MapDisplayRetentionKey | null
+  data: CombinedMapData | null
 }
 
 function mapIdsRetentionKey(mapIds: readonly string[]): string {
@@ -85,27 +90,18 @@ export function useRetainedMapDisplay({
   mapHasAnyData,
   mapError,
 }: UseRetainedMapDisplayInput): UseRetainedMapDisplayResult {
-  const retainedMapDataRef = useRef<CombinedMapData | null>(null)
-  const retentionKeyRef = useRef<MapDisplayRetentionKey | null>(null)
+  const [retained, setRetained] = useState<RetainedMapDisplay>({ key: null, data: null })
 
   const currentKey = mapDisplayRetentionKey(gameId, perspective, mapIds)
-  const retentionKeyMatches = retentionKeysEqual(currentKey, retentionKeyRef.current)
-  const retainedForCurrentKey = retentionKeyMatches
-    ? retainedMapDataRef.current
-    : null
+  const retentionKeyMatches = retentionKeysEqual(currentKey, retained.key)
+  const retainedForCurrentKey = retentionKeyMatches ? retained.data : null
 
-  // useLayoutEffect (not useEffect) so ref updates run before paint, avoiding a flash of
-  // another viewpoint's retained map when gameId or perspective changes.
-  useLayoutEffect(() => {
-    const key = mapDisplayRetentionKey(gameId, perspective, mapIds)
-    if (!retentionKeysEqual(key, retentionKeyRef.current)) {
-      retainedMapDataRef.current = null
-      retentionKeyRef.current = key
-    }
-    if (combined != null && hasDisplayableMapData(combined)) {
-      retainedMapDataRef.current = combined
-    }
-  }, [gameId, perspective, mapIds, combined])
+  // Adjusted during render so a key change never paints another viewpoint's retained map.
+  const nextRetainedData =
+    combined != null && hasDisplayableMapData(combined) ? combined : retainedForCurrentKey
+  if (!retentionKeyMatches || nextRetainedData !== retained.data) {
+    setRetained({ key: currentKey, data: nextRetainedData })
+  }
 
   const frame = deriveMapFrame(combined, retainedForCurrentKey)
   const hasAnalyticScope = gameId != null && perspective != null

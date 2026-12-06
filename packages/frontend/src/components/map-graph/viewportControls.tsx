@@ -6,10 +6,8 @@ import {
   gameMapYToFlowCenterY,
 } from './geometry'
 import { clampMapZoom, viewportZoomFromTransform } from '../../lib/mapZoom'
-import {
-  MapZoomKeyboardShortcuts,
-  useCenteredViewportZoom,
-} from './mapZoomKeyboardShortcuts'
+import { MapZoomKeyboardShortcuts } from './mapZoomKeyboardShortcuts'
+import { useCenteredViewportZoom } from './useCenteredViewportZoom'
 
 export { MapZoomKeyboardShortcuts }
 

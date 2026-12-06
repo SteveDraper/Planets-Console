@@ -3,10 +3,10 @@ import { describe, expect, it } from 'vitest'
 import type { PerspectiveRow } from '../../lib/gameInfoShell'
 import type { KnownMinefield } from '../../analytics/minefields/wireSchema'
 import {
-  MapInteractionRegistryProvider,
   useMapInteractionRegistry,
   type MapInteractionHitState,
 } from '../mapInteractionRegistry'
+import { MapInteractionRegistryProvider } from '../MapInteractionRegistryProvider'
 import { MinefieldMapInteractionContributor } from './MinefieldMapInteractionContributor'
 
 const HIT: MapInteractionHitState = {

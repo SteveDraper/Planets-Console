@@ -1,19 +1,13 @@
 import { ClipboardCopy } from 'lucide-react'
-import {
-  fetchDiagnosticsRecent,
-  type DiagnosticsRecentItem,
-} from '../../api/bff'
+import type { DiagnosticsRecentItem } from '../../api/bff'
 import { cn } from '../../lib/utils'
 import { DiagnosticsJsonBlock } from './DiagnosticsJsonBlock'
+import { diagnosticsByNewestFirst } from './diagnosticsRecentItems'
 
 type DiagnosticsRequestsTabProps = {
   items: DiagnosticsRecentItem[] | null
   loadError: string | null
   onCopy: (text: string) => void
-}
-
-function diagnosticsByNewestFirst(list: DiagnosticsRecentItem[]): DiagnosticsRecentItem[] {
-  return [...list].sort((a, b) => b.capturedAt.localeCompare(a.capturedAt))
 }
 
 function formatBlob(item: DiagnosticsRecentItem): string {
@@ -83,24 +77,5 @@ export function DiagnosticsRequestsTab({
         )
       })}
     </ul>
-  )
-}
-
-export async function loadDiagnosticsRecentItems(): Promise<DiagnosticsRecentItem[]> {
-  const response = await fetchDiagnosticsRecent()
-  return response.items
-}
-
-export function formatAllDiagnosticsItems(items: DiagnosticsRecentItem[]): string {
-  return JSON.stringify(
-    {
-      items: diagnosticsByNewestFirst(items).map((item) => ({
-        capturedAt: item.capturedAt,
-        summary: item.summary,
-        diagnostics: item.diagnostics,
-      })),
-    },
-    null,
-    2
   )
 }

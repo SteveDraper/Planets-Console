@@ -6,7 +6,7 @@ import type { AnalyticShellScope } from '../../api/bff'
 import { useFleetPlayerVisibilityStore } from '../../stores/fleetPlayerVisibility'
 import { useShellStore } from '../../stores/shell'
 import { FleetAnalyticTableTile } from './FleetAnalyticTableTile'
-import { FleetStreamPlayersProvider } from './FleetStreamPlayersContext'
+import { FleetStreamPlayersProvider } from './FleetStreamPlayersProvider'
 import { pendingFleetPlayerStreamSlice } from './fleetTablePlayerStreamState'
 import { seedShellViewpoint, FLEET_TEST_SHELL_PLAYERS } from './fleetTestShell'
 

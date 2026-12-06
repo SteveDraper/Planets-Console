@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { AnalyticShellScope } from '../api/bff'
 import { analyticScopeKey } from './analyticScopeKey'
 import type { AnalyticTableStreamConnectResult } from './analyticTableStreamConnect'
@@ -62,6 +62,11 @@ export type UsePerPlayerAnalyticStreamOptions<
   policy: PerPlayerAnalyticStreamPolicy<TEvent, TRefState, TPublished>
 }
 
+type PublishedConnection<TPublished> = {
+  connectionKey: string | null
+  publishedByPlayerId: Map<number, TPublished>
+}
+
 export type UsePerPlayerAnalyticStreamResult<TPublished> = {
   publishedByPlayerId: Map<number, TPublished>
 }
@@ -110,17 +115,34 @@ export function usePerPlayerAnalyticStream<
       ? `${streamId}:${scopeKey}:${turnContentFingerprint ?? ''}:${effectivePlayerIdsKey}`
       : null
 
-  const [publishedByPlayerId, setPublishedByPlayerId] = useState<Map<number, TPublished>>(
-    new Map()
+  // Published rows belong to one connection: a new connection key reseeds them during render,
+  // so a render never shows the previous connection's rows under the new key.
+  const [publishedConnection, setPublishedConnection] = useState<PublishedConnection<TPublished>>(
+    { connectionKey: null, publishedByPlayerId: new Map() }
   )
+  if (publishedConnection.connectionKey !== connectionKey) {
+    setPublishedConnection({
+      connectionKey,
+      publishedByPlayerId:
+        connectionKey == null
+          ? new Map()
+          : (policy.seedPublishedOnNewConnection?.(
+              playerIdsFromStableKey(effectivePlayerIdsKey)
+            ) ?? new Map()),
+    })
+  }
   const refStateByPlayerId = useRef<Map<number, TRefState>>(new Map())
   const connectionKeyRef = useRef<string | null>(null)
   const streamGenerationRef = useRef(0)
   const scopeRef = useRef(scope)
-  scopeRef.current = scope
   const streamAbortControllerRef = useRef<AbortController | null>(null)
   const policyRef = useRef(policy)
-  policyRef.current = policy
+  // Layout effects run before the connection effect below, so a (re)connect, event routing and
+  // teardown all see the committed scope and policy; a discarded render never reaches them.
+  useLayoutEffect(() => {
+    scopeRef.current = scope
+    policyRef.current = policy
+  }, [scope, policy])
 
   const publishPlayerState = useCallback((playerId: number) => {
     const activePolicy = policyRef.current
@@ -129,14 +151,14 @@ export function usePerPlayerAnalyticStream<
       return
     }
     const published = activePolicy.publishedFromRefState(playerId, state)
-    setPublishedByPlayerId((previous) => {
-      const next = new Map(previous)
+    setPublishedConnection((previous) => {
+      const next = new Map(previous.publishedByPlayerId)
       if (published == null) {
         next.delete(playerId)
       } else {
         next.set(playerId, published)
       }
-      return next
+      return { ...previous, publishedByPlayerId: next }
     })
   }, [])
 
@@ -165,17 +187,12 @@ export function usePerPlayerAnalyticStream<
     },
     [applyStreamEvent]
   )
-  const handleStreamEventRef = useRef(handleStreamEvent)
-  handleStreamEventRef.current = handleStreamEvent
-  const applyStreamEventRef = useRef(applyStreamEvent)
-  applyStreamEventRef.current = applyStreamEvent
 
   useEffect(() => {
     const activePolicy = policyRef.current
 
     if (connectionKey == null) {
       connectionKeyRef.current = null
-      setPublishedByPlayerId(new Map())
       refStateByPlayerId.current = new Map()
       activePolicy.onConnectionCleared?.()
       return
@@ -210,9 +227,6 @@ export function usePerPlayerAnalyticStream<
         initialStates.set(playerId, activePolicy.initialRefState(playerId))
       }
       refStateByPlayerId.current = initialStates
-
-      const seeded = activePolicy.seedPublishedOnNewConnection?.(playerIds)
-      setPublishedByPlayerId(seeded ?? new Map())
     }
 
     const controller = new AbortController()
@@ -224,7 +238,7 @@ export function usePerPlayerAnalyticStream<
         if (state != null && activePolicy.isRefStateComplete(state)) {
           continue
         }
-        applyStreamEventRef.current(
+        applyStreamEvent(
           playerId,
           activePolicy.streamFailureEvent(playerId, summary)
         )
@@ -243,7 +257,7 @@ export function usePerPlayerAnalyticStream<
             lastEventType: event.type,
             lastConnectResult: null,
           })
-          handleStreamEventRef.current(event)
+          handleStreamEvent(event)
         },
         hasPending: () =>
           playerIds.some((playerId) => {
@@ -288,7 +302,7 @@ export function usePerPlayerAnalyticStream<
       streamAbortControllerRef.current = null
       policyRef.current.onConnectionTeardown?.()
     }
-  }, [connectionKey, effectivePlayerIdsKey, streamId])
+  }, [connectionKey, effectivePlayerIdsKey, streamId, applyStreamEvent, handleStreamEvent])
 
-  return { publishedByPlayerId }
+  return { publishedByPlayerId: publishedConnection.publishedByPlayerId }
 }

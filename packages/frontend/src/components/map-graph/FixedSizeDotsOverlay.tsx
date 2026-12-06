@@ -5,8 +5,8 @@
 
 import { useEffect, useState } from 'react'
 import { useStore } from '@xyflow/react'
-import type { CombinedMapData, MapPlanetSnapshot, RouteMapWaypoint } from '../../api/bff'
-import { usePlanetMapPaintState } from '../../map-interaction/contributors/PlanetMapInteraction'
+import type { CombinedMapData, RouteMapWaypoint } from '../../api/bff'
+import { usePlanetMapPaintState } from '../../map-interaction/contributors/planetMapPaintContext'
 import { flowCenterFromMapNode, safeZoomScale } from './geometry'
 import { mapPaneZClass } from './mapPaneZOrder'
 
@@ -17,28 +17,6 @@ const ROUTE_WAYPOINT_CROSS_PX = 5
 
 const LABEL_OFFSET_X_PX = 9
 const LABEL_OFFSET_Y_PX = -12
-
-/** Label text uses map payload (planet name, etc.). React Flow's internal node store does not reliably retain custom `data` fields. */
-export type MapNodeLabelSource = {
-  planet?: MapPlanetSnapshot
-  ownerName?: string | null
-  mapX: number
-  mapY: number
-}
-
-export function buildLabelSourceByNodeId(nodes: CombinedMapData['nodes']): Map<string, MapNodeLabelSource> {
-  const m = new Map<string, MapNodeLabelSource>()
-  for (const n of nodes) {
-    const payload: MapNodeLabelSource = {
-      planet: n.planet,
-      ownerName: n.ownerName ?? null,
-      mapX: Number(n.x),
-      mapY: Number(n.y),
-    }
-    m.set(n.id, payload)
-  }
-  return m
-}
 
 export function FixedSizeDotsOverlay({
   mapNodes,

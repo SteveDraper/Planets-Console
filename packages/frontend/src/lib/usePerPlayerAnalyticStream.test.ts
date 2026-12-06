@@ -355,3 +355,64 @@ describe('usePerPlayerAnalyticStream on a turn-content change', () => {
     expect(connectUntilComplete).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('usePerPlayerAnalyticStream on a policy change', () => {
+  beforeEach(() => {
+    useComputeDiagnosticsStore.setState({
+      enabled: false,
+      freezeStatus: null,
+      snapshot: null,
+      clientStreams: [],
+    })
+  })
+
+  it('routes an event after a policy change through the new policy without reconnecting', async () => {
+    let emitEvent: (event: TestEvent) => void = () => {}
+    const connectWithFirstPolicy = vi.fn(
+      (
+        _scope: AnalyticShellScope,
+        _playerIds: number[],
+        handlers: { onEvent: (event: TestEvent) => void }
+      ) => {
+        emitEvent = handlers.onEvent
+        return new Promise<'ok'>(() => {})
+      }
+    )
+    const firstPolicy = makePolicy(connectWithFirstPolicy)
+    const connectWithSecondPolicy = vi.fn(() => new Promise<'ok'>(() => {}))
+    const secondPolicy: PerPlayerAnalyticStreamPolicy<TestEvent, TestRef, TestPublished> = {
+      ...makePolicy(connectWithSecondPolicy),
+      publishedFromRefState: (_playerId, state) => ({
+        status: state.complete ? 'ok' : 'pending',
+        detail: 'second policy',
+      }),
+    }
+
+    const { result, rerender } = renderHook(
+      ({ policy }) =>
+        usePerPlayerAnalyticStream({
+          streamId: 'test',
+          scope,
+          enabled: true,
+          playerIdsKey: '3,7',
+          policy,
+        }),
+      { initialProps: { policy: firstPolicy } }
+    )
+    await waitFor(() => {
+      expect(connectWithFirstPolicy).toHaveBeenCalledTimes(1)
+    })
+
+    rerender({ policy: secondPolicy })
+    act(() => {
+      emitEvent({ type: 'complete', playerId: 3 })
+    })
+
+    expect(result.current.publishedByPlayerId.get(3)).toEqual({
+      status: 'ok',
+      detail: 'second policy',
+    })
+    expect(connectWithFirstPolicy).toHaveBeenCalledTimes(1)
+    expect(connectWithSecondPolicy).not.toHaveBeenCalled()
+  })
+})

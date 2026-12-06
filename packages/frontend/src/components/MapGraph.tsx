@@ -23,8 +23,8 @@ import {
   DEFAULT_PLANET_LABEL_OPTIONS,
   type PlanetLabelOptions,
 } from './planetMapLabelModel'
-import { nodeTypes, toFlowNodes } from './map-graph/nodes'
-import { edgeTypes, toEdges } from './map-graph/edges'
+import { nodeTypes, toFlowNodes } from './map-graph/flowNodes'
+import { edgeTypes, toEdges } from './map-graph/flowEdges'
 import { StellarCartographyOverlayPane } from './map-graph/StellarCartographyOverlayPane'
 import { MapRegionOverlayPane } from './map-graph/MapRegionOverlayPane'
 import { TeamTerritoryHighlightOutline } from './map-graph/TeamTerritoryHighlightOutline'
@@ -33,7 +33,6 @@ import { MapAttentionOrchestrator } from './map-graph/MapAttentionOrchestrator'
 import { HomeworldMarkersOverlay } from './map-graph/HomeworldMarkersOverlay'
 import { FleetHeadingTrailsOverlay } from './map-graph/FleetHeadingTrailsOverlay'
 import { FleetLocationRingsOverlay } from './map-graph/FleetLocationRingsOverlay'
-import { FleetLocationRingStacksProvider } from '../analytics/fleet/FleetLocationRingStacksContext'
 import { useFleetHeadingTrails } from '../analytics/fleet/useFleetHeadingTrails'
 import { useFleetLocationRingEmphasis } from '../analytics/fleet/useFleetLocationRingEmphasis'
 import { useFleetLocationRingStacks } from '../analytics/fleet/useFleetLocationRingStacks'
@@ -73,10 +72,8 @@ import { usePlayerColorsStore } from '../stores/playerColors'
 import { useVisibilityPreferencesStore } from '../stores/visibilityPreferences'
 import type { PerspectiveRow } from '../lib/gameInfoShell'
 import { useWormholeLineRevealStore } from '../stores/wormholeLineReveal'
-import {
-  buildLabelSourceByNodeId,
-  FixedSizeDotsOverlay,
-} from './map-graph/FixedSizeDotsOverlay'
+import { FixedSizeDotsOverlay } from './map-graph/FixedSizeDotsOverlay'
+import { buildLabelSourceByNodeId } from './map-graph/mapNodeLabelSource'
 import { CoordinateGridOverlay, FlowCoordinateReadout } from './map-graph/coordinateGrid'
 import { NormalWarpWellOutlinesOverlay } from './map-graph/NormalWarpWellOutlinesOverlay'
 import {
@@ -359,7 +356,6 @@ function MapGraphFlow({
   }, [byTeam, hoveredTerritory, regionOverlays, teamInformationEnabled])
 
   return (
-    <FleetLocationRingStacksProvider stacks={fleetStacks}>
     <ReactFlow
       nodes={nodes}
       edges={edges}
@@ -457,6 +453,5 @@ function MapGraphFlow({
         roster={roster}
       />
     </ReactFlow>
-    </FleetLocationRingStacksProvider>
   )
 }

@@ -10,7 +10,7 @@ import {
 } from '../../lib/planetSpatialGrid'
 import { clientToFlowPosition, flowCenterFromMapNode, safeZoomScale } from '../../lib/mapFlowGeometry'
 import type { MapHitContext } from '../mapInteractionContributorTypes'
-import type { MapNodeLabelSource } from '../../components/map-graph/FixedSizeDotsOverlay'
+import type { MapNodeLabelSource } from '../../components/map-graph/mapNodeLabelSource'
 
 /** Mouse distance from dot center (px) at which the planet label is shown. */
 export const PLANET_LABEL_HOVER_RADIUS_PX = 14

@@ -1,4 +1,6 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AnalyticShellScope } from '../../api/bff'
 import { DiagnosticsHomeworldsTab } from './DiagnosticsHomeworldsTab'
@@ -20,6 +22,11 @@ const emptySnapshot = {
   ensureFailures: [] as Record<string, unknown>[],
 }
 
+function renderWithQueryClient(ui: ReactNode) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>)
+}
+
 describe('DiagnosticsHomeworldsTab', () => {
   beforeEach(() => {
     vi.mocked(fetchLayoutPriorReports).mockReset()
@@ -27,7 +34,7 @@ describe('DiagnosticsHomeworldsTab', () => {
 
   it('shows empty state when no reports', async () => {
     vi.mocked(fetchLayoutPriorReports).mockResolvedValue(emptySnapshot)
-    render(<DiagnosticsHomeworldsTab scope={scope} onCopy={vi.fn()} isActive />)
+    renderWithQueryClient(<DiagnosticsHomeworldsTab scope={scope} onCopy={vi.fn()} />)
     await waitFor(() => {
       expect(screen.getByText(/No homeworld diagnostics/i)).toBeInTheDocument()
     })
@@ -60,7 +67,7 @@ describe('DiagnosticsHomeworldsTab', () => {
         maxOuterTotalTurn: null,
       },
     })
-    render(<DiagnosticsHomeworldsTab scope={scope} onCopy={vi.fn()} isActive />)
+    renderWithQueryClient(<DiagnosticsHomeworldsTab scope={scope} onCopy={vi.fn()} />)
     await waitFor(() => {
       expect(screen.getByText(/Layout prior · anneal/i)).toBeInTheDocument()
     })
@@ -106,7 +113,7 @@ describe('DiagnosticsHomeworldsTab', () => {
         },
       ],
     })
-    render(<DiagnosticsHomeworldsTab scope={scope} onCopy={vi.fn()} isActive />)
+    renderWithQueryClient(<DiagnosticsHomeworldsTab scope={scope} onCopy={vi.fn()} />)
     await waitFor(() => {
       expect(screen.getByText(/Evidence-refine summary/i)).toBeInTheDocument()
     })
@@ -129,7 +136,7 @@ describe('DiagnosticsHomeworldsTab', () => {
         },
       ],
     })
-    render(<DiagnosticsHomeworldsTab scope={scope} onCopy={vi.fn()} isActive />)
+    renderWithQueryClient(<DiagnosticsHomeworldsTab scope={scope} onCopy={vi.fn()} />)
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: /Ensure failures/i })).toBeInTheDocument()
     })
@@ -139,7 +146,7 @@ describe('DiagnosticsHomeworldsTab', () => {
   })
 
   it('prompts for shell when scope is null', () => {
-    render(<DiagnosticsHomeworldsTab scope={null} onCopy={vi.fn()} isActive />)
+    renderWithQueryClient(<DiagnosticsHomeworldsTab scope={null} onCopy={vi.fn()} />)
     expect(screen.getByText(/Select a game, turn, and perspective/i)).toBeInTheDocument()
     expect(fetchLayoutPriorReports).not.toHaveBeenCalled()
   })

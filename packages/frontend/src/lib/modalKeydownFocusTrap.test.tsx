@@ -10,7 +10,7 @@ const FocusTrapHarness: FunctionComponent<{
 }> = function FocusTrapHarness({ isOpen, onEscape, children }) {
   const ref = useRef<HTMLDivElement>(null)
   useModalKeydownFocusTrap(isOpen, ref, onEscape)
-  return createElement('div', { ref }, children)
+  return <div ref={ref}>{children}</div>
 }
 
 function keydownOnDocument(
