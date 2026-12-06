@@ -13,15 +13,15 @@ Before planning work for a GitHub issue, look for its design note in the review 
 - **No note, or a draft:** check the ticket against the trigger criteria in `.claude/design-review.md`. If any apply, tell the user and recommend running `/design-ticket <n>` before planning. Plan without a note only if the user says to.
 - **Status `not-warranted`:** plan as usual.
 
-## Structure plans in small, shippable phases
+## Structure plans in small, reviewable phases
 
-Every plan must be broken into phases that each produce something independently reviewable and mergeable. At the end of each phase, stop and discuss with the user:
+Break every plan into phases that each leave the code working and can be reviewed on their own. By default a ticket's phases land as one commit per phase on the ticket's branch, and the ticket ships as a single PR once all phases are done and reviewed. Use separate PRs only when the user asks. At the end of each phase, stop and discuss with the user:
 
-- Is this ready to PR on its own?
+- Does this phase's commit stand on its own (`make test` passes, nothing half-wired)?
 - What does testing look like for this phase?
-- Should the next phase start now or wait for this PR to merge first?
+- Should the next phase start now?
 
-Don't plan a single large implementation that gets shipped as one giant PR. If a plan has more than one logical concern, split it.
+Don't plan one large undifferentiated change: each phase is one logical concern. If a ticket is too big for one PR, raise splitting it into separate tickets.
 
 ## Every plan must include as first-class items
 
