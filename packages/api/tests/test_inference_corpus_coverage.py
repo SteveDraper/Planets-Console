@@ -9,7 +9,9 @@ from api.analytics.military_score_inference.actions import (
 )
 from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.analytics.military_score_inference.models import CandidateAction
+from api.serialization.turn import turn_info_from_json
 
+from tests.game_info_test_helpers import accelerated_turn_json, load_turn_sample_json
 from tests.inference_corpus.case_helpers import score_for_player
 from tests.inference_corpus.catalog_coverage import (
     COVERAGE_REASON_ACTION_NOT_IN_CATALOG,
@@ -31,6 +33,11 @@ from tests.inference_corpus.ground_truth import (
 )
 from tests.inference_corpus.manifest import FIXTURES_ROOT, load_manifest, resolve_player_id
 from tests.inference_corpus.models import CaseOutcome
+from tests.inference_corpus.pipeline_preflight import (
+    LoadedCasePipelineContext,
+    LoadedCorpusCase,
+    build_loaded_case_pipeline_context,
+)
 from tests.inference_corpus.run import run_discovered_case, run_manifest_case
 from tests.inference_corpus.ship_inventory import new_owned_ships, ship_to_build_combo_id
 from tests.inference_corpus.target_resolution import resolve_inference_target_for_host_turn
@@ -276,6 +283,52 @@ def test_available_ground_truth_action_not_in_catalog_out_of_search_without_expe
     assert result.outcome == CaseOutcome.OUT_OF_SEARCH_SPACE
     assert result.ground_truth_available is True
     assert result.coverage_reason == COVERAGE_REASON_ACTION_NOT_IN_CATALOG
+
+
+@pytest.mark.parametrize("expect_coverage", [False, True])
+def test_a_pre_host_n_case_skips_coverage(expect_coverage: bool):
+    accelerated_turns = 3
+    pre_host_n = turn_info_from_json(
+        accelerated_turn_json(
+            load_turn_sample_json(),
+            turn_number=accelerated_turns,
+            game_turn=1,
+            accelerated_turns=accelerated_turns,
+        )
+    )
+    score = next(score for score in pre_host_n.scores if score.ownerid != pre_host_n.player.id)
+    loaded = LoadedCorpusCase(
+        case_id="pre-host-n",
+        prior_turn=pre_host_n,
+        score_turn=pre_host_n,
+        player_id=score.ownerid,
+        score=score,
+        complexity="minimal",
+        complexity_reasons=(),
+        expected_status="exact",
+        expect_coverage=expect_coverage,
+    )
+    ground_truth_outside_catalog = (("missing_action", 1),)
+    extraction = GroundTruthExtraction(
+        available=True,
+        ground_truth=ground_truth_outside_catalog,
+        defense_policy=DefenseGroundTruthPolicy.from_ground_truth(ground_truth_outside_catalog),
+    )
+    with patch(
+        "tests.inference_corpus.pipeline_preflight.extract_ground_truth_v1",
+        return_value=extraction,
+    ):
+        pipeline = build_loaded_case_pipeline_context(
+            loaded,
+            ground_truth_prior_turn=pre_host_n,
+            ground_truth_score_turn=pre_host_n,
+            load_scoreboard_turn=None,
+            enable_tier2=False,
+            tier2_other_prior_turns=(),
+            tier2_other_score_turns=(),
+        )
+
+    assert isinstance(pipeline, LoadedCasePipelineContext)
 
 
 def test_host2_reported_host_turn_observation_matches_turn_pair_ground_truth():
