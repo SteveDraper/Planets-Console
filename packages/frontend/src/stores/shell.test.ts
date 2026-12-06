@@ -31,6 +31,7 @@ describe('useShellStore', () => {
       storageAvailablePerspectives: null,
       viewMode: 'map',
       latestAppliedGameInfoFetch: null,
+      targetGameId: null,
     })
   })
 
@@ -198,6 +199,53 @@ describe('useShellStore', () => {
         applyGameInfoRefresh(sameGame, unfinishedCtx(5))
         expect(applyGameInfoRefresh(otherGame, unfinishedCtx(8))).toBe('game-switched')
         expect(useShellStore.getState().selectedGameId).toBe('10')
+      })
+
+      it('drops a late write for the previous game after another game is selected', () => {
+        const { startGameInfoFetch, startGameSelection, applyGameInfoRefresh } =
+          useShellStore.getState()
+        applyGameInfoRefresh(startGameSelection('10'), unfinishedCtx(3))
+        const previousGameRefresh = startGameInfoFetch('10')
+        const selection = startGameSelection('99')
+
+        expect(applyGameInfoRefresh(selection, unfinishedCtx(8))).toBe('game-switched')
+        expect(applyGameInfoRefresh(previousGameRefresh, unfinishedCtx(5))).toBe('unchanged')
+        expect(useShellStore.getState().selectedGameId).toBe('99')
+        expect(useShellStore.getState().gameInfoContext?.hostTurn).toBe(8)
+      })
+
+      it('drops a refresh of the previous game that starts after another game is selected', () => {
+        const { startGameInfoFetch, startGameSelection, applyGameInfoRefresh } =
+          useShellStore.getState()
+        applyGameInfoRefresh(startGameSelection('10'), unfinishedCtx(3))
+        const selection = startGameSelection('99')
+        const previousGameRefresh = startGameInfoFetch('10')
+
+        expect(applyGameInfoRefresh(previousGameRefresh, unfinishedCtx(5))).toBe('unchanged')
+        expect(useShellStore.getState().selectedGameId).toBe('10')
+        expect(applyGameInfoRefresh(selection, unfinishedCtx(8))).toBe('game-switched')
+        expect(useShellStore.getState().selectedGameId).toBe('99')
+      })
+
+      it('drops the write of a superseded selection', () => {
+        const { startGameSelection, applyGameInfoRefresh } = useShellStore.getState()
+        const firstSelection = startGameSelection('10')
+        const secondSelection = startGameSelection('99')
+
+        applyGameInfoRefresh(secondSelection, unfinishedCtx(8))
+        expect(applyGameInfoRefresh(firstSelection, unfinishedCtx(5))).toBe('unchanged')
+        expect(useShellStore.getState().selectedGameId).toBe('99')
+      })
+
+      it('applies a refresh of the target game', () => {
+        const { startGameInfoFetch, startGameSelection, applyGameInfoRefresh } =
+          useShellStore.getState()
+        applyGameInfoRefresh(startGameSelection('99'), unfinishedCtx(5))
+
+        expect(applyGameInfoRefresh(startGameInfoFetch('99'), unfinishedCtx(8))).toBe(
+          'turns-changed'
+        )
+        expect(useShellStore.getState().gameInfoContext?.hostTurn).toBe(8)
       })
 
       it('leaves the shell untouched when it drops a write', () => {

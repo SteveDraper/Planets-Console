@@ -15,7 +15,7 @@ export async function fetchShellGameBootstrap(
   gameId: string,
   loginName: string
 ): Promise<ShellGameBootstrapResult> {
-  const gameInfoFetch = useShellStore.getState().startGameInfoFetch(gameId)
+  const gameInfoFetch = useShellStore.getState().startGameSelection(gameId)
   if (loginName.trim()) {
     return {
       gameInfoFetch,

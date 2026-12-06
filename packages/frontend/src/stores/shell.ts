@@ -13,9 +13,10 @@ const SHELL_PERSIST_VERSION = 2
 export type ShellViewMode = 'tabular' | 'map'
 
 /**
- * Ticket for one game-info fetch that will feed `applyGameInfoRefresh`. Take it from
- * `startGameInfoFetch` before the fetch starts: the store orders context writes for a game by
- * fetch start and drops a write whose fetch started before the latest applied one.
+ * Ticket for one game-info fetch that will feed `applyGameInfoRefresh`. Take it before the fetch
+ * starts, from `startGameSelection` when the user (or startup) picks the game, otherwise from
+ * `startGameInfoFetch`. The store drops a write for any game other than the target game, and
+ * orders writes for a game by fetch start, dropping one that started before the latest applied.
  */
 class GameInfoFetchTicket {
   readonly gameId: string
@@ -71,19 +72,26 @@ type ShellState = {
   nextGameInfoFetchSequence: number
   /** Ticket of the last game-info write applied; a game switch moves it to the new game. */
   latestAppliedGameInfoFetch: GameInfoFetchTicket | null
+  /** Game of the latest `startGameSelection`; game-info writes for any other game are dropped. */
+  targetGameId: string | null
   setSelectedTurn: (turn: number | null) => void
   setPerspectiveOverrideOrdinal: (ordinal: number | null) => void
   resetPerspectiveOverride: () => void
   setViewMode: (mode: ShellViewMode) => void
   setStorageAvailablePerspectives: (perspectives: number[] | null) => void
   clearStorageOnlyLoad: () => void
-  /** Take the ticket for a game-info fetch of `gameId`; call before the fetch starts. */
+  /**
+   * Make `gameId` the target game and take the ticket for its game-info fetch; call when the user
+   * or startup picks a game, before the fetch starts.
+   */
+  startGameSelection: (gameId: string) => GameInfoFetchTicket
+  /** Take the ticket for a refresh of `gameId`'s game info; call before the fetch starts. */
   startGameInfoFetch: (gameId: string) => GameInfoFetchTicket
   /**
    * Apply game-info refresh success: updates context, turn, and override rules.
    * Returns how the turns the shell can show changed, classified before the write.
-   * A write whose fetch started before the latest applied one for the same game is dropped
-   * and reports `unchanged`.
+   * A write for a game other than the target game, or whose fetch started before the latest
+   * applied one for the same game, is dropped and reports `unchanged`.
    */
   applyGameInfoRefresh: (
     gameInfoFetch: GameInfoFetchTicket,
@@ -163,6 +171,7 @@ export const useShellStore = create<ShellState>()(
       viewMode: 'map',
       nextGameInfoFetchSequence: 0,
       latestAppliedGameInfoFetch: null,
+      targetGameId: null,
       setSelectedTurn: (turn) => set({ selectedTurn: turn }),
       setPerspectiveOverrideOrdinal: (ordinal) => set({ perspectiveOverrideOrdinal: ordinal }),
       resetPerspectiveOverride: () => set({ perspectiveOverrideOrdinal: null }),
@@ -171,6 +180,10 @@ export const useShellStore = create<ShellState>()(
         set({ storageAvailablePerspectives: perspectives }),
       clearStorageOnlyLoad: () =>
         set({ storageOnlyLoad: false, storageAvailablePerspectives: null }),
+      startGameSelection: (gameId) => {
+        set({ targetGameId: gameId })
+        return get().startGameInfoFetch(gameId)
+      },
       startGameInfoFetch: (gameId) => {
         const sequence = get().nextGameInfoFetchSequence
         set({ nextGameInfoFetchSequence: sequence + 1 })
@@ -179,7 +192,12 @@ export const useShellStore = create<ShellState>()(
       applyGameInfoRefresh: (gameInfoFetch, ctx, options) => {
         const state = get()
         const latestApplied = state.latestAppliedGameInfoFetch
-        if (latestApplied != null && gameInfoFetch.isSupersededBy(latestApplied)) {
+        const isForOtherThanTargetGame =
+          state.targetGameId != null && gameInfoFetch.gameId !== state.targetGameId
+        if (
+          isForOtherThanTargetGame ||
+          (latestApplied != null && gameInfoFetch.isSupersededBy(latestApplied))
+        ) {
           return 'unchanged'
         }
         const { gameId } = gameInfoFetch
