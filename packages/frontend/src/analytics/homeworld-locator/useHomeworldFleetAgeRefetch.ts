@@ -8,8 +8,12 @@ import {
 import { HOMEWORLD_LOCATOR_ANALYTIC_ID } from './constants'
 import { homeworldLocatorMapQueryKey } from './mapAnalytic'
 import { analyticQueryKey } from '../../lib/analyticScopeKey'
+import { useShellStore } from '../../stores/shell'
 
-/** Poll while the locator is enabled. The map query's own fetch checks stamps. */
+/**
+ * Poll while the locator is enabled in map mode, the only mode that shows its layer. The map
+ * query's own fetch checks stamps, so a map shown again after tabular mode starts fresh.
+ */
 export const HOMEWORLD_FLEET_AGE_REFETCH_INTERVAL_MS = 2000
 
 /**
@@ -72,9 +76,10 @@ export function useHomeworldFleetAgeRefetch(
   enabled: boolean,
 ): undefined {
   const queryClient = useQueryClient()
+  const isMapShown = useShellStore((s) => s.viewMode === 'map')
   const query = useQuery({
     queryKey: homeworldFleetAgeRefetchQueryKey(analyticScope),
-    enabled: enabled && analyticScope != null,
+    enabled: enabled && isMapShown && analyticScope != null,
     refetchInterval: HOMEWORLD_FLEET_AGE_REFETCH_INTERVAL_MS,
     queryFn: async ({ client, queryKey }) => {
       if (analyticScope == null) {

@@ -1,8 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { renderHook, waitFor } from '@testing-library/react'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import { createElement, type ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AnalyticShellScope } from '../../api/bff'
+import { useShellStore } from '../../stores/shell'
 import { fetchHomeworldFleetAgeRefetch, type FleetAgeRefetchNotice } from './api'
 import { homeworldLocatorMapQueryKey } from './mapAnalytic'
 import {
@@ -108,12 +109,17 @@ async function expectPoll(
   })
 }
 
+function fleetAgeRefetchQuery(client: QueryClient) {
+  return client.getQueryCache().find({ queryKey: homeworldFleetAgeRefetchQueryKey(scope), exact: true })
+}
+
 async function refetchPoll(client: QueryClient, current: AnalyticShellScope) {
   await client.refetchQueries({ queryKey: homeworldFleetAgeRefetchQueryKey(current) })
 }
 
 describe('useHomeworldFleetAgeRefetch', () => {
   beforeEach(() => {
+    useShellStore.setState({ viewMode: 'map' })
     responses.length = 0
     vi.mocked(fetchHomeworldFleetAgeRefetch).mockReset()
     vi.mocked(fetchHomeworldFleetAgeRefetch).mockImplementation(() => {
@@ -194,6 +200,40 @@ describe('useHomeworldFleetAgeRefetch', () => {
     expect(invalidate).toHaveBeenCalledTimes(1)
     expect(invalidate).toHaveBeenCalledWith({
       queryKey: homeworldLocatorMapQueryKey(scopeB),
+    })
+  })
+
+  it('does not poll in tabular mode', async () => {
+    useShellStore.setState({ viewMode: 'tabular' })
+    const client = createClient()
+    queueNotice({ epoch: 4, fromTurn: 1 })
+    renderRefetch(client)
+
+    await act(() => Promise.resolve())
+    expect(fetchHomeworldFleetAgeRefetch).not.toHaveBeenCalled()
+    expect(fleetAgeRefetchQuery(client)?.isDisabled()).toBe(true)
+  })
+
+  it('stops polling on a switch to tabular mode and resumes on a switch back to map', async () => {
+    const client = createClient()
+    queueNotice({ epoch: 4, fromTurn: 1 })
+    const { result, invalidate } = renderRefetch(client)
+    await expectPoll(result, { epoch: 4, shouldRefetch: false })
+
+    act(() => {
+      useShellStore.setState({ viewMode: 'tabular' })
+    })
+    expect(fleetAgeRefetchQuery(client)?.isDisabled()).toBe(true)
+
+    queueNotice({ epoch: 7, fromTurn: scope.turn })
+    act(() => {
+      useShellStore.setState({ viewMode: 'map' })
+    })
+
+    await expectPoll(result, { epoch: 7, shouldRefetch: true })
+    expect(fetchHomeworldFleetAgeRefetch).toHaveBeenLastCalledWith(scope, 4)
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: homeworldLocatorMapQueryKey(scope),
     })
   })
 })
