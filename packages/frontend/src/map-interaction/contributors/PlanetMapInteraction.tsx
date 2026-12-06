@@ -3,8 +3,6 @@
  */
 
 import {
-  createContext,
-  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -25,7 +23,7 @@ import {
   planetLabelOptionsShowAnyLabel,
   type PlanetLabelOptions,
 } from '../../components/planetMapLabelModel'
-import type { MapNodeLabelSource } from '../../components/map-graph/FixedSizeDotsOverlay'
+import type { MapNodeLabelSource } from '../../components/map-graph/mapNodeLabelSource'
 import type { MapInteractionContributor } from '../mapInteractionContributorTypes'
 import { useMapInteractionContributor } from '../useMapInteractionContributor'
 import {
@@ -38,18 +36,7 @@ import {
   PLANET_LABEL_HOVER_RADIUS_PX,
   resolvePinnedPlanet,
 } from './planetHitTest'
-
-export type PlanetMapPaintState = {
-  hoveredWaypointId: string | null
-}
-
-const PlanetMapPaintContext = createContext<PlanetMapPaintState>({
-  hoveredWaypointId: null,
-})
-
-export function usePlanetMapPaintState(): PlanetMapPaintState {
-  return useContext(PlanetMapPaintContext)
-}
+import { PlanetMapPaintContext, type PlanetMapPaintState } from './planetMapPaintContext'
 
 type PlanetMapInteractionProps = {
   planetGrid: PlanetSpatialGrid | null

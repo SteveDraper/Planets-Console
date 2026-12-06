@@ -1,12 +1,7 @@
 import type { CSSProperties } from 'react'
-import { BaseEdge, getStraightPath, useStore, type Edge, type EdgeProps } from '@xyflow/react'
+import { BaseEdge, getStraightPath, useStore, type EdgeProps } from '@xyflow/react'
 import { shallow } from 'zustand/shallow'
-import type { CombinedMapData } from '../../api/bff'
 import { NODE_SIZE_FLOW, flowCenterFromMapNode, safeZoomScale } from './geometry'
-import {
-  WormholeEdgeOnePixel,
-  type WormholeEdgeData,
-} from './stellarCartographyWormholeEdge'
 
 export type MapEdgeData = {
   viaFlare?: boolean
@@ -143,47 +138,4 @@ export function PolylineEdgeOnePixel(props: EdgeProps) {
   }
   const path = buildSvgPathThroughFlowPoints(flowPoints)
   return <BaseEdge path={path} style={mapEdgeStrokeStyle} />
-}
-
-export const edgeTypes = {
-  straight: StraightEdgeOnePixel,
-  polyline: PolylineEdgeOnePixel,
-  wormhole: WormholeEdgeOnePixel,
-}
-
-export function toEdges(edges: CombinedMapData['edges']): Edge[] {
-  return edges.map((e, i) => {
-    if (e.layer === 'wormholes') {
-      return {
-        id: `e-${e.source}-${e.target}-${i}`,
-        source: e.source,
-        target: e.target,
-        sourceHandle: 's',
-        targetHandle: 't',
-        type: 'wormhole',
-        data: {
-          isBidirectional: e.isBidirectional,
-          sourceGameX: e.sourceGameX,
-          sourceGameY: e.sourceGameY,
-          targetGameX: e.targetGameX,
-          targetGameY: e.targetGameY,
-          wormholeExitOnly: e.wormholeExitOnly,
-        } satisfies WormholeEdgeData,
-      }
-    }
-    const wps = e.waypointsInGame
-    const hasPoly = Array.isArray(wps) && wps.length > 0
-    return {
-      id: `e-${e.source}-${e.target}-${i}`,
-      source: e.source,
-      target: e.target,
-      sourceHandle: 's',
-      targetHandle: 't',
-      type: hasPoly ? 'polyline' : 'straight',
-      data: {
-        viaFlare: e.viaFlare === true,
-        ...(hasPoly ? { waypointsInGame: wps } : {}),
-      } satisfies MapEdgeData,
-    }
-  })
 }

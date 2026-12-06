@@ -1,4 +1,4 @@
-.PHONY: test lint ci ci_full typecheck_frontend check_frontend_api_slices check_frontend_api_no_monolithic_schema test_bff test_api test_api_full test_server test_mcp_adapter test_scripts test_frontend generate generate_frontend_api inference_corpus inference_corpus_discover inference_corpus_probe bundle_console_package wrap_console_package console_package_probe release
+.PHONY: test lint lint_frontend ci ci_full typecheck_frontend check_frontend_api_slices check_frontend_api_no_monolithic_schema test_bff test_api test_api_full test_server test_mcp_adapter test_scripts test_frontend generate generate_frontend_api inference_corpus inference_corpus_discover inference_corpus_probe bundle_console_package wrap_console_package console_package_probe release
 
 # Use workspace venv (Python 3.14) and ensure dev deps (pytest, ruff) are installed.
 # `test` runs lint and unit tests (API fast suite; see `test_api_full` for solver/corpus integration).
@@ -32,10 +32,14 @@ check_frontend_api_no_monolithic_schema:
 typecheck_frontend:
 	cd packages/frontend && npx tsc -b
 
-lint:
+lint: lint_frontend
 	uv sync --extra dev
 	uv run ruff check packages/api packages/bff packages/server packages/mcp_adapter scripts
 	uv run ruff format --check packages/api packages/bff packages/server packages/mcp_adapter scripts
+
+# ESLint for packages/frontend; errors fail the build, warnings are advisory.
+lint_frontend:
+	cd packages/frontend && npx eslint .
 
 test_bff:
 	uv sync --extra dev

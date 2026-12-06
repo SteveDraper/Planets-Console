@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useRef } from 'react'
+import { type RefObject, useEffect, useEffectEvent } from 'react'
 
 /** Selectors for elements that might participate in the modal Tab cycle (broad, then filtered). */
 const FOCUSABLE_SELECTOR =
@@ -40,14 +40,13 @@ export function useModalKeydownFocusTrap(
   dialogRef: RefObject<HTMLElement | null>,
   onEscape: () => void
 ): void {
-  const onEscapeRef = useRef(onEscape)
-  onEscapeRef.current = onEscape
+  const handleEscape = useEffectEvent(onEscape)
   useEffect(() => {
     if (!isOpen) return
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault()
-        onEscapeRef.current()
+        handleEscape()
         return
       }
       if (e.key === 'Tab') {

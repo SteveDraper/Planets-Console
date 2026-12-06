@@ -13,12 +13,12 @@ import { createAsyncSampleSlot } from './mapHoverAsyncSlot'
 import type { MapHoverSyncBlock } from './mapHoverContributionTypes'
 import { MapHoverChrome } from './MapHoverChrome'
 import {
-  MapInteractionRegistryProvider,
   mapHitContextFromState,
   useMapInteractionHitState,
   useMapInteractionRegistry,
   type MapInteractionHitState,
 } from './mapInteractionRegistry'
+import { MapInteractionRegistryProvider } from './MapInteractionRegistryProvider'
 import {
   applyReadyAsyncBlocks,
   findPendingAsyncHover,

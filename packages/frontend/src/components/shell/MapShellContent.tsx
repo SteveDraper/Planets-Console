@@ -155,20 +155,13 @@ function MapLayerErrorBanner({ error }: { error: unknown }) {
 /** Shows "Loading additional map data…" after a short delay. */
 function DeferredPendingMessage({ pending }: { pending: boolean }) {
   const [show, setShow] = useState(false)
+  if (!pending && show) {
+    setShow(false)
+  }
   useEffect(() => {
-    let timeoutId: ReturnType<typeof setTimeout> | undefined
-
-    if (pending) {
-      timeoutId = setTimeout(() => setShow(true), 400)
-    } else {
-      setShow(false)
-    }
-
-    return () => {
-      if (timeoutId !== undefined) {
-        clearTimeout(timeoutId)
-      }
-    }
+    if (!pending) return
+    const timeoutId = setTimeout(() => setShow(true), 400)
+    return () => clearTimeout(timeoutId)
   }, [pending])
   if (!pending || !show) return null
   return (

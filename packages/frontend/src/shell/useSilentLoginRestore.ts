@@ -5,6 +5,8 @@ import { useSessionStore } from '../stores/session'
 
 export type SilentLoginRestoreStatus = 'pending' | 'restored' | 'failed' | 'skipped'
 
+type CredentialProbeStatus = Exclude<SilentLoginRestoreStatus, 'skipped'>
+
 /**
  * After shell hydration: credential probe for remembered username.
  * On success adopts the name (silent login restore). On failure signals the login modal.
@@ -15,35 +17,30 @@ export function useSilentLoginRestore(enabled: boolean): {
   clearShouldOpenLoginModal: () => void
 } {
   const adoptLoginName = useSessionStore((s) => s.adoptLoginName)
-  const [status, setStatus] = useState<SilentLoginRestoreStatus>('pending')
+  const [rememberedUsername] = useState(readRememberedLoginUsername)
+  const [probeStatus, setProbeStatus] = useState<CredentialProbeStatus>('pending')
   const [shouldOpenLoginModal, setShouldOpenLoginModal] = useState(false)
   const startedRef = useRef(false)
 
   useEffect(() => {
-    if (!enabled || startedRef.current) return
+    if (!enabled || !rememberedUsername || startedRef.current) return
     startedRef.current = true
-
-    const remembered = readRememberedLoginUsername()
-    if (!remembered) {
-      setStatus('skipped')
-      return
-    }
 
     let cancelled = false
     void (async () => {
       try {
-        const present = await probeCredentials(remembered)
+        const present = await probeCredentials(rememberedUsername)
         if (cancelled) return
         if (present) {
-          adoptLoginName(remembered)
-          setStatus('restored')
+          adoptLoginName(rememberedUsername)
+          setProbeStatus('restored')
         } else {
-          setStatus('failed')
+          setProbeStatus('failed')
           setShouldOpenLoginModal(true)
         }
       } catch {
         if (cancelled) return
-        setStatus('failed')
+        setProbeStatus('failed')
         setShouldOpenLoginModal(true)
       }
     })()
@@ -51,7 +48,10 @@ export function useSilentLoginRestore(enabled: boolean): {
     return () => {
       cancelled = true
     }
-  }, [enabled, adoptLoginName])
+  }, [enabled, rememberedUsername, adoptLoginName])
+
+  const status: SilentLoginRestoreStatus =
+    enabled && !rememberedUsername ? 'skipped' : probeStatus
 
   return {
     status,

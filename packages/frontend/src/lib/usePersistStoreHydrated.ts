@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useSyncExternalStore } from 'react'
 
 export type PersistHydratableStore = {
   persist: {
@@ -9,13 +9,10 @@ export type PersistHydratableStore = {
 
 /** Tracks Zustand persist rehydration so queries can wait for stored shell state. */
 export function usePersistStoreHydrated(store: PersistHydratableStore): boolean {
-  const [hydrated, setHydrated] = useState(() => store.persist.hasHydrated())
-  useEffect(() => {
-    const unsub = store.persist.onFinishHydration(() => {
-      setHydrated(true)
-    })
-    setHydrated(store.persist.hasHydrated())
-    return unsub
-  }, [store])
-  return hydrated
+  const subscribe = useCallback(
+    (onHydrationFinished: () => void) => store.persist.onFinishHydration(onHydrationFinished),
+    [store]
+  )
+  const getHasHydrated = useCallback(() => store.persist.hasHydrated(), [store])
+  return useSyncExternalStore(subscribe, getHasHydrated, getHasHydrated)
 }

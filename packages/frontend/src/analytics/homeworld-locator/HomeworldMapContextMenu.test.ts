@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { perspectiveRow } from '../../lib/perspectiveRowTestFixtures'
-import { isEventInsideHomeworldMenu } from './HomeworldMapContextMenu'
+import { isEventInsideHomeworldMenu } from './isEventInsideHomeworldMenu'
 import { applyHomeworldRegionSelection } from './homeworldRegionPaint'
 import { buildOwnershipAssertionBody } from './ownershipAssertionBody'
 import {

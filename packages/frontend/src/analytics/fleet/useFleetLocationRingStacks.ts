@@ -7,7 +7,7 @@ import {
   type FleetLocationRingStack,
 } from './fleetLocationRings'
 import { fleetMapPaintSlices } from './fleetMapPaint'
-import { useFleetStreamPlayersById } from './FleetStreamPlayersContext'
+import { useFleetStreamPlayersById } from './fleetStreamPlayersContext'
 import { useFleetComponentCatalogQuery } from './useFleetComponentCatalogQuery'
 import { useOrderedFleetPlayers } from './useOrderedFleetPlayers'
 

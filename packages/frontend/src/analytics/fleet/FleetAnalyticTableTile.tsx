@@ -2,7 +2,7 @@ import { FleetTableView } from './FleetTableView'
 import type { AnalyticShellScope } from '../../api/bff'
 import { useBackfillEarlierTurnsSetting } from '../../components/useBackfillEarlierTurnsSetting'
 import { useTurnRacePlayerLabels } from '../../lib/turnRacePlayerLabels'
-import { useFleetStreamPlayersById } from './FleetStreamPlayersContext'
+import { useFleetStreamPlayersById } from './fleetStreamPlayersContext'
 import { useFleetComponentCatalogQuery } from './useFleetComponentCatalogQuery'
 
 type FleetAnalyticTableTileProps = {

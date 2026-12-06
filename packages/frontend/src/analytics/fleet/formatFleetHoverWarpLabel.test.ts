@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatFleetHoverWarpLabel } from './FleetLocationRingTooltipBody'
+import { formatFleetHoverWarpLabel } from './formatFleetHoverWarpLabel'
 
 describe('formatFleetHoverWarpLabel', () => {
   it('formats known warp as (wX)', () => {

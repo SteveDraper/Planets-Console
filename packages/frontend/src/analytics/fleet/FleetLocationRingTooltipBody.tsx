@@ -17,6 +17,7 @@ import type {
   FleetLocationRingShip,
   FleetLocationRingStack,
 } from './fleetLocationRings'
+import { formatFleetHoverWarpLabel } from './formatFleetHoverWarpLabel'
 import { useFleetComponentCatalogQuery } from './useFleetComponentCatalogQuery'
 
 function formatHostPoints(points: number): string {
@@ -31,11 +32,6 @@ function fleetHoverHullLabel(
     return fleetHullName(catalog, ship.hullId) ?? ship.hullLabel
   }
   return ship.hullLabel
-}
-
-/** Warp suffix for map hover ship lines: ``(w9)`` when known, ``(-)`` when motionless/unknown. */
-export function formatFleetHoverWarpLabel(warp: number | null): string {
-  return warp != null ? `(w${warp})` : '(-)'
 }
 
 export function FleetLocationRingTooltipBody({

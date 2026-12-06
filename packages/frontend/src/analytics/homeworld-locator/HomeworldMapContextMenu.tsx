@@ -17,6 +17,7 @@ import { errorDetailFromUnknown } from '../../lib/queryRetry'
 import { cn } from '../../lib/utils'
 import { clientToFlowPosition, safeZoomScale } from '../../lib/mapFlowGeometry'
 import { formatHomeworldOwnershipPickLabel } from './ownershipPickLabel'
+import { isEventInsideHomeworldMenu } from './isEventInsideHomeworldMenu'
 import {
   findHomeworldSectorAtMapPoint,
   resolveOwnershipAssertTargetForPlanet,
@@ -60,15 +61,6 @@ type MenuTarget =
       clientX: number
       clientY: number
     }
-
-/** True when the event target is inside the open menu (or the menu itself). */
-export function isEventInsideHomeworldMenu(
-  target: EventTarget | null,
-  menuElement: HTMLElement | null
-): boolean {
-  if (menuElement == null || !(target instanceof Node)) return false
-  return menuElement.contains(target)
-}
 
 /**
  * Shared Owner submenu for planet and sector menus.
