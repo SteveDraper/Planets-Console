@@ -31,7 +31,7 @@ describe('useShellStore', () => {
       storageAvailablePerspectives: null,
       viewMode: 'map',
       latestAppliedGameInfoFetch: null,
-      targetGameId: null,
+      targetGameSelection: null,
     })
   })
 
@@ -246,6 +246,33 @@ describe('useShellStore', () => {
           'turns-changed'
         )
         expect(useShellStore.getState().gameInfoContext?.hostTurn).toBe(8)
+      })
+
+      it('applies refreshes of the shown game after a selection of another game fails', () => {
+        const { startGameInfoFetch, startGameSelection, abandonGameSelection, applyGameInfoRefresh } =
+          useShellStore.getState()
+        applyGameInfoRefresh(startGameSelection('10'), unfinishedCtx(3))
+        const failedSelection = startGameSelection('99')
+
+        abandonGameSelection(failedSelection)
+
+        expect(applyGameInfoRefresh(startGameInfoFetch('10'), unfinishedCtx(5))).toBe(
+          'turns-changed'
+        )
+        expect(useShellStore.getState().selectedGameId).toBe('10')
+      })
+
+      it('keeps a newer selection as the target when an older selection fails', () => {
+        const { startGameSelection, abandonGameSelection, applyGameInfoRefresh } =
+          useShellStore.getState()
+        applyGameInfoRefresh(startGameSelection('10'), unfinishedCtx(3))
+        const olderSelection = startGameSelection('42')
+        const newerSelection = startGameSelection('99')
+
+        abandonGameSelection(olderSelection)
+
+        expect(applyGameInfoRefresh(newerSelection, unfinishedCtx(8))).toBe('game-switched')
+        expect(useShellStore.getState().selectedGameId).toBe('99')
       })
 
       it('leaves the shell untouched when it drops a write', () => {

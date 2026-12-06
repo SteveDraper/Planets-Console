@@ -59,6 +59,7 @@ export function useShellGameSelection({
   const gameInfoContext = useShellStore((s) => s.gameInfoContext)
   const startGameInfoFetch = useShellStore((s) => s.startGameInfoFetch)
   const startGameSelection = useShellStore((s) => s.startGameSelection)
+  const abandonGameSelection = useShellStore((s) => s.abandonGameSelection)
   const applyGameInfoRefresh = useShellStore((s) => s.applyGameInfoRefresh)
 
   const [loadAllActivity, setLoadAllActivity] = useState<LoadAllActivity>(idleLoadAllActivity)
@@ -157,7 +158,8 @@ export function useShellGameSelection({
         })
       }
     },
-    onError: (err) => {
+    onError: (err, vars) => {
+      abandonGameSelection(vars.gameInfoFetch)
       if (reportCredentialSensitiveFailure(err)) {
         return
       }

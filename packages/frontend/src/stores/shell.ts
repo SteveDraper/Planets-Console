@@ -72,8 +72,11 @@ type ShellState = {
   nextGameInfoFetchSequence: number
   /** Ticket of the last game-info write applied; a game switch moves it to the new game. */
   latestAppliedGameInfoFetch: GameInfoFetchTicket | null
-  /** Game of the latest `startGameSelection`; game-info writes for any other game are dropped. */
-  targetGameId: string | null
+  /**
+   * Ticket of the latest `startGameSelection` (the target game), or of the shown game once that
+   * selection fails; game-info writes for any other game are dropped.
+   */
+  targetGameSelection: GameInfoFetchTicket | null
   setSelectedTurn: (turn: number | null) => void
   setPerspectiveOverrideOrdinal: (ordinal: number | null) => void
   resetPerspectiveOverride: () => void
@@ -85,6 +88,11 @@ type ShellState = {
    * or startup picks a game, before the fetch starts.
    */
   startGameSelection: (gameId: string) => GameInfoFetchTicket
+  /**
+   * The selection's fetch failed: if it is still the target, the shown game becomes the target
+   * again so its refreshes keep applying.
+   */
+  abandonGameSelection: (selection: GameInfoFetchTicket) => void
   /** Take the ticket for a refresh of `gameId`'s game info; call before the fetch starts. */
   startGameInfoFetch: (gameId: string) => GameInfoFetchTicket
   /**
@@ -171,7 +179,7 @@ export const useShellStore = create<ShellState>()(
       viewMode: 'map',
       nextGameInfoFetchSequence: 0,
       latestAppliedGameInfoFetch: null,
-      targetGameId: null,
+      targetGameSelection: null,
       setSelectedTurn: (turn) => set({ selectedTurn: turn }),
       setPerspectiveOverrideOrdinal: (ordinal) => set({ perspectiveOverrideOrdinal: ordinal }),
       resetPerspectiveOverride: () => set({ perspectiveOverrideOrdinal: null }),
@@ -181,8 +189,15 @@ export const useShellStore = create<ShellState>()(
       clearStorageOnlyLoad: () =>
         set({ storageOnlyLoad: false, storageAvailablePerspectives: null }),
       startGameSelection: (gameId) => {
-        set({ targetGameId: gameId })
-        return get().startGameInfoFetch(gameId)
+        const sequence = get().nextGameInfoFetchSequence
+        const selection = new GameInfoFetchTicket(gameId, sequence)
+        set({ nextGameInfoFetchSequence: sequence + 1, targetGameSelection: selection })
+        return selection
+      },
+      abandonGameSelection: (selection) => {
+        const state = get()
+        if (state.targetGameSelection !== selection) return
+        set({ targetGameSelection: state.latestAppliedGameInfoFetch })
       },
       startGameInfoFetch: (gameId) => {
         const sequence = get().nextGameInfoFetchSequence
@@ -192,8 +207,8 @@ export const useShellStore = create<ShellState>()(
       applyGameInfoRefresh: (gameInfoFetch, ctx, options) => {
         const state = get()
         const latestApplied = state.latestAppliedGameInfoFetch
-        const isForOtherThanTargetGame =
-          state.targetGameId != null && gameInfoFetch.gameId !== state.targetGameId
+        const target = state.targetGameSelection
+        const isForOtherThanTargetGame = target != null && gameInfoFetch.gameId !== target.gameId
         if (
           isForOtherThanTargetGame ||
           (latestApplied != null && gameInfoFetch.isSupersededBy(latestApplied))
