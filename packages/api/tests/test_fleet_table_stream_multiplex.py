@@ -7,7 +7,6 @@ import time
 from collections.abc import Callable
 
 import pytest
-from api.analytics.fleet.compute_services import build_ephemeral_fleet_compute_services
 from api.analytics.fleet.fleet_table_player_run import FleetPlayerStreamSession
 from api.analytics.fleet.fleet_table_stream_registry import (
     controller_for_scope,
@@ -28,6 +27,7 @@ from api.transport.fleet_table_stream import (
 )
 
 from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, memory_fleet_persistence
+from tests.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
 from tests.fleet_table_stream_test_helpers import query_context_for_fleet_services
 from tests.table_stream_test_helpers import end_stream_inline
 

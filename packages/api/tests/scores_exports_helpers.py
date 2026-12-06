@@ -49,6 +49,7 @@ from api.services.inference_row_persistence_service import InferenceRowPersisten
 from api.storage.memory_asset import MemoryAssetBackend
 
 from tests.export_chain_test_fixtures import fixed_turn_settings, scores_export_context
+from tests.fleet_compute_services_helpers import turn_chain_through
 from tests.submission_open_helpers import live_execution
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
@@ -254,7 +255,6 @@ def minimal_stream_query_context(
 
 
 def prior_turn_chain(sample_turn, *, prior_turn: int = 110):
-    from api.analytics.fleet.compute_services import turn_chain_through
 
     prior_prior_turn = prior_turn - 1
     prior_turn_obj = replace(

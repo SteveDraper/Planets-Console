@@ -6,7 +6,6 @@ from dataclasses import replace
 
 import pytest
 from api.analytics.fleet.chain import apply_fleet_turn_delta, ensure_fleet_baseline
-from api.analytics.fleet.compute_services import build_ephemeral_fleet_compute_services
 from api.analytics.fleet.held_solutions import FleetInferenceMaterialization, FleetInferenceSupport
 from api.analytics.fleet.inferred_acquisition_ingest import (
     ingest_turn_inferred_acquisitions,
@@ -44,6 +43,7 @@ from tests.export_chain_test_fixtures import (
     fixed_turn_settings,
     memory_fleet_persistence,
 )
+from tests.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
 from tests.fleet_fixtures import ledger_for_player, single_ship_turn
 from tests.inference_corpus.fixtures import load_turn_fixture
 from tests.scores_exports_helpers import (

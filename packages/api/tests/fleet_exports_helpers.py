@@ -5,10 +5,10 @@ from __future__ import annotations
 from dataclasses import replace
 
 from api.analytics.export_types import ExportScope
-from api.analytics.fleet.compute_services import turn_chain_through
 from api.analytics.fleet.exports import EXPORT_CATALOG
 
 from tests.export_chain_test_fixtures import export_chain_query_context
+from tests.fleet_compute_services_helpers import turn_chain_through
 from tests.scores_exports_helpers import first_player_id
 
 __all__ = [

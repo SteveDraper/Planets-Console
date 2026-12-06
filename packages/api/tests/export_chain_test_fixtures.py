@@ -13,10 +13,6 @@ from api.analytics.export_context import AnalyticQueryContext, make_analytic_que
 from api.analytics.fleet.chain import (
     _materialize_fleet_snapshot_chain,
 )
-from api.analytics.fleet.compute_services import (
-    build_ephemeral_fleet_compute_services,
-    turn_chain_through,
-)
 from api.analytics.fleet.held_solutions import (
     FleetInferenceMaterialization,
     FleetInferenceSupport,
@@ -47,6 +43,11 @@ from api.services.stored_turn_info_reader import StoredTurnInfoReader, TurnSetti
 from api.services.turn_load_service import TurnLoadService
 from api.storage.base import StorageBackend
 from api.storage.memory_asset import MemoryAssetBackend
+
+from tests.fleet_compute_services_helpers import (
+    build_ephemeral_fleet_compute_services,
+    turn_chain_through,
+)
 
 GAME_ID = 628580
 

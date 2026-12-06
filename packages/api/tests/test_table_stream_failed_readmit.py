@@ -14,7 +14,6 @@ from dataclasses import dataclass
 
 import pytest
 from api.analytics.export_turn_fill import DependencyChainFillError
-from api.analytics.fleet.compute_services import build_ephemeral_fleet_compute_services
 from api.analytics.fleet.fleet_table_stream_controller import FleetTableStreamController
 from api.analytics.fleet.fleet_table_stream_registry import (
     reset_fleet_table_stream_registry_for_tests,
@@ -45,6 +44,7 @@ from api.streaming.table_stream.row_stream_resolution_registry import get_stream
 
 from tests.compute_orchestrator_fixtures import LANE_FILL_WAIT_SECONDS
 from tests.export_chain_test_fixtures import NO_STORED_TURNS, PROCESS_SCOPE_NODE_VIEWS
+from tests.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
 from tests.fleet_table_stream_test_helpers import query_context_for_fleet_services
 from tests.scores_row_lifecycle_test_helpers import (
     _patch_scores_dag_without_fleet_deps,

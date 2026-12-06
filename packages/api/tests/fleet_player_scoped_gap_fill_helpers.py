@@ -8,7 +8,6 @@ from dataclasses import replace
 from typing import Any
 
 from api.analytics.export_types import ExportScope
-from api.analytics.fleet.compute_services import turn_chain_through
 from api.analytics.fleet.injected_services import FleetComputeServices
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService, PutLedgerResult
 from api.analytics.military_score_inference.solver import STATUS_EXACT
@@ -18,6 +17,7 @@ from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 
 from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, export_chain_query_context
+from tests.fleet_compute_services_helpers import turn_chain_through
 from tests.scores_exports_helpers import GAME_ID, first_player_id, perspective, put_persisted_row
 from tests.test_fleet_persistence import _put_provenance_final_snapshot
 

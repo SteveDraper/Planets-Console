@@ -10,7 +10,6 @@ from pathlib import Path
 
 import pytest
 from api.analytics.fleet.chain import ensure_fleet_baseline_for_player
-from api.analytics.fleet.compute_services import turn_chain_through
 from api.analytics.fleet.fleet_table_stream_registry import (
     controller_for_scope,
     reset_fleet_table_stream_registry_for_tests,
@@ -35,6 +34,10 @@ from api.storage.memory_asset import MemoryAssetBackend
 from api.transport.fleet_table_stream import fleet_complete_event
 
 from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, fixed_turn_settings
+from tests.fleet_compute_services_helpers import (
+    build_ephemeral_fleet_compute_services,
+    turn_chain_through,
+)
 from tests.fleet_table_stream_test_helpers import (
     query_context_for_fleet_services,
     registration_submitting_nothing,
@@ -672,7 +675,6 @@ def test_reschedule_player_does_not_deadlock_when_schedule_reenters_invalidation
     ``reschedule_fleet_table_player`` → ``reschedule_player``, which blocked forever
     on the same non-reentrant lock (0% CPU; turn-6 workers stuck; turn-8 waiting_deps).
     """
-    from api.analytics.fleet.compute_services import build_ephemeral_fleet_compute_services
     from api.analytics.fleet.fleet_table_player_run import FleetPlayerStreamSession
     from api.analytics.fleet.fleet_table_stream_controller import FleetTableStreamController
     from api.analytics.fleet.fleet_table_stream_rows import SchedulePlayerAdmission
@@ -787,7 +789,6 @@ def test_enqueue_player_run_does_not_hold_scheduler_lock_across_get_ledger(
     """
     import concurrent.futures
 
-    from api.analytics.fleet.compute_services import build_ephemeral_fleet_compute_services
     from api.analytics.fleet.fleet_table_player_run import FleetPlayerStreamSession
     from api.compute.orchestrator import ComputeOrchestrator
     from api.compute.pools import reset_compute_worker_pool_for_tests

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 from unittest.mock import patch
 
 from api.analytics.export_dependency_walk import walk_dependency_tree
@@ -28,7 +27,7 @@ from tests.export_chain_test_fixtures import (
     enable_backfill_earlier_turns,
     export_chain_query_context,
 )
-from tests.fleet_exports_helpers import materialize_fleet_tree
+from tests.fleet_exports_helpers import host_turn_at, materialize_fleet_tree
 from tests.scores_exports_helpers import (
     ensure_missing_step,
     first_player_id,
@@ -47,21 +46,10 @@ def _partial_persisted_ledger(player_id: int) -> PersistedFleetLedger:
     )
 
 
-def _turn_chain_through(sample_turn, *, through_turn: int):
-    chain = {}
-    for turn_number in range(1, through_turn + 1):
-        chain[turn_number] = replace(
-            sample_turn,
-            settings=replace(sample_turn.settings, turn=turn_number),
-            game=replace(sample_turn.game, turn=turn_number),
-        )
-    return chain
-
-
 def test_partial_fleet_ledger_is_not_ensure_satisfied(sample_turn, persistence):
     player_id = first_player_id(sample_turn)
     turn_number = 8
-    stored_turns = _turn_chain_through(sample_turn, through_turn=turn_number)
+    _, stored_turns = host_turn_at(sample_turn, turn_number)
     ctx = export_chain_query_context(
         sample_turn,
         persistence=persistence,
@@ -98,7 +86,7 @@ def test_non_final_ledger_satisfies_observation_but_not_final_quality(
 
     player_id = first_player_id(sample_turn)
     turn_number = 8
-    stored_turns = _turn_chain_through(sample_turn, through_turn=turn_number)
+    _, stored_turns = host_turn_at(sample_turn, turn_number)
     ctx = export_chain_query_context(
         sample_turn,
         persistence=persistence,
@@ -145,7 +133,7 @@ def test_probe_fleet_at_8_lists_missing_scores_5_6_7_with_partial_ledgers(
     """628580-style gap: partial fleet@8 with no scores rows for turns 5-7."""
     player_id = first_player_id(sample_turn)
     turn_number = 8
-    stored_turns = _turn_chain_through(sample_turn, through_turn=turn_number)
+    _, stored_turns = host_turn_at(sample_turn, turn_number)
     ctx = export_chain_query_context(
         sample_turn,
         persistence=persistence,
@@ -218,13 +206,8 @@ def test_get_or_materialize_fleet_snapshot_does_not_short_circuit_on_partial_cac
 ):
     player_id = first_player_id(sample_turn)
     turn_number = 8
-    stored_turns = _turn_chain_through(sample_turn, through_turn=turn_number)
+    host_turn, stored_turns = host_turn_at(sample_turn, turn_number)
     turn = stored_turns[turn_number]
-    host_turn = replace(
-        sample_turn,
-        settings=replace(sample_turn.settings, turn=turn_number),
-        game=replace(sample_turn.game, turn=turn_number),
-    )
     ctx = export_chain_query_context(
         host_turn,
         persistence=persistence,
@@ -288,14 +271,9 @@ def test_get_or_materialize_fleet_ledger_rematerializes_when_cached_partial(
 ):
     player_id = first_player_id(sample_turn)
     turn_number = 8
-    stored_turns = _turn_chain_through(sample_turn, through_turn=turn_number)
+    host_turn, stored_turns = host_turn_at(sample_turn, turn_number)
     turn = stored_turns[turn_number]
     roster_player_ids = tuple(player.id for player in iter_turn_players(turn))
-    host_turn = replace(
-        sample_turn,
-        settings=replace(sample_turn.settings, turn=turn_number),
-        game=replace(sample_turn.game, turn=turn_number),
-    )
     ctx = export_chain_query_context(
         host_turn,
         persistence=persistence,
@@ -363,8 +341,7 @@ def test_get_or_materialize_fleet_ledger_rematerializes_when_cached_partial(
 def test_ensure_fleet_export_succeeds_when_provenance_final(sample_turn, persistence):
     player_id = first_player_id(sample_turn)
     turn_number = 8
-    stored_turns = _turn_chain_through(sample_turn, through_turn=turn_number)
-    host_turn = stored_turns[turn_number]
+    host_turn, stored_turns = host_turn_at(sample_turn, turn_number)
     ctx = export_chain_query_context(
         host_turn,
         persistence=persistence,

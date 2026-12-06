@@ -8,7 +8,6 @@ from unittest.mock import patch
 import pytest
 from api.analytics.export_dependency_walk import walk_dependency_tree
 from api.analytics.export_types import EnsureDependency, ExportScope
-from api.analytics.fleet.compute_services import turn_chain_through
 from api.analytics.fleet.exports import EXPORT_CATALOG
 from api.analytics.fleet.injected_services import resolve_fleet_services
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
@@ -16,6 +15,7 @@ from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.scores.exports import EXPORT_CATALOG as SCORES_EXPORT_CATALOG
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 
+from tests.fleet_compute_services_helpers import turn_chain_through
 from tests.fleet_exports_helpers import (
     export_chain_query_context,
     host_turn_at,

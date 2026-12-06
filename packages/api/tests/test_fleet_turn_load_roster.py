@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import replace
 
 from api.analytics.evidence_gap import EvidenceGapKind
-from api.analytics.fleet.compute_services import build_ephemeral_fleet_compute_services
 from api.analytics.fleet.fleet_table_player_run import (
     FleetLedgerWireProgressTracker,
     FleetPlayerStreamSession,
@@ -34,6 +33,7 @@ from api.analytics.fleet.types import (
 )
 
 from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, memory_fleet_persistence
+from tests.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
 from tests.fleet_table_stream_test_helpers import (
     query_context_for_fleet_services,
     registration_submitting_nothing,

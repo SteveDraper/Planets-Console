@@ -8,7 +8,6 @@ from api.analytics.export_context import make_analytic_query_context
 from api.analytics.fleet.chain import (
     ensure_fleet_baseline_for_player,
 )
-from api.analytics.fleet.compute_services import build_ephemeral_fleet_compute_services
 from api.analytics.fleet.types import (
     FleetAcquisitionLedger,
     FleetBuildOptionSet,
@@ -34,6 +33,7 @@ from tests.export_chain_test_fixtures import (
     seed_fleet_unwind_through,
 )
 from tests.fleet_chain_test_turns import HOST_TURN
+from tests.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
 from tests.fleet_exports_helpers import host_turn_at
 from tests.submission_open_helpers import explicit_submission_open, live_execution
 

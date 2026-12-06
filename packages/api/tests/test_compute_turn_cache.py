@@ -9,7 +9,6 @@ from api.analytics.catalog import TurnAnalyticCatalogEntry
 from api.analytics.export_context import make_analytic_query_context
 from api.analytics.exports.empty import empty_export_catalog_for
 from api.analytics.fleet.compute_orchestration import build_fleet_materialization_leg_job_wire
-from api.analytics.fleet.compute_services import build_ephemeral_fleet_compute_services
 from api.analytics.fleet.registration import REGISTRATION as FLEET_REGISTRATION
 from api.analytics.fleet.types import (
     FleetEvidenceMark,
@@ -47,6 +46,7 @@ from tests.export_chain_test_fixtures import (
     memory_fleet_persistence,
 )
 from tests.fixtures.export_framework.harness import build_stored_turn_chain
+from tests.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
 from tests.scores_exports_helpers import scores_export_context
 from tests.submission_open_helpers import explicit_submission_open
 

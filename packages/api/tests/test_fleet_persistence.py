@@ -38,6 +38,7 @@ from api.services.stored_turn_info_reader import StoredTurnInfoReader
 from api.storage.memory_asset import MemoryAssetBackend
 
 from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, turn_settings_from
+from tests.fleet_compute_services_helpers import turn_chain_through
 from tests.fleet_fixtures import legacy_fleet_ledgers_document, put_non_final_snapshot
 from tests.scores_exports_helpers import scores_export_context
 
@@ -1263,7 +1264,6 @@ def test_get_or_materialize_fleet_ledger_for_player_raises_on_epoch_abort(
         _FleetSnapshotInvalidated,
         get_or_materialize_fleet_ledger_for_player,
     )
-    from api.analytics.fleet.compute_services import turn_chain_through
     from api.analytics.fleet.exports import is_fleet_export_ensure_satisfied
     from api.analytics.fleet.injected_services import resolve_fleet_services
     from api.analytics.fleet.types import FleetMaterializationProvenance, PersistedFleetLedger

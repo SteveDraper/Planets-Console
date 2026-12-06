@@ -11,10 +11,6 @@ from api.analytics.export_context import (
 )
 from api.analytics.fleet import REGISTRATION as FLEET_REGISTRATION
 from api.analytics.fleet.chain import ensure_fleet_baseline_for_player
-from api.analytics.fleet.compute_services import (
-    build_ephemeral_fleet_compute_services,
-    turn_chain_through,
-)
 from api.analytics.fleet.held_solutions import FleetInferenceSupport
 from api.analytics.fleet.serialization import persisted_fleet_ledger_to_json
 from api.analytics.fleet.types import (
@@ -85,6 +81,10 @@ from tests.export_chain_test_fixtures import (
     memory_fleet_persistence,
 )
 from tests.fleet_chain_test_turns import HOST_TURN
+from tests.fleet_compute_services_helpers import (
+    build_ephemeral_fleet_compute_services,
+    turn_chain_through,
+)
 from tests.fleet_exports_helpers import host_turn_at
 from tests.scores_exports_helpers import (
     LIVE_STEP,

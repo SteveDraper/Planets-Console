@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from api.analytics.export_context import AnalyticQueryContext, make_analytic_query_context
 from api.analytics.fleet import ANALYTIC_ID
-from api.analytics.fleet.compute_services import FleetComputeServices
 from api.analytics.fleet.fleet_table_player_run import (
     FleetLedgerWireProgressTracker,
     FleetPlayerStreamSession,
@@ -22,6 +21,7 @@ from api.models.game import TurnInfo
 from api.streaming.table_stream.connect import AdmissionSubmit
 
 from tests.export_chain_test_fixtures import fixed_turn_settings, scores_export_context
+from tests.fleet_compute_services_helpers import FleetComputeServices
 
 
 def query_context_for_fleet_services(

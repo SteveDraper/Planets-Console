@@ -9,7 +9,6 @@ from pathlib import Path
 
 import pytest
 from api.analytics.export_types import ExportScope
-from api.analytics.fleet.compute_services import build_ephemeral_fleet_compute_services
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.homeworld_locator.baseline_ensure import (
     ensure_homeworld_baseline,
@@ -71,6 +70,7 @@ from api.storage.memory_asset import MemoryAssetBackend
 
 from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
 from tests.file_storage_helpers import open_file_storage_backend
+from tests.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
 from tests.fleet_fixtures import final_fleet_ledger
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"

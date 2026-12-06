@@ -20,7 +20,6 @@ from dataclasses import dataclass, fields, replace
 
 import pytest
 from api.analytics.export_context import AnalyticQueryContext
-from api.analytics.fleet.compute_services import turn_chain_through
 from api.analytics.fleet.constants import ANALYTIC_ID as FLEET_ANALYTIC_ID
 from api.analytics.fleet.fleet_table_stream_registry import (
     detach_fleet_table_stream,
@@ -56,6 +55,7 @@ from tests.export_chain_test_fixtures import (
     export_chain_query_context,
     fixed_turn_settings,
 )
+from tests.fleet_compute_services_helpers import turn_chain_through
 from tests.fleet_exports_helpers import host_turn_at
 from tests.fleet_player_scoped_gap_fill_helpers import install_mid_chain_put_ledger_gate
 from tests.off_mode_catch_up_helpers import FLEET_SCORES_REGISTRY, context_at_turn

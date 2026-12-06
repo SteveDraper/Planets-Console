@@ -23,6 +23,7 @@ from tests.fixtures.export_framework.harness import (
     first_player_id,
     make_fixture_query_context,
 )
+from tests.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
 
 
 def _fetch_permitted() -> None:
@@ -172,7 +173,6 @@ def test_a_raising_before_fetch_propagates_with_nothing_fetched(sample_turn):
 
 def _fleet_prepare_context(turns: dict[int, TurnInfo]):
     from api.analytics.export_context import make_analytic_query_context
-    from api.analytics.fleet.compute_services import build_ephemeral_fleet_compute_services
     from api.analytics.options import TurnAnalyticsOptions
 
     shell = turns[max(turns)]
