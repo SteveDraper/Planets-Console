@@ -244,6 +244,10 @@ _Avoid_: current turn (ambiguous between `game.turn` and a player's own turn), s
 A **Player**'s stored turn N (`settings.acceleratedturns` = N >= 2) that was loaded while **accelerated start open**, so it is pre-host (`game.turn` < `settings.turn`), in a game whose accelerated start has since closed. The first full host replaces turn N, so Core's stored-turn reader hides it from turn-content reads, stored checks and listings (it reads as not stored), while its settings stay readable; every load path then refetches it and the next **turn ensure** overwrites it. It is never deleted, and a pre-host N is never written once the game is closed (the store rejects it). Turns 2..N-1 are pre-host forever and are never superseded. Rule homes: `api.concepts.accelerated_start_turns.superseded_pre_host_turn` and `StoredTurnHeader.is_pre_host`.
 _Avoid_: stale turn, deleted turn
 
+**Current-turn score row**:
+A scoreboard row that belongs to the turn it is stored on: it reports that turn (`score.turn` = `settings.turn`). A pre-host turn played while **accelerated start open** carries only the game's turn-1 board, so none of its rows are current-turn rows; Planets.nu boards do not mix turns otherwise. Analytics read a turn's scoreboard through this rule, and **military score build inference** has nothing to infer from a row that is not one. Rule home: `api.concepts.scoreboard_rows.is_current_turn_score`.
+_Avoid_: own-turn row, reliable row (an accelerated-start term)
+
 **Turn ensure**:
 The operation that guarantees **TurnInfo** exists in storage for a **shell context** scope. If the turn document is already present (and is not a **superseded pre-host turn**), returns immediately; otherwise loads from **Planets.nu upstream** and writes storage. Analytics must not run until ensure succeeds for that scope.
 _Avoid_: prefetch, lazy load (without "ensure" semantics)
@@ -1003,7 +1007,7 @@ Unexplained military leftover of 1-11 points after the ship/freighter constructi
 _Avoid_: approximate solution (as a user-facing action list), inference score band (internal seed only)
 
 **Inference admission skip**:
-Not submitting **military score build inference** for a scoreboard row for identity or visibility reasons, before inspecting the delta. Mixed-table wire statuses: `viewpoint_owner`, `dead`, `full_alliance` (live inbound **Full Alliance** only), `horwasp`, `no_prior_turn`, `player_not_found`. **Stealth Mode** is **build inference availability**, not a row status. See [Inference admission skip set](https://github.com/SteveDraper/Planets-Console/issues/356).
+Not submitting **military score build inference** for a scoreboard row for identity or visibility reasons, before inspecting the delta. Mixed-table wire statuses: `viewpoint_owner`, `dead`, `full_alliance` (live inbound **Full Alliance** only), `horwasp`, `no_prior_turn`, `player_not_found`. `no_prior_turn` also covers a row that is not a **current-turn score row**, such as every row of a pre-host turn N while **accelerated start open**, and backfill rows 2..N-1 whose row N is such a row. **Stealth Mode** is **build inference availability**, not a row status. See [Inference admission skip set](https://github.com/SteveDraper/Planets-Console/issues/356).
 _Avoid_: hopeless skip, pointless inference (ticket nickname), ally skip (use live inbound Full Alliance), Share Intel skip, 0-planet as Dead, one-way Full Alliance, Visibility either-direction partners, umbrella `admission_skip` status
 
 **Build inference availability**:

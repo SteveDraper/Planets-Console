@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 
 from api.analytics.military_score_inference.accelerated_start import (
     SCOREBOARD_MILITARY_PARTITION_SLACK_2X,
+    has_inferable_scoreboard_row,
     needs_accelerated_backfill,
     observation_deltas_from_score,
     scoreboard_host_turn,
@@ -154,7 +155,7 @@ def load_accelerated_backfill_source_for_host_turn(
         (row for row in source_turn.scores if row.ownerid == score.ownerid),
         None,
     )
-    if source_score is None:
+    if source_score is None or not has_inferable_scoreboard_row(source_score, source_turn):
         return None
 
     segments = accelerated_inference_segments(source_score, source_turn)

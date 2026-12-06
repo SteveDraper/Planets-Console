@@ -16,6 +16,7 @@ import pytest
 from api.analytics.export_turn_fill import prepare_dependency_chain_turns
 from api.analytics.export_types import ExportScope
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
+from api.analytics.military_score_inference.inference_api_payload import STATUS_NO_PRIOR_TURN
 from api.compute.turn_cache import clear_process_turn_info_cache
 from api.errors import NotFoundError
 from api.models.game import TurnInfo
@@ -218,3 +219,4 @@ def test_scores_and_fleet_at_a_visible_pre_host_n_complete(dag) -> None:
         GAME_ID, PERSPECTIVE, accelerated_turns, dag.player_id
     )
     assert row is not None and row.is_complete
+    assert row.status == STATUS_NO_PRIOR_TURN

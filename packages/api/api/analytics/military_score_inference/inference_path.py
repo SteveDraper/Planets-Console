@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from enum import Enum
 
-from api.analytics.military_score_inference.accelerated_start import scoreboard_host_turn
+from api.analytics.military_score_inference.accelerated_start import (
+    has_inferable_scoreboard_row,
+    scoreboard_host_turn,
+)
 from api.analytics.military_score_inference.actions import ActionCatalog
 from api.analytics.military_score_inference.inference_target import (
     ScoreboardTurnLoader,
@@ -13,7 +16,6 @@ from api.analytics.military_score_inference.inference_target import (
 from api.concepts.accelerated_scoreboard import (
     AcceleratedInferenceSegment,
     accelerated_inference_segments,
-    accelerated_turn_count,
 )
 from api.models.game import TurnInfo
 from api.models.player import Score
@@ -27,17 +29,6 @@ class InferencePath(Enum):
     ACCELERATED_SPLIT = "accelerated_split"
     POLICY_LADDER = "policy_ladder"
     NO_PRIOR_TURN = "no_prior_turn"
-
-
-def prior_turn_score_data_available(turn: TurnInfo) -> bool:
-    """Return whether this turn has a prior scoreboard row to infer from."""
-    turn_number = turn.settings.turn
-    if turn_number <= 1:
-        return False
-    accelerated = accelerated_turn_count(turn.settings)
-    if accelerated > 0 and turn_number < accelerated:
-        return False
-    return True
 
 
 def _can_attempt_accelerated_backfill(
@@ -70,7 +61,7 @@ def resolve_inference_path(
     load_scoreboard_turn: ScoreboardTurnLoader | None = None,
 ) -> tuple[InferencePath, tuple[AcceleratedInferenceSegment, ...] | None]:
     """Pick the inference orchestration path and any pre-resolved accelerated segments."""
-    if not prior_turn_score_data_available(turn):
+    if not has_inferable_scoreboard_row(score, turn):
         if _can_attempt_accelerated_backfill(
             score,
             turn,

@@ -9,11 +9,11 @@ from api.analytics.military_score_inference.actions import ActionCatalog
 from api.analytics.military_score_inference.analytic import (
     STATUS_SOLVER_ERROR,
     build_inference_observation,
+    has_inferable_scoreboard_row,
     infer_military_score_build,
     inference_result_to_api_payload,
     is_after_ship_limit,
     observation_to_constraints_payload,
-    prior_turn_score_data_available,
 )
 from api.analytics.military_score_inference.inference_api_payload import (
     STATUS_NO_PRIOR_TURN,
@@ -105,9 +105,11 @@ def test_build_inference_observation_maps_score_deltas(sample_turn):
     assert observation.starbases_owned == score.starbases
 
 
-def test_prior_turn_score_data_available(sample_turn, first_turn):
-    assert prior_turn_score_data_available(sample_turn) is True
-    assert prior_turn_score_data_available(first_turn) is False
+def test_has_inferable_scoreboard_row(sample_turn, first_turn):
+    score = sample_turn.scores[0]
+    assert has_inferable_scoreboard_row(score, sample_turn) is True
+    assert has_inferable_scoreboard_row(replace(score, turn=1), first_turn) is False
+    assert has_inferable_scoreboard_row(replace(score, turn=1), sample_turn) is False
 
 
 def test_is_after_ship_limit_uses_game_total_for_standard_queue(sample_turn):
