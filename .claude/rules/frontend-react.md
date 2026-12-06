@@ -16,27 +16,13 @@ paths:
 
 TypeScript types for router-stable BFF REST are **generated from filtered BFF OpenAPI dumps** — never hand-written for those shapes. See [ADR 0003](../../docs/adr/0003-frontend-bff-contract-codegen.md).
 
-Generated modules are `src/api/schema-<slice>.ts` (e.g. `schema-games.ts`, `schema-shared.ts`; committed, never hand-edited). Regenerate all slices by running:
+Generated modules are `src/api/schema-<slice>.ts` (e.g. `schema-games.ts`, `schema-shell.ts`; committed, never hand-edited). Regenerate all slices by running:
 
 ```bash
 npm run generate:api
 ```
 
-Import the smallest slice you need (see **Generated schema import rule** in `CONTEXT.md`). `bff.ts` centralizes fetch calls. Example path types:
-
-```ts
-// src/api/systems.ts
-import type { paths } from './schema-games'
-
-type SystemView =
-  paths['/games/{id}']['get']['responses']['200']['content']['application/json']
-
-export async function fetchSystem(id: string): Promise<SystemView> {
-  const res = await fetch(`/bff/systems/${id}`)
-  if (!res.ok) throw new Error('Failed to fetch system')
-  return res.json()
-}
-```
+Import the smallest slice you need (see **Generated schema import rule** in `CONTEXT.md`). `bff.ts` centralizes fetch calls: see `fetchGames` there for the pattern (response type from the slice, request through `bffRequest`).
 
 - Define one API client file per domain resource in `src/api/` (e.g. `src/api/systems.ts`)
 - TanStack Query hooks in feature folders import from `src/api/` — they never call `fetch` directly
@@ -81,37 +67,21 @@ const useItemsStore = create()(() => ({ items: [] }));
 
 - One component per file; filename matches component name
 - Colocate hooks, types, and tests with the component they belong to
-- Keep `src/components/` for shared/generic components; feature components live under `src/features/<feature>/`
+- Keep `src/components/` for components reused across analytics or the shell
 
-### Source layout (concrete — follow this structure)
+### Source layout
 
 ```
 src/
-├── api/
-│   ├── schema-*.ts    # Generated per router slice — do not edit. `npm run generate:api`
-│   ├── *Schema.ts     # Zod wire contracts (types via z.infer) when .claude/rules/frontend-bff-contracts.md applies
-│   ├── systems.ts     # (illustrative) Typed fetch functions for one domain resource
-│   └── ...            # One file per domain resource
-├── components/    # Genuinely shared components reused across multiple features
-├── features/      # One subdirectory per product domain feature (see below)
-└── routes/        # React Router route components — thin shells that render feature components
+├── api/          # bff.ts facade, generated schema-<slice>.ts, Zod *Schema.ts + parse* modules
+├── analytics/    # Shared tile/registry modules, plus one folder per analytic: analytics/<analytic_id>/
+├── shell/        # Header-bar context: identity, game, turn, viewpoint, bootstrap
+├── stores/       # Zustand stores for ephemeral UI state and display preferences
+├── components/   # Components reused across analytics or the shell
+└── main.tsx      # App entry and React Router setup
 ```
 
-### Feature folder convention (concrete)
-
-Each feature gets its own subdirectory under `src/features/`. The folder name is a domain concept (e.g. `solar-systems`, `missions`, `dashboard`). Inside it, colocate everything that belongs to that feature:
-
-```
-src/features/<feature-name>/
-├── <FeatureComponent>.tsx       # Main component(s) for this feature
-├── <FeatureComponent>.test.tsx  # Tests colocated with the component
-├── use<FeatureName>.ts          # TanStack Query hooks for server state
-└── <featureName>UIStore.ts      # Zustand store — only add if UI state is needed
-```
-
-The names `planets/`, `PlanetList`, and `usePlanets` used elsewhere in this file are **illustrative placeholders** chosen to match the project name. Replace them with the actual domain concepts as features are built.
-
-A component starts in its feature folder. If it later becomes reusable across multiple features, promote it to `src/components/`.
+An analytic's components, hooks and tests live together in `src/analytics/<analytic_id>/`. Promote a component to `src/components/` once a second analytic or the shell uses it.
 
 ### Analytics sidebar
 

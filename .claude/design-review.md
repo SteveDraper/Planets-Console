@@ -53,7 +53,7 @@ Answer these in the note's "Design questions" sections.
   - Fleet and scores: `docs/design-fleet-analytic.md`, `docs/design-military-score-build-inference.md`, `docs/design-military-score-build-inference-implementation.md`.
   - Other areas: `docs/design-frontend-and-backend-state.md`, `docs/design-player-elimination.md`.
 - **ADRs:** `docs/adr/`, especially `0002-analytic-persistence.md`, `0004-fleet-per-player-persistence-and-ensure-provenance.md`, `0004-addendum-table-stream-session-framework.md`, `0005-compute-orchestrator.md` and `0006-table-stream-lifecycle-invariants.md`.
-- **Glossary:** `CONTEXT.md`. Grep it for the ticket's terms; it is about 275K, so never read it whole.
+- **Glossary:** `CONTEXT.md`. Grep it for the ticket's terms; it is very large, so never read it whole.
 - **Game domain:** delegate to the `planets-nu-wiki` sub-agent with the feature and specific questions whenever the design depends on game meaning (elimination, turns, scores, host rules). Do not read the wiki vault directly.
 
 ## Rules the design must meet

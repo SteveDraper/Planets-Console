@@ -9,13 +9,13 @@ The BFF aggregates and reshapes responses from the Core REST API into shapes con
 
 ## Router Conventions
 
-- One `APIRouter` per domain resource in `packages/bff/routers/`
+- One `APIRouter` per domain resource in `packages/bff/bff/routers/`
 - All routes use prefix `/bff/...`
-- Registered in `packages/bff/app.py`, which assembles the BFF FastAPI sub-app
+- Registered in `packages/bff/bff/app.py`, which assembles the BFF FastAPI sub-app
 - The frontend codegen source is a **dedicated BFF-only OpenAPI schema endpoint**, for example `/bff/openapi.json`, rather than the whole application's `/openapi.json`
 
 ```python
-# packages/bff/routers/systems.py
+# packages/bff/bff/routers/systems.py
 router = APIRouter(prefix="/bff/systems", tags=["bff-systems"])
 
 @router.get("/{id}")
@@ -24,22 +24,16 @@ def get_system_view(id: str, svc: SystemService = Depends(get_system_service)):
     return shape_for_frontend(system)   # reshape here, not in the service
 ```
 
-## Preferred App Composition
+## App Composition
 
-The preferred implementation is:
-
-- `packages/api/app.py` builds the Core REST API sub-app
-- `packages/bff/app.py` builds the BFF sub-app
-- `packages/server/app.py` builds the root server app and mounts them into a single process, e.g. `/api` and `/bff`
-
-This is preferred over filtering a single app's schema because the BFF-only OpenAPI surface then exists by construction rather than by custom schema logic.
+App composition (root server mounting `/api`, `/bff`, `/mcp`) is in `.claude/rules/fastapi-composition.md`.
 
 ## Transport Schemas
 
 The BFF may reuse upstream domain dataclasses only when they already match the frontend contract exactly. In practice, BFF responses will often diverge from domain models because the BFF is responsible for SPA-oriented shaping.
 
 - Prefer dedicated response models when the BFF renames fields, combines resources, omits internals, or adds UI-oriented grouping
-- Keep these transport models close to the BFF router or in a small `packages/bff/transport/` module if they are shared across routes
+- Keep these transport models close to the BFF router or in a small `packages/bff/bff/transport/` module if they are shared across routes
 - The BFF should be explicit about what contract it exposes; do not let frontend-facing response shapes emerge accidentally from domain internals
 
 ## Exceptions
@@ -50,7 +44,7 @@ The BFF may reuse upstream domain dataclasses only when they already match the f
 
 - **No business logic** — the BFF may filter, aggregate, and rename fields, but must not compute derived state that belongs in the domain model
 - **No direct storage access** — the BFF calls Core REST API services; it never touches `StorageBackend`
-- **Allowed Core REST API import surface** — import from `packages/api/services/` for business services; import from `packages/api/errors` (e.g. `api.errors`) for `PlanetsConsoleError` and `make_http_exception_handler` only. Do not import from `models/`, `storage/`, or serialization internals
+- **Allowed Core REST API import surface** — import from `api.services` for business services; import from `api.errors` for `PlanetsConsoleError` and `make_http_exception_handler` only. Do not import from `models/`, `storage/`, or serialization internals
 
 ## OpenAPI Spec & Type Codegen
 
@@ -65,14 +59,13 @@ make generate
 # or: cd packages/frontend && npm run generate:api
 ```
 
-Pipeline: dump full BFF OpenAPI from `bff.app` → `scripts/filter_bff_openapi.py` (per-router slices) → `openapi-typescript` emits committed `src/api/schema-<slice>.ts` for v1 slices (`games`, `analytics`, `shell`, `diagnostics`). Intermediate JSON (`.bff-openapi.json`, `.bff-openapi-slices/`) is gitignored.
+Pipeline: dump full BFF OpenAPI from `bff.app` → `scripts/filter_bff_openapi.py` (per-router slices) → `openapi-typescript` emits committed `src/api/schema-<slice>.ts` , one per slice listed in the `generate:api:slices` script in `packages/frontend/package.json`. Intermediate JSON (`.bff-openapi.json`, `.bff-openapi-slices/`) is gitignored.
 
 Application code imports the smallest `schema-<slice>.ts` only (see [ADR 0003](../../docs/adr/0003-frontend-bff-contract-codegen.md)). Do not add monolithic or barrel `schema.ts`; CI fails if `src/api/schema.ts` exists (`make check_frontend_api_no_monolithic_schema`, part of `make ci`).
 
 - Regenerate whenever BFF response shapes change
 - Commit generated TypeScript — never hand-edit `schema-*.ts`
 - CI and local pre-merge: `make check_frontend_api_slices` (or `cd packages/frontend && npm run check:api:slices`) — same dump/filter pipeline as generate, then `openapi-typescript --check` per slice; plus `make check_frontend_api_no_monolithic_schema` to block monolithic `schema.ts`
-- If the app also exposes a full-process schema, do not use it for frontend codegen
 
 Live server fallback (fetch OpenAPI JSON, then filter + slices):
 

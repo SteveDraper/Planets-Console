@@ -76,7 +76,7 @@ What the vault did not cover; label any uncited fallback clearly.
 Wiki paths used (paths only). Key `raw/` paths only when evidence or conflict matters.
 ```
 
-**Length:** Target **under ~400 words** unless the topic is genuinely large; prefer fewer bullets over completeness.
+**Length:** The parent reads this alongside its own task, so include only what changes how it implements; prefer fewer bullets over completeness.
 
 ## Boundaries
 

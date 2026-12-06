@@ -23,7 +23,7 @@ In overall UI layout the console will be a single page app with the real-estate 
 ## How agent context is organized
 
 - `.claude/rules/` holds conventions that load when a matching file is read. If you are creating a file in a package before reading anything there, read that package's rule first (`bff`, `core-api`, `storage`, `frontend-react`, plus `implementation-quality`).
-- `CONTEXT.md` is the domain glossary and is very large (about 275K). Grep it for specific terms; never read it whole or import it here.
+- `CONTEXT.md` is the domain glossary and is very large. Grep it for specific terms; never read it whole or import it here.
 - `docs/` holds design documents and ADRs. Consult them before analysing code when planning.
 
 ## Game-domain background
@@ -44,7 +44,7 @@ The system is layered so each piece only depends on the layer(s) below it. The *
 ├──────────────┴──────────────┤
 │       Core REST API         │  packages/api/        Data model + business logic
 │  ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄  │
-│     Storage sub-layer       │  packages/api/storage/  Abstract storage interface + impls
+│     Storage sub-layer       │  packages/api/api/storage/  Abstract storage interface + impls
 └─────────────────────────────┘
 ```
 
@@ -54,12 +54,12 @@ The system is layered so each piece only depends on the layer(s) below it. The *
 | BFF | `packages/bff` | SPA-optimized endpoints. Aggregates/reshapes Core REST API responses. No business logic. |
 | MCP adapter | `packages/mcp_adapter` | Agent Streamable HTTP at `/mcp`. Thin wrap of Core in-process APIs. No domain logic. Import `mcp_adapter`, never `mcp`. |
 | Core REST API | `packages/api` | Data model + business logic. No UI semantics. No knowledge of the SPA. |
-| Storage | `packages/api/storage/` | Abstract `StorageBackend` protocol + concrete implementations. Instantiated only inside the sub-package and by `api.storage_factory`. |
+| Storage | `packages/api/api/storage/` | Abstract `StorageBackend` protocol + concrete implementations. Instantiated only inside the sub-package and by `api.storage_factory`. |
 
 **Do not leak UI concerns into the Core REST API layer.**
 **Do not put business logic in the BFF layer.**
 **Do not put business logic in the MCP adapter.** It must not import `bff.*`, `api.storage.*`, Core routers / `api.app`, or `api.handlers.*`. Only `server` may import `mcp_adapter`.
-**Do not reference a concrete storage implementation outside `packages/api/storage/`.** The process factory in `api.storage_factory` is the sole exception: it instantiates the configured backend. Routers and services still receive `StorageBackend` via injection.
+**Do not reference a concrete storage implementation outside `packages/api/api/storage/`.** The process factory in `api.storage_factory` is the sole exception: it instantiates the configured backend. Routers and services still receive `StorageBackend` via injection.
 **Shared primitives live below features.** If two analytics need the same lookup, codec, or scope filter, extract to `concepts/`, `serialization/`, or a dedicated shared module -- never import analytic A from analytic B for convenience.
 **One policy, one encoding.** Branching precedence, export classification, and similar policy must not be duplicated in parallel functions; share a decision record or table.
 
@@ -82,7 +82,7 @@ planets-console/
 ## Backend Tech Stack
 
 - **Runtime**: Python 3.14, managed with `uv`
-- **Framework**: FastAPI — single process composed from mounted sub-apps: one Core REST API app and one BFF app, with the BFF exposing its own OpenAPI schema endpoint for frontend codegen
+- **Framework**: FastAPI -- single process composed from mounted sub-apps (Core REST API at `/api`, BFF at `/bff`, MCP at `/mcp`), with the BFF exposing its own OpenAPI schema endpoint for frontend codegen
 - **CLI**: Typer for service launch args and auxiliary scripts
 - **Config**: OmegaConf with plain dataclasses (no Pydantic for config)
 - **Data model**: Plain dataclasses with explicit codecs for persistence of non-JSON-native field types
@@ -95,9 +95,9 @@ planets-console/
 
 ## Adding New Features
 
-1. Define the data model in `packages/api/models/` as dataclasses
-2. Add codecs in `packages/api/serialization/` when persisted fields are not JSON-native
-3. Add storage access via the `StorageBackend` interface in `packages/api/storage/`
+1. Define the data model in `packages/api/api/models/` as dataclasses
+2. Add codecs in `packages/api/api/serialization/` when persisted fields are not JSON-native
+3. Add storage access via the `StorageBackend` interface in `packages/api/api/storage/`
 4. Implement business logic and expose via Core REST API router (`/api/v1/...`) — no UI semantics
 5. Add BFF router endpoint (`/bff/...`) shaped for what the frontend needs and include it in the dedicated BFF OpenAPI schema used by the frontend
 6. Implement frontend: TanStack Query hook → feature component using shadcn/ui + Tailwind

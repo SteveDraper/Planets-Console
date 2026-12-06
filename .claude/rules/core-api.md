@@ -1,6 +1,6 @@
 ---
 paths:
-  - "packages/api/**/*.py"
+  - "packages/api/api/**/*.py"
 ---
 
 # Core REST API Layer Conventions
@@ -10,7 +10,7 @@ This layer owns the data model and all business logic. It has no knowledge of th
 ## Package Structure
 
 ```
-packages/api/
+packages/api/api/   # import as `api.*`
 ├── models/       # Dataclass definitions — the data model
 ├── concepts/     # Host-aligned game rules (no HTTP, no storage); see CONTEXT.md "Game concept"
 │   ├── races.py  # Race-specific raceid constants and mechanics — do not duplicate in analytics/
@@ -33,11 +33,11 @@ packages/api/
 
 ## Data Model
 
-- All domain objects defined as plain `@dataclass` classes in `packages/api/models/`
+- All domain objects defined as plain `@dataclass` classes in `packages/api/api/models/`
 - No ORM, no Pydantic models in the data layer
 
 ```python
-# packages/api/models/system.py
+# packages/api/api/models/system.py
 @dataclass
 class SolarSystem:
     id: str
@@ -47,7 +47,7 @@ class SolarSystem:
 
 ## Transport Schemas
 
-FastAPI request/response contracts may reuse domain dataclasses directly **when the domain shape already matches the external API contract**. When the HTTP contract differs, define dedicated transport models in `packages/api/transport/`.
+FastAPI request/response contracts may reuse domain dataclasses directly **when the domain shape already matches the external API contract**. When the HTTP contract differs, define dedicated transport models in `packages/api/api/transport/`.
 
 - Reuse domain dataclasses only when field names, shape, and semantics are already correct for the API boundary
 - Introduce dedicated request/response models when the HTTP contract needs different naming, field omission, versioning, validation, or composition
@@ -57,11 +57,11 @@ This means the Core REST API may sometimes return a domain dataclass directly an
 
 ## Serialization Pattern
 
-The storage sub-layer operates entirely in `dict` (JSON blobs). Conversion between dicts and dataclasses happens exclusively in the **service layer** using explicit codecs from `packages/api/serialization/` — never in routers and never inside `storage/`.
+The storage sub-layer operates entirely in `dict` (JSON blobs). Conversion between dicts and dataclasses happens exclusively in the **service layer** using explicit codecs from `packages/api/api/serialization/` — never in routers and never inside `storage/`.
 
 - JSON-native dataclasses may use `dataclasses.asdict()` on write
 - `dict -> dataclass` reconstruction uses `dacite.from_dict()`
-- Any non-JSON-native field type (`datetime`, `UUID`, `Enum`, `Path`, `Decimal`, tagged unions, etc.) must be handled via explicit codecs in `packages/api/serialization/`
+- Any non-JSON-native field type (`datetime`, `UUID`, `Enum`, `Path`, `Decimal`, tagged unions, etc.) must be handled via explicit codecs in `packages/api/api/serialization/`
 - Services call codec functions; they do not hand-encode special field types inline
 
 ```python
@@ -78,13 +78,13 @@ The storage layer never sees dataclass types or codecs; services never let raw d
 
 ## FastAPI Routers
 
-- One `APIRouter` per domain resource in `packages/api/routers/`
+- One `APIRouter` per domain resource in `packages/api/api/routers/`
 - All routes use prefix `/api/v1/...`
-- Routers are registered in `packages/api/app.py` — no inline route handlers there
+- Routers are registered in `packages/api/api/app.py` — no inline route handlers there
 - Routers call services; services call storage — routers do not touch storage directly
 
 ```python
-# packages/api/routers/systems.py
+# packages/api/api/routers/systems.py
 router = APIRouter(prefix="/api/v1/systems", tags=["systems"])
 
 @router.get("/{id}")
@@ -94,12 +94,12 @@ def get_system(id: str, svc: SystemService = Depends(get_system_service)):
 
 ## Business Logic (Services)
 
-- Services live in `packages/api/services/`, one file per domain
+- Services live in `packages/api/api/services/`, one file per domain
 - Services receive a `StorageBackend` instance via constructor injection — never instantiate storage inside a service
 - Services contain all business logic; routers contain only HTTP concerns (request parsing, response shaping, status codes)
 
 ```python
-# packages/api/services/systems.py
+# packages/api/api/services/systems.py
 class SystemService:
     def __init__(self, storage: StorageBackend) -> None:
         self._storage = storage
@@ -113,7 +113,7 @@ class SystemService:
 
 - Service unit tests mock `StorageBackend` and verify business behavior, serialization choices, and key selection
 - Router tests exercise HTTP contracts, status codes, and request/response mapping
-- Codec tests live close to `packages/api/serialization/` and cover non-JSON-native field round-trips
+- Codec tests live close to `packages/api/api/serialization/` and cover non-JSON-native field round-trips
 - Avoid tests that couple unrelated layers together when a smaller unit test would prove the same rule
 
 ## Exceptions
@@ -124,13 +124,13 @@ class SystemService:
 
 - **No UI semantics** — route paths, field names, and response shapes must reflect the domain, not the SPA's needs. The BFF layer handles UI-specific reshaping.
 - **No BFF imports** — `packages/api` must never import from `packages/bff`
-- **Storage only via protocol** — never reference `FileStorageBackend` or any concrete implementation outside `packages/api/storage/`
+- **Storage only via protocol** — never reference `FileStorageBackend` or any concrete implementation outside `packages/api/api/storage/`
 
 ## Core REST API: deserialization before semantic validation
 
 When a service handles a JSON payload from storage or an upstream call that maps to a domain dataclass:
 
-1. **Deserialize first** using the codec in `packages/api/serialization/` (e.g. `*_from_json`). That layer owns **syntactic** concerns: structure, types, required fields, and wire-to-domain fixes.
+1. **Deserialize first** using the codec in `packages/api/api/serialization/` (e.g. `*_from_json`). That layer owns **syntactic** concerns: structure, types, required fields, and wire-to-domain fixes.
 2. **Then** run **semantic** checks on the dataclass instance (e.g. ids match the request, turn numbers agree with what was asked for, cross-field consistency).
 
 Do not implement semantic validation by walking a raw `dict` before deserialization. That duplicates shape logic, invites type errors on bad JSON, and blurs syntactic vs semantic failures. The only pre-deserialization step should be minimal (e.g. confirming the stored value is a JSON object where the contract requires it).
