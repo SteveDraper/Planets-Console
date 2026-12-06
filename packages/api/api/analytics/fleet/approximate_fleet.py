@@ -19,7 +19,6 @@ from api.analytics.fleet.observation_ingest import (
     apply_id_bounds_then_observations,
     ingest_player_ship_observations,
 )
-from api.analytics.fleet.scoreboard_ship_totals import iter_current_turn_scores
 from api.analytics.fleet.turn_context import FleetTurnContext
 from api.analytics.fleet.types import (
     FleetAcquisitionLedger,
@@ -28,6 +27,7 @@ from api.analytics.fleet.types import (
     FleetMaterializationProvenance,
     PersistedFleetLedger,
 )
+from api.concepts.scoreboard_rows import iter_current_turn_scores
 from api.exceptions import DiscardedWorkRefused
 from api.models.game import TurnInfo
 

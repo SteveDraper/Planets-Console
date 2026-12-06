@@ -19,6 +19,7 @@ from api.concepts.accelerated_scoreboard import (
     first_reliable_accelerated_scoreboard_turn,
     reported_scoreboard_deltas,
 )
+from api.concepts.ship_limit import is_at_or_over_shared_ship_limit, reported_ships_for_score
 from api.models.game import TurnInfo
 from api.models.player import Score
 
@@ -46,11 +47,6 @@ class AcceleratedBackfillSource:
 
 def is_after_ship_limit(turn: TurnInfo, score: Score) -> bool:
     """Return whether ship-limit queue rules apply for this player on this turn."""
-    from api.concepts.ship_limit import (
-        is_at_or_over_shared_ship_limit,
-        reported_ships_for_score,
-    )
-
     settings = turn.settings
     if settings.shiplimittype != 0:
         player_ships = reported_ships_for_score(score)
@@ -60,7 +56,7 @@ def is_after_ship_limit(turn: TurnInfo, score: Score) -> bool:
             + settings.plsshipsperplanet * score.planets
         )
         return player_ships >= player_limit
-    return is_at_or_over_shared_ship_limit(settings, turn.scores)
+    return is_at_or_over_shared_ship_limit(turn)
 
 
 def prior_scoreboard_row_score(

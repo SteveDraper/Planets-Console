@@ -10,7 +10,6 @@ from api.analytics.fleet.field_constraints import (
     record_has_direct_observation,
     ship_id_matches_constraint,
 )
-from api.analytics.fleet.scoreboard_ship_totals import iter_current_turn_scores
 from api.analytics.fleet.serialization import append_fleet_evidence_event
 from api.analytics.fleet.ship_class import (
     record_ship_class,
@@ -26,6 +25,7 @@ from api.analytics.fleet.types import (
     FleetShipClass,
     FleetShipRecord,
 )
+from api.concepts.scoreboard_rows import iter_current_turn_scores
 from api.models.components import Hull
 from api.models.game import TurnInfo
 from api.models.player import Score

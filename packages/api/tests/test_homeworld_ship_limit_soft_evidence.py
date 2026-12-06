@@ -23,6 +23,7 @@ from api.analytics.homeworld_locator.types import (
     HomeworldCandidateRecord,
     HomeworldEvidenceAggregate,
 )
+from api.concepts.scoreboard_rows import iter_current_turn_scores
 from api.concepts.ship_limit import (
     is_at_or_over_shared_ship_limit,
     total_reported_ships,
@@ -94,20 +95,16 @@ def _rejecting_turn_loader() -> Callable[[int], TurnInfo | None]:
 def test_shared_ship_limit_uses_scoreboard_total() -> None:
     turn = _load_turn()
     total = total_reported_ships(turn.scores)
-    assert is_at_or_over_shared_ship_limit(turn.settings, turn.scores) is (
-        total >= turn.settings.shiplimit
-    )
-    over = replace(turn.settings, shiplimit=max(1, total))
-    assert is_at_or_over_shared_ship_limit(over, turn.scores) is True
-    under = replace(turn.settings, shiplimit=total + 1)
-    assert is_at_or_over_shared_ship_limit(under, turn.scores) is False
+    assert is_at_or_over_shared_ship_limit(turn) is (total >= turn.settings.shiplimit)
+    over = replace(turn, settings=replace(turn.settings, shiplimit=max(1, total)))
+    assert is_at_or_over_shared_ship_limit(over) is True
+    under = replace(turn, settings=replace(turn.settings, shiplimit=total + 1))
+    assert is_at_or_over_shared_ship_limit(under) is False
 
 
 def test_shared_ship_limit_ignores_non_current_turn_score_rows() -> None:
     turn = _load_turn()
-    current_total = total_reported_ships(
-        [score for score in turn.scores if score.turn == turn.settings.turn]
-    )
+    current_total = total_reported_ships(iter_current_turn_scores(turn))
     stale = tuple(
         replace(
             score,
@@ -117,13 +114,17 @@ def test_shared_ship_limit_ignores_non_current_turn_score_rows() -> None:
         )
         for score in turn.scores
     )
-    mixed = tuple(turn.scores) + stale
-    over = replace(turn.settings, shiplimit=max(1, current_total))
-    under = replace(turn.settings, shiplimit=current_total + 1)
-    assert is_at_or_over_shared_ship_limit(over, mixed) is True
-    assert is_at_or_over_shared_ship_limit(under, mixed) is False
+    mixed = [*turn.scores, *stale]
+    over = replace(
+        turn, settings=replace(turn.settings, shiplimit=max(1, current_total)), scores=mixed
+    )
+    under = replace(
+        turn, settings=replace(turn.settings, shiplimit=current_total + 1), scores=mixed
+    )
+    assert is_at_or_over_shared_ship_limit(over) is True
+    assert is_at_or_over_shared_ship_limit(under) is False
     # Without the current-turn filter, stale rows alone would trip an under-limit gate.
-    assert total_reported_ships(mixed) > under.shiplimit
+    assert total_reported_ships(mixed) > under.settings.shiplimit
 
 
 def test_resolve_through_turn_sticky_on_first_limit_hit() -> None:

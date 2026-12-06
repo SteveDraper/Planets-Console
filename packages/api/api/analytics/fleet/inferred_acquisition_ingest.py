@@ -10,7 +10,6 @@ from api.analytics.fleet.scoreboard_placeholder_targets import (
     ScoreboardPlaceholderTarget,
     scoreboard_placeholder_targets,
 )
-from api.analytics.fleet.scoreboard_ship_totals import iter_current_turn_scores
 from api.analytics.fleet.serialization import append_fleet_evidence_event
 from api.analytics.fleet.types import (
     FleetAcquisitionLedger,
@@ -28,6 +27,7 @@ from api.concepts.accelerated_scoreboard import (
     HomeworldSeedCounts,
     homeworld_seed_counts,
 )
+from api.concepts.scoreboard_rows import iter_current_turn_scores
 from api.models.game import TurnInfo
 from api.models.player import Score
 

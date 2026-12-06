@@ -2,19 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-
+from api.concepts.scoreboard_rows import iter_current_turn_scores
 from api.concepts.ship_limit import total_reported_ships
 from api.models.game import TurnInfo
-from api.models.player import Score
-
-
-def iter_current_turn_scores(turn: TurnInfo) -> Iterator[Score]:
-    """Yield scoreboard rows for the shell turn."""
-    turn_number = turn.settings.turn
-    for score in turn.scores:
-        if score.turn == turn_number:
-            yield score
 
 
 def compute_max_ship_id_bound(turn: TurnInfo) -> int | None:

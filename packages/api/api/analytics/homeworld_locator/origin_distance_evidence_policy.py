@@ -56,7 +56,7 @@ def first_shared_ship_limit_turn(
                 f"scoreboard history turn {turn_number} is required to resolve "
                 f"origin-distance evidence freeze at ship limit {SIGN_IN_TO_FILL_CHAIN_GUIDANCE}"
             )
-        if is_at_or_over_shared_ship_limit(loaded.settings, loaded.scores):
+        if is_at_or_over_shared_ship_limit(loaded):
             return turn_number
     return shell
 
@@ -79,7 +79,7 @@ def resolve_origin_distance_evidence_through_turn(
     """
     if prior.origin_distance_evidence_through_turn is not None:
         return prior.origin_distance_evidence_through_turn
-    if not is_at_or_over_shared_ship_limit(turn.settings, turn.scores):
+    if not is_at_or_over_shared_ship_limit(turn):
         return None
     crossing = first_shared_ship_limit_turn(shell_turn=turn, load_turn=load_turn)
     return max(0, crossing - 1)
