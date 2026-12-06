@@ -14,6 +14,11 @@ export type MapDisplayRetentionKey = {
 }
 
 export type UseRetainedMapDisplayInput = {
+  /**
+   * Live combined map. Must keep its identity across renders while its content is unchanged
+   * (as a TanStack `useQueries` `combine` result does): retention is adjusted during render,
+   * and a fresh object on every render would re-render without end.
+   */
   combined: CombinedMapData | null | undefined
   gameId: string | null
   perspective: number | null
