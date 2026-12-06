@@ -59,7 +59,7 @@ packages/api/api/analytics/military_score_inference/
 |-- tier_policy.py          # YAML policy load and resolve (#77)
 |-- policy_ladder.py        # walk YAML policy steps, seed carry-forward, merge top-K
 |-- inference_path.py       # prior-turn gate and InferencePath resolve-then-dispatch
-|-- inference_target.py     # observation/catalog context; accelerated backfill source loading
+|-- inference_target.py     # observations from scoreboard rows; accelerated backfill source loading
 |-- constraints.py          # hard equality targets and band-retry slack for observations
 |-- models.py               # dataclasses for observations, actions, problems, solutions
 |-- scoring.py              # scaled military-score contribution formulas

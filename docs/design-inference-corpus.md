@@ -394,7 +394,7 @@ If a new ship cannot be mapped to a combo id, set `groundTruthAvailable: false`.
 
 When `groundTruthAvailable: true`, for each `(action_id, count)` in ground truth, check against `build_action_catalog_from_turn(observation, scoreTurn)` at escalating `ship_build_tier` values (0 through max), matching solver tier progression. Ship-build combos such as Missouri may only appear at higher tiers.
 
-**Accelerated context:** Coverage must use the same resolved observation and ``TurnInfo`` as inference for the case host turn. Unreliable accelerated scoreboard rows (score turn `< acceleratedturns`) backfill from the first reliable split via ``resolve_inference_target_for_host_turn``; the first reliable row selects the matching accelerated segment. Do not evaluate coverage against the raw unreliable score row alone.
+**Accelerated context:** Coverage must use the same resolved observation and ``TurnInfo`` as inference for the case host turn. Unreliable accelerated scoreboard rows (score turn `< acceleratedturns`) backfill from the first reliable split via ``resolve_inference_target_for_host_turn`` (`packages/api/tests/inference_corpus/target_resolution.py`), which follows the row's ``resolve_inference_path``; the first reliable row selects the matching accelerated segment, and a row with nothing to infer (such as a pre-host turn N) resolves no target. Do not evaluate coverage against the raw unreliable score row alone.
 
 When `groundTruthAvailable: true`, for each `(action_id, count)` in ground truth:
 

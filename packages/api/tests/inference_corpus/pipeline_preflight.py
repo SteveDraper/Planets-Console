@@ -8,9 +8,6 @@ from api.analytics.military_score_inference.actions import (
     build_action_catalog_from_turn,
 )
 from api.analytics.military_score_inference.analytic import build_inference_observation
-from api.analytics.military_score_inference.inference_target import (
-    resolve_inference_target_for_host_turn,
-)
 from api.analytics.military_score_inference.models import InferenceObservation
 from api.models.game import TurnInfo
 from api.models.player import Score
@@ -22,6 +19,7 @@ from tests.inference_corpus.catalog_coverage import (
 )
 from tests.inference_corpus.ground_truth import GroundTruthExtraction, extract_ground_truth_v1
 from tests.inference_corpus.models import CaseOutcome, ComplexityLevel, CorpusCaseResult
+from tests.inference_corpus.target_resolution import resolve_inference_target_for_host_turn
 from tests.inference_corpus.tier2 import verify_tier2_compatibility
 
 

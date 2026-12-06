@@ -8,9 +8,6 @@ from api.analytics.military_score_inference.actions import (
     build_action_catalog_from_turn,
 )
 from api.analytics.military_score_inference.analytic import build_inference_observation
-from api.analytics.military_score_inference.inference_target import (
-    resolve_inference_target_for_host_turn,
-)
 from api.analytics.military_score_inference.models import CandidateAction
 
 from tests.inference_corpus.case_helpers import score_for_player
@@ -36,6 +33,7 @@ from tests.inference_corpus.manifest import FIXTURES_ROOT, load_manifest, resolv
 from tests.inference_corpus.models import CaseOutcome
 from tests.inference_corpus.run import run_discovered_case, run_manifest_case
 from tests.inference_corpus.ship_inventory import new_owned_ships, ship_to_build_combo_id
+from tests.inference_corpus.target_resolution import resolve_inference_target_for_host_turn
 
 
 def test_evaluate_catalog_coverage_accepts_empty_ground_truth():
