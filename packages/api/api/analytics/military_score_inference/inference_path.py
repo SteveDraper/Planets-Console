@@ -5,7 +5,6 @@ from __future__ import annotations
 from enum import Enum
 
 from api.analytics.military_score_inference.accelerated_start import (
-    has_inferable_scoreboard_row,
     scoreboard_host_turn,
 )
 from api.analytics.military_score_inference.actions import ActionCatalog
@@ -17,6 +16,7 @@ from api.concepts.accelerated_scoreboard import (
     AcceleratedInferenceSegment,
     accelerated_inference_segments,
 )
+from api.concepts.scoreboard_rows import has_inferable_scoreboard_row
 from api.models.game import TurnInfo
 from api.models.player import Score
 

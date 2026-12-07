@@ -248,6 +248,18 @@ _Avoid_: stale turn, deleted turn
 A scoreboard row that belongs to the turn it is stored on: it reports that turn (`score.turn` = `settings.turn`). A pre-host turn played while **accelerated start open** carries only the game's turn-1 board, so none of its rows are current-turn rows; Planets.nu boards do not mix turns otherwise. Analytics read a turn's scoreboard through this rule, and **military score build inference** has nothing to infer from a row that is not one. Rule home: `api.concepts.scoreboard_rows.is_current_turn_score`.
 _Avoid_: own-turn row, reliable row (an accelerated-start term)
 
+**Omitting board**:
+A scoreboard whose **current-turn score rows** all carry 0 in the six change columns (`shipchange`, `freighterchange`, `planetchange`, `starbasechange`, `militarychange`, `prioritypointchange`) even where totals moved: Planets.nu omitted them. Detected per board, never per row: idle players show all-zero rows on populated boards. When the turn normalizes (`board_normalizes`: not turn 1, not turns 2..N, not the turn-2 opening reveal, not pre-host), Core derives each row's columns from the same owner's totals on the prior turn when it decodes a stored turn. Stored documents are untouched. Rule homes: `api.concepts.scoreboard_deltas.board_omits_change_columns` and `normalize_scoreboard`.
+_Avoid_: zero board, empty deltas
+
+**Score change source**:
+Where a scoreboard row's six change columns come from (`Score.change_source`, `ScoreChangeSource`): `reported` (as Planets.nu sent it), `prior_row_total_diff` (derived on an **omitting board** from the owner's prior row), `joined_at_baseline` (a **late joiner**) or `unknown` (no usable prior row). Unknown and joined rows are never read as zero: `api.concepts.scoreboard_deltas.scoreboard_row_changes` is the only reader of the six columns and returns none for them.
+_Avoid_: delta source (the inference observation's vocabulary), fallback
+
+**Late joiner**:
+A **Player** who takes an open slot mid-game: on an **omitting board**, the owner has no row on a stored prior board that has rows for other players, and the owner's warship, freighter, planet, starbase and military totals equal its homeworld starting baseline (priority points excluded). Its columns stay as sent and it is marked `joined_at_baseline`. An owner present on the prior board who has reset to baseline is not a late joiner, and neither is an absent owner off baseline (a replacement who inherited a position); that one is `unknown`. Rule home: `api.concepts.scoreboard_deltas.normalize_scoreboard`.
+_Avoid_: new player, replacement player
+
 **Turn ensure**:
 The operation that guarantees **TurnInfo** exists in storage for a **shell context** scope. If the turn document is already present (and is not a **superseded pre-host turn**), returns immediately; otherwise loads from **Planets.nu upstream** and writes storage. Analytics must not run until ensure succeeds for that scope.
 _Avoid_: prefetch, lazy load (without "ensure" semantics)

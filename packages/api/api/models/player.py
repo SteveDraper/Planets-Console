@@ -1,6 +1,7 @@
 """Player-related entity dataclasses."""
 
 from dataclasses import dataclass
+from enum import StrEnum
 
 
 @dataclass
@@ -41,6 +42,22 @@ class Player:
     activetorps: str
 
 
+class ScoreChangeSource(StrEnum):
+    """Where a scoreboard row's six change columns come from.
+
+    ``REPORTED`` is every row as Planets.nu sends it. The others are set when a
+    board that omits its change columns is normalized against the prior turn:
+    ``PRIOR_ROW_TOTAL_DIFF`` rows carry the totals difference against the owner's
+    prior row, ``JOINED`` marks a late joiner (columns as sent), and ``UNKNOWN``
+    rows have no usable prior row (columns as sent, never read as zero).
+    """
+
+    REPORTED = "reported"
+    PRIOR_ROW_TOTAL_DIFF = "prior_row_total_diff"
+    JOINED = "joined_at_baseline"
+    UNKNOWN = "unknown"
+
+
 @dataclass
 class Score:
     id: int
@@ -71,6 +88,7 @@ class Score:
     prioritypointchange: int
     percentchange: float
     victoryscorechange: int
+    change_source: ScoreChangeSource = ScoreChangeSource.REPORTED
 
 
 @dataclass

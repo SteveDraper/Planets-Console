@@ -7,7 +7,6 @@ from dataclasses import dataclass, replace
 
 from api.analytics.military_score_inference.accelerated_start import (
     SCOREBOARD_MILITARY_PARTITION_SLACK_2X,
-    has_inferable_scoreboard_row,
     needs_accelerated_backfill,
     scoreboard_host_turn,
 )
@@ -19,6 +18,7 @@ from api.concepts.accelerated_scoreboard import (
     first_reliable_accelerated_scoreboard_turn,
     reported_scoreboard_deltas,
 )
+from api.concepts.scoreboard_rows import has_inferable_scoreboard_row
 from api.concepts.ship_limit import is_at_or_over_shared_ship_limit, reported_ships_for_score
 from api.models.game import TurnInfo
 from api.models.player import Score

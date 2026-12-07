@@ -1845,7 +1845,21 @@ export interface components {
             percentchange: number;
             /** Victoryscorechange */
             victoryscorechange: number;
+            /** @default reported */
+            change_source: components["schemas"]["ScoreChangeSource"];
         };
+        /**
+         * ScoreChangeSource
+         * @description Where a scoreboard row's six change columns come from.
+         *
+         *     ``REPORTED`` is every row as Planets.nu sends it. The others are set when a
+         *     board that omits its change columns is normalized against the prior turn:
+         *     ``PRIOR_ROW_TOTAL_DIFF`` rows carry the totals difference against the owner's
+         *     prior row, ``JOINED`` marks a late joiner (columns as sent), and ``UNKNOWN``
+         *     rows have no usable prior row (columns as sent, never read as zero).
+         * @enum {string}
+         */
+        ScoreChangeSource: "reported" | "prior_row_total_diff" | "joined_at_baseline" | "unknown";
         /** Ship */
         Ship: {
             /** Id */

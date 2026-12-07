@@ -9,7 +9,6 @@ from api.analytics.military_score_inference.actions import ActionCatalog
 from api.analytics.military_score_inference.analytic import (
     STATUS_SOLVER_ERROR,
     build_inference_observation,
-    has_inferable_scoreboard_row,
     infer_military_score_build,
     inference_result_to_api_payload,
     is_after_ship_limit,
@@ -35,6 +34,7 @@ from api.analytics.military_score_inference.solver import (
     solve_inference_problem,
 )
 from api.analytics.scores import get_scores_row_inference, get_scores_table
+from api.concepts.scoreboard_rows import has_inferable_scoreboard_row
 
 
 @pytest.fixture

@@ -35,7 +35,7 @@ from api.concepts.military_score import (
 )
 from api.concepts.races import is_horwasp
 from api.models.game import GameSettings, TurnInfo
-from api.models.player import Score
+from api.models.player import Player, Score
 
 # Standard Planets.nu homeworld starbase starting inventory when ``homeworldhasstarbase``.
 HOMEBASE_STARBASE_DEFENSE_POSTS = 100
@@ -189,17 +189,22 @@ HORWASP_STARTING_SNAPSHOT = ScoreboardSnapshot(
 )
 
 
-def _opening_reveal_baseline(score: Score, turn: TurnInfo) -> ScoreboardSnapshot:
-    """Homeworld baseline the score owner starts with.
+def homeworld_starting_baseline(player: Player, settings: GameSettings) -> ScoreboardSnapshot:
+    """Homeworld baseline totals ``player`` starts with.
 
     Horwasps start with the homeworld and starting freighter but no starbase and
     no planet defense posts.
     """
+    if is_horwasp(player.raceid):
+        return HORWASP_STARTING_SNAPSHOT
+    return starting_scoreboard_snapshot(settings)
+
+
+def _opening_reveal_baseline(score: Score, turn: TurnInfo) -> ScoreboardSnapshot:
+    """Homeworld baseline the score owner starts with."""
     for player in turn.players:
         if player.id == score.ownerid:
-            if is_horwasp(player.raceid):
-                return HORWASP_STARTING_SNAPSHOT
-            return starting_scoreboard_snapshot(turn.settings)
+            return homeworld_starting_baseline(player, turn.settings)
     raise ValueError(
         f"Score owner {score.ownerid} is not in turn {turn.settings.turn} players; "
         "cannot choose the opening-reveal baseline"

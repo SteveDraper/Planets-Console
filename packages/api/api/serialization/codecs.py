@@ -1,12 +1,13 @@
 """Shared dacite configuration for Planets API dataclass deserialization."""
 
 from dataclasses import asdict
-from enum import IntEnum
+from enum import IntEnum, StrEnum
 
 import dacite
 from dacite.exceptions import DaciteError, MissingValueError, WrongTypeError
 
 from api.models.enums import GameStatus, MessageType, NativeType
+from api.models.player import ScoreChangeSource
 
 ALL_ENUMS: list[type[IntEnum]] = [MessageType, NativeType, GameStatus]
 
@@ -25,6 +26,7 @@ def _safe_enum(enum_cls: type[IntEnum]):
 
 DACITE_CONFIG = dacite.Config(
     type_hooks={cls: _safe_enum(cls) for cls in ALL_ENUMS},
+    cast=[ScoreChangeSource],
     strict=False,
 )
 
@@ -55,7 +57,7 @@ def dataclass_to_json(obj: object) -> dict:
     """Convert a dataclass instance to a JSON-compatible dict.
 
     IntEnum fields are converted to plain ints so the output matches the
-    original API wire format.
+    original API wire format, and StrEnum fields to plain strings.
     """
     raw = asdict(obj)
     return _walk_enums(raw)
@@ -66,6 +68,6 @@ def _walk_enums(node: object) -> object:
         return {k: _walk_enums(v) for k, v in node.items()}
     if isinstance(node, list):
         return [_walk_enums(v) for v in node]
-    if isinstance(node, IntEnum):
+    if isinstance(node, (IntEnum, StrEnum)):
         return node.value
     return node

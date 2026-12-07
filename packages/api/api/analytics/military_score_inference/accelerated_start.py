@@ -3,11 +3,11 @@
 The accelerated-start rules themselves (baselines, the first reliable row's
 segment split) live in ``api.concepts.accelerated_scoreboard``.
 
-A scoreboard row has something to infer from its own deltas only when it belongs to
-its turn (``api.concepts.scoreboard_rows``) and that turn is past turn 1 and not an
-unreliable accelerated row. A pre-host turn N of an open accelerated start carries only
-the game's turn-1 board, so it has nothing to infer, and neither do the backfill rows
-2..N-1 that would split it.
+A scoreboard row has something to infer from its own deltas only when
+``api.concepts.scoreboard_rows.has_inferable_scoreboard_row`` holds: it belongs to
+its turn, and that turn is past turn 1 and not an unreliable accelerated row. A
+pre-host turn N of an open accelerated start carries only the game's turn-1 board, so
+it has nothing to infer, and neither do the backfill rows 2..N-1 that would split it.
 """
 
 from dataclasses import replace
@@ -16,10 +16,8 @@ from api.concepts.accelerated_scoreboard import (
     OPENING_BASELINE_DELTA_SOURCE,
     ReportedScoreboardDeltas,
     accelerated_backfill_scoreboard_turns,
-    is_unreliable_accelerated_scoreboard_turn,
     reported_scoreboard_deltas,
 )
-from api.concepts.scoreboard_rows import is_current_turn_score
 from api.models.game import GameSettings, TurnInfo
 from api.models.player import Score
 
@@ -36,20 +34,6 @@ def scoreboard_host_turn(scoreboard_turn: int) -> int | None:
     if scoreboard_turn <= 1:
         return None
     return scoreboard_turn - 1
-
-
-def has_inferable_scoreboard_row(score: Score, turn: TurnInfo) -> bool:
-    """Whether ``score`` reports deltas of its own to infer from on ``turn``.
-
-    The own-row precondition, checked before accelerated backfill is considered: the
-    row belongs to its turn, past turn 1 and not on an unreliable accelerated row.
-    """
-    turn_number = turn.settings.turn
-    return (
-        turn_number > 1
-        and not is_unreliable_accelerated_scoreboard_turn(turn_number, turn.settings)
-        and is_current_turn_score(score, turn)
-    )
 
 
 def needs_accelerated_backfill(scoreboard_turn: int, settings: GameSettings) -> bool:

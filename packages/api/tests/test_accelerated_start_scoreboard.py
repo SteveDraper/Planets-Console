@@ -11,7 +11,6 @@ from api.analytics.military_score_inference.accelerated_start import (
 )
 from api.analytics.military_score_inference.analytic import (
     build_inference_observation,
-    has_inferable_scoreboard_row,
     infer_military_score_build,
     run_inference_with_artifacts,
 )
@@ -33,6 +32,7 @@ from api.concepts.accelerated_scoreboard import (
     starting_scoreboard_snapshot,
     synthetic_scoreboard_before_reported_deltas,
 )
+from api.concepts.scoreboard_rows import has_inferable_scoreboard_row
 from api.serialization.game import game_info_from_json
 from api.serialization.turn import turn_info_from_json
 
