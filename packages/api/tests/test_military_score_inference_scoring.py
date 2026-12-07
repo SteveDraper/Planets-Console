@@ -26,6 +26,7 @@ from api.concepts.military_score import (
     STARBASE_DEFENSE_POST_SCORE_DELTA_2X,
     STARBASE_FIGHTER_SCORE_DELTA_2X,
 )
+from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 from api.concepts.ship_build_military import (
     construction_value,
     ship_construction_score_delta_2x,
@@ -101,6 +102,7 @@ def test_inference_dataclasses_are_frozen():
         priority_point_delta=0,
         starbases_owned=3,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
     with pytest.raises(FrozenInstanceError):
         observation.turn = 6
@@ -116,6 +118,7 @@ def test_inference_problem_carries_actions_and_buckets():
         priority_point_delta=0,
         starbases_owned=1,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
     action = CandidateAction(
         id="planet_defense_posts",

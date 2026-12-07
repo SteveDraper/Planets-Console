@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 
-from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.analytics.military_score_inference.inference_scheduler import (
     reset_inference_row_scheduler_for_tests,
 )
@@ -32,6 +31,7 @@ from api.transport.inference_stream import (
     stream_inference_ndjson,
 )
 
+from tests.inference_observation_helpers import reported_row_observation
 from tests.scores_ladder_helpers import stamp_run_ladder
 
 
@@ -39,7 +39,7 @@ def _session_for_player(sample_turn, *, player_id: int) -> InferenceRowStreamSes
     score = next(row for row in sample_turn.scores if row.ownerid == player_id)
     return InferenceRowStreamSession(
         player_id=player_id,
-        observation=build_inference_observation(score, sample_turn),
+        observation=reported_row_observation(score, sample_turn),
         turn=sample_turn,
         game_id=628580,
         perspective=1,

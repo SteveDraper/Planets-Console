@@ -7,10 +7,10 @@ from dataclasses import dataclass
 from api.concepts.accelerated_scoreboard import (
     HOMEBASE_STARTING_FREIGHTER_ENGINE_ID,
     HOMEBASE_STARTING_FREIGHTER_HULL_ID,
-    accelerated_inference_segments,
     is_first_reliable_scoreboard_turn,
-    reported_scoreboard_deltas,
 )
+from api.concepts.accelerated_scoreboard_split import accelerated_inference_segments
+from api.concepts.scoreboard_deltas import reported_scoreboard_deltas
 from api.models.game import TurnInfo
 from api.models.player import Score
 
@@ -41,7 +41,11 @@ def scoreboard_placeholder_targets(
     score: Score,
     turn: TurnInfo,
 ) -> tuple[ScoreboardPlaceholderTarget, ...] | None:
-    """Return placeholder build targets for accelerated segments or normal scoreboard deltas."""
+    """Return placeholder build targets for accelerated segments or normal scoreboard deltas.
+
+    None when the row reports no builds, including a row whose deltas are not known
+    (an unknown or late-joiner row).
+    """
     segments = accelerated_inference_segments(score, turn)
     if segments is not None:
         return tuple(
@@ -53,9 +57,11 @@ def scoreboard_placeholder_targets(
             for segment in segments
         )
 
+    reported = reported_scoreboard_deltas(score, turn)
+    if reported is None:
+        return None
     turn_number = turn.settings.turn
     targets: list[ScoreboardPlaceholderTarget] = []
-    reported = reported_scoreboard_deltas(score, turn)
     warship_builds = max(0, reported.warship_delta)
     freighter_builds = max(0, reported.freighter_delta)
     if warship_builds > 0:

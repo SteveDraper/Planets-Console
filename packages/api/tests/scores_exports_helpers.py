@@ -14,6 +14,7 @@ from api.analytics.export_context import (
     make_analytic_query_context,
 )
 from api.analytics.export_types import ExportScope
+from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.military_score_inference.hull_catalog_mask import resolve_hull_catalog_mask
 from api.analytics.military_score_inference.inference_scheduler import (
     InferenceRowScheduler,
@@ -201,8 +202,12 @@ def scores_query_context(
     persistence: InferenceRowPersistenceService | None = None,
     scheduler: InferenceRowScheduler | None = None,
     stored_turns: dict[int, object] | None = None,
+    fleet_persistence: FleetSnapshotPersistenceService | None = None,
 ):
-    """Scores-only query context; default stored turns are the ambient turn only."""
+    """Scores-only query context; default stored turns are the ambient turn only.
+
+    The scores epoch's fleet term reads ``fleet_persistence``, and is always 0 without it.
+    """
     turn_number = sample_turn.settings.turn
     turns = stored_turns if stored_turns is not None else {turn_number: sample_turn}
 
@@ -211,7 +216,7 @@ def scores_query_context(
 
     scheduler_field = {} if scheduler is None else {"scheduler": scheduler}
     scores_services = scores_export_context(
-        fleet_persistence=None,
+        fleet_persistence=fleet_persistence,
         persistence=persistence,
         **scheduler_field,
         turn_settings=fixed_turn_settings(sample_turn.settings),

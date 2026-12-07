@@ -7,6 +7,7 @@ import logging
 from collections.abc import Callable, Iterator
 from typing import TypeAlias
 
+from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 from api.errors import PlanetsConsoleError
 
 logger = logging.getLogger(__name__)
@@ -18,7 +19,7 @@ def inference_solution_event(
     solutions: list[dict[str, object]],
     *,
     segment_id: str | None = None,
-    scoreboard_delta_source: str | None = None,
+    scoreboard_delta_source: ScoreboardDeltaSource | None = None,
     fleet_torp_input_status: str | None = None,
 ) -> dict[str, object]:
     """Emit the full held top-K for one row after a new signature is admitted."""

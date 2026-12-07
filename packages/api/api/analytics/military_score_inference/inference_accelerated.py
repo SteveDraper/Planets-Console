@@ -38,6 +38,7 @@ from api.analytics.military_score_inference.inference_api_payload import (
 from api.analytics.military_score_inference.inference_cancel import InferenceCancelToken
 from api.analytics.military_score_inference.inference_stream_domain_events import RowComplete
 from api.analytics.military_score_inference.inference_target import (
+    build_inference_observation,
     observation_from_accelerated_segment,
 )
 from api.analytics.military_score_inference.models import (
@@ -56,7 +57,10 @@ from api.analytics.military_score_inference.solver import (
     STATUS_NO_EXACT_SOLUTION,
     STATUS_TIME_LIMITED,
 )
-from api.concepts.accelerated_scoreboard import AcceleratedInferenceSegment
+from api.concepts.accelerated_scoreboard_split import (
+    AcceleratedInferenceSegment,
+    first_reliable_row_deltas,
+)
 from api.models.game import TurnInfo
 from api.models.player import Score
 
@@ -228,12 +232,13 @@ def accelerated_split_missing_reported_segment_result(
     dict[int, AcceleratedSegmentArtifacts],
 ]:
     from api.analytics.military_score_inference.analytic import (
-        build_inference_observation,
         build_inference_solver_diagnostics,
     )
 
     reason = "accelerated_split_missing_reported_segment"
-    fallback_observation = build_inference_observation(score, turn)
+    fallback_observation = build_inference_observation(
+        score, turn, first_reliable_row_deltas(score, turn)
+    )
     return (
         inference_api_payload(
             status=STATUS_INVALID_PROBLEM,

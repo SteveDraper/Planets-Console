@@ -14,6 +14,7 @@ from api.analytics.military_score_inference.models import InferenceObservation
 from api.analytics.military_score_inference.public_scoreboard_pairing import (
     PublicScoreboardRow,
 )
+from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 from api.models.player import Score
 
 # Scoreboard 1x militarychange values from 683364 turn 15.
@@ -59,6 +60,7 @@ def privateer_observation() -> InferenceObservation:
         is_after_ship_limit=False,
         planet_delta=row.planet_delta,
         starbase_delta=row.starbase_delta,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
 
 
@@ -124,6 +126,7 @@ def mixed_residual_receiver_observation() -> InferenceObservation:
         is_after_ship_limit=False,
         planet_delta=row.planet_delta,
         starbase_delta=row.starbase_delta,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
 
 

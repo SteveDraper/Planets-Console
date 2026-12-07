@@ -22,6 +22,7 @@ from api.compute.wire import StepResult
 from api.errors import ValidationError
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api_test_support.export_chain_test_fixtures import (
+    SettingsOnlyTurnFacts,
     enable_backfill_earlier_turns,
     fixed_turn_settings,
 )
@@ -79,7 +80,7 @@ def _wire_classification(ladder: ShellLadder) -> None:
         ladder.persistence,
         fleet_persistence=fleet_persistence(ladder.ctx),
         orchestrator=lambda: ladder.orchestrator,
-        turn_settings=fixed_turn_settings(ladder.sample_turn.settings),
+        stored_turn_facts=SettingsOnlyTurnFacts(fixed_turn_settings(ladder.sample_turn.settings)),
     ).wire_fleet_invalidation_to_persistence()
 
 

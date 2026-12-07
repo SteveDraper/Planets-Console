@@ -24,6 +24,8 @@ ContainmentLabel = Literal[
     "Hull mask bump",
     "Backfill earlier turns listener",
     "After-root-plans callback",
+    "Turn-stored prior-dependence lookup",
+    "Turn-stored fleet epoch bump",
     "Turn-stored scores delete",
     "Turn-stored scores cancel",
     "Turn-stored invalidator",
@@ -63,6 +65,9 @@ class FailureCollector:
 
     def run(self, callback: Callable[[], object], label: ContainmentLabel) -> None:
         """Run ``callback`` contained; keep its failure when it is the first."""
-        error = run_contained(callback, label)
+        self.record(run_contained(callback, label))
+
+    def record(self, error: Exception | None) -> None:
+        """Keep ``error``, one already contained and logged elsewhere, when it is the first."""
         if self._first_error is None:
             self._first_error = error

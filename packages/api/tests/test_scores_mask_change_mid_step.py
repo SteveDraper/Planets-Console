@@ -42,6 +42,7 @@ from api.services.inference_invalidation_service import InferenceInvalidationSer
 from api.services.turn_analytic_service import AnalyticStateServices, TurnAnalyticService
 from api.storage.memory_asset import MemoryAssetBackend
 from api_test_support.export_chain_test_fixtures import (
+    SettingsOnlyTurnFacts,
     fixed_turn_settings,
     seed_fleet_unwind_through,
 )
@@ -91,7 +92,7 @@ def _save_mask_through_core(ladder: ShellLadder, *, perspective: int) -> None:
                 ladder.persistence,
                 fleet_persistence=fleet,
                 orchestrator=lambda: ladder.orchestrator,
-                turn_settings=turn_settings,
+                stored_turn_facts=SettingsOnlyTurnFacts(turn_settings),
             ),
             inference_scheduler=scores_services.scheduler,
             fleet_persistence=fleet,

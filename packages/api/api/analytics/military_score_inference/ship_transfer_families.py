@@ -29,7 +29,7 @@ from api.analytics.military_score_inference.public_scoreboard_pairing import (
     transfer_budget_for_row,
     unique_incoming_class,
 )
-from api.concepts.accelerated_scoreboard import reported_scoreboard_deltas
+from api.concepts.scoreboard_deltas import ReportedScoreboardDeltas, reported_scoreboard_deltas
 from api.models.components import Beam, Engine, Hull, Torpedo
 from api.models.game import GameSettings, TurnInfo
 from api.models.player import Score
@@ -46,16 +46,18 @@ def public_scoreboard_rows_from_scores(
     this_player_id: int,
     turn: TurnInfo,
 ) -> tuple[PublicScoreboardRow, ...]:
+    """Pairing peers for ``this_player_id``; a peer whose deltas are not known is skipped."""
     rows: list[PublicScoreboardRow] = []
     for score in scores:
         if score.ownerid == this_player_id:
             continue
-        rows.append(_public_scoreboard_row(score, turn))
+        reported = reported_scoreboard_deltas(score, turn)
+        if reported is not None:
+            rows.append(_public_scoreboard_row(score, reported))
     return tuple(rows)
 
 
-def _public_scoreboard_row(score: Score, turn: TurnInfo) -> PublicScoreboardRow:
-    reported = reported_scoreboard_deltas(score, turn)
+def _public_scoreboard_row(score: Score, reported: ReportedScoreboardDeltas) -> PublicScoreboardRow:
     return PublicScoreboardRow(
         player_id=score.ownerid,
         warship_delta=reported.warship_delta,

@@ -199,13 +199,14 @@ class TurnAnalyticService:
             username=username,
             options=options,
         )
+        ensure_table_map_compute(exports, analytic_id, turn)
+        # The ensure can store the prior turn, which re-normalizes this one.
         compute_ctx = AnalyticComputeContext(
-            turn=turn,
+            turn=self._turns.get_turn_info(game_id, perspective, turn_number),
             options=options,
             exports=exports,
             diagnostics=options.diagnostics,
         )
-        ensure_table_map_compute(exports, analytic_id, turn)
         return dispatch_turn_analytic(analytic_id, compute_ctx)
 
     def export_query_context(
@@ -336,7 +337,6 @@ class TurnAnalyticService:
         )
         from api.analytics.scores import get_scores_row_inference
 
-        turn = self._turns.get_turn_info(game_id, perspective, turn_number)
         resolved_mask = self._hull_catalog_masks.resolve_mask_for_player(
             game_id,
             perspective,
@@ -346,14 +346,15 @@ class TurnAnalyticService:
         load_scoreboard_turn = self._load_scoreboard_turn(game_id, perspective)
         export_services = self._turn_export_services(game_id, perspective)
         fleet_resolution = resolve_prior_turn_fleet_torp_overlay(
-            turn=turn,
+            turn=self._turns.get_turn_info(game_id, perspective, turn_number),
             player_id=player_id,
             load_turn=load_scoreboard_turn,
             export_services=export_services,
             ensure=True,
         )
+        # The ensure can store the prior turn, which re-normalizes this one.
         return get_scores_row_inference(
-            turn,
+            self._turns.get_turn_info(game_id, perspective, turn_number),
             player_id,
             perspective=perspective,
             load_scoreboard_turn=load_scoreboard_turn,

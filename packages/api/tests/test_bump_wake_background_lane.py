@@ -43,6 +43,7 @@ from api.services.inference_row_persistence_service import InferenceRowPersisten
 from api.services.player_scores_row_sweep import RowsSuperseded
 from api.storage.memory_asset import MemoryAssetBackend
 from api_test_support.export_chain_test_fixtures import (
+    SettingsOnlyTurnFacts,
     enable_backfill_earlier_turns,
     export_chain_query_context,
     fixed_turn_settings,
@@ -172,7 +173,7 @@ def _bumped_shell(sample_turn, *, backfill_enabled: bool) -> _BumpedShell:
         rows,
         fleet_persistence=fleet_persistence(ctx),
         orchestrator=peek_compute_orchestrator,
-        turn_settings=fixed_turn_settings(sample_turn.settings),
+        stored_turn_facts=SettingsOnlyTurnFacts(fixed_turn_settings(sample_turn.settings)),
     )
     bumped = _BumpedShell(ctx, player_id, shell, fetches, rows, invalidation, readmits=[])
 

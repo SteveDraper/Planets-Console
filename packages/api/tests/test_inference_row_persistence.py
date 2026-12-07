@@ -22,7 +22,6 @@ from api.analytics.military_score_inference.inference_table_stream_registry impo
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.scores.tier_row_run_registry import new_tier_row_run
 from api.errors import NotFoundError
-from api.models.turn_write import TurnWrite
 from api.serialization.inference_row_persistence import (
     INFERENCE_ROW_PERSISTENCE_VERSION,
     PersistedInferenceRow,
@@ -38,6 +37,7 @@ from api.services.stack import build_service_stack
 from api.storage.memory_asset import MemoryAssetBackend
 from api_test_support.export_chain_test_fixtures import (
     NO_STORED_TURNS,
+    SettingsOnlyTurnFacts,
     fixed_turn_settings,
     turn_settings_from,
 )
@@ -394,20 +394,9 @@ def test_invalidate_for_turn_write_deletes_pair_documents(memory_backend, persis
             solutions=[],
         ),
     )
-    persistence.invalidate_for_turn_write(TurnWrite(628580, 1, 111))
+    persistence.delete_host_turn_documents(628580, 1, (111, 110))
     assert persistence.get_row(628580, 1, 111, 8) is None
     assert persistence.get_row(628580, 1, 110, 8) is None
-
-
-@pytest.mark.parametrize(
-    ("turn_number", "host_turns"),
-    [(111, (111, 110)), (2, (2, 1)), (1, (1,))],
-)
-def test_host_turns_for_turn_write_are_the_turn_and_the_one_before_from_one(
-    turn_number, host_turns
-):
-    write = TurnWrite(628580, 1, turn_number)
-    assert InferenceRowPersistenceService.host_turns_for_turn_write(write) == host_turns
 
 
 def test_stream_replays_persisted_row_without_scheduler_work(sample_turn, persistence):
@@ -445,7 +434,9 @@ def test_stream_replays_persisted_row_without_scheduler_work(sample_turn, persis
 
 
 def test_on_hull_mask_changed_leaves_stored_rows_to_the_sweep(persistence):
-    invalidation = InferenceInvalidationService(persistence, turn_settings=NO_STORED_TURNS)
+    invalidation = InferenceInvalidationService(
+        persistence, stored_turn_facts=SettingsOnlyTurnFacts(NO_STORED_TURNS)
+    )
     persistence.put_row_without_notify(628580, 1, 111, 8, cached_inference_row())
 
     invalidation.on_hull_mask_changed(628580, 1, 111, 8, deleted=RowsSuperseded.empty(628580))
@@ -651,7 +642,6 @@ def test_legacy_v1_upgrade_enables_functional_backfill_without_diagnostics():
 
 def test_scores_persistence_policy_persists_exact_terminal_row(sample_turn, memory_backend):
     from api.analytics.export_context import make_analytic_query_context
-    from api.analytics.military_score_inference.analytic import build_inference_observation
     from api.analytics.military_score_inference.inference_stream_session import (
         InferenceRowStreamSession,
     )
@@ -668,11 +658,13 @@ def test_scores_persistence_policy_persists_exact_terminal_row(sample_turn, memo
     )
     from api.compute.scope import ComputeScope
 
+    from tests.inference_observation_helpers import reported_row_observation
+
     reset_tier_row_run_registry_for_tests()
     score = sample_turn.scores[0]
     session = InferenceRowStreamSession(
         player_id=score.ownerid,
-        observation=build_inference_observation(score, sample_turn),
+        observation=reported_row_observation(score, sample_turn),
         turn=sample_turn,
         game_id=628580,
         perspective=1,
@@ -722,7 +714,6 @@ def test_scores_persistence_policy_persists_stopped_terminal_row(
 ):
     """Stopped closes turnEvidenceAtN when durable -- must persist, not soft-complete."""
     from api.analytics.export_context import make_analytic_query_context
-    from api.analytics.military_score_inference.analytic import build_inference_observation
     from api.analytics.military_score_inference.inference_row_runner import (
         TierJobRowComplete,
     )
@@ -746,11 +737,13 @@ def test_scores_persistence_policy_persists_stopped_terminal_row(
     )
     from api.compute.scope import ComputeScope
 
+    from tests.inference_observation_helpers import reported_row_observation
+
     reset_tier_row_run_registry_for_tests()
     score = sample_turn.scores[0]
     session = InferenceRowStreamSession(
         player_id=score.ownerid,
-        observation=build_inference_observation(score, sample_turn),
+        observation=reported_row_observation(score, sample_turn),
         turn=sample_turn,
         game_id=628580,
         perspective=1,
@@ -808,7 +801,6 @@ def test_scores_persistence_policy_persists_when_rowrun_detached(
 ):
     """Detach retains DETACHED phase so finish-after-detach can still persist."""
     from api.analytics.export_context import make_analytic_query_context
-    from api.analytics.military_score_inference.analytic import build_inference_observation
     from api.analytics.military_score_inference.inference_stream_session import (
         InferenceRowStreamSession,
     )
@@ -832,12 +824,14 @@ def test_scores_persistence_policy_persists_when_rowrun_detached(
         reset_stream_resolution_registry_for_tests,
     )
 
+    from tests.inference_observation_helpers import reported_row_observation
+
     reset_tier_row_run_registry_for_tests()
     reset_stream_resolution_registry_for_tests()
     score = sample_turn.scores[0]
     session = InferenceRowStreamSession(
         player_id=score.ownerid,
-        observation=build_inference_observation(score, sample_turn),
+        observation=reported_row_observation(score, sample_turn),
         turn=sample_turn,
         game_id=628580,
         perspective=1,

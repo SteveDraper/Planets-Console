@@ -29,6 +29,7 @@ from api.analytics.military_score_inference.ranked_solution_buffer import (
 )
 from api.analytics.military_score_inference.solver import solve_inference_problem
 from api.analytics.military_score_inference.tier_solve_cache import TierSolveCache
+from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 
 
 def _combo(combo_id: str, *, hull_id: int, score_delta_2x: int) -> ShipBuildCombo:
@@ -58,6 +59,7 @@ def _observation() -> InferenceObservation:
         priority_point_delta=0,
         starbases_owned=2,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
 
 

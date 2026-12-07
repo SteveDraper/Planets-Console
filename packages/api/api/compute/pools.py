@@ -31,7 +31,6 @@ from api.compute.remote_futures import RemotePoolFutureRecord, remote_future_rec
 from api.compute.scope import ComputeScope
 from api.compute.step_execution_key import StepExecutionKey
 from api.compute.wire import BuildStepJobWireFn, BuildStepJobWireKwargs, RunStepFn
-from api.compute.worker_turn_cache import init_worker_turn_cache, worker_deserialize_calls
 
 logger = logging.getLogger(__name__)
 
@@ -443,14 +442,6 @@ class ComputeWorkerPool:
             thread.join(timeout=1.0)
         self._shutdown_executors(wait=wait_for_interpreters)
 
-    def worker_deserialize_calls_for_tests(self) -> int:
-        """Return turn-wire deserialize count from an interpreter pool worker (tests only)."""
-        with self._condition:
-            executor = self._interpreter_executor
-            if executor is None:
-                return 0
-        return executor.submit(worker_deserialize_calls).result()
-
     def _worker_loop(self) -> None:
         while True:
             try:
@@ -727,16 +718,10 @@ class ComputeWorkerPool:
         """Return the executor that runs ``backend`` steps, starting it on first use."""
         if backend == "interpreter":
             if self._interpreter_executor is None:
-                self._interpreter_executor = InterpreterPoolExecutor(
-                    max_workers=self._worker_count,
-                    initializer=init_worker_turn_cache,
-                )
+                self._interpreter_executor = InterpreterPoolExecutor(max_workers=self._worker_count)
             return self._interpreter_executor
         if self._process_executor is None:
-            self._process_executor = ProcessPoolExecutor(
-                max_workers=self._worker_count,
-                initializer=init_worker_turn_cache,
-            )
+            self._process_executor = ProcessPoolExecutor(max_workers=self._worker_count)
         return self._process_executor
 
     def _submit_remote_step(

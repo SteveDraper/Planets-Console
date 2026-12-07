@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from api.analytics.military_score_inference.fleet_torp_overlay import FleetTorpOverlay
 from api.analytics.military_score_inference.models import InferenceObservation
+from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 from api.models.components import Beam, Engine, Hull, Torpedo
 from api.models.game import TurnInfo
 from api.models.player import Score
@@ -49,6 +50,7 @@ def _observation(
         military_partition_slack_2x=military_partition_slack_2x,
         planet_delta=planet_delta,
         starbase_delta=starbase_delta,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
 
 

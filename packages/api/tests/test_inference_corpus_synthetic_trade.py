@@ -8,7 +8,6 @@ from api.analytics.fleet.types import (
 )
 from api.analytics.military_score_inference.accelerated_start import needs_accelerated_backfill
 from api.analytics.military_score_inference.actions import build_action_catalog_from_turn
-from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.analytics.military_score_inference.public_scoreboard_pairing import (
     classify_public_scoreboard_pairing,
     public_scoreboard_row_from_observation,
@@ -17,7 +16,7 @@ from api.analytics.military_score_inference.ship_transfer_families import (
     TRADE_ACTION_PREFIX,
     public_scoreboard_rows_from_scores,
 )
-from api.concepts.accelerated_scoreboard import accelerated_inference_segments
+from api.concepts.accelerated_scoreboard_split import accelerated_inference_segments
 from api.concepts.ship_build_military import ship_build_military_score_delta_2x
 from api.models.game import TurnInfo
 from api.models.ship import Ship
@@ -26,6 +25,7 @@ from tests.inference_corpus.fixtures import load_turn_fixture
 from tests.inference_corpus.manifest import load_manifest
 from tests.inference_corpus.models import CaseOutcome
 from tests.inference_corpus.run import run_manifest_case
+from tests.inference_observation_helpers import reported_row_observation
 
 SYNTHETIC_PRIOR_PATH = "900001/1/turns/10.json"
 SYNTHETIC_SCORE_PATH = "900001/1/turns/11.json"
@@ -87,7 +87,7 @@ def _prior_fleet_records_for(player_id: int, prior_turn: TurnInfo) -> tuple[Flee
 
 def _pairing_for_player(player_id: int, score_turn: TurnInfo):
     score = next(row for row in score_turn.scores if row.ownerid == player_id)
-    observation = build_inference_observation(score, score_turn)
+    observation = reported_row_observation(score, score_turn)
     pairing = classify_public_scoreboard_pairing(
         public_scoreboard_row_from_observation(observation),
         public_scoreboard_rows_from_scores(
@@ -200,7 +200,7 @@ def test_synthetic_trade_catalog_emits_trade_actions_for_both_pairs():
     prior_turn, score_turn = _load_synthetic_pair()
 
     swap_score = next(row for row in score_turn.scores if row.ownerid == 1)
-    swap_observation = build_inference_observation(swap_score, score_turn)
+    swap_observation = reported_row_observation(swap_score, score_turn)
     swap_catalog = build_action_catalog_from_turn(
         swap_observation,
         score_turn,
@@ -216,7 +216,7 @@ def test_synthetic_trade_catalog_emits_trade_actions_for_both_pairs():
     ]
 
     flip_score = next(row for row in score_turn.scores if row.ownerid == 3)
-    flip_observation = build_inference_observation(flip_score, score_turn)
+    flip_observation = reported_row_observation(flip_score, score_turn)
     flip_catalog = build_action_catalog_from_turn(
         flip_observation,
         score_turn,

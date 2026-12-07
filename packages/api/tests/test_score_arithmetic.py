@@ -9,6 +9,7 @@ from api.analytics.military_score_inference.models import (
 from api.analytics.military_score_inference.score_arithmetic import (
     solution_military_score_arithmetic_payload,
 )
+from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 
 
 def _observation(*, military_delta_2x: int, slack: int = 0) -> InferenceObservation:
@@ -22,6 +23,7 @@ def _observation(*, military_delta_2x: int, slack: int = 0) -> InferenceObservat
         starbases_owned=2,
         is_after_ship_limit=False,
         military_partition_slack_2x=slack,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
 
 

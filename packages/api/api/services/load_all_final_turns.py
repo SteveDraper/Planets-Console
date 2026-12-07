@@ -65,7 +65,7 @@ def _yield_final_turn_for_perspective(
         ),
     )
     try:
-        turns.ensure_turn_loaded(game_id, perspective, latest_turn, params, planets)
+        turns.ensure_turn_stored(game_id, perspective, latest_turn, params, planets)
     except (UpstreamPlanetsError, ValidationError) as exc:
         result.failures.append(perspective)
         logger.warning(

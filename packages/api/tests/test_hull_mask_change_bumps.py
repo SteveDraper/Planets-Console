@@ -17,7 +17,7 @@ from api.services.inference_invalidation_service import (
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.services.player_scores_row_sweep import RowsSuperseded, ScoresRowLocation
 from api.storage.memory_asset import MemoryAssetBackend
-from api_test_support.export_chain_test_fixtures import NO_STORED_TURNS
+from api_test_support.export_chain_test_fixtures import NO_STORED_TURNS, SettingsOnlyTurnFacts
 
 from tests.on_walk_live_helpers import attach_stream
 
@@ -110,7 +110,7 @@ def test_the_request_perspective_bumps_from_the_earlier_of_its_turn_and_its_swep
 def test_every_bump_runs_after_a_failing_one_and_the_first_failure_is_raised(monkeypatch):
     invalidation = InferenceInvalidationService(
         InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
-        turn_settings=NO_STORED_TURNS,
+        stored_turn_facts=SettingsOnlyTurnFacts(NO_STORED_TURNS),
     )
     bumped: list[tuple[int, int]] = []
 

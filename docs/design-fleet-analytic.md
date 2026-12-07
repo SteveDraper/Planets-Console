@@ -157,6 +157,10 @@ On the first reliable accelerated row (`turn == acceleratedturns`), apply **buil
 | Inferred row with `builtTurn == shellTurn - 1` (reported host turn on row `N`) | Current shell-turn bound (`total - net + builds` on row `N`) |
 | Normal scoreboard-delta rows | Current shell-turn bound |
 
+The current shell-turn bound is summed per scoreboard row: prior total plus builds, read through `scoreboard_row_changes` in `concepts/scoreboard_deltas.py`. A row whose changes are not known (`ScoreChangeSource.UNKNOWN`: no usable prior row; `JOINED`: a late joiner's first row) contributes its current total instead, which takes prior plus builds as current with no losses that turn -- the same approximation the formula makes for known rows. A late joiner's current total is its starting ships. On the first reliable accelerated row (turn `N`) the change columns are always known, so the synthetic prior bound raises if one is not.
+
+A late joiner's first row (`JOINED`) reports no builds, so it gets no scoreboard placeholders; instead `homeworld_seed_counts` seeds that owner's homeworld starting inventory on that shell turn, in the opening-reveal form (the owner's baseline, a built-turn-1 starter sighting fills the freighter slot). Those rows take the starting-inventory id bound below. Starter ships appear to take slot ids when the game is created, so a late joiner's starter keeps a low id.
+
 Opening-reveal starting-inventory rows use that same homeworld id bound (settings snapshot times roster size). The per-owner seed count is separate: a Horwasp freighter is still seeded when `homeworldhasstarbase` is false, and the bound stays 0 when the settings snapshot has no starting ships. `homeworld_starting_inventory_counts` in `concepts/accelerated_scoreboard.py` is that snapshot count; `homeworld_seed_counts` is the per-owner seed.
 
 Missing or stale bounds are not re-tightened to a looser value when a row already has a tighter `lte` bound.

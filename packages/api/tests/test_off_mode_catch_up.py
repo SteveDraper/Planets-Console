@@ -39,7 +39,11 @@ from api.services.inference_invalidation_service import InferenceInvalidationSer
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.services.player_scores_row_sweep import RowsSuperseded
 from api.storage.memory_asset import MemoryAssetBackend
-from api_test_support.export_chain_test_fixtures import NO_STORED_TURNS, fixed_turn_settings
+from api_test_support.export_chain_test_fixtures import (
+    NO_STORED_TURNS,
+    SettingsOnlyTurnFacts,
+    fixed_turn_settings,
+)
 
 from tests.compute_orchestrator_fixtures import BACKGROUND_LANE_WAIT_SECONDS
 from tests.fleet_exports_helpers import first_player_id
@@ -68,7 +72,7 @@ def _invalidation(persistence, orchestrator: ComputeOrchestrator) -> InferenceIn
         InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
         fleet_persistence=persistence,
         orchestrator=lambda: orchestrator,
-        turn_settings=NO_STORED_TURNS,
+        stored_turn_facts=SettingsOnlyTurnFacts(NO_STORED_TURNS),
     )
 
 
@@ -346,7 +350,7 @@ def test_catch_up_scoreboard_stamps_and_new_information_bumps(
         InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
         fleet_persistence=persistence,
         orchestrator=lambda: orchestrator,
-        turn_settings=fixed_turn_settings(sample_turn.settings),
+        stored_turn_facts=SettingsOnlyTurnFacts(fixed_turn_settings(sample_turn.settings)),
     )
 
     invalidation.on_scores_row_persisted(
@@ -419,7 +423,7 @@ def test_scores_root_backfill_wins_and_a_later_turn_does_not_consume(
         InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
         fleet_persistence=persistence,
         orchestrator=lambda: orchestrator,
-        turn_settings=fixed_turn_settings(sample_turn.settings),
+        stored_turn_facts=SettingsOnlyTurnFacts(fixed_turn_settings(sample_turn.settings)),
     )
 
     invalidation.on_scores_row_persisted(
@@ -504,7 +508,7 @@ def test_first_scoreboard_persist_sets_generation_one(sample_turn):
     invalidation = InferenceInvalidationService(
         InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
         fleet_persistence=persistence,
-        turn_settings=fixed_turn_settings(sample_turn.settings),
+        stored_turn_facts=SettingsOnlyTurnFacts(fixed_turn_settings(sample_turn.settings)),
     )
 
     invalidation.on_scores_row_persisted(
@@ -775,7 +779,7 @@ def test_held_admission_leaves_executing_work_for_epoch_retry(
         InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
         fleet_persistence=persistence,
         orchestrator=lambda: orchestrator,
-        turn_settings=fixed_turn_settings(sample_turn.settings),
+        stored_turn_facts=SettingsOnlyTurnFacts(fixed_turn_settings(sample_turn.settings)),
     )
     epoch_before = persistence.player_invalidation_generation(
         ctx.game_id, ctx.perspective, player_id

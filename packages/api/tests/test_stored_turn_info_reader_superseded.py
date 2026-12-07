@@ -9,7 +9,6 @@ from __future__ import annotations
 import pytest
 from api.compute.turn_cache import TurnInfoCache
 from api.errors import NotFoundError, ValidationError
-from api.serialization.turn import turn_info_from_json
 from api.services import stored_turn_info_reader
 from api.services.stored_turn_info_reader import StoredTurnInfoReader, turn_store_key
 from api.storage.memory_asset import MemoryAssetBackend
@@ -74,7 +73,7 @@ def turn_info_cache() -> TurnInfoCache:
 
 
 def _reader(backend, cache: TurnInfoCache) -> StoredTurnInfoReader:
-    return StoredTurnInfoReader(backend, lambda: cache)
+    return StoredTurnInfoReader(backend, cache)
 
 
 class TestClosedGameHidesPreHostTurnN:
@@ -274,25 +273,26 @@ class TestStoredChecksDecodeGameInfoOnlyAtTurnN:
 
 
 class TestRecordTurnWrite:
-    def test_pre_host_document_is_not_cached(self, turn_info_cache) -> None:
-        backend = _accelerated_game(is_closed=False)
+    def test_drops_the_written_turn_and_the_next_and_installs_nothing(
+        self, turn_info_cache
+    ) -> None:
+        backend = _accelerated_game(is_closed=True)
+        for turn_number in (N, N + 1, N + 2):
+            backend.put(
+                turn_store_key(GAME_ID, PERSPECTIVE, turn_number),
+                _turn(turn_number, game_turn=turn_number),
+            )
         reader = _reader(backend, turn_info_cache)
+        cached = {
+            turn_number: reader.get_turn_info(GAME_ID, PERSPECTIVE, turn_number)
+            for turn_number in (N, N + 1, N + 2)
+        }
 
-        reader.record_turn_write(
-            GAME_ID, PERSPECTIVE, N, turn_info_from_json(_turn(N, game_turn=1))
-        )
+        reader.record_turn_write(GAME_ID, PERSPECTIVE, N)
 
         assert turn_info_cache.peek(GAME_ID, PERSPECTIVE, N) is None
-
-    def test_host_processed_document_is_cached(self, turn_info_cache) -> None:
-        backend = _accelerated_game(is_closed=True)
-        written = turn_info_from_json(_turn(N, game_turn=N))
-        backend.put(turn_store_key(GAME_ID, PERSPECTIVE, N), _turn(N, game_turn=N))
-        reader = _reader(backend, turn_info_cache)
-
-        reader.record_turn_write(GAME_ID, PERSPECTIVE, N, written)
-
-        assert reader.get_turn_info(GAME_ID, PERSPECTIVE, N) is written
+        assert turn_info_cache.peek(GAME_ID, PERSPECTIVE, N + 1) is None
+        assert turn_info_cache.peek(GAME_ID, PERSPECTIVE, N + 2) is cached[N + 2]
 
     def test_drops_the_header_of_the_replaced_document(self, turn_info_cache) -> None:
         backend = _accelerated_game(is_closed=True)
@@ -300,8 +300,6 @@ class TestRecordTurnWrite:
         assert reader.is_stored(GAME_ID, PERSPECTIVE, N) is False
 
         backend.put(turn_store_key(GAME_ID, PERSPECTIVE, N), _turn(N, game_turn=N))
-        reader.record_turn_write(
-            GAME_ID, PERSPECTIVE, N, turn_info_from_json(_turn(N, game_turn=N))
-        )
+        reader.record_turn_write(GAME_ID, PERSPECTIVE, N)
 
         assert reader.is_stored(GAME_ID, PERSPECTIVE, N) is True

@@ -69,6 +69,7 @@ from api.analytics.military_score_inference.tier_policy import (  # noqa: E402
     resolve_tier_policies,
 )
 from api.concepts.game_category import GameCategory  # noqa: E402
+from api.concepts.scoreboard_deltas import ScoreboardDeltaSource  # noqa: E402
 from api.models.game import GameSettings, TurnInfo  # noqa: E402
 from api.models.player import Player  # noqa: E402
 from api.serialization.game import game_info_from_json  # noqa: E402
@@ -243,7 +244,7 @@ def _dummy_observation(player_id: int) -> InferenceObservation:
         starbases_owned=1,
         is_after_ship_limit=False,
         military_partition_slack_2x=1,
-        scoreboard_delta_source="reported_change_fields",
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
 
 
@@ -544,6 +545,11 @@ def load_catalog_turn(
     host_turn: int,
     perspective: int | None,
 ) -> tuple[TurnInfo, int, GameCategory]:
+    """The stored host turn, its perspective slot and the game's native category.
+
+    The turn is decoded raw, without scoreboard normalization: only its component
+    catalogs are read, never its scoreboard change columns.
+    """
     info_path = storage_root / "games" / str(game_id) / "info.json"
     if not info_path.is_file():
         raise FileNotFoundError(f"missing game info: {info_path}")

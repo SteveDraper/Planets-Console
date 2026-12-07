@@ -14,6 +14,7 @@ from api.analytics.military_score_inference.ranking_heuristics import (
 )
 from api.analytics.military_score_inference.reachable_fittings import reachable_ship_fittings
 from api.analytics.military_score_inference.solver import solve_inference_problem
+from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 
 
 def _observation(
@@ -31,6 +32,7 @@ def _observation(
         priority_point_delta=0,
         starbases_owned=4,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
 
 

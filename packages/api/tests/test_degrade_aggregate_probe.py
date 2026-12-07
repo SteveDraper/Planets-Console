@@ -23,6 +23,7 @@ from api.analytics.military_score_inference.ship_build_combos import (
     ship_build_combo_id,
     ship_build_combo_label,
 )
+from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 from api.concepts.ship_build_military import (
     ship_build_military_score_delta_2x,
     ship_construction_score_delta_2x,
@@ -254,6 +255,7 @@ def _observation(*, military_delta_2x: int, warship_delta: int = 1) -> Inference
         priority_point_delta=0,
         starbases_owned=3,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
 
 

@@ -11,14 +11,30 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager, nullcontext
+from dataclasses import dataclass
 
 from api.analytics.export_context import AnalyticQueryContext
+from api.analytics.export_types import ExportScope
 from api.analytics.scores.export_services import ScoresExportContext, resolve_scores_services
 from api.analytics.scores.hull_mask_overrides import HullMaskSnapshot
-from api.compute.scope import ComputeScope, ScopeKeySpec, format_compute_scope_key
+from api.analytics.scores_assets import ANALYTIC_ID
+from api.compute.scope import (
+    ComputeScope,
+    ScopeKeySpec,
+    format_compute_scope_key,
+    normalize_export_scope_to_compute_scope,
+)
 from api.concepts.accelerated_scoreboard import prior_chain_turn
+from api.exceptions import DiscardedWorkRefused
 
 SCORES_SCOPE_KEY_SPEC = ScopeKeySpec(axes=("perspective", "turn", "player_id"))
+
+
+def scores_compute_scope(scope: ExportScope) -> ComputeScope:
+    """The scores compute scope of one export scope (``SCORES_SCOPE_KEY_SPEC``)."""
+    return normalize_export_scope_to_compute_scope(
+        scope, analytic_id=ANALYTIC_ID, scope_key_spec=SCORES_SCOPE_KEY_SPEC
+    )
 
 
 def current_scores_epoch(ctx: AnalyticQueryContext, scope: ComputeScope) -> int:
@@ -60,6 +76,38 @@ def scores_epoch_held(services: ScoresExportContext, scope: ComputeScope) -> Ite
     with _fleet_term_held(services, scope) as term:
         mask_revision = services.mask_overrides.revision(scope.game_id, scores_player_id(scope))
         yield scores_epoch(term, mask_revision)
+
+
+@dataclass(frozen=True)
+class ScoresEpochPersistGuard:
+    """Admits a scores row write only while the scope's scores epoch is still ``epoch``.
+
+    The tier persist passes its ladder's claim epoch; an admission-skip write
+    passes the epoch it took before loading its turn. The guard checks under
+    the player's hull mask key lock and then fleet's generation lock for the
+    prior chain turn (``scores_epoch_held``), and holds both across the
+    write, so a mask change or a fleet bump at that turn lands either before
+    the check (and the write is refused with ``DiscardedWorkRefused``) or
+    after the write.
+    """
+
+    ctx: AnalyticQueryContext
+    scope: ComputeScope
+    epoch: int
+
+    @contextmanager
+    def admitted(self) -> Iterator[None]:
+        services = resolve_scores_services(self.ctx)
+        with (
+            services.mask_overrides.hold(self.scope.game_id, scores_player_id(self.scope)),
+            scores_epoch_held(services, self.scope) as current,
+        ):
+            if current != self.epoch:
+                raise DiscardedWorkRefused(
+                    f"scores write refused for {format_compute_scope_key(self.scope)}: "
+                    f"taken at scores epoch {self.epoch}, now {current}"
+                )
+            yield
 
 
 def scores_epoch(fleet_term: int, mask_revision: int) -> int:

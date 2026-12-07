@@ -32,6 +32,7 @@ from api.analytics.military_score_inference.solver import (
 )
 from api.analytics.military_score_inference.tier_policy import resolve_tier_policies
 from api.analytics.scores.tier_row_run_registry import new_tier_row_run
+from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 
 from tests.fixtures.military_score_inference import _observation, without_player_minefields
 
@@ -784,6 +785,7 @@ def test_exact_persist_clears_n_window_in_hopeless_context(sample_turn) -> None:
         starbases_owned=3,
         is_after_ship_limit=False,
         military_partition_slack_2x=0,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
     context = hopeless_context_for_row(
         observation,
@@ -804,15 +806,16 @@ def test_exact_persist_clears_n_window_in_hopeless_context(sample_turn) -> None:
 
 
 def test_new_tier_row_run_builds_hopeless_facts_from_session(sample_turn) -> None:
-    from api.analytics.military_score_inference.analytic import build_inference_observation
     from api.analytics.military_score_inference.inference_stream_session import (
         InferenceRowStreamSession,
     )
 
+    from tests.inference_observation_helpers import reported_row_observation
+
     score = sample_turn.scores[0]
     session = InferenceRowStreamSession(
         player_id=score.ownerid,
-        observation=build_inference_observation(score, sample_turn),
+        observation=reported_row_observation(score, sample_turn),
         turn=sample_turn,
         game_id=628580,
         perspective=1,

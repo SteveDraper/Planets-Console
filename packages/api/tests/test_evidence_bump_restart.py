@@ -43,6 +43,7 @@ from api.services.inference_row_persistence_service import InferenceRowPersisten
 from api.storage.memory_asset import MemoryAssetBackend
 from api.streaming.table_stream.connect import AdmissionDispatch
 from api_test_support.export_chain_test_fixtures import (
+    SettingsOnlyTurnFacts,
     enable_backfill_earlier_turns,
     fixed_turn_settings,
     turn_settings_from,
@@ -99,7 +100,7 @@ def _bump_without_waiting(walk: Walk, host_turn: int, *, backfill_enabled: bool 
         InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
         fleet_persistence=fleet_persistence(walk.ctx),
         orchestrator=lambda: walk.orchestrator,
-        turn_settings=turn_settings_from(walk.ctx.load_turn),
+        stored_turn_facts=SettingsOnlyTurnFacts(turn_settings_from(walk.ctx.load_turn)),
     ).on_inference_evidence_updated(
         walk.ctx.game_id,
         walk.ctx.perspective,
@@ -396,7 +397,9 @@ def test_with_the_setting_on_a_bumped_scoreboard_only_row_schedules_instead_of_i
     )
 
     InferenceInvalidationService(
-        rows, fleet_persistence=fleet, turn_settings=fixed_turn_settings(sample_turn.settings)
+        rows,
+        fleet_persistence=fleet,
+        stored_turn_facts=SettingsOnlyTurnFacts(fixed_turn_settings(sample_turn.settings)),
     ).on_inference_evidence_updated(
         ctx.game_id, ctx.perspective, PRIOR_TURN, player_id, durable=True
     )

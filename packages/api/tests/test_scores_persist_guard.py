@@ -20,15 +20,15 @@ from api.analytics.scores import compute_orchestration
 from api.analytics.scores.compute_orchestration import (
     CLAIM_EPOCH_WIRE_FIELD,
     SCORES_PERSISTENCE_POLICY,
-    ClaimEpochPersistGuard,
 )
+from api.analytics.scores.epoch import ScoresEpochPersistGuard
 from api.analytics.scores.export_services import resolve_scores_services
 from api.analytics.scores.hull_mask_overrides import HullMaskOverrides
 from api.exceptions import DiscardedWorkRefused, ValidationError
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.memory_asset import MemoryAssetBackend
-from api_test_support.export_chain_test_fixtures import fixed_turn_settings
+from api_test_support.export_chain_test_fixtures import SettingsOnlyTurnFacts, fixed_turn_settings
 
 from tests.compute_orchestrator_fixtures import BACKGROUND_LANE_WAIT_SECONDS
 from tests.on_walk_helpers import fleet_persistence
@@ -108,11 +108,11 @@ def test_an_admitted_write_lands_inside_the_hold_and_notifies_after_it():
     assert notified == [(GAME_ID, PERSPECTIVE, HOST_TURN, PLAYER_ID, True)]
 
 
-def _claim_epoch_guard(ladder, claim_epoch: int) -> ClaimEpochPersistGuard:
-    return ClaimEpochPersistGuard(
+def _claim_epoch_guard(ladder, claim_epoch: int) -> ScoresEpochPersistGuard:
+    return ScoresEpochPersistGuard(
         ctx=ladder.ctx,
         scope=ladder.scope,
-        claim_epoch=claim_epoch,
+        epoch=claim_epoch,
     )
 
 
@@ -321,7 +321,7 @@ def test_a_final_prior_fleet_write_during_the_scores_write_waits_then_drops_the_
         scheduler=ladder.scheduler,
         fleet_persistence=fleet_persistence(ladder.ctx),
         orchestrator=lambda: ladder.orchestrator,
-        turn_settings=fixed_turn_settings(ladder.sample_turn.settings),
+        stored_turn_facts=SettingsOnlyTurnFacts(fixed_turn_settings(ladder.sample_turn.settings)),
     ).wire_scores_invalidation_to_fleet_persistence()
     term_before = ladder.fleet_term()
 

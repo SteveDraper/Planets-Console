@@ -21,8 +21,11 @@ from api.analytics.military_score_inference.prior_turn_fleet_torp_overlay import
 from api.compute.errors import ChainFillDeferredError
 from api.compute.export_ensure import admit_export_scope_at_background
 from api.compute.orchestrator_background_lane import BACKGROUND_LANE_THREAD_NAME
-from api.models.turn_write import TurnWrite
-from api.services.inference_invalidation_service import InferenceInvalidationService
+from api.services.evidence_bump import WakeTarget
+from api.services.inference_invalidation_service import (
+    InferenceInvalidationService,
+    ScoresTurnWritePlan,
+)
 
 from tests.compute_orchestrator_fixtures import LANE_FILL_WAIT_SECONDS
 from tests.production_dag_harness import (
@@ -115,14 +118,14 @@ def test_an_ensure_fetches_a_satisfied_scopes_rewalk_and_its_held_re_admits_may_
     may_fetch_at_wake: list[bool] = []
     real_wake = InferenceInvalidationService.wake_for_turn_write
 
-    def wake(self, write: TurnWrite) -> None:
+    def wake(self, plan: ScoresTurnWritePlan, cascade_wake: tuple[WakeTarget, ...]) -> None:
         try:
             dag.orchestrator.observers.require_turn_fetch_permit()
         except ChainFillDeferredError:
             may_fetch_at_wake.append(False)
         else:
             may_fetch_at_wake.append(True)
-        real_wake(self, write)
+        real_wake(self, plan, cascade_wake)
 
     monkeypatch.setattr(InferenceInvalidationService, "wake_for_turn_write", wake)
 

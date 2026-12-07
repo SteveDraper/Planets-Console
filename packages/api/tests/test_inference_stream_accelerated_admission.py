@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import replace
 
 import pytest
-from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.analytics.military_score_inference.hull_catalog_mask import ResolvedHullCatalogMask
 from api.analytics.military_score_inference.inference_accelerated import (
     build_accelerated_backfill_stream_row_complete,
@@ -16,7 +15,6 @@ from api.analytics.military_score_inference.inference_admission import (
 from api.analytics.military_score_inference.inference_api_payload import (
     STATUS_NO_PRIOR_TURN,
 )
-from api.analytics.military_score_inference.inference_path import InferencePath
 from api.analytics.military_score_inference.inference_row_runner import (
     InferenceTierJobCallbacks,
     TierJobContinue,
@@ -35,13 +33,14 @@ from api.analytics.military_score_inference.inference_stream_scope import Infere
 from api.analytics.military_score_inference.inference_stream_session import (
     InferenceRowStreamSession,
 )
+from api.analytics.military_score_inference.inference_target import AcceleratedBackfillSource
 from api.analytics.military_score_inference.models import (
     InferenceSolution,
     InferenceSolutionAction,
 )
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.scores.tier_row_run_registry import new_tier_row_run
-from api.concepts.accelerated_scoreboard import (
+from api.concepts.accelerated_scoreboard_split import (
     ACCEL_WINDOW_SEGMENT_ID,
     REPORTED_HOST_TURN_SEGMENT_ID,
     AcceleratedInferenceSegment,
@@ -51,7 +50,11 @@ from api.transport.inference_stream_wire import (
     row_complete_to_complete_wire_event,
 )
 
-from tests.accelerated_segment_helpers import accelerated_split_orchestration
+from tests.accelerated_segment_helpers import (
+    accelerated_split_orchestration,
+    backfill_orchestration,
+)
+from tests.inference_observation_helpers import reported_row_observation
 
 pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
 
@@ -64,7 +67,7 @@ def test_new_ladder_state_builds_hopeless_facts_from_session(sample_turn) -> Non
     score = sample_turn.scores[0]
     session = InferenceRowStreamSession(
         player_id=score.ownerid,
-        observation=build_inference_observation(score, sample_turn),
+        observation=reported_row_observation(score, sample_turn),
         turn=sample_turn,
         game_id=628580,
         perspective=1,
@@ -111,15 +114,16 @@ def test_should_emit_streaming_solutions_false_for_backfill_non_target_segment(s
             priority_point_delta=0,
         ),
     )
-    orchestration = InferenceStreamOrchestration(
-        path=InferencePath.ACCELERATED_BACKFILL,
-        row_score=score,
-        row_turn=sample_turn,
-        solve_score=score,
-        solve_turn=sample_turn,
-        segments=segments,
-        backfill_target_host_turn=1,
-        backfill_source_turn_number=3,
+    orchestration = backfill_orchestration(
+        sample_turn,
+        score,
+        AcceleratedBackfillSource(
+            source_turn=sample_turn,
+            source_score=score,
+            segments=segments,
+            source_turn_number=3,
+        ),
+        target_host_turn=1,
     )
 
     assert orchestration.current_segment().host_turn == 2
@@ -149,7 +153,7 @@ def _admit_one_solution_during_a_tier(
     score = sample_turn.scores[0]
     session = InferenceRowStreamSession(
         player_id=score.ownerid,
-        observation=build_inference_observation(score, sample_turn),
+        observation=reported_row_observation(score, sample_turn),
         turn=sample_turn,
         game_id=628580,
         perspective=1,
@@ -264,7 +268,7 @@ def test_run_inference_tier_job_uses_stream_tier_time_budget(sample_turn, monkey
     score = sample_turn.scores[0]
     session = InferenceRowStreamSession(
         player_id=score.ownerid,
-        observation=build_inference_observation(score, sample_turn),
+        observation=reported_row_observation(score, sample_turn),
         turn=sample_turn,
         game_id=628580,
         perspective=1,
@@ -326,7 +330,7 @@ def test_segment_continuation_keeps_the_ladder_state_mask_and_scores_epoch(
     score = sample_turn.scores[0]
     session = InferenceRowStreamSession(
         player_id=score.ownerid,
-        observation=build_inference_observation(score, sample_turn),
+        observation=reported_row_observation(score, sample_turn),
         turn=sample_turn,
         game_id=628580,
         perspective=1,

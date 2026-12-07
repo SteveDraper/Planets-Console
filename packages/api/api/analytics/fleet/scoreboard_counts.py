@@ -5,44 +5,29 @@ from __future__ import annotations
 from api.analytics.fleet.scoreboard_ship_totals import compute_max_ship_id_bound
 from api.analytics.turn_roster import iter_turn_players
 from api.concepts.accelerated_scoreboard import homeworld_starting_inventory_counts
+from api.concepts.accelerated_scoreboard_split import (
+    first_reliable_row_changes,
+    synthetic_scoreboard_before_reported_deltas,
+)
 from api.concepts.scoreboard_rows import iter_current_turn_scores
-from api.concepts.ship_limit import total_reported_ships
 from api.models.game import TurnInfo
 
 
-def global_ship_count_from_scores(turn: TurnInfo) -> int | None:
-    """Sum scoreboard ship totals for the turn, when score rows exist."""
-    scores = list(iter_current_turn_scores(turn))
-    if not scores:
-        return None
-    return total_reported_ships(scores)
-
-
-def global_build_count_from_scores(turn: TurnInfo) -> int:
-    """Sum positive warship and freighter builds reported on the turn."""
-    total = 0
-    for score in iter_current_turn_scores(turn):
-        if score.shipchange > 0:
-            total += score.shipchange
-        if score.freighterchange > 0:
-            total += score.freighterchange
-    return total
-
-
-def global_net_delta_from_scores(turn: TurnInfo) -> int:
-    """Sum signed warship and freighter scoreboard deltas for the turn."""
-    return sum(score.shipchange + score.freighterchange for score in iter_current_turn_scores(turn))
-
-
 def global_ship_count_at_synthetic_prior(turn: TurnInfo) -> int | None:
-    """Global ship total at host turn N-1 inferred from first reliable accelerated row N."""
+    """Global ship total at host turn N-1 inferred from first reliable accelerated row N.
+
+    Raises ``FirstReliableRowChangesUnknownError`` when a row's changes are not known.
+    """
     scores = list(iter_current_turn_scores(turn))
     if not scores:
         return None
-    return sum(
-        score.capitalships - score.shipchange + score.freighters - score.freighterchange
-        for score in scores
-    )
+    total = 0
+    for score in scores:
+        prior = synthetic_scoreboard_before_reported_deltas(
+            score, first_reliable_row_changes(score, turn)
+        )
+        total += prior.capitalships + prior.freighters
+    return total
 
 
 def global_homeworld_starting_ship_id_bound(turn: TurnInfo) -> int:

@@ -17,7 +17,7 @@ from api.analytics.export_turn_fill import prepare_dependency_chain_turns
 from api.analytics.export_types import ExportScope
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.military_score_inference.inference_api_payload import STATUS_NO_PRIOR_TURN
-from api.compute.turn_cache import clear_process_turn_info_cache
+from api.callback_containment import FailureCollector
 from api.errors import NotFoundError
 from api.models.game import TurnInfo
 from api.models.player import Score
@@ -99,7 +99,7 @@ def test_writing_n_plus_1_over_a_superseded_n_and_row_n_deletes_the_backfill_led
     rows = InferenceRowPersistenceService(storage)
     fleet = FleetSnapshotPersistenceService(MemoryAssetBackend(initial={}))
     invalidation = InferenceInvalidationService(
-        rows, turn_settings=reader.settings, fleet_persistence=fleet
+        rows, stored_turn_facts=reader, fleet_persistence=fleet
     )
     rows.put_row_without_notify(
         GAME_ID, PERSPECTIVE, accelerated_turns, PLAYER_ID, cached_inference_row()
@@ -112,7 +112,11 @@ def test_writing_n_plus_1_over_a_superseded_n_and_row_n_deletes_the_backfill_led
     with pytest.raises(NotFoundError):
         reader.get_turn_info(GAME_ID, PERSPECTIVE, accelerated_turns)
 
-    invalidation.invalidate_for_turn_write(TurnWrite(GAME_ID, PERSPECTIVE, accelerated_turns + 1))
+    write = TurnWrite(GAME_ID, PERSPECTIVE, accelerated_turns + 1)
+    failures = FailureCollector()
+    invalidation.invalidate_for_turn_write(invalidation.plan_turn_write(write), failures)
+
+    assert failures.first_error is None
 
     assert not any(
         fleet.has_ledger(GAME_ID, PERSPECTIVE, turn_number, PLAYER_ID)
@@ -147,7 +151,7 @@ def test_chain_fill_on_a_hidden_n_refetches_it_through_ensure(sample_turn, monke
     game.storage.put(
         backfill_earlier_turns_store_key(GAME_ID), backfill_earlier_turns_document(True)
     )
-    clear_process_turn_info_cache()
+    game.drop_cached_turns()
     scope_turn = accelerated_turns + 1
     ctx = game.query_context(scope_turn)
 
@@ -189,7 +193,7 @@ def test_scores_and_fleet_at_a_visible_pre_host_n_complete(dag) -> None:
         turn_store_key(GAME_ID, PERSPECTIVE, accelerated_turns),
         turn_info_to_json(_pre_host(dag.game.turns.turn_at(accelerated_turns))),
     )
-    clear_process_turn_info_cache()
+    dag.game.drop_cached_turns()
     assert (
         dag.game.stack.turns.get_turn_info(GAME_ID, PERSPECTIVE, accelerated_turns).game.turn == 1
     )

@@ -13,7 +13,6 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 import pytest
-from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.analytics.military_score_inference.inference_scheduler import (
     SCORES_OFF_LOCK_THREAD_NAME,
     InferenceRowScheduler,
@@ -31,8 +30,9 @@ from api.compute.scope import ComputeScope
 from api.services import inference_invalidation_service
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
-from api_test_support.export_chain_test_fixtures import fixed_turn_settings
+from api_test_support.export_chain_test_fixtures import SettingsOnlyTurnFacts, fixed_turn_settings
 
+from tests.inference_observation_helpers import reported_row_observation
 from tests.scores_exports_helpers import (
     accept_stream_bound,
     scores_query_context,
@@ -61,7 +61,7 @@ def _session(sample_turn, persistence, scheduler, player_index: int) -> Inferenc
     scope = stream_scope_for_turn(sample_turn)
     return InferenceRowStreamSession(
         player_id=score.ownerid,
-        observation=build_inference_observation(score, sample_turn),
+        observation=reported_row_observation(score, sample_turn),
         turn=sample_turn,
         game_id=scope.game_id,
         perspective=scope.perspective,
@@ -221,7 +221,9 @@ def _install_recompute(
     )
     persistence = InferenceRowPersistenceService(memory_backend)
     return InferenceInvalidationService(
-        persistence, scheduler=scheduler, turn_settings=fixed_turn_settings(sample_turn.settings)
+        persistence,
+        scheduler=scheduler,
+        stored_turn_facts=SettingsOnlyTurnFacts(fixed_turn_settings(sample_turn.settings)),
     ), paused_at_reschedule
 
 

@@ -8,6 +8,7 @@ from api.analytics.military_score_inference.models import (
 from api.analytics.military_score_inference.pinned_seed_screen import (
     negative_band_upper_bound_is_unreachable,
 )
+from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 
 
 def _observation(
@@ -26,6 +27,7 @@ def _observation(
         starbases_owned=1,
         is_after_ship_limit=False,
         military_partition_slack_2x=0,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
 
 

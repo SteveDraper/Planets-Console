@@ -92,10 +92,12 @@ class TurnLoadService:
         A pre-host turn N of a game whose accelerated start has closed, by the stored
         game info at this moment, raises ``PreHostTurnRejectedError`` and is not stored.
 
-        The storage put and the stored-turn reader's cache update both finish
-        before the hook runs, so the turn and its settings are current from
+        The storage put and the stored-turn reader's cache drops both finish
+        before the hook runs, so the turn and its settings read current from
         inside the hook and from anything the hook starts: a dependency-chain
-        fill that triggered the write never fetches the same turn again.
+        fill that triggered the write never fetches the same turn again. The
+        document is stored before any prior turn is read, so a prior that does
+        not decode never blocks the store.
         """
         if self._stored_turns.is_superseded_document(game_id, turn_number, turn):
             raise PreHostTurnRejectedError(
@@ -103,7 +105,7 @@ class TurnLoadService:
                 "pre-host turn, superseded by the host-processed turn."
             )
         self._storage.put(turn_store_key(game_id, perspective, turn_number), rst)
-        self._stored_turns.record_turn_write(game_id, perspective, turn_number, turn)
+        self._stored_turns.record_turn_write(game_id, perspective, turn_number)
         if self._on_turn_stored is not None:
             self._on_turn_stored(
                 TurnWrite(game_id=game_id, perspective=perspective, turn_number=turn_number)
@@ -238,7 +240,28 @@ class TurnLoadService:
         params: RefreshGameInfoParams,
         planets: PlanetsNuClient,
     ) -> TurnInfo:
-        """Return turn data from storage, fetching from Planets.nu via loadturn when missing.
+        """Return the normalized stored turn, fetching it from Planets.nu when missing.
+
+        The turn is read back through the stored-turn reader after any fetch, so it
+        is decoded and normalized like every other stored read. A game-info write
+        that closes accelerated start between storing a pre-host turn N and the
+        read-back raises ``NotFoundError``.
+        """
+        self.ensure_turn_stored(game_id, perspective, turn_number, params, planets)
+        return self.get_turn_info(game_id, perspective, turn_number)
+
+    def ensure_turn_stored(
+        self,
+        game_id: int,
+        perspective: int,
+        turn_number: int,
+        params: RefreshGameInfoParams,
+        planets: PlanetsNuClient,
+    ) -> bool:
+        """Fetch the turn from Planets.nu via loadturn and store it when it is not stored.
+
+        True when the turn was fetched and stored, False when it was already stored.
+        Nothing is decoded back, so bulk loads pay one decode per turn.
 
         The perspective's turnless latest turn (``turnless_latest_turn``) is fetched
         without an explicit ``turn``, and every other turn explicitly. A turnless load
@@ -250,7 +273,7 @@ class TurnLoadService:
         and overwritten.
         """
         if self.is_turn_stored(game_id, perspective, turn_number):
-            return self.get_turn_info(game_id, perspective, turn_number)
+            return False
 
         if not params.username.strip():
             raise LoginCredentialsRequiredError(
@@ -280,10 +303,10 @@ class TurnLoadService:
         rst, turn = load(upstream_turn)
         if upstream_turn is None:
             if self._store_turnless_load(game_id, perspective, turn_number, rst, turn):
-                return turn
+                return True
             rst, turn = load(turn_number)
         self._store_loaded_turn(game_id, perspective, turn_number, rst, turn)
-        return turn
+        return True
 
     def list_stored_turn_numbers(self, game_id: int, perspective: int) -> list[int]:
         """Return sorted turn numbers visible in storage for a perspective."""

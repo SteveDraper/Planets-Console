@@ -15,7 +15,6 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
-from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.analytics.military_score_inference.inference_scheduler import (
     InferenceRowScheduler,
     reset_inference_row_scheduler_for_tests,
@@ -46,6 +45,7 @@ from api.compute.scope import ComputeScope
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.memory_asset import MemoryAssetBackend
 
+from tests.inference_observation_helpers import reported_row_observation
 from tests.scores_exports_helpers import ADMIT_EVERY_WRITE, schedule_connect_row
 from tests.table_stream_test_helpers import end_stream_inline
 
@@ -83,7 +83,7 @@ def _session_for_player(sample_turn, *, player_id: int) -> InferenceRowStreamSes
     score = next(row for row in sample_turn.scores if row.ownerid == player_id)
     return InferenceRowStreamSession(
         player_id=player_id,
-        observation=build_inference_observation(score, sample_turn),
+        observation=reported_row_observation(score, sample_turn),
         turn=sample_turn,
         game_id=628580,
         perspective=1,

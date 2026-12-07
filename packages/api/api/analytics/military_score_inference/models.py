@@ -18,6 +18,7 @@ from api.analytics.military_score_inference.uncharacterized_roster_types import 
     PlaceholderDeparture,
     UnknownLossLeftover,
 )
+from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 
 if TYPE_CHECKING:
     from ortools.sat.python import cp_model
@@ -219,8 +220,8 @@ class InferenceObservation:
     priority_point_delta: int
     starbases_owned: int
     is_after_ship_limit: bool
+    scoreboard_delta_source: ScoreboardDeltaSource
     military_partition_slack_2x: int = 0
-    scoreboard_delta_source: str = "reported_change_fields"
     planet_delta: int = 0
     starbase_delta: int = 0
 

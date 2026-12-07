@@ -7,7 +7,6 @@ from contextlib import nullcontext
 import pytest
 from api.errors import CoreAPIError
 from api.exceptions import DiscardedWorkRefused
-from api.models.turn_write import TurnWrite
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.services.player_scores_row_sweep import (
     RowsSuperseded,
@@ -139,10 +138,10 @@ def test_delete_host_turn_document_reports_every_row_of_the_turn(persistence):
     assert persistence.delete_host_turn_document(GAME_ID, 1, 4) == RowsSuperseded.empty(GAME_ID)
 
 
-def test_invalidate_for_turn_write_reports_the_rows_of_both_host_turns(persistence):
+def test_delete_host_turn_documents_reports_the_rows_of_every_host_turn(persistence):
     _put_rows(persistence, ((1, 5, 8), (1, 4, 9), (1, 3, 8)))
 
-    assert persistence.invalidate_for_turn_write(TurnWrite(GAME_ID, 1, 5)) == _report(
+    assert persistence.delete_host_turn_documents(GAME_ID, 1, (5, 4)) == _report(
         (1, 5, 8), (1, 4, 9)
     )
 
@@ -243,14 +242,14 @@ def test_a_failing_shared_document_delete_carries_every_deleted_row(backend, per
     assert raised.value.report == _report((1, 4, 7), (1, 4, 8))
 
 
-def test_a_turn_write_failing_at_its_second_host_turn_carries_the_first_turns_rows(
+def test_host_turn_deletes_failing_at_the_second_turn_carry_the_first_turns_rows(
     backend, persistence
 ):
     _put_rows(persistence, ((1, 5, 8), (1, 4, 7), (1, 4, 8)))
     backend.failing_key = persistence.row_store_key(GAME_ID, 1, 4, 8)
 
     with pytest.raises(RowsSupersededPartially) as raised:
-        persistence.invalidate_for_turn_write(TurnWrite(GAME_ID, 1, 5))
+        persistence.delete_host_turn_documents(GAME_ID, 1, (5, 4))
 
     assert raised.value.report == _report((1, 5, 8), (1, 4, 7))
 

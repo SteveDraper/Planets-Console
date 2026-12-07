@@ -188,9 +188,7 @@ def test_refetch_notice_survives_a_new_service_and_a_client_ahead() -> None:
 
     restarted = TurnAnalyticService(
         object(),  # type: ignore[arg-type]
-        build_analytic_state_services(
-            storage, turn_settings=StoredTurnInfoReader(storage).settings
-        ),
+        build_analytic_state_services(storage, stored_turn_facts=StoredTurnInfoReader(storage)),
         orchestrator=peek_compute_orchestrator,
         planets_client_factory=lambda: None,
     )

@@ -27,6 +27,7 @@ from api.analytics.military_score_inference.public_scoreboard_pairing import (
     public_scoreboard_row_from_observation,
     transfer_budget_for_row,
 )
+from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 from api.models.ship import Ship
 
 from tests.fixtures.military_score_inference import _observation
@@ -207,6 +208,7 @@ def test_idle_dock_hidden_departure_is_count_lattice_signal(sample_turn):
         is_after_ship_limit=False,
         planet_delta=row.planet_delta,
         starbase_delta=row.starbase_delta,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
     signal = _signal(observation, settings=sample_turn.settings)
     assert signal

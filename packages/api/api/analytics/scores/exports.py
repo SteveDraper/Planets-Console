@@ -32,6 +32,11 @@ from api.analytics.off_mode_prior_dependency import (
     off_mode_ensure_dependencies,
 )
 from api.analytics.scoreboard_evidence import stamp_scoreboard_row_for_context
+from api.analytics.scores.epoch import (
+    ScoresEpochPersistGuard,
+    current_scores_epoch,
+    scores_compute_scope,
+)
 from api.analytics.scores.export_precedence import (
     ScoresExportResolutionContext,
     ScoresExportResolved,
@@ -62,6 +67,7 @@ from api.serialization.inference_row_persistence import (
     PersistedInferenceRow,
     persisted_inference_row_from_wire_complete,
 )
+from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 
 PATH_PREFIX_SCOPE_RULES = (
     PathPrefixScopeRule(prefix="$.solutions", requires=("player_id",)),
@@ -458,11 +464,13 @@ def persist_missing_admission_skip(
     ``admit_scores_export_work`` calls this. The Horwasp early path stores
     through ``stored_closed_horwasp_skip`` so that scope is classified once.
     Other job-wire builders reach admission skips through admit. Returns True
-    when this scope is an admission skip.
+    when this scope is an admission skip. The write is guarded by the scores
+    epoch taken before the turn is loaded (``_store_admission_skip``).
     """
     if scope.player_id is None or scope.turn <= 1:
         return False
 
+    guard = _admission_skip_guard(ctx, scope)
     turn = ctx.load_turn(scope.turn)
     if turn is None or not is_build_inference_available(turn):
         return False
@@ -475,7 +483,7 @@ def persist_missing_admission_skip(
     )
     if immediate is None:
         return False
-    return _store_admission_skip(ctx, scope, immediate)
+    return _store_admission_skip(ctx, scope, immediate, guard=guard)
 
 
 def stored_closed_horwasp_skip(
@@ -491,6 +499,7 @@ def stored_closed_horwasp_skip(
     player_id = scope.player_id
     if player_id is None or scope.turn <= 1:
         return None
+    guard = _admission_skip_guard(ctx, scope)
     turn = ctx.load_turn(scope.turn)
     if turn is None or not is_build_inference_available(turn):
         return None
@@ -502,7 +511,7 @@ def stored_closed_horwasp_skip(
     )
     if skip is None or not horwasp_skip_closes_turn_evidence(skip.status):
         return None
-    if not _store_admission_skip(ctx, scope, (admission_skip_complete_event(skip),)):
+    if not _store_admission_skip(ctx, scope, (admission_skip_complete_event(skip),), guard=guard):
         return None
     services = resolve_scores_services(ctx)
     if services.persistence is None:
@@ -517,59 +526,67 @@ def stored_closed_horwasp_skip(
     )
 
 
+def _admission_skip_guard(ctx: AnalyticQueryContext, scope: ExportScope) -> ScoresEpochPersistGuard:
+    """The guard of an admission-skip write, holding the scope's scores epoch as of now.
+
+    Taken before the skip's turn is loaded. A turn write of the prior chain
+    turn that makes the loaded board stale bumps the epoch before it deletes
+    the scope's row (``InferenceInvalidationService.invalidate_for_turn_write``),
+    so a skip classified on that stale board either lands before the bump and
+    is deleted, or is refused.
+    """
+    compute_scope = scores_compute_scope(scope)
+    return ScoresEpochPersistGuard(
+        ctx=ctx, scope=compute_scope, epoch=current_scores_epoch(ctx, compute_scope)
+    )
+
+
 def _store_admission_skip(
     ctx: AnalyticQueryContext,
     scope: ExportScope,
     immediate: tuple[dict[str, object], ...],
+    *,
+    guard: ScoresEpochPersistGuard,
 ) -> bool:
-    """Record an admission skip and write the inference row when storage lacks one."""
+    """Write the admission-skip row when storage lacks one, then record the admission.
+
+    A write ``guard`` refuses raises ``DiscardedWorkRefused`` and records nothing.
+    """
     player_id = scope.player_id
     if player_id is None:
         return False
     services = resolve_scores_services(ctx)
     admission = ImmediateRowAdmission(events=immediate)
-    ctx.record_ensure_ephemeral(ANALYTIC_ID, scope, admission)
-    if services.persistence is not None and (
-        services.persistence.get_row(
-            scope.game_id,
-            scope.perspective,
-            scope.turn,
-            player_id,
-        )
-        is not None
+    written = False
+    persistence = services.persistence
+    if (
+        persistence is not None
+        and persistence.get_row(scope.game_id, scope.perspective, scope.turn, player_id) is None
     ):
-        return True
-
-    _persist_immediate_row_admission(services, scope, admission, query_context=ctx)
-    ctx.invalidate_export_scope_cache(ANALYTIC_ID, scope)
+        written = _persist_immediate_row_admission(
+            persistence, scope, player_id, admission, query_context=ctx, guard=guard
+        )
+    ctx.record_ensure_ephemeral(ANALYTIC_ID, scope, admission)
+    if written:
+        ctx.invalidate_export_scope_cache(ANALYTIC_ID, scope)
     return True
 
 
 def _persist_immediate_row_admission(
-    services: ScoresExportContext,
+    persistence: InferenceRowPersistenceService,
     scope: ExportScope,
+    player_id: int,
     admission: ImmediateRowAdmission,
     *,
     query_context: AnalyticQueryContext,
-) -> None:
-    """Write ImmediateRowAdmission to inference-row storage when missing.
+    guard: ScoresEpochPersistGuard,
+) -> bool:
+    """Write ImmediateRowAdmission to inference-row storage when missing; return whether written.
 
     ImmediateRowAdmission cheap terminals (the inference admission skip set)
     persist here so materialization probe and fleet ``turnEvidenceAtN`` see a
     closed terminal without relying on ensure-ephemeral.
     """
-    if services.persistence is None or scope.player_id is None:
-        return
-    if (
-        services.persistence.get_row(
-            scope.game_id,
-            scope.perspective,
-            scope.turn,
-            scope.player_id,
-        )
-        is not None
-    ):
-        return
     wire_event = wire_complete_event_from_terminal_admission(admission)
     row = persisted_inference_row_from_wire_complete(wire_event)
     row = stamp_scoreboard_row_for_context(
@@ -577,18 +594,19 @@ def _persist_immediate_row_admission(
         query_context,
         game_id=scope.game_id,
         perspective=scope.perspective,
-        player_id=scope.player_id,
+        player_id=player_id,
     )
     # Establishing cheap terminal disk evidence must not fire fleet
     # invalidation: on_row_persisted would bump generation mid gap-fill
     # (FleetGapFillEpochInvalidated → 409 on sync table/map). Fleet sees
     # closed evidence on the next provenance resolve via get_row.
-    services.persistence.put_row_without_notify(
+    return persistence.put_absent_row_guarded(
         scope.game_id,
         scope.perspective,
         scope.turn,
-        scope.player_id,
+        player_id,
         row,
+        guard=guard,
     )
 
 

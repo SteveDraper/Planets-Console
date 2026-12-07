@@ -2,79 +2,138 @@
 
 from __future__ import annotations
 
-from enum import Enum
+from dataclasses import dataclass, replace
 
 from api.analytics.military_score_inference.accelerated_start import (
-    has_inferable_scoreboard_row,
     scoreboard_host_turn,
 )
-from api.analytics.military_score_inference.actions import ActionCatalog
 from api.analytics.military_score_inference.inference_target import (
+    AcceleratedBackfillSource,
     ScoreboardTurnLoader,
+    build_inference_observation,
     load_accelerated_backfill_source_for_host_turn,
+    observation_from_accelerated_segment,
 )
-from api.concepts.accelerated_scoreboard import (
+from api.analytics.military_score_inference.models import InferenceObservation
+from api.concepts.accelerated_scoreboard_split import (
     AcceleratedInferenceSegment,
     accelerated_inference_segments,
 )
+from api.concepts.scoreboard_deltas import ReportedScoreboardDeltas, reported_scoreboard_deltas
+from api.concepts.scoreboard_rows import has_inferable_scoreboard_row
 from api.models.game import TurnInfo
 from api.models.player import Score
 
 
-class InferencePath(Enum):
-    """High-level inference orchestration path for one scoreboard row."""
-
-    CORPUS_PREBUILT = "corpus_prebuilt"
-    ACCELERATED_BACKFILL = "accelerated_backfill"
-    ACCELERATED_SPLIT = "accelerated_split"
-    POLICY_LADDER = "policy_ladder"
-    NO_PRIOR_TURN = "no_prior_turn"
+@dataclass(frozen=True)
+class NoPriorTurnPath:
+    """The row has no prior host turn to infer; it is skipped as ``no_prior_turn``."""
 
 
-def _can_attempt_accelerated_backfill(
+@dataclass(frozen=True)
+class AcceleratedBackfillPath:
+    """An unreliable accelerated row inferred from the first reliable board's split.
+
+    ``target_segment`` is the source's segment for the row's own host turn.
+    """
+
+    source: AcceleratedBackfillSource
+    target_segment: AcceleratedInferenceSegment
+
+    @property
+    def segments(self) -> tuple[AcceleratedInferenceSegment, ...]:
+        return self.source.segments
+
+    def row_observation(self, score: Score, turn: TurnInfo) -> InferenceObservation:
+        """The target segment's observation, on the row's own turn."""
+        segment_observation = observation_from_accelerated_segment(
+            self.source.source_score,
+            self.source.source_turn,
+            self.target_segment,
+        )
+        return replace(segment_observation, turn=turn.settings.turn)
+
+
+@dataclass(frozen=True)
+class AcceleratedSplitPath:
+    """A host-processed accelerated row whose reported deltas split into segments."""
+
+    deltas: ReportedScoreboardDeltas
+    segments: tuple[AcceleratedInferenceSegment, ...]
+
+    def row_observation(self, score: Score, turn: TurnInfo) -> InferenceObservation:
+        return build_inference_observation(score, turn, self.deltas)
+
+
+@dataclass(frozen=True)
+class PolicyLadderPath:
+    """A row inferred from its own reported deltas with the policy ladder."""
+
+    deltas: ReportedScoreboardDeltas
+
+    def row_observation(self, score: Score, turn: TurnInfo) -> InferenceObservation:
+        return build_inference_observation(score, turn, self.deltas)
+
+
+AcceleratedPath = AcceleratedBackfillPath | AcceleratedSplitPath
+InferableRowPath = AcceleratedPath | PolicyLadderPath
+InferencePathResolution = InferableRowPath | NoPriorTurnPath
+
+
+def _accelerated_backfill_path(
     score: Score,
     turn: TurnInfo,
     *,
     load_scoreboard_turn: ScoreboardTurnLoader | None,
-) -> bool:
+) -> AcceleratedBackfillPath | None:
     if load_scoreboard_turn is None:
-        return False
+        return None
     target_host_turn = scoreboard_host_turn(turn.settings.turn)
     if target_host_turn is None:
-        return False
-    return (
-        load_accelerated_backfill_source_for_host_turn(
-            score,
-            turn,
-            host_turn=target_host_turn,
-            load_scoreboard_turn=load_scoreboard_turn,
-        )
-        is not None
+        return None
+    source = load_accelerated_backfill_source_for_host_turn(
+        score,
+        turn,
+        host_turn=target_host_turn,
+        load_scoreboard_turn=load_scoreboard_turn,
     )
+    if source is None:
+        return None
+    target_segment = next(
+        (segment for segment in source.segments if segment.host_turn == target_host_turn),
+        None,
+    )
+    if target_segment is None:
+        return None
+    return AcceleratedBackfillPath(source=source, target_segment=target_segment)
 
 
 def resolve_inference_path(
     score: Score,
     turn: TurnInfo,
     *,
-    catalog: ActionCatalog | None = None,
     load_scoreboard_turn: ScoreboardTurnLoader | None = None,
-) -> tuple[InferencePath, tuple[AcceleratedInferenceSegment, ...] | None]:
-    """Pick the inference orchestration path and any pre-resolved accelerated segments."""
+) -> InferencePathResolution:
+    """Pick the inference orchestration path, with what that path infers from.
+
+    A row whose deltas are not known (an unknown or late-joiner row) has no prior
+    host turn to infer, whatever else holds, so that is decided first. A backfill
+    row carries the loaded source, so no consumer loads it again.
+    """
+    deltas = reported_scoreboard_deltas(score, turn)
+    if deltas is None:
+        return NoPriorTurnPath()
+
     if not has_inferable_scoreboard_row(score, turn):
-        if _can_attempt_accelerated_backfill(
+        backfill = _accelerated_backfill_path(
             score,
             turn,
             load_scoreboard_turn=load_scoreboard_turn,
-        ):
-            return InferencePath.ACCELERATED_BACKFILL, None
-        return InferencePath.NO_PRIOR_TURN, None
-
-    if catalog is not None:
-        return InferencePath.CORPUS_PREBUILT, None
+        )
+        return backfill if backfill is not None else NoPriorTurnPath()
 
     segments = accelerated_inference_segments(score, turn)
     if segments is not None:
-        return InferencePath.ACCELERATED_SPLIT, segments
+        return AcceleratedSplitPath(deltas, segments)
 
-    return InferencePath.POLICY_LADDER, None
+    return PolicyLadderPath(deltas)

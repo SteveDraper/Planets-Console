@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 
 from api.analytics.fleet.types import CounterpartyFleetLoader, FleetShipRecord
-from api.analytics.military_score_inference.accelerated_start import scoreboard_host_turn
 from api.analytics.military_score_inference.actions import ActionCatalog
 from api.analytics.military_score_inference.fleet_torp_overlay import FleetTorpOverlay
 from api.analytics.military_score_inference.hopeless_classifier import (
@@ -19,14 +18,16 @@ from api.analytics.military_score_inference.inference_accelerated import (
     build_accelerated_segment_payload,
     build_accelerated_split_stream_row_complete,
 )
-from api.analytics.military_score_inference.inference_path import InferencePath
+from api.analytics.military_score_inference.inference_path import (
+    AcceleratedBackfillPath,
+    AcceleratedPath,
+    AcceleratedSplitPath,
+)
 from api.analytics.military_score_inference.inference_stream_domain_events import RowComplete
 from api.analytics.military_score_inference.inference_stream_session import (
     InferenceRowStreamSession,
 )
 from api.analytics.military_score_inference.inference_target import (
-    ScoreboardTurnLoader,
-    load_accelerated_backfill_source_for_host_turn,
     observation_from_accelerated_segment,
 )
 from api.analytics.military_score_inference.models import (
@@ -42,7 +43,7 @@ from api.analytics.military_score_inference.ship_first_overshoot import (
 )
 from api.analytics.military_score_inference.solver import STATUS_TIME_LIMITED
 from api.analytics.military_score_inference.tier_policy import resolve_tier_policies
-from api.concepts.accelerated_scoreboard import AcceleratedInferenceSegment
+from api.concepts.accelerated_scoreboard_split import AcceleratedInferenceSegment
 from api.models.game import TurnInfo
 from api.models.player import Score
 
@@ -126,23 +127,41 @@ def _assemble_ladder_state(
 
 @dataclass
 class InferenceStreamOrchestration:
-    """Mutable accelerated-segment state for one scheduled inference row."""
+    """Mutable accelerated-segment state for one scheduled inference row.
 
-    path: InferencePath
+    A split row solves its own segments; a backfill row solves its source's.
+    """
+
+    path: AcceleratedPath
     row_score: Score
     row_turn: TurnInfo
-    solve_score: Score
-    solve_turn: TurnInfo
-    segments: tuple[AcceleratedInferenceSegment, ...]
     current_segment_index: int = 0
     segment_solves: list[AcceleratedSegmentResult] = field(default_factory=list)
     combined_time_limited: bool = False
-    backfill_target_host_turn: int | None = None
-    backfill_source_turn_number: int | None = None
     resolved_mask: ResolvedHullCatalogMask | None = None
 
+    @property
+    def segments(self) -> tuple[AcceleratedInferenceSegment, ...]:
+        return self.path.segments
+
+    @property
+    def solve_score(self) -> Score:
+        match self.path:
+            case AcceleratedSplitPath():
+                return self.row_score
+            case AcceleratedBackfillPath(source=source):
+                return source.source_score
+
+    @property
+    def solve_turn(self) -> TurnInfo:
+        match self.path:
+            case AcceleratedSplitPath():
+                return self.row_turn
+            case AcceleratedBackfillPath(source=source):
+                return source.source_turn
+
     def restarted(self) -> InferenceStreamOrchestration:
-        """A copy with no segment solved yet: same path, scores, turns and segments."""
+        """A copy with no segment solved yet: same path, row score and row turn."""
         return replace(
             self,
             current_segment_index=0,
@@ -152,15 +171,11 @@ class InferenceStreamOrchestration:
         )
 
     @property
-    def is_accelerated(self) -> bool:
-        return self.path in (InferencePath.ACCELERATED_SPLIT, InferencePath.ACCELERATED_BACKFILL)
-
-    @property
     def segment_payloads(self) -> list[dict[str, object]]:
         return [segment.payload for segment in self.segment_solves if segment.payload is not None]
 
     def current_segment(self) -> AcceleratedInferenceSegment | None:
-        if not self.is_accelerated or self.current_segment_index >= len(self.segments):
+        if self.current_segment_index >= len(self.segments):
             return None
         return self.segments[self.current_segment_index]
 
@@ -227,29 +242,29 @@ class InferenceStreamOrchestration:
         self.current_segment_index += 1
 
     def has_more_segments(self) -> bool:
-        return self.is_accelerated and self.current_segment_index < len(self.segments)
+        return self.current_segment_index < len(self.segments)
 
     def _accelerated_stream_row_complete(self) -> RowComplete:
         segment_solves = tuple(self.segment_solves)
-        if self.path == InferencePath.ACCELERATED_BACKFILL:
-            assert self.backfill_target_host_turn is not None
-            assert self.backfill_source_turn_number is not None
-            return build_accelerated_backfill_stream_row_complete(
-                self.row_score,
-                self.row_turn,
-                target_host_turn=self.backfill_target_host_turn,
-                source_turn_number=self.backfill_source_turn_number,
-                source_turn=self.solve_turn,
-                segment_solves=segment_solves,
-                resolved_mask=self.resolved_mask,
-            )
-        return build_accelerated_split_stream_row_complete(
-            self.row_score,
-            self.row_turn,
-            segment_solves=segment_solves,
-            combined_time_limited=self.combined_time_limited,
-            resolved_mask=self.resolved_mask,
-        )
+        match self.path:
+            case AcceleratedBackfillPath(source=source, target_segment=target_segment):
+                return build_accelerated_backfill_stream_row_complete(
+                    self.row_score,
+                    self.row_turn,
+                    target_host_turn=target_segment.host_turn,
+                    source_turn_number=source.source_turn_number,
+                    source_turn=source.source_turn,
+                    segment_solves=segment_solves,
+                    resolved_mask=self.resolved_mask,
+                )
+            case AcceleratedSplitPath():
+                return build_accelerated_split_stream_row_complete(
+                    self.row_score,
+                    self.row_turn,
+                    segment_solves=segment_solves,
+                    combined_time_limited=self.combined_time_limited,
+                    resolved_mask=self.resolved_mask,
+                )
 
     def record_ladder_segment_complete(
         self,
@@ -301,55 +316,3 @@ class InferenceStreamOrchestration:
             observation=observation,
             turn=turn,
         )
-
-
-def create_inference_stream_orchestration(
-    path: InferencePath,
-    score: Score,
-    turn: TurnInfo,
-    *,
-    segments: tuple[AcceleratedInferenceSegment, ...] | None,
-    load_scoreboard_turn: ScoreboardTurnLoader | None,
-) -> InferenceStreamOrchestration | None:
-    """Build orchestration state for a schedulable inference row, if applicable."""
-    if path == InferencePath.POLICY_LADDER:
-        return None
-
-    if path == InferencePath.ACCELERATED_SPLIT:
-        if segments is None:
-            return None
-        return InferenceStreamOrchestration(
-            path=path,
-            row_score=score,
-            row_turn=turn,
-            solve_score=score,
-            solve_turn=turn,
-            segments=segments,
-        )
-
-    if path == InferencePath.ACCELERATED_BACKFILL:
-        if load_scoreboard_turn is None:
-            return None
-        target_host_turn = scoreboard_host_turn(turn.settings.turn)
-        if target_host_turn is None:
-            return None
-        backfill_source = load_accelerated_backfill_source_for_host_turn(
-            score,
-            turn,
-            host_turn=target_host_turn,
-            load_scoreboard_turn=load_scoreboard_turn,
-        )
-        if backfill_source is None:
-            return None
-        return InferenceStreamOrchestration(
-            path=path,
-            row_score=score,
-            row_turn=turn,
-            solve_score=backfill_source.source_score,
-            solve_turn=backfill_source.source_turn,
-            segments=backfill_source.segments,
-            backfill_target_host_turn=target_host_turn,
-            backfill_source_turn_number=backfill_source.source_turn_number,
-        )
-
-    return None

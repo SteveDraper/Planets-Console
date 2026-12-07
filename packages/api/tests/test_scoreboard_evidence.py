@@ -14,7 +14,6 @@ from api.analytics.fleet.injected_services import FleetComputeServices
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.fleet.serialization import fleet_evidence_mark_to_json
 from api.analytics.fleet.types import FleetEvidenceMark, PersistedFleetLedger
-from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 from api.analytics.military_score_inference.inference_stream_rows import (
     ImmediateRowAdmission,
@@ -46,10 +45,12 @@ from api.services.inference_row_persistence_service import InferenceRowPersisten
 from api.services.player_scores_row_sweep import RowsSuperseded, ScoresRowLocation
 from api_test_support.export_chain_test_fixtures import (
     PROCESS_SCOPE_NODE_VIEWS,
+    SettingsOnlyTurnFacts,
     fixed_turn_settings,
 )
 
 from tests.fleet_fixtures import final_fleet_ledger
+from tests.inference_observation_helpers import reported_row_observation
 from tests.scores_exports_helpers import ADMIT_EVERY_WRITE, GAME_ID, scores_export_context
 
 _API_ROOT = Path(__file__).resolve().parents[1] / "api"
@@ -256,14 +257,12 @@ def test_both_write_paths_call_the_persist_stamp(
         on_walk=False,
     )
     _persist_immediate_row_admission(
-        scores_export_context(
-            fleet_persistence=fleet_persistence,
-            persistence=persistence,
-            turn_settings=fixed_turn_settings(sample_turn.settings),
-        ),
+        persistence,
         ExportScope(game_id=GAME_ID, perspective=1, turn=turn, player_id=immediate_player),
+        immediate_player,
         ImmediateRowAdmission(events=(_dead_complete(),)),
         query_context=context,
+        guard=ADMIT_EVERY_WRITE,
     )
 
     assert calls == [(GAME_ID, durable_player), (GAME_ID, immediate_player)]
@@ -315,7 +314,7 @@ def test_live_durable_complete_reads_the_generation_persist_just_wrote(
     )
     session = InferenceRowStreamSession(
         player_id=player_id,
-        observation=build_inference_observation(sample_turn.scores[0], sample_turn),
+        observation=reported_row_observation(sample_turn.scores[0], sample_turn),
         turn=sample_turn,
         game_id=GAME_ID,
         perspective=1,
@@ -348,7 +347,7 @@ def test_live_complete_paints_the_stored_row_gaps_not_the_mark_it_reads(
     )
     session = InferenceRowStreamSession(
         player_id=player_id,
-        observation=build_inference_observation(sample_turn.scores[0], sample_turn),
+        observation=reported_row_observation(sample_turn.scores[0], sample_turn),
         turn=sample_turn,
         game_id=GAME_ID,
         perspective=1,
@@ -659,7 +658,7 @@ def test_a_row_that_bumps_the_mark_reads_its_own_bump(
     InferenceInvalidationService(
         persistence,
         fleet_persistence=fleet_persistence,
-        turn_settings=fixed_turn_settings(sample_turn.settings),
+        stored_turn_facts=SettingsOnlyTurnFacts(fixed_turn_settings(sample_turn.settings)),
     ).wire_fleet_invalidation_to_persistence()
 
     persistence.persist_row_complete_guarded(
@@ -702,7 +701,7 @@ def test_every_live_complete_paints_the_stored_row(sample_turn, persistence, mem
     _stored_skip(persistence, turn=turn, player_id=player_id)
     session = InferenceRowStreamSession(
         player_id=player_id,
-        observation=build_inference_observation(sample_turn.scores[0], sample_turn),
+        observation=reported_row_observation(sample_turn.scores[0], sample_turn),
         turn=sample_turn,
         game_id=GAME_ID,
         perspective=1,

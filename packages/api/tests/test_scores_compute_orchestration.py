@@ -21,7 +21,6 @@ from api.analytics.fleet.types import (
     FleetShipRecordFields,
     PersistedFleetLedger,
 )
-from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.analytics.military_score_inference.inference_row_runner import (
     TierJobContinue,
     TierJobRowComplete,
@@ -86,6 +85,7 @@ from api_test_support.fleet_compute_services_helpers import (
 from tests.compute_pool_test_helpers import complete_running_pool_step
 from tests.fleet_chain_test_turns import HOST_TURN
 from tests.fleet_exports_helpers import host_turn_at
+from tests.inference_observation_helpers import reported_row_observation
 from tests.scores_exports_helpers import (
     LIVE_STEP,
     minimal_stream_query_context,
@@ -113,7 +113,7 @@ def _session_for_player(
     score = next(row for row in sample_turn.scores if player_id is None or row.ownerid == player_id)
     return InferenceRowStreamSession(
         player_id=score.ownerid,
-        observation=build_inference_observation(score, sample_turn),
+        observation=reported_row_observation(score, sample_turn),
         turn=sample_turn,
         game_id=628580,
         perspective=1,
@@ -1503,11 +1503,7 @@ def test_stream_query_context_plans_prior_turn_fleet_dependency(
     enable_backfill_earlier_turns(leader_ctx)
     session = InferenceRowStreamSession(
         player_id=player_id,
-        observation=build_inference_observation(
-            host_turn.scores[0],
-            host_turn,
-            load_scoreboard_turn=load_turn,
-        ),
+        observation=reported_row_observation(host_turn.scores[0], host_turn),
         turn=host_turn,
         game_id=628580,
         perspective=1,
@@ -1550,7 +1546,7 @@ def test_query_context_for_session_requires_leader_ctx(sample_turn) -> None:
     score = sample_turn.scores[0]
     session = InferenceRowStreamSession(
         player_id=score.ownerid,
-        observation=build_inference_observation(score, sample_turn),
+        observation=reported_row_observation(score, sample_turn),
         turn=sample_turn,
         game_id=628580,
         perspective=1,
@@ -1573,7 +1569,7 @@ def test_query_context_for_session_requires_the_leaders_scores_bundle(sample_tur
     )
     session = InferenceRowStreamSession(
         player_id=score.ownerid,
-        observation=build_inference_observation(score, sample_turn),
+        observation=reported_row_observation(score, sample_turn),
         turn=sample_turn,
         game_id=628580,
         perspective=1,
@@ -1598,7 +1594,7 @@ def test_enqueue_tier_ladder_requires_query_context_to_submit(sample_turn) -> No
     stream_token = scheduler.begin_scope(scope)
     session = InferenceRowStreamSession(
         player_id=score.ownerid,
-        observation=build_inference_observation(score, sample_turn),
+        observation=reported_row_observation(score, sample_turn),
         turn=sample_turn,
         game_id=628580,
         perspective=1,

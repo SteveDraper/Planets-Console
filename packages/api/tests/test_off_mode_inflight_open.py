@@ -36,7 +36,7 @@ from api.services.inference_invalidation_service import InferenceInvalidationSer
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.services.player_scores_row_sweep import RowsSuperseded
 from api.storage.memory_asset import MemoryAssetBackend
-from api_test_support.export_chain_test_fixtures import turn_settings_from
+from api_test_support.export_chain_test_fixtures import SettingsOnlyTurnFacts, turn_settings_from
 
 from tests.fleet_exports_helpers import first_player_id
 from tests.off_mode_catch_up_helpers import (
@@ -138,7 +138,7 @@ def _assert_scoreboard_stamps(orchestrator, ctx, persistence, player_id: int, tu
         InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
         fleet_persistence=persistence,
         orchestrator=lambda: orchestrator,
-        turn_settings=turn_settings_from(ctx.load_turn),
+        stored_turn_facts=SettingsOnlyTurnFacts(turn_settings_from(ctx.load_turn)),
     ).on_scores_row_persisted(
         ctx.game_id,
         ctx.perspective,

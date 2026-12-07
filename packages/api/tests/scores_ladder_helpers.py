@@ -24,7 +24,6 @@ from unittest.mock import patch
 import pytest
 from api.analytics.fleet import REGISTRATION as FLEET_REGISTRATION
 from api.analytics.fleet.injected_services import resolve_fleet_services
-from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.analytics.military_score_inference.hull_catalog_mask import resolve_hull_catalog_mask
 from api.analytics.military_score_inference.inference_row_runner import (
     TierJobContinue,
@@ -64,6 +63,7 @@ from api.compute.wire import DependencyOutputs
 from api_test_support.export_chain_test_fixtures import export_chain_query_context
 
 from tests.compute_pool_test_helpers import complete_running_pool_step
+from tests.inference_observation_helpers import reported_row_observation
 from tests.scores_exports_helpers import (
     GAME_ID,
     first_reliable_turn_from,
@@ -122,7 +122,7 @@ def ladder_session(sample_turn, player_id: int) -> InferenceRowStreamSession:
     score = next(row for row in sample_turn.scores if row.ownerid == player_id)
     return InferenceRowStreamSession(
         player_id=player_id,
-        observation=build_inference_observation(score, sample_turn),
+        observation=reported_row_observation(score, sample_turn),
         turn=sample_turn,
         game_id=GAME_ID,
         perspective=perspective(sample_turn),

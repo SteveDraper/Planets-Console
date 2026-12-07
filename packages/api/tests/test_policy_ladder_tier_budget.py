@@ -35,6 +35,7 @@ from api.analytics.military_score_inference.tier_policy import (
     resolve_tier_policies,
 )
 from api.analytics.military_score_inference.tier_solve_cache import TierSolveCache
+from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 
 
 def _minimal_policy_step(
@@ -270,8 +271,9 @@ def test_batch_ladder_dispatches_later_absolute_mins_after_soft_global_exhaust(
     monkeypatch,
 ) -> None:
     """Batch outer loop must not hard-complete on soft-global exhaust before later mins."""
-    from api.analytics.military_score_inference.analytic import build_inference_observation
     from api.analytics.military_score_inference.policy_ladder import solve_with_policy_ladder
+
+    from tests.inference_observation_helpers import reported_row_observation
 
     steps = (
         _minimal_policy_step("early", max_effort=8.0),
@@ -317,7 +319,7 @@ def test_batch_ladder_dispatches_later_absolute_mins_after_soft_global_exhaust(
     )
 
     score = sample_turn.scores[0]
-    observation = build_inference_observation(score, sample_turn)
+    observation = reported_row_observation(score, sample_turn)
     solve_with_policy_ladder(observation, sample_turn, time_limit_seconds=20.0)
 
     assert [step_id for step_id, _ in dispatched] == [
@@ -384,6 +386,7 @@ def _explainable_seed_inputs() -> tuple[InferenceObservation, ActionCatalog, Tie
         priority_point_delta=0,
         starbases_owned=2,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
     return observation, catalog, TierSolveCache(build_catalog_merge_plan((ship,)))
 

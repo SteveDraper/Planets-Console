@@ -2,12 +2,12 @@
 
 import copy
 import json
-from dataclasses import fields
+from dataclasses import MISSING, fields, replace
 from pathlib import Path
 
 import pytest
 from api.models.enums import GameStatus, MessageType, NativeType
-from api.models.player import Score
+from api.models.player import Score, ScoreChangeSource
 from api.models.ship import ShipHistory
 from api.serialization.codecs import (
     dataclass_deserialization_detail,
@@ -58,9 +58,23 @@ def game_info_sample_data():
 
 
 class TestTurnInfoSerialization:
-    def test_score_field_defaults_match_score_dataclass_fields(self):
-        score_field_names = {field.name for field in fields(Score)}
-        assert set(SCORE_FIELD_DEFAULTS.keys()) == score_field_names
+    def test_score_field_defaults_match_score_wire_fields(self):
+        wire_field_names = {field.name for field in fields(Score) if field.default is MISSING}
+        assert set(SCORE_FIELD_DEFAULTS.keys()) == wire_field_names
+
+    def test_raw_score_rows_decode_as_reported(self, turn_sample_data):
+        ti = turn_info_from_json(turn_sample_data)
+        assert all(s.change_source is ScoreChangeSource.REPORTED for s in ti.scores)
+
+    @pytest.mark.parametrize("source", list(ScoreChangeSource))
+    def test_score_change_source_round_trips(self, turn_sample_data, source):
+        ti = turn_info_from_json(turn_sample_data)
+        ti = replace(ti, scores=[replace(s, change_source=source) for s in ti.scores])
+        out = turn_info_to_json(ti)
+        assert out["scores"][0]["change_source"] == source.value
+        assert type(out["scores"][0]["change_source"]) is str
+        restored = turn_info_from_json(json.loads(json.dumps(out)))
+        assert all(s.change_source is source for s in restored.scores)
 
     def test_deserialize(self, turn_sample_data):
         ti = turn_info_from_json(turn_sample_data)

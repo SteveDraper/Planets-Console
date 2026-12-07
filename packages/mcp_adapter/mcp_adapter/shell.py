@@ -173,16 +173,15 @@ def _register_ensure_turn(
             game_id=game_id,
             perspective=perspective,
         )
-        if turn_load_service.is_turn_stored(game_id, perspective, turn):
-            return {"status": "already_stored"}
-        turn_load_service.ensure_turn_loaded(
+        if turn_load_service.ensure_turn_stored(
             game_id,
             perspective,
             turn,
             _login_params(login),
             planets_client_factory(),
-        )
-        return {"status": "loaded"}
+        ):
+            return {"status": "loaded"}
+        return {"status": "already_stored"}
 
 
 def _register_list_stored_perspectives(

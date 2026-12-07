@@ -5,28 +5,26 @@ Accelerated games keep reported change columns on the first reliable row.
 
 from dataclasses import replace
 
-import pytest
 from api.analytics.fleet.scoreboard_placeholder_targets import (
     ScoreboardPlaceholderTarget,
     scoreboard_placeholder_targets,
 )
-from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.analytics.military_score_inference.ship_transfer_families import (
     public_scoreboard_rows_from_scores,
 )
 from api.concepts.accelerated_scoreboard import (
-    OPENING_BASELINE_DELTA_SOURCE,
-    accelerated_inference_segments,
     homeworld_baseline_military_2x,
-    reported_scoreboard_deltas,
     starting_scoreboard_snapshot,
 )
+from api.concepts.accelerated_scoreboard_split import accelerated_inference_segments
 from api.concepts.races import HORWASP_RACE_ID
+from api.concepts.scoreboard_deltas import ScoreboardDeltaSource, reported_scoreboard_deltas
 
 from tests.fixtures.military_score_inference import (
     score_with_cleared_columns,
     turn_with_scoreboard,
 )
+from tests.inference_observation_helpers import reported_row_observation
 
 
 def _horwasp(template, *, freighters: int):
@@ -97,10 +95,10 @@ def test_non_accelerated_turn2_forger_is_one_freighter(sample_turn):
     forger = _forger(template, turn_number=2)
     turn = turn_with_scoreboard(sample_turn, turn_number=2, acceleratedturns=0, scores=[forger])
 
-    observation = build_inference_observation(forger, turn)
+    observation = reported_row_observation(forger, turn)
 
     assert homeworld_baseline_military_2x(turn.settings) == 4220
-    assert observation.scoreboard_delta_source == OPENING_BASELINE_DELTA_SOURCE
+    assert observation.scoreboard_delta_source == ScoreboardDeltaSource.OPENING_BASELINE
     assert observation.military_delta_2x == 0
     assert observation.warship_delta == 0
     assert observation.freighter_delta == 1
@@ -117,7 +115,7 @@ def test_non_accelerated_turn2_mapdot_is_one_warship(sample_turn):
     mapdot = _mapdot(template, turn_number=2)
     turn = turn_with_scoreboard(sample_turn, turn_number=2, acceleratedturns=0, scores=[mapdot])
 
-    observation = build_inference_observation(mapdot, turn)
+    observation = reported_row_observation(mapdot, turn)
 
     assert observation.military_delta_2x == 4016
     assert observation.warship_delta == 1
@@ -181,7 +179,7 @@ def test_non_accelerated_turn2_without_homeworld_starbase_keeps_the_homeworld(sa
 
     assert baseline.planets == 1
     assert baseline.starbases == 0
-    assert deltas.delta_source == OPENING_BASELINE_DELTA_SOURCE
+    assert deltas.delta_source == ScoreboardDeltaSource.OPENING_BASELINE
     assert deltas.planet_delta == 0
     assert deltas.starbase_delta == 0
     assert deltas.freighter_delta == 0
@@ -206,26 +204,8 @@ def _idle_homeworld(template):
     )
 
 
-def _zero_turn1(template, *, ownerid: int):
-    return score_with_cleared_columns(
-        template,
-        ownerid=ownerid,
-        turn=1,
-        militaryscore=0,
-        militarychange=0,
-        capitalships=0,
-        shipchange=0,
-        freighters=0,
-        freighterchange=0,
-        starbases=0,
-        starbasechange=0,
-        planets=0,
-        planetchange=0,
-    )
-
-
 def _assert_zero_opening_baseline(observation):
-    assert observation.scoreboard_delta_source == OPENING_BASELINE_DELTA_SOURCE
+    assert observation.scoreboard_delta_source == ScoreboardDeltaSource.OPENING_BASELINE
     assert observation.military_delta_2x == 0
     assert observation.warship_delta == 0
     assert observation.freighter_delta == 0
@@ -234,33 +214,16 @@ def _assert_zero_opening_baseline(observation):
     assert observation.starbase_delta == 0
 
 
-def _observation_with_zero_turn1(score, turn, sample_turn):
-    prior = _zero_turn1(sample_turn.scores[0], ownerid=score.ownerid)
-    loaded_turns: list[int] = []
-
-    def load_scoreboard_turn(turn_number: int):
-        loaded_turns.append(turn_number)
-        return replace(sample_turn, scores=(prior,))
-
-    observation = build_inference_observation(
-        score,
-        turn,
-        load_scoreboard_turn=load_scoreboard_turn,
-    )
-    assert loaded_turns == [1]
-    return observation
-
-
-def test_turn2_zero_prior_keeps_the_opening_baseline(sample_turn):
-    """A loaded all-zero turn 1 row leaves idle turn 2 deltas on the baseline."""
+def test_idle_turn2_rows_stay_on_the_opening_baseline(sample_turn):
+    """Turn 2 deltas are measured against the baseline, never against a turn 1 row."""
     template = sample_turn.scores[0]
     idle = _idle_homeworld(template)
     idle_turn = turn_with_scoreboard(sample_turn, turn_number=2, acceleratedturns=0, scores=[idle])
-    _assert_zero_opening_baseline(_observation_with_zero_turn1(idle, idle_turn, sample_turn))
+    _assert_zero_opening_baseline(reported_row_observation(idle, idle_turn))
 
     horwasp = _horwasp(template, freighters=1)
     horwasp_turn = _horwasp_turn(sample_turn, horwasp)
-    _assert_zero_opening_baseline(_observation_with_zero_turn1(horwasp, horwasp_turn, sample_turn))
+    _assert_zero_opening_baseline(reported_row_observation(horwasp, horwasp_turn))
 
 
 def test_horwasp_turn2_subtracts_the_starbaseless_baseline(sample_turn):
@@ -268,9 +231,9 @@ def test_horwasp_turn2_subtracts_the_starbaseless_baseline(sample_turn):
     horwasp = _horwasp(template, freighters=1)
     turn = _horwasp_turn(sample_turn, horwasp)
 
-    observation = build_inference_observation(horwasp, turn)
+    observation = reported_row_observation(horwasp, turn)
 
-    assert observation.scoreboard_delta_source == OPENING_BASELINE_DELTA_SOURCE
+    assert observation.scoreboard_delta_source == ScoreboardDeltaSource.OPENING_BASELINE
     assert observation.military_delta_2x == 0
     assert observation.warship_delta == 0
     assert observation.freighter_delta == 0
@@ -286,21 +249,20 @@ def test_horwasp_turn2_extra_freighter_is_one_freighter(sample_turn):
 
     deltas = reported_scoreboard_deltas(horwasp, turn)
 
-    assert deltas.delta_source == OPENING_BASELINE_DELTA_SOURCE
+    assert deltas.delta_source == ScoreboardDeltaSource.OPENING_BASELINE
     assert deltas.military_delta_2x == 0
     assert deltas.freighter_delta == 1
     assert deltas.starbase_delta == 0
     assert deltas.planet_delta == 0
 
 
-def test_turn2_score_owner_missing_from_roster_raises(sample_turn):
+def test_turn2_score_owner_missing_from_roster_has_unknown_deltas(sample_turn):
     template = sample_turn.scores[0]
     forger = _forger(template, turn_number=2)
     turn = turn_with_scoreboard(sample_turn, turn_number=2, acceleratedturns=0, scores=[forger])
     turn = replace(turn, players=())
 
-    with pytest.raises(ValueError, match="51"):
-        reported_scoreboard_deltas(forger, turn)
+    assert reported_scoreboard_deltas(forger, turn) is None
 
 
 def test_later_turn_does_not_need_the_score_owner_in_roster(sample_turn):
@@ -334,7 +296,7 @@ def test_non_accelerated_later_turn_keeps_change_columns(sample_turn):
     )
     turn = turn_with_scoreboard(sample_turn, turn_number=4, acceleratedturns=0, scores=[score])
 
-    observation = build_inference_observation(score, turn)
+    observation = reported_row_observation(score, turn)
 
     assert observation.scoreboard_delta_source == "reported_change_fields"
     assert observation.military_delta_2x == 2 * 190
@@ -350,7 +312,7 @@ def test_accelerated_first_reliable_turn_keeps_reported_change_columns(sample_tu
     score = _mapdot(template, turn_number=3)
     turn = turn_with_scoreboard(sample_turn, turn_number=3, acceleratedturns=3, scores=[score])
 
-    observation = build_inference_observation(score, turn)
+    observation = reported_row_observation(score, turn)
     segments = accelerated_inference_segments(score, turn)
 
     assert observation.scoreboard_delta_source == "reported_change_fields"

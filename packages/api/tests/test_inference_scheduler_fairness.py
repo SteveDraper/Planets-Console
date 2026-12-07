@@ -6,7 +6,6 @@ import threading
 import time
 from dataclasses import replace
 
-from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.analytics.military_score_inference.inference_scheduler import (
     reset_inference_row_scheduler_for_tests,
 )
@@ -18,6 +17,7 @@ from api.analytics.military_score_inference.policy_ladder_state import PolicyLad
 from api.analytics.military_score_inference.tier_policy import resolve_tier_policies
 from api.analytics.scores.tier_row_run_registry import get_row_run
 
+from tests.inference_observation_helpers import reported_row_observation
 from tests.scores_exports_helpers import accept_stream_bound, minimal_stream_query_context
 from tests.scores_row_lifecycle_test_helpers import _patch_scores_dag_without_fleet_deps
 
@@ -32,7 +32,7 @@ def _session_for_player(
     score = next(row for row in sample_turn.scores if row.ownerid == player_id)
     return InferenceRowStreamSession(
         player_id=player_id,
-        observation=build_inference_observation(score, sample_turn),
+        observation=reported_row_observation(score, sample_turn),
         turn=sample_turn,
         game_id=game_id,
         perspective=perspective,

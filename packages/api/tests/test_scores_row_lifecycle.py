@@ -7,7 +7,6 @@ test_persist_decision / cancel_admission suites).
 
 from __future__ import annotations
 
-from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.analytics.military_score_inference.inference_stream_session import (
     InferenceRowStreamSession,
 )
@@ -30,6 +29,7 @@ from api.streaming.table_stream.row_stream_resolution_registry import (
     reset_stream_resolution_registry_for_tests,
 )
 
+from tests.inference_observation_helpers import reported_row_observation
 from tests.scores_ladder_helpers import stamp_run_ladder
 
 
@@ -37,7 +37,7 @@ def _session(sample_turn) -> InferenceRowStreamSession:
     score = sample_turn.scores[0]
     return InferenceRowStreamSession(
         player_id=score.ownerid,
-        observation=build_inference_observation(score, sample_turn),
+        observation=reported_row_observation(score, sample_turn),
         turn=sample_turn,
         game_id=628580,
         perspective=1,

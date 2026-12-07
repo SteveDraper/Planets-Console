@@ -11,7 +11,6 @@ from api.analytics.military_score_inference.actions import (
     build_inference_problem,
 )
 from api.analytics.military_score_inference.analytic import (
-    build_inference_observation,
     run_inference_with_artifacts,
 )
 from api.analytics.military_score_inference.component_eligibility import (
@@ -33,6 +32,7 @@ from api.analytics.military_score_inference.solver import (
     solve_inference_problem,
 )
 from api.analytics.military_score_inference.tier_policy import resolve_tier_policies
+from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 from api.concepts.ship_build_military import (
     ship_build_counts_as_warship,
     ship_build_military_score_delta_2x,
@@ -42,6 +42,7 @@ from api.concepts.ship_build_military import (
 from api.serialization.turn import turn_info_from_json
 
 from tests.fixtures.military_score_inference import _observation
+from tests.inference_observation_helpers import reported_row_observation
 
 FIXTURES_ROOT = Path(__file__).resolve().parent / "fixtures" / "inference_corpus"
 
@@ -248,7 +249,7 @@ def test_empty_active_lists_jump_to_turn_catalog_for_components():
     with open(FIXTURES_ROOT / "628580/1/turns/3.json") as handle:
         turn = turn_info_from_json(json.load(handle), settings_defaults=settings)
     score = next(s for s in turn.scores if s.ownerid == 1)
-    observation = build_inference_observation(score, turn)
+    observation = reported_row_observation(score, turn)
     full_step = next(step for step in resolve_tier_policies() if step.id == "full_catalog_exact")
     catalog = build_action_catalog_from_turn(observation, turn, policy_step=full_step)
     combos = catalog.ship_build_combos
@@ -360,6 +361,7 @@ def test_solver_joint_constraints_with_combo_and_aggregate():
             priority_point_delta=0,
             starbases_owned=1,
             is_after_ship_limit=False,
+            scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
         ),
         aggregate_actions=(load_torps,),
         ship_build_combos=(combo,),
@@ -448,6 +450,7 @@ def test_score_equivalent_merge_preserves_distinct_probability_ranked_solutions(
         priority_point_delta=0,
         starbases_owned=1,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
     problem = InferenceProblem(
         observation=observation,
@@ -499,6 +502,7 @@ def test_score_equivalent_expansion_prefers_top_k_by_probability():
         priority_point_delta=0,
         starbases_owned=1,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
     problem = InferenceProblem(
         observation=observation,
@@ -570,6 +574,7 @@ def test_structural_top_k_not_flooded_by_score_equivalent_labels():
         priority_point_delta=0,
         starbases_owned=2,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
     problem = InferenceProblem(
         observation=observation,
@@ -638,6 +643,7 @@ def test_near_best_objective_banding_skips_far_worse_structures():
         priority_point_delta=0,
         starbases_owned=2,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
     problem = InferenceProblem(
         observation=observation,
@@ -704,6 +710,7 @@ def test_seed_no_goods_skip_already_held_structures():
         priority_point_delta=0,
         starbases_owned=2,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
     problem = InferenceProblem(
         observation=observation,
@@ -768,6 +775,7 @@ def test_solver_no_good_cuts_include_combo_variables():
         priority_point_delta=0,
         starbases_owned=1,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
     problem = InferenceProblem(
         observation=observation,
@@ -795,7 +803,7 @@ def test_missouri_host_turn_2_regression_becomes_feasible():
     with open(FIXTURES_ROOT / "628580/1/turns/3.json") as handle:
         turn = turn_info_from_json(json.load(handle), settings_defaults=settings)
     score = next(s for s in turn.scores if s.ownerid == 1)
-    observation = build_inference_observation(score, turn)
+    observation = reported_row_observation(score, turn)
     full_step = next(step for step in resolve_tier_policies() if step.id == "full_catalog_exact")
     catalog = build_action_catalog_from_turn(observation, turn, policy_step=full_step)
     missouri_combos = [
@@ -860,7 +868,8 @@ def test_missouri_host_turn_2_regression_reports_policy_ladder_diagnostics():
     with open(FIXTURES_ROOT / "628580/1/turns/3.json") as handle:
         turn = turn_info_from_json(json.load(handle), settings_defaults=settings)
     score = next(s for s in turn.scores if s.ownerid == 1)
-    payload, _, catalog = run_inference_with_artifacts(score, turn)
+    run = run_inference_with_artifacts(score, turn)
+    payload, catalog = run.payload, run.catalog
     assert payload["status"] in (STATUS_EXACT, STATUS_TIME_LIMITED)
     assert payload["solutionCount"] > 0
     assert payload["diagnostics"]["policy_steps_attempted"]

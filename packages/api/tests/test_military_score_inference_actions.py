@@ -11,7 +11,6 @@ from api.analytics.military_score_inference.actions import (
     build_action_catalog_from_turn,
 )
 from api.analytics.military_score_inference.aggregate_catalog_build import residual_count_bound
-from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.analytics.military_score_inference.component_eligibility import (
     buildable_hull_ids_for_player,
     player_by_id,
@@ -36,6 +35,7 @@ from api.serialization.game import game_info_from_json
 from api.serialization.turn import turn_info_from_json
 
 from tests.fixtures.military_score_inference import _observation
+from tests.inference_observation_helpers import reported_row_observation
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 EE_TURN_PATH = REPO_ROOT / ".data" / "games" / "628580" / "8" / "turns" / "3.json"
@@ -358,7 +358,7 @@ def test_evil_empire_catalog_includes_likely_free_starbase_fighters():
     with open(EE_TURN_PATH) as handle:
         turn = turn_info_from_json(json.load(handle), settings_defaults=settings_defaults)
     score = next(s for s in turn.scores if s.ownerid == 8)
-    observation = build_inference_observation(score, turn)
+    observation = reported_row_observation(score, turn)
     catalog = build_action_catalog_from_turn(observation, turn)
     free_action = _free_starbase_fighter_action(catalog)
     assert free_action is not None

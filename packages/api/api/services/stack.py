@@ -15,7 +15,7 @@ from api.analytics.military_score_inference.inference_scheduler import (
 from api.analytics.on_walk_live import submit_on_walks_for_live_streams
 from api.analytics.scores.hull_mask_overrides import HullMaskOverrides
 from api.compute.runtime import peek_compute_orchestrator
-from api.compute.turn_cache import get_process_turn_info_cache
+from api.compute.turn_cache import TurnInfoCache
 from api.concepts.homeworld_layout import homeworld_settings_fingerprint
 from api.models.game import GameInfo
 from api.models.turn_write import TurnWrite
@@ -25,7 +25,7 @@ from api.services.inference_invalidation_service import InferenceInvalidationSer
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.services.league_team_directory import LeagueTeamDirectoryService
 from api.services.load_all_turns import LoadAllTurnsService
-from api.services.stored_turn_info_reader import StoredTurnInfoReader, TurnSettingsReader
+from api.services.stored_turn_info_reader import StoredTurnFacts, StoredTurnInfoReader
 from api.services.turn_analytic_service import AnalyticStateServices, TurnAnalyticService
 from api.services.turn_concept_service import TurnConceptService
 from api.services.turn_load_service import TurnLoadService
@@ -46,12 +46,12 @@ class ServiceStack(NamedTuple):
 
 
 def build_analytic_state_services(
-    storage: StorageBackend, *, turn_settings: TurnSettingsReader
+    storage: StorageBackend, *, stored_turn_facts: StoredTurnFacts
 ) -> AnalyticStateServices:
     """Analytic persistence, invalidation and the scores scheduler over ``storage``, wired.
 
-    ``turn_settings`` reads the stored turns' settings; the service stack
-    binds it to the turn loader's stored-turn reader.
+    ``stored_turn_facts`` reads the stored turns (settings, prior dependence and
+    board owners); the service stack passes the turn loader's stored-turn reader.
     """
     fleet_persistence = FleetSnapshotPersistenceService(storage)
     homeworld_persistence = HomeworldLocatorPersistenceService(storage)
@@ -60,7 +60,7 @@ def build_analytic_state_services(
     inference_invalidation = InferenceInvalidationService(
         inference_persistence,
         scheduler=None,
-        turn_settings=turn_settings,
+        stored_turn_facts=stored_turn_facts,
         fleet_persistence=fleet_persistence,
         orchestrator=peek_compute_orchestrator,
     )
@@ -88,14 +88,14 @@ def build_analytic_state_services(
         inference_scheduler=inference_scheduler,
         fleet_persistence=fleet_persistence,
         homeworld_persistence=homeworld_persistence,
-        turn_settings=turn_settings,
+        turn_settings=stored_turn_facts.settings,
     )
 
 
 def build_service_stack(storage: StorageBackend) -> ServiceStack:
     credentials = CredentialService(storage)
-    stored_turns = StoredTurnInfoReader(storage, get_process_turn_info_cache)
-    analytic_state = build_analytic_state_services(storage, turn_settings=stored_turns.settings)
+    stored_turns = StoredTurnInfoReader(storage, TurnInfoCache())
+    analytic_state = build_analytic_state_services(storage, stored_turn_facts=stored_turns)
     homeworld_persistence = analytic_state.homeworld_persistence
     fleet_persistence = analytic_state.fleet_persistence
 

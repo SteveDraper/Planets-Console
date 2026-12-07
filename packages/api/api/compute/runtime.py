@@ -9,7 +9,6 @@ from api.compute.orchestrator import ComputeOrchestrator
 from api.compute.orchestrator_background_lane import BACKGROUND_LANE_TEARDOWN_WAIT_SECONDS
 from api.compute.pools import ComputeWorkerPool, get_compute_worker_pool
 from api.compute.registry import COMPUTE_REGISTRY
-from api.compute.turn_cache import clear_process_turn_info_cache
 
 _orchestrator_lock = threading.Lock()
 _process_orchestrator: ComputeOrchestrator | None = None
@@ -62,7 +61,6 @@ def shutdown_compute_orchestrator_for_tests() -> None:
     with _orchestrator_lock:
         if _process_orchestrator is orchestrator:
             _process_orchestrator = None
-    clear_process_turn_info_cache()
     if orchestrator is None:
         return
     registration_id = orchestrator.pool_registration_id

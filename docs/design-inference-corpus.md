@@ -315,7 +315,7 @@ sum(warship_delta * count) == observation.warship_delta
 sum(freighter_delta * count) == observation.freighter_delta
 ```
 
-   Use `build_inference_observation(score, turn)` for observation. Do **not** assert priority-point equality (diagnostic-only per #50 / design).
+   Use the observation `run_inference_with_artifacts` returns on a `SolvedRun`. Do **not** assert priority-point equality (diagnostic-only per #50 / design).
 
 4. For `heavy` cases only: allow `time_limited` if `solutionCount >= 1` and constraint re-check passes on top solution.
 

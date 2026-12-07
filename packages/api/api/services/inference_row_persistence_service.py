@@ -19,7 +19,6 @@ from api.analytics.persistence_paths import (
 from api.analytics.scoreboard_evidence import stamp_scoreboard_row_for_context
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.errors import NotFoundError, ValidationError
-from api.models.turn_write import TurnWrite
 from api.serialization.inference_row_persistence import (
     PersistedInferenceRow,
     persisted_inference_row_from_json,
@@ -152,6 +151,29 @@ class InferenceRowPersistenceService:
             persisted_inference_row_to_json(prepared),
         )
 
+    def put_absent_row_guarded(
+        self,
+        game_id: int,
+        perspective: int,
+        host_turn: int,
+        player_id: int,
+        row: PersistedInferenceRow,
+        *,
+        guard: ScoresPersistGuard,
+    ) -> bool:
+        """Store ``row`` when the player has none at the host turn, inside ``guard``'s hold.
+
+        The hold covers both the read and the write, so a row the guard's
+        epoch would refuse is never written over a delete that landed after
+        the read. Never notifies (see :meth:`put_row_without_notify`).
+        Returns whether the row was written.
+        """
+        with guard.admitted():
+            if self.get_row(game_id, perspective, host_turn, player_id) is not None:
+                return False
+            self.put_row_without_notify(game_id, perspective, host_turn, player_id, row)
+        return True
+
     @property
     def on_row_persisted(self) -> OnRowPersistedCallback | None:
         return self._on_row_persisted
@@ -269,24 +291,18 @@ class InferenceRowPersistenceService:
             raise RowsSupersededPartially(superseded, error) from error
         return superseded
 
-    @staticmethod
-    def host_turns_for_turn_write(write: TurnWrite) -> tuple[int, ...]:
-        """Host turns whose inference rows a stored turn T invalidates: T, then T-1 when >= 1."""
-        turn_number = write.turn_number
-        return tuple(host_turn for host_turn in (turn_number, turn_number - 1) if host_turn >= 1)
-
-    def invalidate_for_turn_write(self, write: TurnWrite) -> RowsSuperseded:
-        """Delete inference persistence at :meth:`host_turns_for_turn_write`; report every row.
+    def delete_host_turn_documents(
+        self, game_id: int, perspective: int, host_turns: Iterable[int]
+    ) -> RowsSuperseded:
+        """Delete each host turn's inference persistence in order; report every row.
 
         A failure at a later host turn raises :class:`RowsSupersededPartially`
         with the rows of the earlier ones too.
         """
-        superseded = RowsSuperseded.empty(write.game_id)
-        for host_turn in self.host_turns_for_turn_write(write):
+        superseded = RowsSuperseded.empty(game_id)
+        for host_turn in host_turns:
             try:
-                deleted = self.delete_host_turn_document(
-                    write.game_id, write.perspective, host_turn
-                )
+                deleted = self.delete_host_turn_document(game_id, perspective, host_turn)
             except RowsSupersededPartially as partial:
                 raise RowsSupersededPartially(
                     superseded.union(partial.report), partial.cause

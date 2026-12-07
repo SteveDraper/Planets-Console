@@ -9,7 +9,6 @@ from api.analytics.military_score_inference.actions import (
     build_action_catalog_from_turn,
     build_inference_problem,
 )
-from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.analytics.military_score_inference.catalog_model import (
     build_catalog_merge_plan,
     build_model,
@@ -27,6 +26,7 @@ from api.compute.sat_gil_overlap import (
 from ortools.sat.python import cp_model
 
 from tests.inference_corpus.fixtures import load_turn_fixture
+from tests.inference_observation_helpers import reported_row_observation
 
 CORPUS_TURN_PATH = "628580/1/turns/3.json"
 CORPUS_PLAYER_ID = 1
@@ -59,7 +59,7 @@ class SatLeafSplit:
 def _early_game_corpus_problem() -> InferenceProblem:
     turn = load_turn_fixture(CORPUS_TURN_PATH)
     score = next(row for row in turn.scores if row.ownerid == CORPUS_PLAYER_ID)
-    observation = build_inference_observation(score, turn)
+    observation = reported_row_observation(score, turn)
     early_step = next(step for step in resolve_tier_policies() if step.id == EARLY_POLICY_STEP_ID)
     catalog = build_action_catalog_from_turn(observation, turn, policy_step=early_step)
     return build_inference_problem(observation, catalog, max_solutions=1)

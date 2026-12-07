@@ -19,7 +19,6 @@ from api.analytics.fleet.types import (
     PersistedFleetLedger,
 )
 from api.analytics.military_score_inference.actions import build_action_catalog_from_turn
-from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.analytics.military_score_inference.fleet_torp_overlay import (
     FleetLauncherBeliefSet,
     FleetTorpOverlay,
@@ -50,6 +49,7 @@ from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api_test_support.export_chain_test_fixtures import (
     PROCESS_SCOPE_NODE_VIEWS,
+    SettingsOnlyTurnFacts,
     enable_backfill_earlier_turns,
     export_chain_query_context,
     turn_settings_from,
@@ -57,6 +57,7 @@ from api_test_support.export_chain_test_fixtures import (
 
 from tests.fleet_chain_test_turns import HOST_TURN
 from tests.fleet_exports_helpers import host_turn_at
+from tests.inference_observation_helpers import reported_row_observation
 from tests.scores_exports_helpers import inference_target_player_id
 from tests.table_stream_test_helpers import end_stream_inline
 
@@ -91,7 +92,7 @@ def _wire_fleet_scores_invalidation(
         inference_persistence,
         scheduler=scheduler,
         fleet_persistence=fleet_persistence,
-        turn_settings=turn_settings_from(load_turn),
+        stored_turn_facts=SettingsOnlyTurnFacts(turn_settings_from(load_turn)),
     )
     invalidation.wire_scores_invalidation_to_fleet_persistence()
     return invalidation
@@ -698,11 +699,7 @@ def test_inference_overlay_changes_diagnostics_vs_empty_overlay(
     assert empty_diag.get("beliefSetTorpIds") == []
     assert belief_diag.get("beliefSetTorpIds") == list(belief_torp_ids)
 
-    observation = build_inference_observation(
-        score,
-        host_turn,
-        load_scoreboard_turn=ctx.load_turn,
-    )
+    observation = reported_row_observation(score, host_turn)
     torp_step = next(step for step in resolve_tier_policies() if step.id == "admit_ship_torpedoes")
     empty_torp_catalog = build_action_catalog_from_turn(
         observation,

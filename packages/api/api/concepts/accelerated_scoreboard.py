@@ -11,13 +11,10 @@ as ``Freighters 2 (+0)``, ``Military 1 (+1)`` -- the ``+0`` is relative to
 inferred turn-2 totals (2 freighters already), while turn-1 freighter construction
 is recovered by comparing inferred turn N-1 counts to the turn-1 baseline.
 
-The first reliable row therefore splits into two inference segments:
-
-1. **Reported host turn** (N-1): ``militarychange`` / ``shipchange`` / ``freighterchange``
-   on the turn N score row.
-2. **Accelerated window** (host turns before N-1): military residual
-   ``(militaryscore - baseline) - militarychange`` plus ship counts from
-   ``infer_accelerated_window_ship_builds()``.
+The first reliable row therefore splits into two inference segments: the
+reported host turn (N-1) and the accelerated window before it. That split reads
+the row's change columns, so it lives in ``api.concepts.accelerated_scoreboard_split``;
+this module holds the predicates and baselines it builds on.
 
 Also owns the non-accelerated opening reveal: turn 2 when ``acceleratedturns``
 is 0. That row's change columns are deltas from an empty turn 1 board, so
@@ -35,7 +32,7 @@ from api.concepts.military_score import (
 )
 from api.concepts.races import is_horwasp
 from api.models.game import GameSettings, TurnInfo
-from api.models.player import Score
+from api.models.player import Player, Score, ScoreChangeSource
 
 # Standard Planets.nu homeworld starbase starting inventory when ``homeworldhasstarbase``.
 HOMEBASE_STARBASE_DEFENSE_POSTS = 100
@@ -51,12 +48,6 @@ HOMEBASE_STARTING_STARBASES = 1
 HOMEBASE_STARTING_PLANETS = 1
 HOMEBASE_STARTING_PRIORITY_POINTS = 0
 
-OPENING_BASELINE_DELTA_SOURCE = "opening_baseline"
-REPORTED_CHANGE_FIELDS_DELTA_SOURCE = "reported_change_fields"
-
-ACCEL_WINDOW_SEGMENT_ID = "accel_window"
-REPORTED_HOST_TURN_SEGMENT_ID = "reported_host_turn"
-
 
 @dataclass(frozen=True)
 class ScoreboardSnapshot:
@@ -68,48 +59,6 @@ class ScoreboardSnapshot:
     starbases: int
     planets: int
     prioritypoints: int
-
-
-@dataclass(frozen=True)
-class AcceleratedInferenceSegment:
-    """One accelerated-start inference target (accel window or reported host turn)."""
-
-    segment_id: str
-    host_turn: int
-    military_delta_2x: int
-    warship_delta: int
-    freighter_delta: int
-    priority_point_delta: int
-
-    @property
-    def is_streaming_target(self) -> bool:
-        """Whether live solution events apply to this segment (badge N = reported host turn)."""
-        return self.segment_id == REPORTED_HOST_TURN_SEGMENT_ID
-
-
-@dataclass(frozen=True)
-class ReportedScoreboardDeltas:
-    """Per-row build deltas a score row reports for its host turn."""
-
-    military_delta_2x: int
-    warship_delta: int
-    freighter_delta: int
-    priority_point_delta: int
-    planet_delta: int
-    starbase_delta: int
-    delta_source: str
-
-
-@dataclass(frozen=True)
-class AcceleratedWindowShipBuilds:
-    """Ship build counts inferred from the first reliable accelerated score row."""
-
-    inferred_prior_to_reported_host_turn: ScoreboardSnapshot
-    turn_one_baseline: ScoreboardSnapshot
-    freighters_built_before_reported_host_turn: int
-    warships_built_before_reported_host_turn: int
-    freighters_built_on_reported_host_turn: int
-    warships_built_on_reported_host_turn: int
 
 
 def accelerated_turn_count(settings: GameSettings) -> int:
@@ -189,49 +138,23 @@ HORWASP_STARTING_SNAPSHOT = ScoreboardSnapshot(
 )
 
 
-def _opening_reveal_baseline(score: Score, turn: TurnInfo) -> ScoreboardSnapshot:
-    """Homeworld baseline the score owner starts with.
+def homeworld_starting_baseline(player: Player, settings: GameSettings) -> ScoreboardSnapshot:
+    """Homeworld baseline totals ``player`` starts with.
 
     Horwasps start with the homeworld and starting freighter but no starbase and
     no planet defense posts.
     """
+    if is_horwasp(player.raceid):
+        return HORWASP_STARTING_SNAPSHOT
+    return starting_scoreboard_snapshot(settings)
+
+
+def opening_reveal_baseline(score: Score, turn: TurnInfo) -> ScoreboardSnapshot | None:
+    """Homeworld baseline the score owner starts with; None when the owner is off the roster."""
     for player in turn.players:
         if player.id == score.ownerid:
-            if is_horwasp(player.raceid):
-                return HORWASP_STARTING_SNAPSHOT
-            return starting_scoreboard_snapshot(turn.settings)
-    raise ValueError(
-        f"Score owner {score.ownerid} is not in turn {turn.settings.turn} players; "
-        "cannot choose the opening-reveal baseline"
-    )
-
-
-def reported_scoreboard_deltas(score: Score, turn: TurnInfo) -> ReportedScoreboardDeltas:
-    """Build deltas this score row reports for its host turn.
-
-    On the non-accelerated opening reveal the totals minus the owner's homeworld
-    baseline; otherwise the row's change columns.
-    """
-    if is_non_accelerated_opening_reveal(turn.settings.turn, turn.settings):
-        baseline = _opening_reveal_baseline(score, turn)
-        return ReportedScoreboardDeltas(
-            military_delta_2x=2 * (score.militaryscore - baseline.militaryscore),
-            warship_delta=score.capitalships - baseline.capitalships,
-            freighter_delta=score.freighters - baseline.freighters,
-            priority_point_delta=score.prioritypoints - baseline.prioritypoints,
-            planet_delta=score.planets - baseline.planets,
-            starbase_delta=score.starbases - baseline.starbases,
-            delta_source=OPENING_BASELINE_DELTA_SOURCE,
-        )
-    return ReportedScoreboardDeltas(
-        military_delta_2x=reported_host_military_delta_2x(score),
-        warship_delta=score.shipchange,
-        freighter_delta=score.freighterchange,
-        priority_point_delta=score.prioritypointchange,
-        planet_delta=score.planetchange,
-        starbase_delta=score.starbasechange,
-        delta_source=REPORTED_CHANGE_FIELDS_DELTA_SOURCE,
-    )
+            return homeworld_starting_baseline(player, turn.settings)
+    return None
 
 
 def homeworld_starting_inventory_counts(settings: GameSettings) -> tuple[int, int]:
@@ -261,17 +184,24 @@ class HomeworldSeedCounts:
 
 
 def homeworld_seed_counts(score: Score, turn: TurnInfo) -> HomeworldSeedCounts | None:
-    """Seed counts for this turn, or None when this turn does not seed.
+    """Seed counts for this row, or None when it does not seed.
 
-    Seed turns are the non-accelerated opening reveal and the first reliable
-    accelerated scoreboard turn. The opening reveal uses the owner's baseline,
-    so a Horwasp still has the starting freighter when the homeworld has no
-    starbase, and a starter sighting fills that freighter slot. Accelerated
-    seeding uses the settings snapshot and does not treat a sighting as the slot.
+    A row seeds on the non-accelerated opening reveal, on the first reliable
+    accelerated scoreboard turn, and on a late joiner's first row
+    (``ScoreChangeSource.JOINED``). The opening reveal and a late joiner use the
+    owner's baseline, so a Horwasp still has the starting freighter when the
+    homeworld has no starbase, and a starter sighting fills that freighter slot.
+    Accelerated seeding uses the settings snapshot and does not treat a sighting
+    as the slot. An opening-reveal row whose owner is off the roster does not seed:
+    its baseline is not known.
     """
     turn_number = turn.settings.turn
-    if is_non_accelerated_opening_reveal(turn_number, turn.settings):
-        baseline = _opening_reveal_baseline(score, turn)
+    if score.change_source is ScoreChangeSource.JOINED or is_non_accelerated_opening_reveal(
+        turn_number, turn.settings
+    ):
+        baseline = opening_reveal_baseline(score, turn)
+        if baseline is None:
+            return None
         return HomeworldSeedCounts(
             freighters=baseline.freighters,
             warships=baseline.capitalships,
@@ -322,105 +252,3 @@ def starting_scoreboard_snapshot(settings: GameSettings) -> ScoreboardSnapshot:
 def cumulative_military_delta_2x(score: Score, settings: GameSettings) -> int:
     """Military score gained since homeworld baseline, in 2x integer units."""
     return 2 * score.militaryscore - homeworld_baseline_military_2x(settings)
-
-
-def reported_host_military_delta_2x(score: Score) -> int:
-    """Reported host-turn military delta on a scoreboard row, in 2x integer units."""
-    return 2 * score.militarychange
-
-
-def accelerated_window_military_delta_2x(score: Score, turn: TurnInfo) -> int:
-    """Military score increase in the accelerated window before the reported host turn (2x)."""
-    if not is_first_reliable_scoreboard_turn(turn.settings.turn, turn.settings):
-        return 0
-    return cumulative_military_delta_2x(score, turn.settings) - reported_host_military_delta_2x(
-        score
-    )
-
-
-def synthetic_scoreboard_before_reported_deltas(score: Score) -> ScoreboardSnapshot:
-    """Infer scoreboard totals at host turn N-1 from turn N current values and deltas."""
-    return ScoreboardSnapshot(
-        militaryscore=score.militaryscore - score.militarychange,
-        capitalships=score.capitalships - score.shipchange,
-        freighters=score.freighters - score.freighterchange,
-        starbases=score.starbases - score.starbasechange,
-        planets=score.planets - score.planetchange,
-        prioritypoints=score.prioritypoints - score.prioritypointchange,
-    )
-
-
-def infer_accelerated_window_ship_builds(
-    score: Score,
-    turn: TurnInfo,
-) -> AcceleratedWindowShipBuilds | None:
-    """Split ship builds across the accelerated window vs the reported host turn.
-
-    Only defined on the first reliable scoreboard turn (``turn == acceleratedturns``).
-    """
-    if not is_first_reliable_scoreboard_turn(turn.settings.turn, turn.settings):
-        return None
-
-    baseline = starting_scoreboard_snapshot(turn.settings)
-    prior_to_reported_host_turn = synthetic_scoreboard_before_reported_deltas(score)
-    return AcceleratedWindowShipBuilds(
-        inferred_prior_to_reported_host_turn=prior_to_reported_host_turn,
-        turn_one_baseline=baseline,
-        freighters_built_before_reported_host_turn=max(
-            0, prior_to_reported_host_turn.freighters - baseline.freighters
-        ),
-        warships_built_before_reported_host_turn=max(
-            0, prior_to_reported_host_turn.capitalships - baseline.capitalships
-        ),
-        freighters_built_on_reported_host_turn=max(0, score.freighterchange),
-        warships_built_on_reported_host_turn=max(0, score.shipchange),
-    )
-
-
-def accelerated_inference_segments(
-    score: Score,
-    turn: TurnInfo,
-) -> tuple[AcceleratedInferenceSegment, ...] | None:
-    """Split first reliable accelerated row into accel-window and reported-host-turn targets."""
-    if not is_first_reliable_scoreboard_turn(turn.settings.turn, turn.settings):
-        return None
-
-    builds = infer_accelerated_window_ship_builds(score, turn)
-    if builds is None:
-        return None
-
-    reported_host_turn = turn.settings.turn - 1
-    accel_host_turn = turn.settings.turn - 2
-    segments: list[AcceleratedInferenceSegment] = []
-
-    accel_segment = AcceleratedInferenceSegment(
-        segment_id=ACCEL_WINDOW_SEGMENT_ID,
-        host_turn=accel_host_turn,
-        military_delta_2x=accelerated_window_military_delta_2x(score, turn),
-        warship_delta=builds.warships_built_before_reported_host_turn,
-        freighter_delta=builds.freighters_built_before_reported_host_turn,
-        priority_point_delta=0,
-    )
-    if _segment_has_inference_targets(accel_segment):
-        segments.append(accel_segment)
-
-    segments.append(
-        AcceleratedInferenceSegment(
-            segment_id=REPORTED_HOST_TURN_SEGMENT_ID,
-            host_turn=reported_host_turn,
-            military_delta_2x=reported_host_military_delta_2x(score),
-            warship_delta=score.shipchange,
-            freighter_delta=score.freighterchange,
-            priority_point_delta=score.prioritypointchange,
-        )
-    )
-    return tuple(segments)
-
-
-def _segment_has_inference_targets(segment: AcceleratedInferenceSegment) -> bool:
-    return (
-        segment.military_delta_2x != 0
-        or segment.warship_delta != 0
-        or segment.freighter_delta != 0
-        or segment.priority_point_delta != 0
-    )

@@ -6,18 +6,19 @@ from dataclasses import dataclass
 from typing import assert_never
 
 from api.analytics.military_score_inference.accelerated_start import scoreboard_host_turn
-from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.analytics.military_score_inference.inference_path import (
-    InferencePath,
+    AcceleratedBackfillPath,
+    AcceleratedSplitPath,
+    NoPriorTurnPath,
+    PolicyLadderPath,
     resolve_inference_path,
 )
 from api.analytics.military_score_inference.inference_target import (
     ScoreboardTurnLoader,
-    load_accelerated_backfill_source_for_host_turn,
     observation_from_accelerated_segment,
 )
 from api.analytics.military_score_inference.models import InferenceObservation
-from api.concepts.accelerated_scoreboard import AcceleratedInferenceSegment
+from api.concepts.accelerated_scoreboard_split import AcceleratedInferenceSegment
 from api.models.game import TurnInfo
 from api.models.player import Score
 
@@ -44,40 +45,26 @@ def resolve_inference_target_for_host_turn(
     infer, its accelerated segments do not cover ``host_turn``, or its scoreboard reports
     another host turn.
     """
-    path, segments = resolve_inference_path(score, turn, load_scoreboard_turn=load_scoreboard_turn)
-    match path:
-        case InferencePath.NO_PRIOR_TURN:
+    resolution = resolve_inference_path(score, turn, load_scoreboard_turn=load_scoreboard_turn)
+    match resolution:
+        case NoPriorTurnPath():
             return None
-        case InferencePath.ACCELERATED_BACKFILL:
-            assert load_scoreboard_turn is not None, "backfill is only resolved with a loader"
-            source = load_accelerated_backfill_source_for_host_turn(
-                score,
-                turn,
-                host_turn=host_turn,
-                load_scoreboard_turn=load_scoreboard_turn,
-            )
-            if source is None:
-                return None
+        case AcceleratedBackfillPath(source=source, target_segment=target_segment):
             return _segment_target(
-                source.source_score, source.source_turn, source.segments, host_turn
+                source.source_score, source.source_turn, (target_segment,), host_turn
             )
-        case InferencePath.ACCELERATED_SPLIT:
-            assert segments is not None, "the split path always carries its segments"
+        case AcceleratedSplitPath(segments=segments):
             return _segment_target(score, turn, segments, host_turn)
-        case InferencePath.CORPUS_PREBUILT:
-            raise AssertionError("the corpus path needs a prebuilt catalog, which is not passed")
-        case InferencePath.POLICY_LADDER:
+        case PolicyLadderPath():
             if scoreboard_host_turn(turn.settings.turn) != host_turn:
                 return None
             return ResolvedInferenceTarget(
-                observation=build_inference_observation(
-                    score, turn, load_scoreboard_turn=load_scoreboard_turn
-                ),
+                observation=resolution.row_observation(score, turn),
                 turn_info=turn,
                 score=score,
             )
         case _:
-            assert_never(path)
+            assert_never(resolution)
 
 
 def _segment_target(

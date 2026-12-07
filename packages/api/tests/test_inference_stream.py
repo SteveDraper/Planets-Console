@@ -304,13 +304,14 @@ def test_domain_event_held_solutions_updated_includes_fleet_torp_input_status(
     sample_turn,
 ) -> None:
     from api.analytics.military_score_inference.actions import ActionCatalog
-    from api.analytics.military_score_inference.analytic import build_inference_observation
     from api.analytics.military_score_inference.inference_stream_domain_events import (
         HeldSolutionsUpdated,
     )
 
+    from tests.inference_observation_helpers import reported_row_observation
+
     score = sample_turn.scores[0]
-    observation = build_inference_observation(score, sample_turn)
+    observation = reported_row_observation(score, sample_turn)
     solution = InferenceSolution(
         objective_value=10,
         actions=(InferenceSolutionAction(action_id="a1", label="Action A", count=1),),
@@ -335,7 +336,6 @@ def test_row_domain_event_to_wire_events_solution_includes_session_fleet_torp_st
     sample_turn,
 ) -> None:
     from api.analytics.military_score_inference.actions import ActionCatalog
-    from api.analytics.military_score_inference.analytic import build_inference_observation
     from api.analytics.military_score_inference.inference_stream_domain_events import (
         HeldSolutionsUpdated,
     )
@@ -347,8 +347,10 @@ def test_row_domain_event_to_wire_events_solution_includes_session_fleet_torp_st
         InferenceRowStreamSession,
     )
 
+    from tests.inference_observation_helpers import reported_row_observation
+
     score = sample_turn.scores[0]
-    observation = build_inference_observation(score, sample_turn)
+    observation = reported_row_observation(score, sample_turn)
     session = InferenceRowStreamSession(
         player_id=score.ownerid,
         observation=observation,
@@ -374,13 +376,14 @@ def test_row_domain_event_to_wire_events_solution_includes_session_fleet_torp_st
 
 def test_held_overshoot_list_does_not_emit_solution_events(sample_turn) -> None:
     from api.analytics.military_score_inference.actions import ActionCatalog
-    from api.analytics.military_score_inference.analytic import build_inference_observation
     from api.analytics.military_score_inference.inference_stream_domain_events import (
         HeldSolutionsUpdated,
     )
 
+    from tests.inference_observation_helpers import reported_row_observation
+
     score = sample_turn.scores[0]
-    observation = build_inference_observation(score, sample_turn)
+    observation = reported_row_observation(score, sample_turn)
     overshoot = InferenceSolution(
         objective_value=10,
         actions=(InferenceSolutionAction(action_id="a1", label="Action A", count=1),),
@@ -401,13 +404,14 @@ def test_held_overshoot_list_does_not_emit_solution_events(sample_turn) -> None:
 
 def test_held_leftover_0_list_still_emits_solution_events(sample_turn) -> None:
     from api.analytics.military_score_inference.actions import ActionCatalog
-    from api.analytics.military_score_inference.analytic import build_inference_observation
     from api.analytics.military_score_inference.inference_stream_domain_events import (
         HeldSolutionsUpdated,
     )
 
+    from tests.inference_observation_helpers import reported_row_observation
+
     score = sample_turn.scores[0]
-    observation = build_inference_observation(score, sample_turn)
+    observation = reported_row_observation(score, sample_turn)
     exact = InferenceSolution(
         objective_value=10,
         actions=(InferenceSolutionAction(action_id="a1", label="Action A", count=1),),

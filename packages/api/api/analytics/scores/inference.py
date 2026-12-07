@@ -53,7 +53,7 @@ def get_scores_row_inference(
     if load_scoreboard_turn is None:
         inference = infer_military_score_build(score, turn)
     else:
-        inference, _, _ = run_inference_with_artifacts(
+        inference = run_inference_with_artifacts(
             score,
             turn,
             load_scoreboard_turn=load_scoreboard_turn,
@@ -62,5 +62,5 @@ def get_scores_row_inference(
             fleet_torp_input_status=fleet_torp_input_status,
             prior_fleet_max_tech_by_axis=prior_fleet_max_tech_by_axis,
             prior_fleet_records=prior_fleet_records,
-        )
+        ).payload
     return {"playerId": player_id, **inference}

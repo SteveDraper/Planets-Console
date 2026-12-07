@@ -13,7 +13,7 @@ from api.analytics.military_score_inference.inference_api_payload import (
     STATUS_VIEWPOINT_OWNER,
 )
 from api.analytics.military_score_inference.inference_path import (
-    InferencePath,
+    NoPriorTurnPath,
     resolve_inference_path,
 )
 from api.analytics.military_score_inference.inference_target import ScoreboardTurnLoader
@@ -106,12 +106,12 @@ def resolve_inference_admission(
     if target is not None and is_horwasp(target.raceid):
         return admission_skip_for_status(STATUS_HORWASP)
 
-    path, _segments = resolve_inference_path(
+    resolution = resolve_inference_path(
         score,
         turn,
         load_scoreboard_turn=load_scoreboard_turn,
     )
-    if path == InferencePath.NO_PRIOR_TURN:
+    if isinstance(resolution, NoPriorTurnPath):
         return admission_skip_for_status(STATUS_NO_PRIOR_TURN)
     return score
 

@@ -29,7 +29,7 @@ from api.config import ApiConfig, set_config
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.memory_asset import MemoryAssetBackend
-from api_test_support.export_chain_test_fixtures import turn_settings_from
+from api_test_support.export_chain_test_fixtures import SettingsOnlyTurnFacts, turn_settings_from
 
 from tests.compute_lifecycle_records import record_lifecycle
 from tests.compute_orchestrator_fixtures import BACKGROUND_LANE_WAIT_SECONDS
@@ -101,7 +101,7 @@ def _bump(walk: Walk, host_turn: int, *, backfill_enabled: bool = True) -> None:
         InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
         fleet_persistence=fleet_persistence(walk.ctx),
         orchestrator=lambda: walk.orchestrator,
-        turn_settings=turn_settings_from(walk.ctx.load_turn),
+        stored_turn_facts=SettingsOnlyTurnFacts(turn_settings_from(walk.ctx.load_turn)),
     ).on_inference_evidence_updated(
         walk.ctx.game_id,
         walk.ctx.perspective,
