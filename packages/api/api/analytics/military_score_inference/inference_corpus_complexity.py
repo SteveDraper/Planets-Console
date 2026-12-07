@@ -16,6 +16,7 @@ from api.analytics.military_score_inference.ship_inventory import (
     starbase_fighter_inventory_delta,
     torpedo_load_delta_by_type,
 )
+from api.concepts.scoreboard_deltas import scoreboard_row_changes
 from api.models.game import TurnInfo
 from api.models.player import Score
 from api.models.ship import Ship
@@ -256,10 +257,15 @@ def _unexplained_military_change(
     score_turn: TurnInfo,
     aggregate_load_units: int,
 ) -> str | None:
-    if score.militarychange >= 0:
+    """A reason when the row's military drop exceeds what its builds and loads explain.
+
+    None (not classified) when the drop is not one, or the row's changes are not known.
+    """
+    changes = scoreboard_row_changes(score)
+    if changes is None or changes.military >= 0:
         return None
     explained_mc = _new_ship_construction_mc(new_ships, score_turn) + aggregate_load_units
-    delta = abs(score.militarychange)
+    delta = abs(changes.military)
     if delta - explained_mc > MILITARY_CHANGE_UNEXPLAINED_THRESHOLD:
         return f"unexplained_militarychange={delta - explained_mc}"
     return None

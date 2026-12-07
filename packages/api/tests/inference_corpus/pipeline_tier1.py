@@ -4,7 +4,10 @@ import time
 from dataclasses import dataclass, replace
 
 from api.analytics.military_score_inference.actions import ActionCatalog
-from api.analytics.military_score_inference.analytic import run_inference_with_artifacts
+from api.analytics.military_score_inference.analytic import (
+    SolvedRun,
+    run_inference_with_artifacts,
+)
 from api.analytics.military_score_inference.models import InferenceObservation
 from api.analytics.military_score_inference.solver import STATUS_EXACT, STATUS_TIME_LIMITED
 from api.models.game import TurnInfo
@@ -66,12 +69,13 @@ def _run_tier1_for_loaded_case(
     case_time_limit_seconds: float | None = None,
 ) -> Tier1RunResult:
     started_at = time.monotonic()
-    inference, inference_observation, solve_catalog = run_inference_with_artifacts(
+    run = run_inference_with_artifacts(
         score,
         score_turn,
         load_scoreboard_turn=load_scoreboard_turn,
         time_limit_seconds=case_time_limit_seconds,
     )
+    inference = run.payload
     elapsed_seconds = time.monotonic() - started_at
 
     common_fields = {
@@ -108,10 +112,14 @@ def _run_tier1_for_loaded_case(
             **common_fields,
         )
 
-    if status in {STATUS_EXACT, STATUS_TIME_LIMITED} and solution_count >= 1:
+    if (
+        isinstance(run, SolvedRun)
+        and status in {STATUS_EXACT, STATUS_TIME_LIMITED}
+        and solution_count >= 1
+    ):
         verify_failure = verify_top_solution_hard_equalities(
-            observation=inference_observation,
-            catalog=solve_catalog if solve_catalog is not None else catalog,
+            observation=run.observation,
+            catalog=run.catalog if run.catalog is not None else catalog,
             inference_payload=inference,
         )
         if verify_failure is not None:

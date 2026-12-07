@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import replace
 
 from api.analytics.military_score_inference.actions import build_action_catalog_from_turn
-from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.analytics.military_score_inference.catalog_reuse import (
     ScoresCatalogReuse,
     catalog_reuse_totals,
@@ -24,6 +23,8 @@ from api.analytics.military_score_inference.tier_policy import (
     SlotCountMode,
 )
 from api.models.game import TurnInfo
+
+from tests.inference_observation_helpers import reported_row_observation
 
 _ARMED_HULL_ID = 9001
 _SECOND_HULL_ID = 9002
@@ -84,7 +85,7 @@ def _step(
 
 def _observation_for(turn: TurnInfo):
     score = next(row for row in turn.scores if row.ownerid == turn.player.id)
-    return build_inference_observation(score, turn)
+    return reported_row_observation(score, turn)
 
 
 def _build(observation, turn, step, *, reuse, policy_step_index: int = 0):

@@ -50,29 +50,16 @@ def is_after_ship_limit(turn: TurnInfo, score: Score) -> bool:
     return is_at_or_over_shared_ship_limit(turn)
 
 
-def prior_scoreboard_row_score(
-    score: Score,
-    turn: TurnInfo,
-    load_scoreboard_turn: ScoreboardTurnLoader | None,
-) -> Score | None:
-    if load_scoreboard_turn is None:
-        return None
-    prior_turn_number = turn.settings.turn - 1
-    if prior_turn_number < 1:
-        return None
-    prior_turn = load_scoreboard_turn(prior_turn_number)
-    if prior_turn is None:
-        return None
-    return next((row for row in prior_turn.scores if row.ownerid == score.ownerid), None)
-
-
-def observation_from_deltas(
+def build_inference_observation(
     score: Score,
     turn: TurnInfo,
     deltas: ReportedScoreboardDeltas,
-    *,
-    military_partition_slack_2x: int = SCOREBOARD_MILITARY_PARTITION_SLACK_2X,
 ) -> InferenceObservation:
+    """Solver observation for this scoreboard row's host turn, from its known deltas.
+
+    The deltas come from the row's resolved inference path, which skips a row whose
+    deltas are not known before any observation is built.
+    """
     return InferenceObservation(
         player_id=score.ownerid,
         turn=turn.settings.turn,
@@ -82,7 +69,7 @@ def observation_from_deltas(
         priority_point_delta=deltas.priority_point_delta,
         starbases_owned=score.starbases,
         is_after_ship_limit=is_after_ship_limit(turn, score),
-        military_partition_slack_2x=military_partition_slack_2x,
+        military_partition_slack_2x=SCOREBOARD_MILITARY_PARTITION_SLACK_2X,
         scoreboard_delta_source=deltas.delta_source,
         planet_delta=deltas.planet_delta,
         starbase_delta=deltas.starbase_delta,
@@ -94,7 +81,7 @@ def observation_from_accelerated_segment(
     turn: TurnInfo,
     segment: AcceleratedInferenceSegment,
 ) -> InferenceObservation:
-    return observation_from_deltas(
+    return build_inference_observation(
         score,
         turn,
         replace(

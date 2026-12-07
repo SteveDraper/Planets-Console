@@ -8,7 +8,6 @@ from typing import Literal
 
 from api.analytics.export_context import AnalyticQueryContext
 from api.analytics.fleet.types import FleetShipRecord
-from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.analytics.military_score_inference.fleet_torp_overlay import FleetTorpOverlay
 from api.analytics.military_score_inference.inference_admission import (
     InferenceAdmissionSkip,
@@ -18,6 +17,7 @@ from api.analytics.military_score_inference.inference_admission import (
     resolve_inference_admission_skip,
 )
 from api.analytics.military_score_inference.inference_path import (
+    NoPriorTurnPath,
     resolve_inference_path,
 )
 from api.analytics.military_score_inference.inference_scheduler import (
@@ -35,12 +35,14 @@ from api.analytics.military_score_inference.inference_stream_scope import Infere
 from api.analytics.military_score_inference.inference_stream_session import (
     InferenceRowStreamSession,
 )
+from api.analytics.military_score_inference.inference_target import build_inference_observation
 from api.analytics.military_score_inference.prior_fleet_walk import row_awaits_its_walk
 from api.analytics.military_score_inference.prior_turn_fleet_torp_overlay import (
     FleetTorpInputStatus,
     PriorTurnFleetTorpResolution,
 )
 from api.analytics.scoreboard_evidence import annotate_scoreboard_paint
+from api.exceptions import CoreAPIError
 from api.models.game import Score, TurnInfo
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.streaming.table_stream.multiplex import (
@@ -53,6 +55,10 @@ from api.streaming.table_stream.scoped_connect import iter_table_stream_connect_
 from api.transport.inference_stream_wire import domain_event_to_wire_events
 
 _TERMINAL_EVENT_TYPES = frozenset({"complete", "error"})
+
+
+class NoPriorTurnRowPlanError(CoreAPIError):
+    """A row plan was asked for a row admission skips as ``no_prior_turn``."""
 
 
 def row_domain_event_to_wire_events(
@@ -254,22 +260,23 @@ def build_inference_row_plan(
 
     The caller registers the plan: a table-stream connect through
     ``enqueue_tier_ladder``, an admit made from inside a node's own step
-    through ``enqueue_step_tier_ladder``.
+    through ``enqueue_step_tier_ladder``. Admission has already skipped a row
+    with no prior host turn to infer, so such a row raises.
     """
-    observation = build_inference_observation(
+    resolution = resolve_inference_path(
         score,
         turn,
         load_scoreboard_turn=load_scoreboard_turn,
     )
-    path, _segments = resolve_inference_path(
-        score,
-        turn,
-        load_scoreboard_turn=load_scoreboard_turn,
-    )
+    if isinstance(resolution, NoPriorTurnPath):
+        raise NoPriorTurnRowPlanError(
+            f"Player {player_id}'s row on turn {turn.settings.turn} has no prior host turn "
+            "to infer; admission skips it"
+        )
     turn_number = turn.settings.turn
     session = InferenceRowStreamSession(
         player_id=player_id,
-        observation=observation,
+        observation=build_inference_observation(score, turn, resolution.deltas),
         turn=turn,
         game_id=game_id,
         perspective=perspective,
@@ -284,10 +291,10 @@ def build_inference_row_plan(
         persistence=persistence,
     )
     orchestration = create_inference_stream_orchestration(
-        path,
+        resolution.path,
         score,
         turn,
-        segments=_segments,
+        segments=resolution.segments,
         load_scoreboard_turn=load_scoreboard_turn,
     )
     return InferenceRowPlan(session=session, orchestration=orchestration)

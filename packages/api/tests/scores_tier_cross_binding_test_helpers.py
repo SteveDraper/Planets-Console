@@ -5,7 +5,6 @@ from __future__ import annotations
 from contextlib import contextmanager
 from typing import Literal
 
-from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.analytics.military_score_inference.inference_scheduler import (
     reset_inference_row_scheduler_for_tests,
 )
@@ -22,6 +21,8 @@ from api.compute.orchestrator_observers import ScopeLifecycleSnapshot
 from api.compute.runtime import get_compute_orchestrator, reset_orchestrators_for_tests
 from api.compute.scope import ComputeScope
 from api.compute.submission_open import SubmissionOpen
+
+from tests.inference_observation_helpers import reported_row_observation
 
 
 @contextmanager
@@ -44,7 +45,7 @@ def _session(sample_turn) -> InferenceRowStreamSession:
     score = next(row for row in sample_turn.scores if row.ownerid != viewpoint)
     return InferenceRowStreamSession(
         player_id=score.ownerid,
-        observation=build_inference_observation(score, sample_turn),
+        observation=reported_row_observation(score, sample_turn),
         turn=sample_turn,
         game_id=sample_turn.game.id,
         perspective=sample_turn.player.id,

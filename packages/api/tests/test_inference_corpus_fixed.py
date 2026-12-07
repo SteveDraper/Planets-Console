@@ -1,11 +1,18 @@
 """CI entry: fixed inference corpus manifest under tests/fixtures/inference_corpus/."""
 
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
+
+from api.analytics.military_score_inference.analytic import SolvedRun
+from api.analytics.military_score_inference.models import InferenceObservation
 
 from tests.inference_corpus import run_fixed_corpus
 from tests.inference_corpus.manifest import load_manifest
 from tests.inference_corpus.models import CaseOutcome
 from tests.inference_corpus.run import run_manifest_case
+
+
+def _solved_run(payload: dict[str, object]) -> SolvedRun:
+    return SolvedRun(payload, observation=MagicMock(spec=InferenceObservation), catalog=None)
 
 
 def test_fixed_inference_corpus_tier1_passes():
@@ -59,7 +66,7 @@ def test_hard_ranking_miss_fails_fixed_corpus_exit_code():
     with (
         patch(
             "tests.inference_corpus.pipeline_tier1.run_inference_with_artifacts",
-            return_value=(wrong_gt_solution, None, None),
+            return_value=_solved_run(wrong_gt_solution),
         ),
         patch(
             "tests.inference_corpus.pipeline_tier1.verify_top_solution_hard_equalities",
@@ -113,7 +120,7 @@ def test_included_adjunct_row_classifies_trade_hint_from_merged_perspective():
     with (
         patch(
             "tests.inference_corpus.pipeline_tier1.run_inference_with_artifacts",
-            return_value=(stub_payload, None, None),
+            return_value=_solved_run(stub_payload),
         ),
         patch(
             "tests.inference_corpus.pipeline_tier1.verify_top_solution_hard_equalities",

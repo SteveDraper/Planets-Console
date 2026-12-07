@@ -7,7 +7,6 @@ from api.analytics.military_score_inference.actions import (
     ActionCatalog,
     build_action_catalog_from_turn,
 )
-from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.analytics.military_score_inference.models import CandidateAction
 from api.serialization.turn import turn_info_from_json
 from api_test_support.game_info_test_helpers import accelerated_turn_json, load_turn_sample_json
@@ -41,6 +40,7 @@ from tests.inference_corpus.pipeline_preflight import (
 from tests.inference_corpus.run import run_discovered_case, run_manifest_case
 from tests.inference_corpus.ship_inventory import new_owned_ships, ship_to_build_combo_id
 from tests.inference_corpus.target_resolution import resolve_inference_target_for_host_turn
+from tests.inference_observation_helpers import reported_row_observation
 
 
 def test_evaluate_catalog_coverage_accepts_empty_ground_truth():
@@ -339,7 +339,7 @@ def test_host2_reported_host_turn_observation_matches_turn_pair_ground_truth():
     score_turn = load_turn_fixture(host2.score_turn_path, fixtures_root=FIXTURES_ROOT)
     player_id = resolve_player_id(host2, fixtures_root=FIXTURES_ROOT)
     score = score_for_player(score_turn.scores, player_id, host2.id)
-    observation = build_inference_observation(score, score_turn)
+    observation = reported_row_observation(score, score_turn)
     segments = accelerated_inference_segments(score, score_turn)
     assert score.militarychange == 4275
     assert observation.military_delta_2x == 2 * score.militarychange == 8550
@@ -362,7 +362,7 @@ def test_host51_fixture_ground_truth_in_catalog():
         score=score,
         complexity="minimal",
     )
-    observation = build_inference_observation(score, score_turn)
+    observation = reported_row_observation(score, score_turn)
     catalog = build_action_catalog_from_turn(observation, score_turn)
     coverage = evaluate_catalog_coverage(extraction.ground_truth, catalog)
     assert extraction.available is True

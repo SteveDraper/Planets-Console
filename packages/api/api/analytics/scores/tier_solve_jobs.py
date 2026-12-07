@@ -5,13 +5,10 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 
-from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.analytics.military_score_inference.inference_admission import (
     resolve_inference_admission_skip,
 )
-from api.analytics.military_score_inference.inference_stream_session import (
-    InferenceRowStreamSession,
-)
+from api.analytics.military_score_inference.inference_stream_rows import build_inference_row_plan
 from api.analytics.scores.compute_orchestration import run_scores_tier_solve
 from api.analytics.scores.tier_row_run_registry import (
     ClaimPrecedence,
@@ -143,19 +140,14 @@ def _time_player_tier_solves(
         except NotFoundError:
             return None
 
-    session = InferenceRowStreamSession(
-        player_id=player_id,
-        observation=build_inference_observation(
-            score,
-            turn,
-            load_scoreboard_turn=load_scoreboard_turn,
-        ),
+    session = build_inference_row_plan(
+        score=score,
         turn=turn,
+        player_id=player_id,
         game_id=game_id,
         perspective=perspective,
-        turn_number=turn.settings.turn,
         load_scoreboard_turn=load_scoreboard_turn,
-    )
+    ).session
     run = new_tier_row_run(session)
     register_row_run(run, precedence=ClaimPrecedence.STREAM)
     try:

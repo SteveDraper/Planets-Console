@@ -14,7 +14,6 @@ from api.analytics.fleet.injected_services import FleetComputeServices
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.fleet.serialization import fleet_evidence_mark_to_json
 from api.analytics.fleet.types import FleetEvidenceMark, PersistedFleetLedger
-from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 from api.analytics.military_score_inference.inference_stream_rows import (
     ImmediateRowAdmission,
@@ -50,6 +49,7 @@ from api_test_support.export_chain_test_fixtures import (
 )
 
 from tests.fleet_fixtures import final_fleet_ledger
+from tests.inference_observation_helpers import reported_row_observation
 from tests.scores_exports_helpers import ADMIT_EVERY_WRITE, GAME_ID, scores_export_context
 
 _API_ROOT = Path(__file__).resolve().parents[1] / "api"
@@ -315,7 +315,7 @@ def test_live_durable_complete_reads_the_generation_persist_just_wrote(
     )
     session = InferenceRowStreamSession(
         player_id=player_id,
-        observation=build_inference_observation(sample_turn.scores[0], sample_turn),
+        observation=reported_row_observation(sample_turn.scores[0], sample_turn),
         turn=sample_turn,
         game_id=GAME_ID,
         perspective=1,
@@ -348,7 +348,7 @@ def test_live_complete_paints_the_stored_row_gaps_not_the_mark_it_reads(
     )
     session = InferenceRowStreamSession(
         player_id=player_id,
-        observation=build_inference_observation(sample_turn.scores[0], sample_turn),
+        observation=reported_row_observation(sample_turn.scores[0], sample_turn),
         turn=sample_turn,
         game_id=GAME_ID,
         perspective=1,
@@ -702,7 +702,7 @@ def test_every_live_complete_paints_the_stored_row(sample_turn, persistence, mem
     _stored_skip(persistence, turn=turn, player_id=player_id)
     session = InferenceRowStreamSession(
         player_id=player_id,
-        observation=build_inference_observation(sample_turn.scores[0], sample_turn),
+        observation=reported_row_observation(sample_turn.scores[0], sample_turn),
         turn=sample_turn,
         game_id=GAME_ID,
         perspective=1,

@@ -28,7 +28,9 @@ from api.analytics.scores.inference import get_scores_row_inference as get_score
 from api.analytics.scores_assets import ANALYTIC_ID
 from api.analytics.turn_roster import players_by_id as turn_players_by_id
 from api.analytics.walk_shell_watch import WALK_SHELL_STREAM_WATCH
+from api.concepts.scoreboard_deltas import ScoreboardRowChanges, scoreboard_row_changes
 from api.models.game import TurnInfo
+from api.models.player import Score
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 
 if TYPE_CHECKING:
@@ -42,7 +44,7 @@ if TYPE_CHECKING:
 
 
 def _score_row(
-    score,
+    score: Score,
     *,
     players_by_id: dict[int, object],
     races_by_id: dict[int, object],
@@ -58,18 +60,27 @@ def _score_row(
     return {
         "playerId": score.ownerid,
         "racePlayer": race_player,
-        "planets": {"value": score.planets, "change": score.planetchange},
-        "starbases": {"value": score.starbases, "change": score.starbasechange},
-        "warShips": {"value": score.capitalships, "change": score.shipchange},
-        "freighters": {"value": score.freighters, "change": score.freighterchange},
-        "military": {
-            "value": score.militaryscore,
-            "change": score.militarychange,
-        },
-        "priorityPoints": {
-            "value": score.prioritypoints,
-            "change": score.prioritypointchange,
-        },
+        **_score_cells(score),
+    }
+
+
+def _score_cells(score: Score) -> dict[str, dict[str, int | None]]:
+    """Each total with its increment; no increment where the row's changes are not known."""
+    cells: dict[str, tuple[int, Callable[[ScoreboardRowChanges], int]]] = {
+        "planets": (score.planets, lambda changes: changes.planets),
+        "starbases": (score.starbases, lambda changes: changes.starbases),
+        "warShips": (score.capitalships, lambda changes: changes.ships),
+        "freighters": (score.freighters, lambda changes: changes.freighters),
+        "military": (score.militaryscore, lambda changes: changes.military),
+        "priorityPoints": (score.prioritypoints, lambda changes: changes.priority_points),
+    }
+    row_changes = scoreboard_row_changes(score)
+    return {
+        key: {
+            "value": total,
+            "change": None if row_changes is None else increment_of(row_changes),
+        }
+        for key, (total, increment_of) in cells.items()
     }
 
 

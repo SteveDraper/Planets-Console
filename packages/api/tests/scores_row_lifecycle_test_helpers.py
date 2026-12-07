@@ -6,7 +6,6 @@ import queue
 import threading
 import time
 
-from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 from api.analytics.military_score_inference.inference_stream_domain_events import RowComplete
 from api.analytics.military_score_inference.inference_stream_rows import (
@@ -25,6 +24,7 @@ from api.analytics.military_score_inference.tier_ladder_registration import (
 )
 from api.models.game import Score, TurnInfo
 
+from tests.inference_observation_helpers import reported_row_observation
 from tests.scores_exports_helpers import (
     minimal_stream_query_context,
     schedule_connect_row,
@@ -51,7 +51,7 @@ def _session_for_player(
     score = score_for_player(sample_turn, player_id)
     return InferenceRowStreamSession(
         player_id=player_id,
-        observation=build_inference_observation(score, sample_turn),
+        observation=reported_row_observation(score, sample_turn),
         turn=sample_turn,
         game_id=game_id,
         perspective=perspective,

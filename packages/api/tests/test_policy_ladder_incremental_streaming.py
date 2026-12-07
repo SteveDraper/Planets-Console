@@ -18,10 +18,10 @@ def test_run_policy_ladder_tier_step_calls_on_admitted_for_each_within_tier_solu
     policy_steps = tuple(resolve_tier_policies(None))
     state = PolicyLadderState(policy_steps=policy_steps)
 
-    from api.analytics.military_score_inference.analytic import build_inference_observation
+    from tests.inference_observation_helpers import reported_row_observation
 
     score = sample_turn.scores[0]
-    observation = build_inference_observation(score, sample_turn)
+    observation = reported_row_observation(score, sample_turn)
 
     from api.analytics.military_score_inference.models import InferenceSolutionAction
 

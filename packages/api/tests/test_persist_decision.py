@@ -6,7 +6,6 @@ admission suites. PersistDecision is the production gate under test.
 
 from __future__ import annotations
 
-from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.analytics.military_score_inference.inference_stream_session import (
     InferenceRowStreamSession,
 )
@@ -29,6 +28,7 @@ from api.analytics.scores.tier_row_run_registry import (
 )
 from api.streaming.table_stream.row_run_admission import PersistAdmission, RowRunPhase
 
+from tests.inference_observation_helpers import reported_row_observation
 from tests.scores_ladder_helpers import stamp_run_ladder
 
 
@@ -39,7 +39,7 @@ def _session(sample_turn, *, player_id: int | None = None) -> InferenceRowStream
         score = next(s for s in sample_turn.scores if s.ownerid == player_id)
     return InferenceRowStreamSession(
         player_id=score.ownerid,
-        observation=build_inference_observation(score, sample_turn),
+        observation=reported_row_observation(score, sample_turn),
         turn=sample_turn,
         game_id=628580,
         perspective=1,

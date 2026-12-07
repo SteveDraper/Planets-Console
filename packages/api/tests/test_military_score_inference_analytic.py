@@ -8,7 +8,6 @@ from api.analytics import TurnAnalyticsOptions, get_turn_analytic
 from api.analytics.military_score_inference.actions import ActionCatalog
 from api.analytics.military_score_inference.analytic import (
     STATUS_SOLVER_ERROR,
-    build_inference_observation,
     infer_military_score_build,
     inference_result_to_api_payload,
     is_after_ship_limit,
@@ -36,6 +35,8 @@ from api.analytics.military_score_inference.solver import (
 from api.analytics.scores import get_scores_row_inference, get_scores_table
 from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 from api.concepts.scoreboard_rows import has_inferable_scoreboard_row
+
+from tests.inference_observation_helpers import reported_row_observation
 
 
 @pytest.fixture
@@ -96,7 +97,7 @@ def test_first_turn_row_inference_produces_no_prior_turn_status(first_turn):
 
 def test_build_inference_observation_maps_score_deltas(sample_turn):
     score = sample_turn.scores[0]
-    observation = build_inference_observation(score, sample_turn)
+    observation = reported_row_observation(score, sample_turn)
     assert observation.player_id == score.ownerid
     assert observation.turn == sample_turn.settings.turn
     assert observation.military_delta_2x == 2 * score.militarychange
@@ -171,7 +172,7 @@ def test_inference_result_payload_merges_catalog_diagnostics(sample_turn):
         ship_build_combos=(),
         probability_buckets_by_action_id={},
     )
-    observation = build_inference_observation(sample_turn.scores[0], sample_turn)
+    observation = reported_row_observation(sample_turn.scores[0], sample_turn)
     problem = _minimal_inference_problem(observation, catalog)
     result = InferenceResult(
         status=STATUS_INVALID_PROBLEM,
@@ -192,7 +193,7 @@ def test_inference_result_payload_serializes_solutions(sample_turn):
         ship_build_combos=(),
         probability_buckets_by_action_id={},
     )
-    observation = build_inference_observation(sample_turn.scores[0], sample_turn)
+    observation = reported_row_observation(sample_turn.scores[0], sample_turn)
     problem = _minimal_inference_problem(observation, catalog)
     result = InferenceResult(
         status=STATUS_EXACT,

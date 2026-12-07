@@ -178,7 +178,7 @@ def test_ladder_skips_early_step_when_prior_fleet_tech_saturates(
     monkeypatch,
 ) -> None:
     """Saturation skip must advance the ladder without invoking the solver."""
-    from api.analytics.military_score_inference.analytic import build_inference_observation
+    from tests.inference_observation_helpers import reported_row_observation
 
     early = resolve_tier_policies()[0]
     assert early.filters.hulls.raise_max_tech_from_prior_fleet is True
@@ -186,7 +186,7 @@ def test_ladder_skips_early_step_when_prior_fleet_tech_saturates(
         policy_steps=tuple(resolve_tier_policies()),
         prior_fleet_max_tech_by_axis=_saturated_prior_fleet_max_tech(sample_turn),
     )
-    observation = build_inference_observation(sample_turn.scores[0], sample_turn)
+    observation = reported_row_observation(sample_turn.scores[0], sample_turn)
 
     def _solver_must_not_run(*args, **kwargs):
         del args, kwargs
@@ -226,16 +226,17 @@ def test_ladder_does_not_skip_early_step_when_prior_fleet_pending(
     monkeypatch,
 ) -> None:
     """Pending prior-fleet max tech keeps the YAML band and still solves."""
-    from api.analytics.military_score_inference.analytic import build_inference_observation
     from api.analytics.military_score_inference.models import InferenceResult
     from api.analytics.military_score_inference.solver import STATUS_NO_EXACT_SOLUTION
+
+    from tests.inference_observation_helpers import reported_row_observation
 
     early = resolve_tier_policies()[0]
     state = PolicyLadderState(
         policy_steps=tuple(resolve_tier_policies()),
         prior_fleet_max_tech_by_axis=None,
     )
-    observation = build_inference_observation(sample_turn.scores[0], sample_turn)
+    observation = reported_row_observation(sample_turn.scores[0], sample_turn)
     solve_calls: list[str] = []
 
     def fake_solve_catalog(

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import pytest
-from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.models.game import TurnInfo
 from api.models.player import Score
 from api.serialization.turn import turn_info_from_json
@@ -17,6 +16,7 @@ from tests.inference_corpus.case_helpers import score_for_player
 from tests.inference_corpus.fixtures import load_turn_fixture
 from tests.inference_corpus.manifest import FIXTURES_ROOT, load_manifest, resolve_player_id
 from tests.inference_corpus.target_resolution import resolve_inference_target_for_host_turn
+from tests.inference_observation_helpers import reported_row_observation
 
 ACCELERATED_TURNS = 3
 BACKFILL_CASE_ID = "628580-p1-host1"
@@ -96,7 +96,7 @@ def test_a_policy_ladder_row_resolves_its_own_host_turn(sample_turn) -> None:
     )
 
     assert resolved is not None
-    assert resolved.observation == build_inference_observation(score, sample_turn)
+    assert resolved.observation == reported_row_observation(score, sample_turn)
 
 
 def test_a_policy_ladder_row_resolves_no_target_for_another_host_turn(sample_turn) -> None:

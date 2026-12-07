@@ -79,13 +79,13 @@ When `settings.acceleratedturns = N` with `N > 0`:
 
 - **Unreliable rows** (`1 <= turn < N`): scoreboard deltas are not trustworthy for a single-host-turn solve. `has_inferable_scoreboard_row(score, turn)` in `accelerated_start.py` returns false for these rows, for turn 1, and for a row that does not report its own turn (`score.turn != settings.turn`, see `api/concepts/scoreboard_rows.py`) -- every row of a pre-host turn N while accelerated start is open, which carries the game's turn-1 board.
 - **First reliable row** (`turn == N`): `accelerated_inference_segments(score, turn)` splits activity into an optional `accel_window` segment (host turn `N-2`) and a `reported_host_turn` segment (host turn `N-1`). Each segment gets its own observation and a full YAML **policy ladder** solve via `policy_ladder.py` (`ACCELERATED_SPLIT` path).
-- **Later rows** (`turn > N`): use normal scoreboard deltas through `observation_deltas_from_score(score, turn)` and the single-row policy ladder (`POLICY_LADDER` path).
+- **Later rows** (`turn > N`): use normal scoreboard deltas through `reported_scoreboard_deltas(score, turn)` and the single-row policy ladder (`POLICY_LADDER` path).
 
-**Resolve-then-dispatch:** `run_inference_with_artifacts` in `analytic.py` calls `resolve_inference_path` in `inference_path.py` before any solver work. The `InferencePath` enum selects orchestration:
+**Resolve-then-dispatch:** `run_inference_with_artifacts` in `analytic.py` calls `resolve_inference_path` in `inference_path.py` before any observation is built or solver work runs. It returns `NoPriorTurnPath` or an `InferableRowPath` carrying the row's known deltas (and the accelerated segments on the split path); `build_inference_observation(score, turn, deltas)` takes those deltas. The run returns `InferenceRun = SolvedRun | SkippedRun`: a skipped run carries only the `no_prior_turn` payload, a solved run also the observation and catalog. `build_inference_row_plan` raises `NoPriorTurnRowPlanError` for a `NoPriorTurnPath` row, since admission skips those rows first. The `InferencePath` enum selects orchestration:
 
 | Path | When | Solver behavior |
 |------|------|-----------------|
-| `NO_PRIOR_TURN` | Turn 1, a row that does not report its own turn, or unreliable accelerated row with no backfill | Return `no_prior_turn` without CP-SAT |
+| `NO_PRIOR_TURN` | A row whose change columns are not known (`unknown` or `joined_at_baseline`, decided before every other path), turn 1, a row that does not report its own turn, or unreliable accelerated row with no backfill | Return `no_prior_turn` without CP-SAT |
 | `ACCELERATED_BACKFILL` | Unreliable accelerated row; first reliable turn stored | Re-run split inference from stored turn `N`; return the segment matching this row's host turn |
 | `ACCELERATED_SPLIT` | First reliable row (`turn == N`) | Per-segment policy ladders; primary API payload from `reported_host_turn` |
 | `POLICY_LADDER` | Normal rows with a prior scoreboard row | Single `solve_with_policy_ladder` call |
@@ -97,11 +97,12 @@ When `settings.acceleratedturns = N` with `N > 0`:
 
 **When `no_prior_turn` still applies:**
 
+- **Unknown or joined row** -- the row's change columns are not known: no usable prior row on an omitting board, or a late joiner's first row (`ScoreChangeSource`).
 - **Turn 1** -- no prior host turn (`diagnostics.reason`: `first_turn`).
 - **Row that does not report its own turn** -- a pre-host turn N while accelerated start is open.
 - **Unreliable accelerated row** (`turn < N`) when backfill cannot run: no `load_scoreboard_turn`, first reliable turn not stored, player missing on source turn, source row N does not report turn N (pre-host), or no segment for the target host turn (`diagnostics.reason`: `accelerated_backfill_unavailable`).
 
-**Module split:** `api/concepts/accelerated_scoreboard.py` owns the game rules shared with the fleet analytic: homeworld baseline constants, `ScoreboardSnapshot`, `AcceleratedInferenceSegment` and the first reliable row's segment split. `accelerated_start.py` keeps the scores-analytic reading of score rows: `observation_deltas_from_score`, `needs_accelerated_backfill` and the partition slack. The scaled military score deltas for starbase fighters and starbase and planet defense posts live in `api/concepts/military_score.py`.
+**Module split:** `api/concepts/accelerated_scoreboard.py` owns the game rules shared with the fleet analytic: homeworld baseline constants, `ScoreboardSnapshot`, `AcceleratedInferenceSegment` and the first reliable row's segment split. `accelerated_start.py` keeps the scores-analytic reading of score rows: `scoreboard_host_turn`, `needs_accelerated_backfill` and the partition slack. The row's deltas come from `concepts/scoreboard_deltas.py`, and the first reliable row's split from `concepts/accelerated_scoreboard_split.py`. The scaled military score deltas for starbase fighters and starbase and planet defense posts live in `api/concepts/military_score.py`.
 
 **Homeworld baseline:** `starting_scoreboard_snapshot(settings)` in `concepts/accelerated_scoreboard.py` derives turn-1 military totals from Starmap flags (e.g. `homeworldhasstarbase`, standard homeworld starbase fighters and defense posts, one starting freighter, one planet).
 

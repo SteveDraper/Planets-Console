@@ -806,15 +806,16 @@ def test_exact_persist_clears_n_window_in_hopeless_context(sample_turn) -> None:
 
 
 def test_new_tier_row_run_builds_hopeless_facts_from_session(sample_turn) -> None:
-    from api.analytics.military_score_inference.analytic import build_inference_observation
     from api.analytics.military_score_inference.inference_stream_session import (
         InferenceRowStreamSession,
     )
 
+    from tests.inference_observation_helpers import reported_row_observation
+
     score = sample_turn.scores[0]
     session = InferenceRowStreamSession(
         player_id=score.ownerid,
-        observation=build_inference_observation(score, sample_turn),
+        observation=reported_row_observation(score, sample_turn),
         turn=sample_turn,
         game_id=628580,
         perspective=1,

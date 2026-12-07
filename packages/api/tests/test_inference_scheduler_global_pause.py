@@ -4,7 +4,6 @@ from dataclasses import replace
 
 import pytest
 from api.analytics.military_score_inference.actions import ActionCatalog
-from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.analytics.military_score_inference.inference_scheduler import (
     InferenceRowScheduler,
     reset_inference_row_scheduler_for_tests,
@@ -33,6 +32,7 @@ from api.compute.scope import ComputeScope
 from api.compute.submission_open import SubmissionOpen
 from api.errors import ValidationError
 
+from tests.inference_observation_helpers import reported_row_observation
 from tests.scores_exports_helpers import (
     accept_stream_bound,
     minimal_stream_query_context,
@@ -60,7 +60,7 @@ def _session_for_turn(
     score = sample_turn.scores[0]
     return InferenceRowStreamSession(
         player_id=score.ownerid,
-        observation=build_inference_observation(score, sample_turn),
+        observation=reported_row_observation(score, sample_turn),
         turn=sample_turn,
         game_id=game_id,
         perspective=perspective,

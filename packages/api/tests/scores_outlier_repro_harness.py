@@ -44,7 +44,6 @@ from api.analytics.fleet.serialization import (
     persisted_fleet_ledger_from_json,
 )
 from api.analytics.fleet.types import FleetEvidenceMark, FleetTurnSnapshot
-from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.analytics.military_score_inference.inference_admission import (
     resolve_inference_admission_skip,
 )
@@ -76,6 +75,7 @@ from api.storage_factory import clear_backend_cache
 from api_test_support.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
 
 from tests.inference_corpus.storage_loader import configure_file_storage
+from tests.inference_observation_helpers import reported_row_observation
 from tests.scores_outlier_repro_probe import OutlierReproduction, PhaseProbe, TierSample
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -251,11 +251,7 @@ def reproduce_admit_ship_outlier(
         )
     session = InferenceRowStreamSession(
         player_id=player_id,
-        observation=build_inference_observation(
-            score,
-            turn,
-            load_scoreboard_turn=load_scoreboard_turn,
-        ),
+        observation=reported_row_observation(score, turn),
         turn=turn,
         game_id=game_id,
         perspective=perspective,

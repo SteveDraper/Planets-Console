@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import pytest
 from api.analytics.military_score_inference.inference_path import (
+    InferableRowPath,
     InferencePath,
+    NoPriorTurnPath,
     resolve_inference_path,
 )
 from api.analytics.military_score_inference.inference_target import (
@@ -53,16 +55,17 @@ def _row_score(turn: TurnInfo, owner_id: int) -> Score:
 def test_a_pre_host_n_row_has_no_prior_turn() -> None:
     turn = _pre_host_turn(ACCELERATED_TURNS)
 
-    path, segments = resolve_inference_path(_owner_score(turn), turn)
+    resolution = resolve_inference_path(_owner_score(turn), turn)
 
-    assert (path, segments) == (InferencePath.NO_PRIOR_TURN, None)
+    assert resolution == NoPriorTurnPath()
 
 
 def test_a_host_processed_n_row_splits(host_processed_n) -> None:
-    path, segments = resolve_inference_path(_owner_score(host_processed_n), host_processed_n)
+    resolution = resolve_inference_path(_owner_score(host_processed_n), host_processed_n)
 
-    assert path is InferencePath.ACCELERATED_SPLIT
-    assert segments
+    assert isinstance(resolution, InferableRowPath)
+    assert resolution.path is InferencePath.ACCELERATED_SPLIT
+    assert resolution.segments
 
 
 def test_a_backfill_row_with_a_turn_one_board_backfills_from_a_host_processed_n(
@@ -71,13 +74,13 @@ def test_a_backfill_row_with_a_turn_one_board_backfills_from_a_host_processed_n(
     backfill_turn = _pre_host_turn(BACKFILL_TURN)
     score = _row_score(backfill_turn, _owner_score(host_processed_n).ownerid)
 
-    path, _segments = resolve_inference_path(
+    resolution = resolve_inference_path(
         score,
         backfill_turn,
         load_scoreboard_turn={ACCELERATED_TURNS: host_processed_n}.get,
     )
 
-    assert path is InferencePath.ACCELERATED_BACKFILL
+    assert resolution.path is InferencePath.ACCELERATED_BACKFILL
 
 
 def test_a_backfill_row_reading_a_pre_host_n_has_no_prior_turn() -> None:
@@ -92,9 +95,9 @@ def test_a_backfill_row_reading_a_pre_host_n_has_no_prior_turn() -> None:
         host_turn=BACKFILL_TURN - 1,
         load_scoreboard_turn=load_scoreboard_turn,
     )
-    path, _segments = resolve_inference_path(
+    resolution = resolve_inference_path(
         score, backfill_turn, load_scoreboard_turn=load_scoreboard_turn
     )
 
     assert source is None
-    assert path is InferencePath.NO_PRIOR_TURN
+    assert resolution == NoPriorTurnPath()

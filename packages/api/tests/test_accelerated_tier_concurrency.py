@@ -6,7 +6,6 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 
-from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.analytics.military_score_inference.inference_row_runner import (
     InferenceTierJobCallbacks,
     TierJobRowComplete,
@@ -24,6 +23,7 @@ from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.scores.tier_row_run_registry import new_tier_row_run
 
 from tests.accelerated_segment_helpers import accelerated_split_orchestration
+from tests.inference_observation_helpers import reported_row_observation
 
 
 def _stub_instant_ladder(monkeypatch) -> None:
@@ -61,7 +61,7 @@ def test_concurrent_shared_rowrun_accelerated_completes_without_raise(
     orchestration = accelerated_split_orchestration(sample_turn, sample_turn.scores[0])
     session = InferenceRowStreamSession(
         player_id=score.ownerid,
-        observation=build_inference_observation(score, sample_turn),
+        observation=reported_row_observation(score, sample_turn),
         turn=sample_turn,
         game_id=1,
         perspective=1,
@@ -111,7 +111,7 @@ def test_solve_context_raises_when_segments_exhausted(sample_turn) -> None:
     orchestration.current_segment_index = len(orchestration.segments)
     session = InferenceRowStreamSession(
         player_id=score.ownerid,
-        observation=build_inference_observation(score, sample_turn),
+        observation=reported_row_observation(score, sample_turn),
         turn=sample_turn,
         game_id=1,
         perspective=1,
@@ -139,7 +139,7 @@ def test_run_inference_tier_job_idempotent_when_segments_exhausted(
     orchestration.current_segment_index = len(orchestration.segments)
     session = InferenceRowStreamSession(
         player_id=score.ownerid,
-        observation=build_inference_observation(score, sample_turn),
+        observation=reported_row_observation(score, sample_turn),
         turn=sample_turn,
         game_id=1,
         perspective=1,

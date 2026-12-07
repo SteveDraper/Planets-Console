@@ -6,28 +6,30 @@ from pathlib import Path
 import pytest
 from api.analytics.military_score_inference.accelerated_start import (
     SCOREBOARD_MILITARY_PARTITION_SLACK_2X,
-    observation_deltas_from_score,
 )
 from api.analytics.military_score_inference.analytic import (
-    build_inference_observation,
+    SkippedRun,
     infer_military_score_build,
     run_inference_with_artifacts,
 )
 from api.analytics.military_score_inference.inference_api_payload import (
     STATUS_NO_PRIOR_TURN,
 )
+from api.analytics.military_score_inference.inference_path import InferencePath
 from api.concepts.accelerated_scoreboard import (
     homeworld_baseline_military_2x,
     is_first_reliable_scoreboard_turn,
     is_unreliable_accelerated_scoreboard_turn,
     starting_scoreboard_snapshot,
 )
+from api.concepts.scoreboard_deltas import reported_scoreboard_deltas
 from api.concepts.scoreboard_rows import has_inferable_scoreboard_row
 from api.serialization.game import game_info_from_json
 from api.serialization.turn import turn_info_from_json
 
 from tests.inference_corpus.fixtures import load_turn_fixture
 from tests.inference_corpus.manifest import load_manifest, resolve_player_id
+from tests.inference_observation_helpers import reported_row_observation
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -86,11 +88,11 @@ def test_first_reliable_turn_observation_uses_reported_host_turn_deltas():
     turn = _load_store_turn(3)
     score = next(s for s in turn.scores if s.ownerid == 1)
     assert is_first_reliable_scoreboard_turn(3, turn.settings)
-    deltas = observation_deltas_from_score(score, turn)
+    deltas = reported_scoreboard_deltas(score, turn)
     assert deltas.military_delta_2x == 2 * score.militarychange
     assert deltas.warship_delta == score.shipchange
     assert deltas.freighter_delta == score.freighterchange
-    observation = build_inference_observation(score, turn)
+    observation = reported_row_observation(score, turn)
     assert observation.military_delta_2x == deltas.military_delta_2x
     assert observation.freighter_delta == deltas.freighter_delta
 
@@ -99,7 +101,7 @@ def test_first_reliable_turn_observation_uses_reported_host_turn_deltas():
 def test_turn4_uses_scoreboard_delta_fields():
     turn = _load_store_turn(4)
     score = next(s for s in turn.scores if s.ownerid == 1)
-    deltas = observation_deltas_from_score(score, turn)
+    deltas = reported_scoreboard_deltas(score, turn)
     assert deltas.military_delta_2x == 2 * score.militarychange
     assert deltas.warship_delta == score.shipchange
     assert deltas.freighter_delta == score.freighterchange
@@ -111,7 +113,7 @@ def test_fixture_turn3_observation_uses_reported_host_turn_delta():
     player_id = resolve_player_id(cases[0])
     score = next(s for s in turn.scores if s.ownerid == player_id)
     assert turn.settings.acceleratedturns == 3
-    observation = build_inference_observation(score, turn)
+    observation = reported_row_observation(score, turn)
     assert observation.military_delta_2x == 2 * score.militarychange
     assert observation.warship_delta == score.shipchange
     assert observation.freighter_delta == score.freighterchange
@@ -122,19 +124,21 @@ def test_unreliable_turn2_backfills_host_turn1_when_turn3_stored():
     turn_two = _load_store_turn(2)
     score = next(s for s in turn_two.scores if s.ownerid == 1)
 
-    without_loader, _, _ = run_inference_with_artifacts(score, turn_two)
-    assert without_loader["status"] == STATUS_NO_PRIOR_TURN
+    without_loader = run_inference_with_artifacts(score, turn_two)
+    assert without_loader.payload["status"] == STATUS_NO_PRIOR_TURN
 
     def load_scoreboard_turn(turn_number: int):
         if turn_number != 3:
             return None
         return _load_store_turn(3)
 
-    with_loader, observation, _ = run_inference_with_artifacts(
+    run = run_inference_with_artifacts(
         score,
         turn_two,
         load_scoreboard_turn=load_scoreboard_turn,
     )
+    assert not isinstance(run, SkippedRun)
+    with_loader, observation = run.payload, run.observation
     assert with_loader["status"] == "exact"
     assert with_loader["solutionCount"] >= 1
     assert with_loader["diagnostics"]["accelerated_backfill"] is True
@@ -151,11 +155,13 @@ def test_unreliable_turn2_backfills_host_turn1_when_turn3_stored():
 def test_unreliable_turn2_fails_when_turn3_not_stored():
     turn_two = _load_store_turn(2)
     score = next(s for s in turn_two.scores if s.ownerid == 1)
-    payload, _, _ = run_inference_with_artifacts(
+    run = run_inference_with_artifacts(
         score,
         turn_two,
         load_scoreboard_turn=lambda _turn_number: None,
     )
+    assert run == SkippedRun(run.payload, path=InferencePath.NO_PRIOR_TURN)
+    payload = run.payload
     assert payload["status"] == STATUS_NO_PRIOR_TURN
     assert payload["summary"] == "Prior turn score data unavailable"
     assert "diagnostics" not in payload
@@ -176,19 +182,21 @@ def test_p2_unreliable_turn2_backfills_host_turn1_freighter_only():
     turn_two = load_turn_fixture("628580/1/turns/2.json")
     score = next(s for s in turn_two.scores if s.ownerid == 2)
 
-    without_loader, _, _ = run_inference_with_artifacts(score, turn_two)
-    assert without_loader["status"] == STATUS_NO_PRIOR_TURN
+    without_loader = run_inference_with_artifacts(score, turn_two)
+    assert without_loader.payload["status"] == STATUS_NO_PRIOR_TURN
 
     def load_scoreboard_turn(turn_number: int):
         if turn_number != 3:
             return None
         return load_turn_fixture("628580/1/turns/3.json")
 
-    with_loader, observation, _ = run_inference_with_artifacts(
+    run = run_inference_with_artifacts(
         score,
         turn_two,
         load_scoreboard_turn=load_scoreboard_turn,
     )
+    assert not isinstance(run, SkippedRun)
+    with_loader, observation = run.payload, run.observation
     assert with_loader["status"] == "exact"
     assert with_loader["solutionCount"] >= 1
     assert observation.military_delta_2x == 0

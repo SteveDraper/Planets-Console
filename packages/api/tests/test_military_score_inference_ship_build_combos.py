@@ -11,7 +11,6 @@ from api.analytics.military_score_inference.actions import (
     build_inference_problem,
 )
 from api.analytics.military_score_inference.analytic import (
-    build_inference_observation,
     run_inference_with_artifacts,
 )
 from api.analytics.military_score_inference.component_eligibility import (
@@ -43,6 +42,7 @@ from api.concepts.ship_build_military import (
 from api.serialization.turn import turn_info_from_json
 
 from tests.fixtures.military_score_inference import _observation
+from tests.inference_observation_helpers import reported_row_observation
 
 FIXTURES_ROOT = Path(__file__).resolve().parent / "fixtures" / "inference_corpus"
 
@@ -249,7 +249,7 @@ def test_empty_active_lists_jump_to_turn_catalog_for_components():
     with open(FIXTURES_ROOT / "628580/1/turns/3.json") as handle:
         turn = turn_info_from_json(json.load(handle), settings_defaults=settings)
     score = next(s for s in turn.scores if s.ownerid == 1)
-    observation = build_inference_observation(score, turn)
+    observation = reported_row_observation(score, turn)
     full_step = next(step for step in resolve_tier_policies() if step.id == "full_catalog_exact")
     catalog = build_action_catalog_from_turn(observation, turn, policy_step=full_step)
     combos = catalog.ship_build_combos
@@ -803,7 +803,7 @@ def test_missouri_host_turn_2_regression_becomes_feasible():
     with open(FIXTURES_ROOT / "628580/1/turns/3.json") as handle:
         turn = turn_info_from_json(json.load(handle), settings_defaults=settings)
     score = next(s for s in turn.scores if s.ownerid == 1)
-    observation = build_inference_observation(score, turn)
+    observation = reported_row_observation(score, turn)
     full_step = next(step for step in resolve_tier_policies() if step.id == "full_catalog_exact")
     catalog = build_action_catalog_from_turn(observation, turn, policy_step=full_step)
     missouri_combos = [
@@ -868,7 +868,8 @@ def test_missouri_host_turn_2_regression_reports_policy_ladder_diagnostics():
     with open(FIXTURES_ROOT / "628580/1/turns/3.json") as handle:
         turn = turn_info_from_json(json.load(handle), settings_defaults=settings)
     score = next(s for s in turn.scores if s.ownerid == 1)
-    payload, _, catalog = run_inference_with_artifacts(score, turn)
+    run = run_inference_with_artifacts(score, turn)
+    payload, catalog = run.payload, run.catalog
     assert payload["status"] in (STATUS_EXACT, STATUS_TIME_LIMITED)
     assert payload["solutionCount"] > 0
     assert payload["diagnostics"]["policy_steps_attempted"]

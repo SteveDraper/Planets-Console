@@ -361,9 +361,12 @@ def test_pool_fleet_observation_leg_does_not_fill_worker_turn_cache(sample_turn)
     from api.services.inference_row_persistence_service import InferenceRowPersistenceService
     from api.storage.memory_asset import MemoryAssetBackend
 
+    from tests.fixtures.military_score_inference import with_score_owners_in_roster
     from tests.scores_exports_helpers import put_persisted_row
 
     reset_worker_deserialize_calls_for_tests()
+    # Turn 2 admission reads the opening-reveal baseline, which needs each score owner's race.
+    sample_turn = with_score_owners_in_roster(sample_turn)
     stored_turns = build_stored_turn_chain(sample_turn, through_turn=2)
     player_id = next(row.ownerid for row in sample_turn.scores)
     inference_persistence = InferenceRowPersistenceService(MemoryAssetBackend(initial={}))

@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import replace
 
 import pytest
-from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.analytics.military_score_inference.hull_catalog_mask import ResolvedHullCatalogMask
 from api.analytics.military_score_inference.inference_accelerated import (
     build_accelerated_backfill_stream_row_complete,
@@ -52,6 +51,7 @@ from api.transport.inference_stream_wire import (
 )
 
 from tests.accelerated_segment_helpers import accelerated_split_orchestration
+from tests.inference_observation_helpers import reported_row_observation
 
 pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
 
@@ -64,7 +64,7 @@ def test_new_ladder_state_builds_hopeless_facts_from_session(sample_turn) -> Non
     score = sample_turn.scores[0]
     session = InferenceRowStreamSession(
         player_id=score.ownerid,
-        observation=build_inference_observation(score, sample_turn),
+        observation=reported_row_observation(score, sample_turn),
         turn=sample_turn,
         game_id=628580,
         perspective=1,
@@ -149,7 +149,7 @@ def _admit_one_solution_during_a_tier(
     score = sample_turn.scores[0]
     session = InferenceRowStreamSession(
         player_id=score.ownerid,
-        observation=build_inference_observation(score, sample_turn),
+        observation=reported_row_observation(score, sample_turn),
         turn=sample_turn,
         game_id=628580,
         perspective=1,
@@ -264,7 +264,7 @@ def test_run_inference_tier_job_uses_stream_tier_time_budget(sample_turn, monkey
     score = sample_turn.scores[0]
     session = InferenceRowStreamSession(
         player_id=score.ownerid,
-        observation=build_inference_observation(score, sample_turn),
+        observation=reported_row_observation(score, sample_turn),
         turn=sample_turn,
         game_id=628580,
         perspective=1,
@@ -326,7 +326,7 @@ def test_segment_continuation_keeps_the_ladder_state_mask_and_scores_epoch(
     score = sample_turn.scores[0]
     session = InferenceRowStreamSession(
         player_id=score.ownerid,
-        observation=build_inference_observation(score, sample_turn),
+        observation=reported_row_observation(score, sample_turn),
         turn=sample_turn,
         game_id=628580,
         perspective=1,

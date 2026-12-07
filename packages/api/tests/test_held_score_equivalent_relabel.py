@@ -8,7 +8,6 @@ from api.analytics.military_score_inference.actions import (
     ActionCatalog,
     build_inference_problem,
 )
-from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.analytics.military_score_inference.held_score_equivalent_relabel import (
     relabeled_solutions_for_widened_classes,
 )
@@ -31,6 +30,8 @@ from api.analytics.military_score_inference.ranked_solution_buffer import (
 from api.analytics.military_score_inference.solver import STATUS_NO_EXACT_SOLUTION
 from api.analytics.military_score_inference.tier_policy import resolve_tier_policies
 from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
+
+from tests.inference_observation_helpers import reported_row_observation
 
 # Game 686688 turn 2, Birds (raceid 3): both fittings score exactly 2580 (2x = 5160).
 EXACT_MILITARY_2X = 5160
@@ -258,7 +259,7 @@ def test_tier_step_relabels_before_search(sample_turn, monkeypatch) -> None:
     state.merged_solutions = [held_fearless]
     state.seen_signatures = {solution_signature(held_fearless)}
     score = next(row for row in sample_turn.scores if row.ownerid == sample_turn.player.id)
-    observation = build_inference_observation(score, sample_turn)
+    observation = reported_row_observation(score, sample_turn)
     admitted: list[InferenceSolution] = []
     seed_no_good_ids: list[tuple[str, ...]] = []
     merged_ids_at_solve: list[tuple[str, ...]] = []

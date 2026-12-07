@@ -279,7 +279,6 @@ def test_resolve_prior_turn_overlay_uses_storage_viewpoint_not_rst_player(sample
 
 def test_scores_tier_wire_applies_prior_fleet_dependency_output(sample_turn, persistence):
     from api.analytics.fleet.serialization import persisted_fleet_ledger_to_json
-    from api.analytics.military_score_inference.analytic import build_inference_observation
     from api.analytics.military_score_inference.inference_stream_session import (
         InferenceRowStreamSession,
     )
@@ -291,6 +290,8 @@ def test_scores_tier_wire_applies_prior_fleet_dependency_output(sample_turn, per
     )
     from api.compute.scope import ComputeScope
     from api.compute.wire import DependencyOutputs
+
+    from tests.inference_observation_helpers import reported_row_observation
 
     reset_tier_row_run_registry_for_tests()
     player_id = 8
@@ -339,7 +340,7 @@ def test_scores_tier_wire_applies_prior_fleet_dependency_output(sample_turn, per
     score = next(row for row in host_turn.scores if row.ownerid == player_id)
     session = InferenceRowStreamSession(
         player_id=player_id,
-        observation=build_inference_observation(score, host_turn),
+        observation=reported_row_observation(score, host_turn),
         turn=host_turn,
         game_id=ctx.game_id,
         perspective=ctx.perspective,

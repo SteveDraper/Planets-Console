@@ -10,7 +10,6 @@ from api.analytics.military_score_inference import (
     solver,
     uncharacterized_roster,
 )
-from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.analytics.military_score_inference.durable_turn_evidence import (
     DURABLE_TURN_EVIDENCE_ROW_STATUSES,
 )
@@ -23,6 +22,8 @@ from api.analytics.military_score_inference.inference_stream_session import (
 )
 from api.analytics.military_score_inference.row_run import RowRun
 from api.analytics.scores.tier_row_run_registry import new_tier_row_run
+
+from tests.inference_observation_helpers import reported_row_observation
 
 # Every module that defines a row status a tier terminal can carry.
 _ROW_STATUS_MODULES: tuple[ModuleType, ...] = (
@@ -44,7 +45,7 @@ def _session(sample_turn) -> InferenceRowStreamSession:
     score = sample_turn.scores[0]
     return InferenceRowStreamSession(
         player_id=score.ownerid,
-        observation=build_inference_observation(score, sample_turn),
+        observation=reported_row_observation(score, sample_turn),
         turn=sample_turn,
         game_id=628580,
         perspective=1,

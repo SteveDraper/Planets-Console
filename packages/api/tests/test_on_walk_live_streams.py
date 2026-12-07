@@ -27,7 +27,6 @@ from api.analytics.fleet.fleet_table_stream_rows import (
 from api.analytics.fleet.fleet_table_stream_scheduler import FleetTableStreamScheduler
 from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
 from api.analytics.fleet.types import FleetMaterializationProvenance
-from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 from api.analytics.military_score_inference.inference_stream_rows import (
     ImmediateRowAdmission,
@@ -66,6 +65,7 @@ from api.storage.memory_asset import MemoryAssetBackend
 from api.streaming.table_stream.connect import AdmissionDispatch
 from api_test_support.export_chain_test_fixtures import enable_backfill_earlier_turns
 
+from tests.inference_observation_helpers import reported_row_observation
 from tests.off_mode_catch_up_helpers import context_at_turn, player_ledger, write_evidence_mark
 from tests.on_walk_helpers import fleet_persistence, shell_scope
 from tests.on_walk_live_helpers import (
@@ -614,7 +614,7 @@ def test_a_foreign_run_holding_the_scope_is_replaced_by_the_rows_own_run(open_sc
     host = controller.turn
     foreign = InferenceRowStreamSession(
         player_id=row.player_id,
-        observation=build_inference_observation(score_for_player(host, row.player_id), host),
+        observation=reported_row_observation(score_for_player(host, row.player_id), host),
         turn=host,
         game_id=row.ctx.game_id,
         perspective=row.ctx.perspective,

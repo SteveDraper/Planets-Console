@@ -6,7 +6,6 @@ from api.analytics.military_score_inference.actions import (
     ActionCatalog,
     build_action_catalog_from_turn,
 )
-from api.analytics.military_score_inference.analytic import build_inference_observation
 from api.analytics.military_score_inference.models import InferenceObservation
 from api.models.game import TurnInfo
 from api.models.player import Score
@@ -20,6 +19,7 @@ from tests.inference_corpus.ground_truth import GroundTruthExtraction, extract_g
 from tests.inference_corpus.models import CaseOutcome, ComplexityLevel, CorpusCaseResult
 from tests.inference_corpus.target_resolution import resolve_inference_target_for_host_turn
 from tests.inference_corpus.tier2 import verify_tier2_compatibility
+from tests.inference_observation_helpers import reported_row_observation
 
 
 @dataclass(frozen=True)
@@ -73,7 +73,7 @@ def build_loaded_case_pipeline_context(
         observation = resolved.observation
         catalog_turn = resolved.turn_info
     else:
-        observation = build_inference_observation(loaded.score, loaded.score_turn)
+        observation = reported_row_observation(loaded.score, loaded.score_turn)
         catalog_turn = loaded.score_turn
 
     catalog = build_action_catalog_from_turn(observation, catalog_turn)

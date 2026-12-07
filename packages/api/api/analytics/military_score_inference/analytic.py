@@ -1,10 +1,9 @@
 """Scores analytic integration for military score build inference."""
 
+from dataclasses import dataclass
+
 from api.analytics.fleet.types import FleetShipRecord
-from api.analytics.military_score_inference.accelerated_start import (
-    observation_deltas_from_score,
-    scoreboard_host_turn,
-)
+from api.analytics.military_score_inference.accelerated_start import scoreboard_host_turn
 from api.analytics.military_score_inference.actions import (
     DEFAULT_INFERENCE_TIME_LIMIT_SECONDS,
     ActionCatalog,
@@ -41,14 +40,14 @@ from api.analytics.military_score_inference.inference_api_payload import (
 )
 from api.analytics.military_score_inference.inference_path import (
     InferencePath,
+    NoPriorTurnPath,
     resolve_inference_path,
 )
 from api.analytics.military_score_inference.inference_target import (
     ScoreboardTurnLoader,
+    build_inference_observation,
     is_after_ship_limit,
     load_accelerated_backfill_source_for_host_turn,
-    observation_from_deltas,
-    prior_scoreboard_row_score,
 )
 from api.analytics.military_score_inference.military_sat_admission import (
     military_sat_refusal_from_turn,
@@ -79,19 +78,24 @@ __all__ = [
 ]
 
 
-def build_inference_observation(
-    score: Score,
-    turn: TurnInfo,
-    *,
-    load_scoreboard_turn: ScoreboardTurnLoader | None = None,
-) -> InferenceObservation:
-    """Build solver observation for the reported host turn on this scoreboard row."""
-    prior_score = prior_scoreboard_row_score(score, turn, load_scoreboard_turn)
-    return observation_from_deltas(
-        score,
-        turn,
-        observation_deltas_from_score(score, turn, prior_score=prior_score),
-    )
+@dataclass(frozen=True)
+class SolvedRun:
+    """An inference run that solved: its payload, observation and catalog for re-checks."""
+
+    payload: dict[str, object]
+    observation: InferenceObservation
+    catalog: ActionCatalog | None
+
+
+@dataclass(frozen=True)
+class SkippedRun:
+    """An inference run skipped as ``no_prior_turn``, on the path that found nothing to infer."""
+
+    payload: dict[str, object]
+    path: InferencePath
+
+
+InferenceRun = SolvedRun | SkippedRun
 
 
 def catalog_to_actions_payload(
@@ -215,20 +219,16 @@ def build_inference_solver_diagnostics(
     return payload
 
 
-def _no_prior_turn_inference_result(
-    resolved_observation: InferenceObservation,
-) -> tuple[dict[str, object], InferenceObservation, ActionCatalog | None]:
-    return (
-        admission_skip_api_payload(admission_skip_for_status(STATUS_NO_PRIOR_TURN)),
-        resolved_observation,
-        None,
+def _no_prior_turn_inference_run(path: InferencePath) -> SkippedRun:
+    return SkippedRun(
+        payload=admission_skip_api_payload(admission_skip_for_status(STATUS_NO_PRIOR_TURN)),
+        path=path,
     )
 
 
 def _run_accelerated_backfill_inference(
     score: Score,
     turn: TurnInfo,
-    resolved_observation: InferenceObservation,
     *,
     load_scoreboard_turn: ScoreboardTurnLoader | None,
     resolved_mask: ResolvedHullCatalogMask | None = None,
@@ -236,7 +236,7 @@ def _run_accelerated_backfill_inference(
     fleet_torp_input_status: FleetTorpInputStatus | None = None,
     prior_fleet_max_tech_by_axis: dict[str, int] | None = None,
     prior_fleet_records: tuple[FleetShipRecord, ...] = (),
-) -> tuple[dict[str, object], InferenceObservation, ActionCatalog | None]:
+) -> InferenceRun:
     backfill = _try_accelerated_backfill_inference(
         score,
         turn,
@@ -248,7 +248,7 @@ def _run_accelerated_backfill_inference(
     )
     if backfill is not None:
         return backfill
-    return _no_prior_turn_inference_result(resolved_observation)
+    return _no_prior_turn_inference_run(InferencePath.ACCELERATED_BACKFILL)
 
 
 def _run_accelerated_split_inference_path(
@@ -260,7 +260,7 @@ def _run_accelerated_split_inference_path(
     fleet_torp_overlay: FleetTorpOverlay | None = None,
     prior_fleet_max_tech_by_axis: dict[str, int] | None = None,
     prior_fleet_records: tuple[FleetShipRecord, ...] = (),
-) -> tuple[dict[str, object], InferenceObservation, ActionCatalog | None]:
+) -> SolvedRun:
     payload, reported_observation, reported_catalog, _ = run_accelerated_split_inference(
         score,
         turn,
@@ -270,7 +270,7 @@ def _run_accelerated_split_inference_path(
         prior_fleet_max_tech_by_axis=prior_fleet_max_tech_by_axis,
         prior_fleet_records=prior_fleet_records,
     )
-    return payload, reported_observation, reported_catalog
+    return SolvedRun(payload, reported_observation, reported_catalog)
 
 
 def _run_policy_ladder_inference(
@@ -334,9 +334,9 @@ def _solver_error_inference_result(
     resolved_observation: InferenceObservation,
     solve_catalog: ActionCatalog | None,
     exc: Exception,
-) -> tuple[dict[str, object], InferenceObservation, ActionCatalog | None]:
-    return (
-        inference_api_payload(
+) -> SolvedRun:
+    return SolvedRun(
+        payload=inference_api_payload(
             status=STATUS_SOLVER_ERROR,
             summary="Build inference failed",
             solutions=(),
@@ -348,38 +348,24 @@ def _solver_error_inference_result(
                 extra={"error": str(exc)},
             ),
         ),
-        resolved_observation,
-        solve_catalog,
+        observation=resolved_observation,
+        catalog=solve_catalog,
     )
 
 
 def _run_solver_inference_path(
     path: InferencePath,
-    score: Score,
     turn: TurnInfo,
     resolved_observation: InferenceObservation,
     *,
     catalog: ActionCatalog | None,
-    accelerated_segments: tuple[AcceleratedInferenceSegment, ...] | None,
     resolved_mask: ResolvedHullCatalogMask | None = None,
     fleet_torp_overlay: FleetTorpOverlay | None = None,
     fleet_torp_input_status: FleetTorpInputStatus | None = None,
     prior_fleet_max_tech_by_axis: dict[str, int] | None = None,
     prior_fleet_records: tuple[FleetShipRecord, ...] = (),
     time_limit_seconds: float | None = DEFAULT_INFERENCE_TIME_LIMIT_SECONDS,
-) -> tuple[dict[str, object], InferenceObservation, ActionCatalog | None]:
-    if path == InferencePath.ACCELERATED_SPLIT:
-        assert accelerated_segments is not None
-        return _run_accelerated_split_inference_path(
-            score,
-            turn,
-            accelerated_segments,
-            resolved_mask=resolved_mask,
-            fleet_torp_overlay=fleet_torp_overlay,
-            prior_fleet_max_tech_by_axis=prior_fleet_max_tech_by_axis,
-            prior_fleet_records=prior_fleet_records,
-        )
-
+) -> SolvedRun:
     solve_catalog = catalog
     try:
         if path == InferencePath.POLICY_LADDER:
@@ -406,8 +392,8 @@ def _run_solver_inference_path(
                 )
             )
         if solve_catalog is None or problem is None:
-            return (
-                inference_api_payload(
+            return SolvedRun(
+                payload=inference_api_payload(
                     status=result.status,
                     summary=format_inference_summary(result),
                     solutions=result.solutions,
@@ -424,11 +410,11 @@ def _run_solver_inference_path(
                     ),
                     observation=resolved_observation,
                 ),
-                resolved_observation,
-                None,
+                observation=resolved_observation,
+                catalog=None,
             )
-        return (
-            inference_result_to_api_payload(
+        return SolvedRun(
+            payload=inference_result_to_api_payload(
                 result,
                 solve_catalog,
                 resolved_observation,
@@ -439,8 +425,8 @@ def _run_solver_inference_path(
                 extra_diagnostics=fleet_torp_input_status_diagnostics(fleet_torp_input_status),
                 resolved_mask=resolved_mask,
             ),
-            resolved_observation,
-            solve_catalog,
+            observation=resolved_observation,
+            catalog=solve_catalog,
         )
     except Exception as exc:
         return _solver_error_inference_result(turn, resolved_observation, solve_catalog, exc)
@@ -459,31 +445,26 @@ def run_inference_with_artifacts(
     prior_fleet_max_tech_by_axis: dict[str, int] | None = None,
     prior_fleet_records: tuple[FleetShipRecord, ...] = (),
     time_limit_seconds: float | None = DEFAULT_INFERENCE_TIME_LIMIT_SECONDS,
-) -> tuple[dict[str, object], InferenceObservation, ActionCatalog | None]:
-    """Run inference once; return API payload plus observation and catalog for re-checks.
+) -> InferenceRun:
+    """Run inference once: a solved run carries the observation and catalog for re-checks.
 
-    When ``observation`` and ``catalog`` are supplied (e.g. corpus harness), they are
-    reused for solving and returned unchanged so constraint re-check uses the same
-    catalog instance as coverage evaluation.
+    The path is resolved before any observation is built, so a row with no prior host
+    turn to infer is a ``SkippedRun``. When ``observation`` and ``catalog`` are
+    supplied (e.g. corpus harness), they are reused for solving and returned unchanged
+    so constraint re-check uses the same catalog instance as coverage evaluation.
     """
-    resolved_observation = (
-        observation
-        if observation is not None
-        else build_inference_observation(score, turn, load_scoreboard_turn=load_scoreboard_turn)
-    )
-    path, accelerated_segments = resolve_inference_path(
+    resolution = resolve_inference_path(
         score,
         turn,
         catalog=catalog,
         load_scoreboard_turn=load_scoreboard_turn,
     )
-    if path == InferencePath.NO_PRIOR_TURN:
-        return _no_prior_turn_inference_result(resolved_observation)
-    if path == InferencePath.ACCELERATED_BACKFILL:
+    if isinstance(resolution, NoPriorTurnPath):
+        return _no_prior_turn_inference_run(resolution.path)
+    if resolution.path == InferencePath.ACCELERATED_BACKFILL:
         return _run_accelerated_backfill_inference(
             score,
             turn,
-            resolved_observation,
             load_scoreboard_turn=load_scoreboard_turn,
             resolved_mask=resolved_mask,
             fleet_torp_overlay=fleet_torp_overlay,
@@ -491,13 +472,24 @@ def run_inference_with_artifacts(
             prior_fleet_max_tech_by_axis=prior_fleet_max_tech_by_axis,
             prior_fleet_records=prior_fleet_records,
         )
+    if resolution.path == InferencePath.ACCELERATED_SPLIT:
+        assert resolution.segments is not None
+        return _run_accelerated_split_inference_path(
+            score,
+            turn,
+            resolution.segments,
+            resolved_mask=resolved_mask,
+            fleet_torp_overlay=fleet_torp_overlay,
+            prior_fleet_max_tech_by_axis=prior_fleet_max_tech_by_axis,
+            prior_fleet_records=prior_fleet_records,
+        )
     return _run_solver_inference_path(
-        path,
-        score,
+        resolution.path,
         turn,
-        resolved_observation,
+        observation
+        if observation is not None
+        else build_inference_observation(score, turn, resolution.deltas),
         catalog=catalog,
-        accelerated_segments=accelerated_segments,
         resolved_mask=resolved_mask,
         fleet_torp_overlay=fleet_torp_overlay,
         fleet_torp_input_status=fleet_torp_input_status,
@@ -516,7 +508,7 @@ def _try_accelerated_backfill_inference(
     fleet_torp_overlay: FleetTorpOverlay | None = None,
     prior_fleet_max_tech_by_axis: dict[str, int] | None = None,
     prior_fleet_records: tuple[FleetShipRecord, ...] = (),
-) -> tuple[dict[str, object], InferenceObservation, ActionCatalog | None] | None:
+) -> SolvedRun | None:
     """Fill unreliable accelerated rows from the first reliable split when that turn is stored."""
     if load_scoreboard_turn is None:
         return None
@@ -568,8 +560,8 @@ def _try_accelerated_backfill_inference(
         if isinstance(split_diagnostics, dict)
         else None
     )
-    return (
-        {
+    return SolvedRun(
+        payload={
             "status": segment_status,
             "summary": _summary_from_segment_payload(segment_payload),
             "solutionCount": solution_count,
@@ -594,8 +586,8 @@ def _try_accelerated_backfill_inference(
                 },
             ),
         },
-        segment_observation,
-        segment_catalog,
+        observation=segment_observation,
+        catalog=segment_catalog,
     )
 
 
@@ -663,5 +655,4 @@ def _summary_from_segment_payload(segment_payload: dict[str, object]) -> str:
 
 def infer_military_score_build(score: Score, turn: TurnInfo) -> dict[str, object]:
     """Run build inference for one scoreboard row, isolating failures to that row."""
-    payload, _, _ = run_inference_with_artifacts(score, turn)
-    return payload
+    return run_inference_with_artifacts(score, turn).payload
