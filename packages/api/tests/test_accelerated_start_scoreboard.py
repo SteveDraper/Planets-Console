@@ -15,7 +15,6 @@ from api.analytics.military_score_inference.analytic import (
 from api.analytics.military_score_inference.inference_api_payload import (
     STATUS_NO_PRIOR_TURN,
 )
-from api.analytics.military_score_inference.inference_path import InferencePath
 from api.concepts.accelerated_scoreboard import (
     homeworld_baseline_military_2x,
     is_first_reliable_scoreboard_turn,
@@ -160,7 +159,7 @@ def test_unreliable_turn2_fails_when_turn3_not_stored():
         turn_two,
         load_scoreboard_turn=lambda _turn_number: None,
     )
-    assert run == SkippedRun(run.payload, path=InferencePath.NO_PRIOR_TURN)
+    assert run == SkippedRun(run.payload)
     payload = run.payload
     assert payload["status"] == STATUS_NO_PRIOR_TURN
     assert payload["summary"] == "Prior turn score data unavailable"
@@ -185,7 +184,10 @@ def test_p2_unreliable_turn2_backfills_host_turn1_freighter_only():
     without_loader = run_inference_with_artifacts(score, turn_two)
     assert without_loader.payload["status"] == STATUS_NO_PRIOR_TURN
 
+    loaded_turns: list[int] = []
+
     def load_scoreboard_turn(turn_number: int):
+        loaded_turns.append(turn_number)
         if turn_number != 3:
             return None
         return load_turn_fixture("628580/1/turns/3.json")
@@ -195,6 +197,7 @@ def test_p2_unreliable_turn2_backfills_host_turn1_freighter_only():
         turn_two,
         load_scoreboard_turn=load_scoreboard_turn,
     )
+    assert loaded_turns == [3]
     assert not isinstance(run, SkippedRun)
     with_loader, observation = run.payload, run.observation
     assert with_loader["status"] == "exact"

@@ -15,7 +15,6 @@ from api.analytics.military_score_inference.inference_admission import (
 from api.analytics.military_score_inference.inference_api_payload import (
     STATUS_NO_PRIOR_TURN,
 )
-from api.analytics.military_score_inference.inference_path import InferencePath
 from api.analytics.military_score_inference.inference_row_runner import (
     InferenceTierJobCallbacks,
     TierJobContinue,
@@ -34,6 +33,7 @@ from api.analytics.military_score_inference.inference_stream_scope import Infere
 from api.analytics.military_score_inference.inference_stream_session import (
     InferenceRowStreamSession,
 )
+from api.analytics.military_score_inference.inference_target import AcceleratedBackfillSource
 from api.analytics.military_score_inference.models import (
     InferenceSolution,
     InferenceSolutionAction,
@@ -50,7 +50,10 @@ from api.transport.inference_stream_wire import (
     row_complete_to_complete_wire_event,
 )
 
-from tests.accelerated_segment_helpers import accelerated_split_orchestration
+from tests.accelerated_segment_helpers import (
+    accelerated_split_orchestration,
+    backfill_orchestration,
+)
 from tests.inference_observation_helpers import reported_row_observation
 
 pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
@@ -111,15 +114,16 @@ def test_should_emit_streaming_solutions_false_for_backfill_non_target_segment(s
             priority_point_delta=0,
         ),
     )
-    orchestration = InferenceStreamOrchestration(
-        path=InferencePath.ACCELERATED_BACKFILL,
-        row_score=score,
-        row_turn=sample_turn,
-        solve_score=score,
-        solve_turn=sample_turn,
-        segments=segments,
-        backfill_target_host_turn=1,
-        backfill_source_turn_number=3,
+    orchestration = backfill_orchestration(
+        sample_turn,
+        score,
+        AcceleratedBackfillSource(
+            source_turn=sample_turn,
+            source_score=score,
+            segments=segments,
+            source_turn_number=3,
+        ),
+        target_host_turn=1,
     )
 
     assert orchestration.current_segment().host_turn == 2

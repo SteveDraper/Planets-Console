@@ -17,7 +17,10 @@ from api.analytics.military_score_inference.inference_admission import (
     resolve_inference_admission_skip,
 )
 from api.analytics.military_score_inference.inference_path import (
+    AcceleratedBackfillPath,
+    AcceleratedSplitPath,
     NoPriorTurnPath,
+    PolicyLadderPath,
     resolve_inference_path,
 )
 from api.analytics.military_score_inference.inference_scheduler import (
@@ -29,13 +32,11 @@ from api.analytics.military_score_inference.inference_stream_domain_events impor
 )
 from api.analytics.military_score_inference.inference_stream_orchestration import (
     InferenceStreamOrchestration,
-    create_inference_stream_orchestration,
 )
 from api.analytics.military_score_inference.inference_stream_scope import InferenceStreamScope
 from api.analytics.military_score_inference.inference_stream_session import (
     InferenceRowStreamSession,
 )
-from api.analytics.military_score_inference.inference_target import build_inference_observation
 from api.analytics.military_score_inference.prior_fleet_walk import row_awaits_its_walk
 from api.analytics.military_score_inference.prior_turn_fleet_torp_overlay import (
     FleetTorpInputStatus,
@@ -268,15 +269,25 @@ def build_inference_row_plan(
         turn,
         load_scoreboard_turn=load_scoreboard_turn,
     )
-    if isinstance(resolution, NoPriorTurnPath):
-        raise NoPriorTurnRowPlanError(
-            f"Player {player_id}'s row on turn {turn.settings.turn} has no prior host turn "
-            "to infer; admission skips it"
-        )
+    orchestration: InferenceStreamOrchestration | None
+    match resolution:
+        case NoPriorTurnPath():
+            raise NoPriorTurnRowPlanError(
+                f"Player {player_id}'s row on turn {turn.settings.turn} has no prior host turn "
+                "to infer; admission skips it"
+            )
+        case AcceleratedSplitPath() | AcceleratedBackfillPath():
+            orchestration = InferenceStreamOrchestration(
+                path=resolution,
+                row_score=score,
+                row_turn=turn,
+            )
+        case PolicyLadderPath():
+            orchestration = None
     turn_number = turn.settings.turn
     session = InferenceRowStreamSession(
         player_id=player_id,
-        observation=build_inference_observation(score, turn, resolution.deltas),
+        observation=resolution.row_observation(score, turn),
         turn=turn,
         game_id=game_id,
         perspective=perspective,
@@ -289,13 +300,6 @@ def build_inference_row_plan(
         prior_fleet_max_tech_by_axis=prior_fleet_max_tech_by_axis,
         prior_fleet_records=prior_fleet_records,
         persistence=persistence,
-    )
-    orchestration = create_inference_stream_orchestration(
-        resolution.path,
-        score,
-        turn,
-        segments=resolution.segments,
-        load_scoreboard_turn=load_scoreboard_turn,
     )
     return InferenceRowPlan(session=session, orchestration=orchestration)
 

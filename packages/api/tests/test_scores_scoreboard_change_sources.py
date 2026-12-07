@@ -24,9 +24,8 @@ from api.analytics.military_score_inference.inference_corpus_complexity import (
     classify_complexity,
 )
 from api.analytics.military_score_inference.inference_path import (
-    InferableRowPath,
-    InferencePath,
     NoPriorTurnPath,
+    PolicyLadderPath,
     resolve_inference_path,
 )
 from api.analytics.military_score_inference.inference_stream_rows import (
@@ -89,10 +88,9 @@ def _target_board(sample_turn: TurnInfo, source: ScoreChangeSource) -> tuple[Tur
 def test_an_unknown_row_resolves_to_no_prior_turn_before_any_other_path(sample_turn, source):
     turn, target = _target_board(sample_turn, source)
 
-    resolution = resolve_inference_path(target, turn, catalog=object())
+    resolution = resolve_inference_path(target, turn)
 
     assert resolution == NoPriorTurnPath()
-    assert resolution.path is InferencePath.NO_PRIOR_TURN
 
 
 def test_a_known_row_resolves_with_its_deltas(sample_turn):
@@ -100,8 +98,7 @@ def test_a_known_row_resolves_with_its_deltas(sample_turn):
 
     resolution = resolve_inference_path(target, turn)
 
-    assert isinstance(resolution, InferableRowPath)
-    assert resolution.path is InferencePath.POLICY_LADDER
+    assert isinstance(resolution, PolicyLadderPath)
     assert resolution.deltas.military_delta_2x == -8000
     assert resolution.deltas.warship_delta == 1
 
@@ -123,7 +120,6 @@ def test_inference_skips_an_unknown_row_without_building_an_observation(sample_t
     run = run_inference_with_artifacts(target, turn)
 
     assert isinstance(run, SkippedRun)
-    assert run.path is InferencePath.NO_PRIOR_TURN
     assert run.payload["status"] == STATUS_NO_PRIOR_TURN
 
 

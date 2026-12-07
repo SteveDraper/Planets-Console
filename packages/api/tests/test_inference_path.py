@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import pytest
 from api.analytics.military_score_inference.inference_path import (
-    InferableRowPath,
-    InferencePath,
+    AcceleratedBackfillPath,
+    AcceleratedSplitPath,
     NoPriorTurnPath,
     resolve_inference_path,
 )
+from api.analytics.military_score_inference.inference_stream_rows import build_inference_row_plan
 from api.analytics.military_score_inference.inference_target import (
     load_accelerated_backfill_source_for_host_turn,
 )
+from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 from api.models.game import TurnInfo
 from api.models.player import Score
 from api.serialization.turn import turn_info_from_json
@@ -63,8 +65,7 @@ def test_a_pre_host_n_row_has_no_prior_turn() -> None:
 def test_a_host_processed_n_row_splits(host_processed_n) -> None:
     resolution = resolve_inference_path(_owner_score(host_processed_n), host_processed_n)
 
-    assert isinstance(resolution, InferableRowPath)
-    assert resolution.path is InferencePath.ACCELERATED_SPLIT
+    assert isinstance(resolution, AcceleratedSplitPath)
     assert resolution.segments
 
 
@@ -80,7 +81,69 @@ def test_a_backfill_row_with_a_turn_one_board_backfills_from_a_host_processed_n(
         load_scoreboard_turn={ACCELERATED_TURNS: host_processed_n}.get,
     )
 
-    assert resolution.path is InferencePath.ACCELERATED_BACKFILL
+    assert isinstance(resolution, AcceleratedBackfillPath)
+    assert resolution.source.source_turn is host_processed_n
+    assert resolution.source.source_turn_number == ACCELERATED_TURNS
+    assert resolution.target_segment.host_turn == BACKFILL_TURN - 1
+    assert resolution.target_segment in resolution.source.segments
+
+
+def _backfill_row(host_processed_n) -> tuple[TurnInfo, Score]:
+    backfill_turn = _pre_host_turn(BACKFILL_TURN)
+    return backfill_turn, _row_score(backfill_turn, _owner_score(host_processed_n).ownerid)
+
+
+def test_a_backfill_row_observes_its_target_segment_on_its_own_turn(host_processed_n) -> None:
+    backfill_turn, score = _backfill_row(host_processed_n)
+    resolution = resolve_inference_path(
+        score,
+        backfill_turn,
+        load_scoreboard_turn={ACCELERATED_TURNS: host_processed_n}.get,
+    )
+    assert isinstance(resolution, AcceleratedBackfillPath)
+
+    observation = resolution.row_observation(score, backfill_turn)
+
+    segment = resolution.target_segment
+    assert observation.turn == BACKFILL_TURN
+    assert observation.player_id == score.ownerid
+    assert observation.military_delta_2x == segment.military_delta_2x
+    assert observation.warship_delta == segment.warship_delta
+    assert observation.freighter_delta == segment.freighter_delta
+    assert observation.priority_point_delta == segment.priority_point_delta
+    assert observation.scoreboard_delta_source is ScoreboardDeltaSource.ACCELERATED_SEGMENT
+
+
+def test_a_streaming_backfill_row_plan_solves_the_resolved_source_without_reloading(
+    host_processed_n,
+) -> None:
+    backfill_turn, score = _backfill_row(host_processed_n)
+    loaded_turns: list[int] = []
+
+    def load_scoreboard_turn(turn_number: int) -> TurnInfo | None:
+        loaded_turns.append(turn_number)
+        return {ACCELERATED_TURNS: host_processed_n}.get(turn_number)
+
+    plan = build_inference_row_plan(
+        score=score,
+        turn=backfill_turn,
+        player_id=score.ownerid,
+        game_id=1,
+        perspective=host_processed_n.player.id,
+        load_scoreboard_turn=load_scoreboard_turn,
+    )
+
+    assert loaded_turns == [ACCELERATED_TURNS]
+    orchestration = plan.orchestration
+    assert orchestration is not None
+    assert isinstance(orchestration.path, AcceleratedBackfillPath)
+    assert orchestration.solve_turn is host_processed_n
+    assert plan.session.observation == orchestration.path.row_observation(score, backfill_turn)
+    assert plan.session.observation.turn == BACKFILL_TURN
+    assert (
+        plan.session.observation.military_delta_2x
+        == orchestration.path.target_segment.military_delta_2x
+    )
 
 
 def test_a_backfill_row_reading_a_pre_host_n_has_no_prior_turn() -> None:

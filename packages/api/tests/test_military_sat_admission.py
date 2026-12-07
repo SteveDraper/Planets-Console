@@ -18,14 +18,12 @@ from api.analytics.military_score_inference.inference_api_payload import (
     format_inference_summary,
     inference_api_payload,
 )
-from api.analytics.military_score_inference.inference_path import InferencePath
 from api.analytics.military_score_inference.inference_row_runner import (
     InferenceTierJobCallbacks,
     TierJobRowComplete,
     run_inference_tier_job,
 )
 from api.analytics.military_score_inference.inference_stream_orchestration import (
-    InferenceStreamOrchestration,
     new_ladder_state,
 )
 from api.analytics.military_score_inference.inference_stream_session import (
@@ -69,6 +67,7 @@ from api.concepts.accelerated_scoreboard_split import (
 )
 from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 
+from tests.accelerated_segment_helpers import split_orchestration
 from tests.fixtures.military_score_inference import _observation, without_player_minefields
 from tests.fixtures.pp_gap_transfer import (
     birds_row,
@@ -780,13 +779,10 @@ def test_stream_sat_refuse_does_not_continue_accelerated_segments(sample_turn, m
     _patch_catalog_must_not_build(monkeypatch, catalog_calls)
     observation, turn = _unpinned_warship_drop_observation_turn(sample_turn)
     score = next(row for row in turn.scores if row.ownerid == observation.player_id)
-    orchestration = InferenceStreamOrchestration(
-        path=InferencePath.ACCELERATED_SPLIT,
-        row_score=score,
-        row_turn=turn,
-        solve_score=score,
-        solve_turn=turn,
-        segments=(
+    orchestration = split_orchestration(
+        turn,
+        score,
+        (
             AcceleratedInferenceSegment(
                 segment_id=ACCEL_WINDOW_SEGMENT_ID,
                 host_turn=1,

@@ -13,16 +13,13 @@ from api.analytics.military_score_inference import (
 from api.analytics.military_score_inference.durable_turn_evidence import (
     DURABLE_TURN_EVIDENCE_ROW_STATUSES,
 )
-from api.analytics.military_score_inference.inference_path import InferencePath
-from api.analytics.military_score_inference.inference_stream_orchestration import (
-    InferenceStreamOrchestration,
-)
 from api.analytics.military_score_inference.inference_stream_session import (
     InferenceRowStreamSession,
 )
 from api.analytics.military_score_inference.row_run import RowRun
 from api.analytics.scores.tier_row_run_registry import new_tier_row_run
 
+from tests.accelerated_segment_helpers import split_orchestration
 from tests.inference_observation_helpers import reported_row_observation
 
 # Every module that defines a row status a tier terminal can carry.
@@ -61,14 +58,7 @@ def test_a_row_run_cannot_be_built_without_a_ladder(sample_turn) -> None:
 def test_new_tier_row_run_seeds_its_ladder_and_keeps_the_orchestration(sample_turn) -> None:
     session = _session(sample_turn)
     score = sample_turn.scores[0]
-    orchestration = InferenceStreamOrchestration(
-        path=InferencePath.ACCELERATED_SPLIT,
-        row_score=score,
-        row_turn=sample_turn,
-        solve_score=score,
-        solve_turn=sample_turn,
-        segments=(),
-    )
+    orchestration = split_orchestration(sample_turn, score, ())
 
     run = new_tier_row_run(session, orchestration=orchestration)
 
