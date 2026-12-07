@@ -58,6 +58,8 @@ EXCLUDES = (
 FORBIDDEN_BUNDLE_SUBSTRINGS = (
     "/tests/",
     "\\tests\\",
+    "/api_test_support/",
+    "\\api_test_support\\",
     "/scripts/",
     "\\scripts\\",
     "/docs/",

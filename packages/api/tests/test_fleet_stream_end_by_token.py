@@ -4,15 +4,18 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from api.analytics.fleet.compute_services import build_ephemeral_fleet_compute_services
 from api.analytics.fleet.constants import ANALYTIC_ID as FLEET_ANALYTIC_ID
 from api.analytics.fleet.fleet_table_player_run import FleetPlayerStreamSession
 from api.analytics.fleet.fleet_table_stream_scheduler import FleetTableStreamScheduler
 from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
 from api.analytics.fleet.persistence import _ledger_write_listeners
 from api.compute.scope import ComputeScope
+from api_test_support.export_chain_test_fixtures import (
+    PROCESS_SCOPE_NODE_VIEWS,
+    memory_fleet_persistence,
+)
+from api_test_support.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
 
-from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, memory_fleet_persistence
 from tests.fleet_table_stream_test_helpers import (
     fleet_orchestrator_run,
     query_context_for_fleet_services,

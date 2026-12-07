@@ -18,7 +18,6 @@ from api.analytics.fleet.compute_orchestration import (
     build_fleet_materialization_leg_job_wire,
 )
 from api.analytics.fleet.compute_plane.observation_leg import run_fleet_observation_leg
-from api.analytics.fleet.compute_services import build_ephemeral_fleet_compute_services
 from api.analytics.fleet.fleet_table_player_run import FleetPlayerStreamSession
 from api.analytics.fleet.fleet_table_stream_scheduler import (
     get_fleet_table_stream_scheduler,
@@ -42,8 +41,13 @@ from api.compute.scope import WILDCARD, ComputeScope
 from api.compute.wire import DependencyOutputs
 from api.errors import FleetScoresEvidenceOpenError
 from api.models.enums import PlayerStatus
+from api_test_support.export_chain_test_fixtures import (
+    PROCESS_SCOPE_NODE_VIEWS,
+    memory_fleet_persistence,
+)
+from api_test_support.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
+from api_test_support.game_info_test_helpers import host_processed_turn_as
 
-from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, memory_fleet_persistence
 from tests.fleet_fixtures import single_ship_turn
 from tests.fleet_table_stream_test_helpers import fleet_orchestrator_run
 from tests.submission_open_helpers import explicit_submission_open
@@ -890,10 +894,7 @@ def test_eliminated_player_is_not_an_approximate_fleet(sample_turn) -> None:
     player_id = sample_turn.scores[0].ownerid
     turn_number = 6
     turn = replace(
-        sample_turn,
-        settings=replace(sample_turn.settings, turn=turn_number),
-        game=replace(sample_turn.game, turn=turn_number),
-        scores=[replace(score, turn=turn_number) for score in sample_turn.scores],
+        host_processed_turn_as(sample_turn, turn_number),
         player=replace(sample_turn.player, status=PlayerStatus.ELIMINATED, statusturn=turn_number)
         if sample_turn.player.id == player_id
         else sample_turn.player,

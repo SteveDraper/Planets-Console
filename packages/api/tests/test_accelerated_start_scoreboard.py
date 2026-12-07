@@ -11,8 +11,8 @@ from api.analytics.military_score_inference.accelerated_start import (
 )
 from api.analytics.military_score_inference.analytic import (
     build_inference_observation,
+    has_inferable_scoreboard_row,
     infer_military_score_build,
-    prior_turn_score_data_available,
     run_inference_with_artifacts,
 )
 from api.analytics.military_score_inference.inference_api_payload import (
@@ -72,9 +72,9 @@ def test_unreliable_scoreboard_turns_for_accelerated_start():
 @pytest.mark.skipif(not DATA_ROOT.joinpath("2.json").is_file(), reason="local store only")
 def test_prior_turn_unavailable_during_accelerated_window():
     turn = _load_store_turn(2)
-    assert not prior_turn_score_data_available(turn)
+    assert not has_inferable_scoreboard_row(turn.scores[0], turn)
     turn_three = _load_store_turn(3)
-    assert prior_turn_score_data_available(turn_three)
+    assert has_inferable_scoreboard_row(turn_three.scores[0], turn_three)
 
 
 def test_starting_baseline_uses_twenty_fighters_and_one_freighter():

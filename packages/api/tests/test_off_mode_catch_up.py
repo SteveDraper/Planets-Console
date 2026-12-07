@@ -39,9 +39,9 @@ from api.services.inference_invalidation_service import InferenceInvalidationSer
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.services.player_scores_row_sweep import RowsSuperseded
 from api.storage.memory_asset import MemoryAssetBackend
+from api_test_support.export_chain_test_fixtures import NO_STORED_TURNS, fixed_turn_settings
 
 from tests.compute_orchestrator_fixtures import BACKGROUND_LANE_WAIT_SECONDS
-from tests.export_chain_test_fixtures import NO_STORED_TURNS, fixed_turn_settings
 from tests.fleet_exports_helpers import first_player_id
 from tests.off_mode_catch_up_helpers import (
     FLEET_SCORES_REGISTRY,

@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-from api.analytics.fleet.scoreboard_ship_totals import (
-    compute_max_ship_id_bound,
-    iter_current_turn_scores,
-)
+from api.analytics.fleet.scoreboard_ship_totals import compute_max_ship_id_bound
 from api.analytics.turn_roster import iter_turn_players
 from api.concepts.accelerated_scoreboard import homeworld_starting_inventory_counts
+from api.concepts.scoreboard_rows import iter_current_turn_scores
 from api.concepts.ship_limit import total_reported_ships
 from api.models.game import TurnInfo
 

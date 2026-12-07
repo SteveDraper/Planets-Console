@@ -23,7 +23,6 @@ from api.analytics.fleet.compute_orchestration import (
     build_fleet_materialization_leg_job_wire,
 )
 from api.analytics.fleet.compute_plane.observation_leg import run_fleet_observation_leg
-from api.analytics.fleet.compute_services import build_ephemeral_fleet_compute_services
 from api.analytics.fleet.held_solutions import FleetInferenceSupport
 from api.analytics.fleet.inferred_acquisition_ingest import ingest_turn_inferred_acquisitions
 from api.analytics.fleet.serialization import persisted_fleet_ledger_to_json
@@ -41,13 +40,15 @@ from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute.scope import ComputeScope
 from api.compute.wire import DependencyOutputs
 from api.serialization.inference_row_persistence import PersistedInferenceRow
-
-from tests.export_chain_test_fixtures import (
+from api_test_support.export_chain_test_fixtures import (
     PROCESS_SCOPE_NODE_VIEWS,
     fixed_turn_settings,
     memory_fleet_persistence,
     scheduler_inference_support,
 )
+from api_test_support.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
+from api_test_support.game_info_test_helpers import host_processed_turn_as
+
 from tests.fleet_fixtures import ledger_for_player
 from tests.scores_exports_helpers import (
     inference_solution,
@@ -71,24 +72,14 @@ def _turn_for_player(
     shipchange: int,
     acceleratedturns: int = 3,
 ):
+    turn = host_processed_turn_as(sample_turn, turn_number)
     return replace(
-        sample_turn,
+        turn,
         ships=[],
-        settings=replace(
-            sample_turn.settings,
-            turn=turn_number,
-            acceleratedturns=acceleratedturns,
-        ),
-        game=replace(sample_turn.game, turn=turn_number),
+        settings=replace(turn.settings, acceleratedturns=acceleratedturns),
         scores=[
-            replace(
-                score,
-                turn=turn_number,
-                ownerid=player_id,
-                shipchange=shipchange,
-                freighterchange=0,
-            )
-            for score in sample_turn.scores
+            replace(score, shipchange=shipchange, freighterchange=0)
+            for score in turn.scores
             if score.ownerid == player_id
         ],
     )

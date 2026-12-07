@@ -16,6 +16,7 @@ import pytest
 from api.analytics.export_turn_fill import prepare_dependency_chain_turns
 from api.analytics.export_types import ExportScope
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
+from api.analytics.military_score_inference.inference_api_payload import STATUS_NO_PRIOR_TURN
 from api.compute.turn_cache import clear_process_turn_info_cache
 from api.errors import NotFoundError
 from api.models.game import TurnInfo
@@ -30,13 +31,13 @@ from api.services.inference_invalidation_service import InferenceInvalidationSer
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.services.stored_turn_info_reader import StoredTurnInfoReader, turn_store_key
 from api.storage.memory_asset import MemoryAssetBackend
-
-from tests.fleet_fixtures import final_fleet_ledger
-from tests.game_info_test_helpers import (
+from api_test_support.game_info_test_helpers import (
     accelerated_game_info_json,
     accelerated_turn_json,
     load_turn_sample_json,
 )
+
+from tests.fleet_fixtures import final_fleet_ledger
 from tests.production_dag_harness import WAIT_SECONDS, ProductionDag, build_production_dag
 from tests.scores_exports_helpers import cached_inference_row, inference_target_player_id
 from tests.turn_stored_harness_helpers import (
@@ -218,3 +219,4 @@ def test_scores_and_fleet_at_a_visible_pre_host_n_complete(dag) -> None:
         GAME_ID, PERSPECTIVE, accelerated_turns, dag.player_id
     )
     assert row is not None and row.is_complete
+    assert row.status == STATUS_NO_PRIOR_TURN

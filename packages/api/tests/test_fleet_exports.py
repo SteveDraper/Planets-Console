@@ -8,13 +8,16 @@ from unittest.mock import patch
 import pytest
 from api.analytics.export_dependency_walk import walk_dependency_tree
 from api.analytics.export_types import EnsureDependency, ExportScope
-from api.analytics.fleet.compute_services import turn_chain_through
 from api.analytics.fleet.exports import EXPORT_CATALOG
 from api.analytics.fleet.injected_services import resolve_fleet_services
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.scores.exports import EXPORT_CATALOG as SCORES_EXPORT_CATALOG
 from api.serialization.inference_row_persistence import PersistedInferenceRow
+from api_test_support.fleet_compute_services_helpers import (
+    turn_chain_through,
+    turn_chain_with_empty_earlier_boards,
+)
 
 from tests.fleet_exports_helpers import (
     export_chain_query_context,
@@ -97,8 +100,7 @@ def test_materialized_tree_composition_omits_unknown_placeholder_launchers(
     sighting = single_ship_turn(turn_number=5, ship_id=99, owner_id=player_id, x=100, y=100)
     turn = turn_with_score_delta(sighting, turn_number=5, owner_id=player_id, shipchange=1)
     turn = replace(turn, ships=sighting.ships)
-    stored_turns = turn_chain_through(turn)
-    stored_turns[5] = turn
+    stored_turns = turn_chain_with_empty_earlier_boards(turn)
 
     ctx = export_chain_query_context(
         turn,
@@ -262,8 +264,7 @@ def test_materialized_tree_omits_placeholders_while_search_is_incomplete(sample_
         owner_id=player_id,
         shipchange=2,
     )
-    stored_turns = turn_chain_through(turn)
-    stored_turns[5] = turn
+    stored_turns = turn_chain_with_empty_earlier_boards(turn)
 
     ctx = export_chain_query_context(
         turn,

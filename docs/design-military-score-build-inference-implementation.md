@@ -59,7 +59,7 @@ packages/api/api/analytics/military_score_inference/
 |-- tier_policy.py          # YAML policy load and resolve (#77)
 |-- policy_ladder.py        # walk YAML policy steps, seed carry-forward, merge top-K
 |-- inference_path.py       # prior-turn gate and InferencePath resolve-then-dispatch
-|-- inference_target.py     # observation/catalog context; accelerated backfill source loading
+|-- inference_target.py     # observations from scoreboard rows; accelerated backfill source loading
 |-- constraints.py          # hard equality targets and band-retry slack for observations
 |-- models.py               # dataclasses for observations, actions, problems, solutions
 |-- scoring.py              # scaled military-score contribution formulas
@@ -77,7 +77,7 @@ Phase 1F shipped an interim flat `build_{hull}_{preset}` catalog in `actions.py`
 
 When `settings.acceleratedturns = N` with `N > 0`:
 
-- **Unreliable rows** (`1 <= turn < N`): scoreboard deltas are not trustworthy for a single-host-turn solve. `prior_turn_score_data_available(turn)` in `inference_path.py` returns false for these rows (and for turn 1).
+- **Unreliable rows** (`1 <= turn < N`): scoreboard deltas are not trustworthy for a single-host-turn solve. `has_inferable_scoreboard_row(score, turn)` in `accelerated_start.py` returns false for these rows, for turn 1, and for a row that does not report its own turn (`score.turn != settings.turn`, see `api/concepts/scoreboard_rows.py`) -- every row of a pre-host turn N while accelerated start is open, which carries the game's turn-1 board.
 - **First reliable row** (`turn == N`): `accelerated_inference_segments(score, turn)` splits activity into an optional `accel_window` segment (host turn `N-2`) and a `reported_host_turn` segment (host turn `N-1`). Each segment gets its own observation and a full YAML **policy ladder** solve via `policy_ladder.py` (`ACCELERATED_SPLIT` path).
 - **Later rows** (`turn > N`): use normal scoreboard deltas through `observation_deltas_from_score(score, turn)` and the single-row policy ladder (`POLICY_LADDER` path).
 
@@ -85,7 +85,7 @@ When `settings.acceleratedturns = N` with `N > 0`:
 
 | Path | When | Solver behavior |
 |------|------|-----------------|
-| `NO_PRIOR_TURN` | Turn 1, or unreliable accelerated row with no backfill | Return `no_prior_turn` without CP-SAT |
+| `NO_PRIOR_TURN` | Turn 1, a row that does not report its own turn, or unreliable accelerated row with no backfill | Return `no_prior_turn` without CP-SAT |
 | `ACCELERATED_BACKFILL` | Unreliable accelerated row; first reliable turn stored | Re-run split inference from stored turn `N`; return the segment matching this row's host turn |
 | `ACCELERATED_SPLIT` | First reliable row (`turn == N`) | Per-segment policy ladders; primary API payload from `reported_host_turn` |
 | `POLICY_LADDER` | Normal rows with a prior scoreboard row | Single `solve_with_policy_ladder` call |
@@ -98,7 +98,8 @@ When `settings.acceleratedturns = N` with `N > 0`:
 **When `no_prior_turn` still applies:**
 
 - **Turn 1** -- no prior host turn (`diagnostics.reason`: `first_turn`).
-- **Unreliable accelerated row** (`turn < N`) when backfill cannot run: no `load_scoreboard_turn`, first reliable turn not stored, player missing on source turn, or no segment for the target host turn (`diagnostics.reason`: `accelerated_backfill_unavailable`).
+- **Row that does not report its own turn** -- a pre-host turn N while accelerated start is open.
+- **Unreliable accelerated row** (`turn < N`) when backfill cannot run: no `load_scoreboard_turn`, first reliable turn not stored, player missing on source turn, source row N does not report turn N (pre-host), or no segment for the target host turn (`diagnostics.reason`: `accelerated_backfill_unavailable`).
 
 **Module split:** `api/concepts/accelerated_scoreboard.py` owns the game rules shared with the fleet analytic: homeworld baseline constants, `ScoreboardSnapshot`, `AcceleratedInferenceSegment` and the first reliable row's segment split. `accelerated_start.py` keeps the scores-analytic reading of score rows: `observation_deltas_from_score`, `needs_accelerated_backfill` and the partition slack. The scaled military score deltas for starbase fighters and starbase and planet defense posts live in `api/concepts/military_score.py`.
 

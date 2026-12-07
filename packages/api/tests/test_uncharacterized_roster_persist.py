@@ -21,8 +21,8 @@ from api.transport.inference_stream_wire import (
     domain_event_to_wire_events,
     row_complete_to_complete_wire_event,
 )
+from api_test_support.export_chain_test_fixtures import fixed_turn_settings
 
-from tests.export_chain_test_fixtures import fixed_turn_settings
 from tests.fixtures.military_score_inference import _observation, without_player_minefields
 from tests.fixtures.pp_gap_transfer import birds_row
 from tests.fixtures.ship_transfer_families import _singleton_unknown_hull_warship

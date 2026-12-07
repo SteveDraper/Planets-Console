@@ -36,12 +36,12 @@ from api.services.inference_row_persistence_service import InferenceRowPersisten
 from api.services.player_scores_row_sweep import RowsSuperseded
 from api.services.stack import build_service_stack
 from api.storage.memory_asset import MemoryAssetBackend
-
-from tests.export_chain_test_fixtures import (
+from api_test_support.export_chain_test_fixtures import (
     NO_STORED_TURNS,
     fixed_turn_settings,
     turn_settings_from,
 )
+
 from tests.file_storage_helpers import open_file_storage_backend
 from tests.scores_exports_helpers import cached_inference_row, scores_export_context
 from tests.scores_ladder_helpers import stamp_run_ladder

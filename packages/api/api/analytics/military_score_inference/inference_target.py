@@ -1,4 +1,4 @@
-"""Resolve inference catalog context for a host turn, including accelerated backfill."""
+"""Build inference observations for a scoreboard row and load its accelerated backfill source."""
 
 from __future__ import annotations
 
@@ -7,8 +7,8 @@ from dataclasses import dataclass, replace
 
 from api.analytics.military_score_inference.accelerated_start import (
     SCOREBOARD_MILITARY_PARTITION_SLACK_2X,
+    has_inferable_scoreboard_row,
     needs_accelerated_backfill,
-    observation_deltas_from_score,
     scoreboard_host_turn,
 )
 from api.analytics.military_score_inference.models import InferenceObservation
@@ -19,19 +19,11 @@ from api.concepts.accelerated_scoreboard import (
     first_reliable_accelerated_scoreboard_turn,
     reported_scoreboard_deltas,
 )
+from api.concepts.ship_limit import is_at_or_over_shared_ship_limit, reported_ships_for_score
 from api.models.game import TurnInfo
 from api.models.player import Score
 
 ScoreboardTurnLoader = Callable[[int], TurnInfo | None]
-
-
-@dataclass(frozen=True)
-class ResolvedInferenceTarget:
-    """Observation and turn snapshot used to build the action catalog for one host turn."""
-
-    observation: InferenceObservation
-    turn_info: TurnInfo
-    score: Score
 
 
 @dataclass(frozen=True)
@@ -46,11 +38,6 @@ class AcceleratedBackfillSource:
 
 def is_after_ship_limit(turn: TurnInfo, score: Score) -> bool:
     """Return whether ship-limit queue rules apply for this player on this turn."""
-    from api.concepts.ship_limit import (
-        is_at_or_over_shared_ship_limit,
-        reported_ships_for_score,
-    )
-
     settings = turn.settings
     if settings.shiplimittype != 0:
         player_ships = reported_ships_for_score(score)
@@ -60,7 +47,7 @@ def is_after_ship_limit(turn: TurnInfo, score: Score) -> bool:
             + settings.plsshipsperplanet * score.planets
         )
         return player_ships >= player_limit
-    return is_at_or_over_shared_ship_limit(settings, turn.scores)
+    return is_at_or_over_shared_ship_limit(turn)
 
 
 def prior_scoreboard_row_score(
@@ -121,16 +108,6 @@ def observation_from_accelerated_segment(
     )
 
 
-def accelerated_segment_for_host_turn(
-    segments: tuple[AcceleratedInferenceSegment, ...],
-    host_turn: int,
-) -> AcceleratedInferenceSegment | None:
-    for segment in segments:
-        if segment.host_turn == host_turn:
-            return segment
-    return None
-
-
 def load_accelerated_backfill_source_for_host_turn(
     score: Score,
     turn: TurnInfo,
@@ -158,7 +135,7 @@ def load_accelerated_backfill_source_for_host_turn(
         (row for row in source_turn.scores if row.ownerid == score.ownerid),
         None,
     )
-    if source_score is None:
+    if source_score is None or not has_inferable_scoreboard_row(source_score, source_turn):
         return None
 
     segments = accelerated_inference_segments(source_score, source_turn)
@@ -170,67 +147,4 @@ def load_accelerated_backfill_source_for_host_turn(
         source_score=source_score,
         segments=segments,
         source_turn_number=source_turn_number,
-    )
-
-
-def resolve_inference_target_for_host_turn(
-    score: Score,
-    turn: TurnInfo,
-    *,
-    host_turn: int,
-    load_scoreboard_turn: ScoreboardTurnLoader | None = None,
-) -> ResolvedInferenceTarget | None:
-    """Resolve catalog context for a host-turn target using inference-equivalent rules.
-
-    Unreliable accelerated scoreboard rows backfill from the first reliable split;
-    the first reliable row uses accelerated segments; later rows use score deltas.
-    Returns None when accelerated context is required but cannot be loaded.
-    """
-    if needs_accelerated_backfill(turn.settings.turn, turn.settings):
-        if load_scoreboard_turn is None:
-            return None
-        backfill_source = load_accelerated_backfill_source_for_host_turn(
-            score,
-            turn,
-            host_turn=host_turn,
-            load_scoreboard_turn=load_scoreboard_turn,
-        )
-        if backfill_source is None:
-            return None
-        segment = accelerated_segment_for_host_turn(backfill_source.segments, host_turn)
-        if segment is None:
-            return None
-        return ResolvedInferenceTarget(
-            observation=observation_from_accelerated_segment(
-                backfill_source.source_score,
-                backfill_source.source_turn,
-                segment,
-            ),
-            turn_info=backfill_source.source_turn,
-            score=backfill_source.source_score,
-        )
-
-    segments = accelerated_inference_segments(score, turn)
-    if segments is not None:
-        segment = accelerated_segment_for_host_turn(segments, host_turn)
-        if segment is None:
-            return None
-        return ResolvedInferenceTarget(
-            observation=observation_from_accelerated_segment(score, turn, segment),
-            turn_info=turn,
-            score=score,
-        )
-
-    expected_host_turn = scoreboard_host_turn(turn.settings.turn)
-    if expected_host_turn is None or expected_host_turn != host_turn:
-        return None
-    prior_score = prior_scoreboard_row_score(score, turn, load_scoreboard_turn)
-    return ResolvedInferenceTarget(
-        observation=observation_from_deltas(
-            score,
-            turn,
-            observation_deltas_from_score(score, turn, prior_score=prior_score),
-        ),
-        turn_info=turn,
-        score=score,
     )

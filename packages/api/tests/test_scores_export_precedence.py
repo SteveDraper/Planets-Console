@@ -39,8 +39,8 @@ from api.analytics.scores.export_precedence import resolve_scores_export
 from api.analytics.scores.export_snapshot import ScoresInferenceSnapshot
 from api.analytics.scores.scheduler_ladder_view import CurrentLadder
 from api.serialization.inference_row_persistence import PersistedInferenceRow
+from api_test_support.export_chain_test_fixtures import fixed_turn_settings
 
-from tests.export_chain_test_fixtures import fixed_turn_settings
 from tests.scores_exports_helpers import (
     first_player_id,
     inference_solution,

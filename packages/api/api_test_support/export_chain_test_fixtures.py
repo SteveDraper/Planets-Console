@@ -5,17 +5,13 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import AbstractContextManager, nullcontext
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from api.analytics.export_context import AnalyticQueryContext, make_analytic_query_context
 from api.analytics.fleet.chain import (
     _materialize_fleet_snapshot_chain,
-)
-from api.analytics.fleet.compute_services import (
-    build_ephemeral_fleet_compute_services,
-    turn_chain_through,
 )
 from api.analytics.fleet.held_solutions import (
     FleetInferenceMaterialization,
@@ -47,6 +43,13 @@ from api.services.stored_turn_info_reader import StoredTurnInfoReader, TurnSetti
 from api.services.turn_load_service import TurnLoadService
 from api.storage.base import StorageBackend
 from api.storage.memory_asset import MemoryAssetBackend
+
+from api_test_support.fleet_compute_services_helpers import (
+    build_ephemeral_fleet_compute_services,
+    turn_chain_through,
+    turn_chain_with_empty_earlier_boards,
+)
+from api_test_support.game_info_test_helpers import host_processed_turn_as
 
 GAME_ID = 628580
 
@@ -319,12 +322,9 @@ def seed_storage_analytics_fixture(
     with open(assets_dir / "turn_sample.json") as handle:
         sample_turn = turn_info_from_json(json.load(handle))
 
-    host_turn_info = replace(
-        sample_turn,
-        settings=replace(sample_turn.settings, turn=host_turn),
-        game=replace(sample_turn.game, turn=host_turn),
-    )
-    for turn_number, turn_info in turn_chain_through(host_turn_info).items():
+    host_turn_info = host_processed_turn_as(sample_turn, host_turn)
+    stored_turns = turn_chain_with_empty_earlier_boards(host_turn_info)
+    for turn_number, turn_info in stored_turns.items():
         storage.put(
             f"games/{game_id}/{perspective}/turns/{turn_number}",
             turn_info_to_json(turn_info),

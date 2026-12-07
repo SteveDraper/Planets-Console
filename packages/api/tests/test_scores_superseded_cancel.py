@@ -58,8 +58,8 @@ from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.memory_asset import MemoryAssetBackend
 from api.streaming.table_stream.row_run_admission import RowLifecycleOp
+from api_test_support.export_chain_test_fixtures import fixed_turn_settings, scores_export_context
 
-from tests.export_chain_test_fixtures import fixed_turn_settings, scores_export_context
 from tests.scores_exports_helpers import accept_stream_bound, schedule_connect_row
 from tests.scores_held_worker_helpers import (
     WorkerGate,

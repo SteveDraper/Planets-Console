@@ -20,8 +20,8 @@ from api.compute.registry import build_compute_registry
 from api.compute.scope import ComputeScope, compute_scope_to_export_scope
 from api.compute.submission_open import SubmissionOpen
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
+from api_test_support.export_chain_test_fixtures import export_chain_query_context
 
-from tests.export_chain_test_fixtures import export_chain_query_context
 from tests.fleet_exports_helpers import host_turn_at
 
 FLEET_SCORES_REGISTRY = build_compute_registry((FLEET_REGISTRATION, SCORES_REGISTRATION))

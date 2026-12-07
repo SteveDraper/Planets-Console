@@ -21,9 +21,12 @@ from api.compute.submission_open import SubmissionOpen
 from api.compute.wire import StepResult
 from api.errors import ValidationError
 from api.services.inference_invalidation_service import InferenceInvalidationService
+from api_test_support.export_chain_test_fixtures import (
+    enable_backfill_earlier_turns,
+    fixed_turn_settings,
+)
 
 from tests.compute_orchestrator_fixtures import BACKGROUND_LANE_WAIT_SECONDS
-from tests.export_chain_test_fixtures import enable_backfill_earlier_turns, fixed_turn_settings
 from tests.on_walk_helpers import fleet_persistence
 from tests.scores_ladder_helpers import ShellLadder, durable_row_complete
 

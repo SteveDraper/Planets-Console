@@ -22,11 +22,11 @@ from api.models.enums import PlayerStatus
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.memory_asset import MemoryAssetBackend
-
-from tests.export_chain_test_fixtures import (
+from api_test_support.export_chain_test_fixtures import (
     enable_backfill_earlier_turns,
     export_chain_query_context,
 )
+
 from tests.fleet_exports_helpers import host_turn_at
 from tests.off_mode_catch_up_helpers import (
     FLEET_SCORES_REGISTRY,

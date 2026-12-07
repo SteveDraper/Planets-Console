@@ -73,8 +73,8 @@ from api.errors import NotFoundError
 from api.models.game import TurnInfo
 from api.storage.base import StorageBackend
 from api.storage_factory import clear_backend_cache
+from api_test_support.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
 
-from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
 from tests.inference_corpus.storage_loader import configure_file_storage
 from tests.scores_outlier_repro_probe import OutlierReproduction, PhaseProbe, TierSample
 

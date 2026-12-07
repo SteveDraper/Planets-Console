@@ -13,8 +13,7 @@ from api.serialization.turn import turn_info_from_json
 from api.services import stored_turn_info_reader
 from api.services.stored_turn_info_reader import StoredTurnInfoReader, turn_store_key
 from api.storage.memory_asset import MemoryAssetBackend
-
-from tests.game_info_test_helpers import (
+from api_test_support.game_info_test_helpers import (
     accelerated_game_info_json,
     accelerated_turn_json,
     load_turn_sample_json,

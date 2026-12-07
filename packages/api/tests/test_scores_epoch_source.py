@@ -44,8 +44,8 @@ from api.compute import ComputeRequest
 from api.compute.scope import compute_scope_to_export_scope
 from api.exceptions import DiscardedWorkRefused, NotFoundError
 from api.services.inference_invalidation_service import InferenceInvalidationService
+from api_test_support.export_chain_test_fixtures import NO_STORED_TURNS, fixed_turn_settings
 
-from tests.export_chain_test_fixtures import NO_STORED_TURNS, fixed_turn_settings
 from tests.scores_exports_helpers import GAME_ID, cached_inference_row, inference_solution
 from tests.scores_ladder_helpers import ShellLadder
 

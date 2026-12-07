@@ -24,8 +24,10 @@ from api.services.stored_turn_info_reader import StoredTurnInfoReader, turn_stor
 from api.services.turn_load_service import TurnLoadService
 from api.storage.memory_asset import MemoryAssetBackend
 from api.transport.game_info_update import RefreshGameInfoParams
-
-from tests.game_info_test_helpers import accelerated_game_info_json, accelerated_turn_json
+from api_test_support.game_info_test_helpers import (
+    accelerated_game_info_json,
+    accelerated_turn_json,
+)
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
 

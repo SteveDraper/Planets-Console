@@ -23,13 +23,13 @@ from api.compute.submission_open import SubmissionOpen
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.memory_asset import MemoryAssetBackend
-
-from tests.compute_orchestrator_fixtures import persist_once_then_abandon
-from tests.export_chain_test_fixtures import (
+from api_test_support.export_chain_test_fixtures import (
     NO_STORED_TURNS,
     PROCESS_SCOPE_NODE_VIEWS,
     turn_settings_from,
 )
+
+from tests.compute_orchestrator_fixtures import persist_once_then_abandon
 from tests.fleet_fixtures import final_fleet_ledger
 from tests.fleet_scores_sample_turns import (
     memory_backend_with_sample_turns,

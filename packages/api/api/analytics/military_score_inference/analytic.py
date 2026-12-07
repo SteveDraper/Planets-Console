@@ -2,6 +2,7 @@
 
 from api.analytics.fleet.types import FleetShipRecord
 from api.analytics.military_score_inference.accelerated_start import (
+    has_inferable_scoreboard_row,
     observation_deltas_from_score,
     scoreboard_host_turn,
 )
@@ -41,7 +42,6 @@ from api.analytics.military_score_inference.inference_api_payload import (
 )
 from api.analytics.military_score_inference.inference_path import (
     InferencePath,
-    prior_turn_score_data_available,
     resolve_inference_path,
 )
 from api.analytics.military_score_inference.inference_target import (
@@ -75,8 +75,8 @@ from api.models.game import TurnInfo
 from api.models.player import Score
 
 __all__ = [
+    "has_inferable_scoreboard_row",
     "is_after_ship_limit",
-    "prior_turn_score_data_available",
     "run_inference_with_artifacts",
 ]
 

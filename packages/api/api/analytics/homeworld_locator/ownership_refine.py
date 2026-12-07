@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 
-from api.analytics.fleet.scoreboard_ship_totals import iter_current_turn_scores
 from api.analytics.homeworld_locator.layout_distributions_asset import LayoutDistributionsAsset
 from api.analytics.homeworld_locator.models import CONFIDENCE_DEFINITE, SectorOwnerMember
 from api.analytics.homeworld_locator.ownership_evidence import (
@@ -29,6 +28,7 @@ from api.analytics.homeworld_locator.types import (
     HomeworldEvidenceAggregate,
 )
 from api.analytics.turn_roster import race_id_by_owner_slot
+from api.concepts.scoreboard_rows import iter_current_turn_scores
 from api.concepts.ship_limit import total_reported_ships
 from api.models.game import TurnInfo
 

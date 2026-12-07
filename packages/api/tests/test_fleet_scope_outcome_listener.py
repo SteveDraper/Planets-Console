@@ -5,12 +5,15 @@ from __future__ import annotations
 import threading
 from dataclasses import replace
 
-from api.analytics.fleet.compute_services import build_ephemeral_fleet_compute_services
 from api.analytics.fleet.fleet_table_stream_rows import schedule_fleet_player_run
 from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
 from api.compute.orchestrator_observers import ScopeLifecycleSnapshot
+from api_test_support.export_chain_test_fixtures import (
+    PROCESS_SCOPE_NODE_VIEWS,
+    memory_fleet_persistence,
+)
+from api_test_support.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
 
-from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, memory_fleet_persistence
 from tests.fleet_table_stream_test_helpers import query_context_for_fleet_services
 
 SCOPE_CHANGE_JOIN_SECONDS = 5.0

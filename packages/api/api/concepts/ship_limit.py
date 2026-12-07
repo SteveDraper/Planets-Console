@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable
 
-from api.models.game import GameSettings
+from api.concepts.scoreboard_rows import iter_current_turn_scores
+from api.models.game import TurnInfo
 from api.models.player import Score
 
 
@@ -13,20 +14,18 @@ def reported_ships_for_score(score: Score) -> int:
     return score.capitalships + score.freighters
 
 
-def total_reported_ships(scores: Sequence[Score]) -> int:
+def total_reported_ships(scores: Iterable[Score]) -> int:
     """Sum of reported ships across the given scoreboard rows."""
     return sum(reported_ships_for_score(score) for score in scores)
 
 
-def is_at_or_over_shared_ship_limit(settings: GameSettings, scores: Sequence[Score]) -> bool:
-    """True when galaxy scoreboard ship total is at/over ``settings.shiplimit``.
+def is_at_or_over_shared_ship_limit(turn: TurnInfo) -> bool:
+    """True when the galaxy scoreboard ship total is at/over ``settings.shiplimit``.
 
-    Only rows with ``score.turn == settings.turn`` count. Callers may pass a full
-    ``TurnInfo.scores`` list; earlier-turn rows are ignored.
+    Counts only the rows that belong to ``turn`` (``iter_current_turn_scores``), so a
+    pre-host turn whose board reports turn 1 totals zero ships.
 
     Used as a game-maturity gate (e.g. homeworld soft origin-distance freeze).
     Independent of PLS per-player caps (``shiplimittype != 0``).
     """
-    current_turn = settings.turn
-    current_scores = tuple(score for score in scores if score.turn == current_turn)
-    return total_reported_ships(current_scores) >= settings.shiplimit
+    return total_reported_ships(iter_current_turn_scores(turn)) >= turn.settings.shiplimit

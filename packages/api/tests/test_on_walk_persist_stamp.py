@@ -15,8 +15,11 @@ from api.services.inference_invalidation_service import InferenceInvalidationSer
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.services.player_scores_row_sweep import RowsSuperseded
 from api.storage.memory_asset import MemoryAssetBackend
+from api_test_support.export_chain_test_fixtures import (
+    enable_backfill_earlier_turns,
+    turn_settings_from,
+)
 
-from tests.export_chain_test_fixtures import enable_backfill_earlier_turns, turn_settings_from
 from tests.off_mode_catch_up_helpers import context_at_turn
 from tests.on_walk_helpers import (
     accept_shell,

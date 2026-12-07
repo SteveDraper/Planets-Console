@@ -403,7 +403,6 @@ def run_loaded_case(
 
     if not (
         pipeline.extraction.available
-        and pipeline.coverage_passed
         and tier1.result.status == STATUS_EXACT
         and tier1.inference_payload is not None
     ):

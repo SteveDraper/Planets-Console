@@ -10,10 +10,10 @@ from api.compute.runtime import reset_orchestrators_for_tests
 from api.config import ApiConfig
 from api.config import set_config as set_api_config
 from api.storage_factory import clear_backend_cache, get_storage
+from api_test_support.export_chain_test_fixtures import seed_storage_analytics_fixture
 from bff.analytics import ANALYTICS_LIST
 from bff.app import app
 from bff.transport.inference_stream_responses import InferenceStreamCompleteEvent
-from export_chain_test_fixtures import seed_storage_analytics_fixture
 from fastapi.testclient import TestClient
 
 client = TestClient(app)
@@ -405,7 +405,16 @@ def test_fleet_table_returns_players_with_observed_records():
     assert len(players) == 4
     assert players[0]["playerName"] == "koshling"
     koshling = next(player for player in players if player["playerId"] == 8)
-    assert len(koshling["records"]) == 4
+    observed = [
+        record for record in koshling["records"] if record["fields"]["shipId"]["kind"] == "known"
+    ]
+    placeholder_built_turns = [
+        record["fields"]["builtTurn"]
+        for record in koshling["records"]
+        if record["fields"]["shipId"]["kind"] != "known"
+    ]
+    assert len(observed) == 4
+    assert placeholder_built_turns == [{"kind": "known", "value": HOST_TURN}]
     first_record = koshling["records"][0]
     assert first_record["disposition"] == "active"
     assert "events" not in first_record

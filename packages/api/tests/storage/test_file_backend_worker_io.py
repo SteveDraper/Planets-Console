@@ -30,7 +30,7 @@ from api.compute.wire import DependencyOutputs
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.file import FileStorageBackend
-from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
+from api_test_support.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
 from tests.file_backend_io_accounting import (
     ANALYTIC_SIBLINGS,
     ANALYTICS_PREFIX,

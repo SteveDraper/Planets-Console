@@ -62,8 +62,8 @@ from api.compute.orchestrator_observers import ScopeLifecycleSnapshot
 from api.compute.runtime import reset_orchestrators_for_tests
 from api.exceptions import ScoresTierOutcomeError
 from api.services.inference_invalidation_service import InferenceInvalidationService
+from api_test_support.export_chain_test_fixtures import fixed_turn_settings
 
-from tests.export_chain_test_fixtures import fixed_turn_settings
 from tests.on_walk_helpers import fleet_persistence
 from tests.scores_exports_helpers import GAME_ID, LIVE_STEP
 from tests.scores_ladder_helpers import ShellLadder, durable_row_complete

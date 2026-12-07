@@ -31,8 +31,8 @@ from api.compute.scope import ComputeScope
 from api.services import inference_invalidation_service
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
+from api_test_support.export_chain_test_fixtures import fixed_turn_settings
 
-from tests.export_chain_test_fixtures import fixed_turn_settings
 from tests.scores_exports_helpers import (
     accept_stream_bound,
     scores_query_context,

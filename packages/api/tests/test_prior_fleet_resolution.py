@@ -18,8 +18,8 @@ from api.analytics.options import TurnAnalyticsOptions
 from api.analytics.scores.prior_fleet_resolution import resolve_prior_fleet_for_scores
 from api.compute.scope import ComputeScope
 from api.compute.wire import DependencyOutputs
+from api_test_support.export_chain_test_fixtures import GAME_ID, export_chain_query_context
 
-from tests.export_chain_test_fixtures import GAME_ID, export_chain_query_context
 from tests.fleet_chain_test_turns import HOST_TURN
 from tests.fleet_exports_helpers import host_turn_at
 from tests.scores_exports_helpers import first_player_id

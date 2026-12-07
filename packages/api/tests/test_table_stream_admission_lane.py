@@ -19,7 +19,6 @@ from dataclasses import dataclass, field
 import pytest
 from api.analytics.export_turn_fill import DependencyChainFillError
 from api.analytics.fleet import fleet_table_stream_registry
-from api.analytics.fleet.compute_services import build_ephemeral_fleet_compute_services
 from api.analytics.fleet.fleet_table_stream_rows import (
     iter_fleet_table_stream_events,
 )
@@ -36,9 +35,13 @@ from api.models.game import TurnInfo
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.memory_asset import MemoryAssetBackend
 from api.streaming.table_stream.controller_base import TableStreamControllerBase
+from api_test_support.export_chain_test_fixtures import (
+    PROCESS_SCOPE_NODE_VIEWS,
+    memory_fleet_persistence,
+)
+from api_test_support.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
 
 from tests.compute_orchestrator_fixtures import LANE_FILL_WAIT_SECONDS, run_in_a_post_lock_drain
-from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, memory_fleet_persistence
 from tests.fleet_table_stream_test_helpers import query_context_for_fleet_services
 from tests.scores_exports_helpers import minimal_stream_query_context
 from tests.scores_row_lifecycle_test_helpers import patch_scores_only_dag, stream_scope

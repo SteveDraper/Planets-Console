@@ -25,8 +25,7 @@ from api.analytics.off_mode_wire import parse_off_mode_wire, stamp_submission_op
 from api.compute.scope import WILDCARD, ComputeScope
 from api.compute.submission_open import SubmissionOpen
 from api.errors import ValidationError
-
-from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
+from api_test_support.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
 
 
 def test_mark_persist_and_merge_generation_agree_on_the_open_turn_rule():

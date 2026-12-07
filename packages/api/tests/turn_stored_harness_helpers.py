@@ -26,6 +26,7 @@ from api.services.stored_turn_info_reader import turn_store_key
 from api.services.turn_stored_fan_out import TurnStoredFanOut
 from api.storage.memory_asset import MemoryAssetBackend
 from api.transport.game_info_update import RefreshGameInfoParams
+from api_test_support.game_info_test_helpers import host_processed_turn_as
 
 GAME_ID = 628580
 PERSPECTIVE = 1
@@ -71,6 +72,11 @@ def without_scoreboard_deltas(score: Score) -> Score:
     )
 
 
+def with_quiet_scoreboard(turn: TurnInfo) -> TurnInfo:
+    """``turn`` with no scoreboard row carrying deltas."""
+    return replace(turn, scores=[without_scoreboard_deltas(score) for score in turn.scores])
+
+
 @dataclass
 class TurnSource:
     """The harness turns: the sample turn at each turn number.
@@ -85,16 +91,11 @@ class TurnSource:
 
     def turn_at(self, turn_number: int) -> TurnInfo:
         sample = self.sample_turn
-        scores = sample.scores
         if self.quiet_scoreboard:
-            scores = [without_scoreboard_deltas(score) for score in scores]
+            sample = with_quiet_scoreboard(sample)
+        turn = host_processed_turn_as(sample, turn_number)
         return replace(
-            sample,
-            settings=replace(
-                sample.settings, turn=turn_number, acceleratedturns=self.accelerated_turns
-            ),
-            game=replace(sample.game, turn=turn_number),
-            scores=scores,
+            turn, settings=replace(turn.settings, acceleratedturns=self.accelerated_turns)
         )
 
     def store(self, storage: MemoryAssetBackend, turn_numbers) -> None:

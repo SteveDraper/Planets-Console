@@ -41,10 +41,13 @@ from api.compute.running_step import RunningStepDisposition
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.services.turn_analytic_service import AnalyticStateServices, TurnAnalyticService
 from api.storage.memory_asset import MemoryAssetBackend
+from api_test_support.export_chain_test_fixtures import (
+    fixed_turn_settings,
+    seed_fleet_unwind_through,
+)
 
 from tests.accelerated_segment_helpers import accelerated_split_orchestration
 from tests.compute_orchestrator_fixtures import BACKGROUND_LANE_WAIT_SECONDS
-from tests.export_chain_test_fixtures import fixed_turn_settings, seed_fleet_unwind_through
 from tests.on_walk_helpers import fleet_persistence
 from tests.on_walk_live_helpers import attach_stream
 from tests.scores_exports_helpers import GAME_ID

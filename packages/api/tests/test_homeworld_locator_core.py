@@ -9,7 +9,6 @@ from pathlib import Path
 
 import pytest
 from api.analytics.export_types import ExportScope
-from api.analytics.fleet.compute_services import build_ephemeral_fleet_compute_services
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.homeworld_locator.baseline_ensure import (
     ensure_homeworld_baseline,
@@ -68,8 +67,9 @@ from api.services.stack import build_analytic_state_services
 from api.services.stored_turn_info_reader import StoredTurnInfoReader
 from api.services.turn_analytic_service import TurnAnalyticService
 from api.storage.memory_asset import MemoryAssetBackend
+from api_test_support.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
+from api_test_support.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
 
-from tests.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
 from tests.file_storage_helpers import open_file_storage_backend
 from tests.fleet_fixtures import final_fleet_ledger
 
