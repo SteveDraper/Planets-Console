@@ -31,6 +31,7 @@ from api.concepts.ship_limit import (
 from api.errors import ValidationError
 from api.models.game import TurnInfo
 from api.serialization.turn import turn_info_from_json
+from api_test_support.game_info_test_helpers import host_processed_turn_as
 
 from tests.test_homeworld_location_evidence import _planet, _ship
 
@@ -61,18 +62,17 @@ def _scoreboard_turns(
     over_limit = max(1, total)
     under_limit = total + 1
     return {
-        turn_number: replace(
-            template,
-            settings=replace(
-                template.settings,
-                turn=turn_number,
-                shiplimit=over_limit if turn_number >= first_over_limit_turn else under_limit,
-                acceleratedturns=0,
+        turn_number: host_processed_turn_as(
+            replace(
+                template,
+                settings=replace(
+                    template.settings,
+                    shiplimit=over_limit if turn_number >= first_over_limit_turn else under_limit,
+                    acceleratedturns=0,
+                ),
+                ships=[],
             ),
-            # Keep score.turn aligned with settings.turn so the shared ship-limit
-            # helper's current-turn filter still sees these rows.
-            scores=tuple(replace(score, turn=turn_number) for score in template.scores),
-            ships=[],
+            turn_number,
         )
         for turn_number in range(1, through + 1)
     }
