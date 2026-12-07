@@ -474,6 +474,31 @@ def test_put_ledger_notifies_on_final_ledger_version_bump(
     assert callbacks == [(111, 8), (111, 8)]
 
 
+def test_a_ledger_materialized_before_scoreboard_normalization_is_rebuilt(
+    persistence,
+    memory_backend,
+    sample_ledger,
+):
+    """Version 10 ledgers read zero change columns at face value; they are stale."""
+    callbacks: list[tuple[int, int]] = []
+    persistence.on_ledger_persisted = lambda event: callbacks.append(
+        (event.fleet_turn, event.player_id)
+    )
+    final = PersistedFleetLedger(ledger=sample_ledger, provenance=_final_provenance())
+    persistence.put_ledger(628580, 1, 111, 8, final)
+    player_key = persistence.ledger_key(628580, 1, 111, 8)
+    document = memory_backend.get(player_key)
+    assert isinstance(document, dict)
+    document["materializationVersion"] = 10
+    memory_backend.put(player_key, document)
+    callbacks.clear()
+
+    assert persistence.get_ledger(628580, 1, 111, 8) is None
+
+    persistence.put_ledger(628580, 1, 111, 8, final)
+    assert callbacks == [(111, 8)]
+
+
 def test_durable_invalidation_bumps_mark_without_ledger_io(memory_backend, sample_ledger):
     counts = FileIoCounts()
     persistence = FleetSnapshotPersistenceService(CountingStorageBackend(memory_backend, counts))
