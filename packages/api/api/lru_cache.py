@@ -132,11 +132,6 @@ class ReadThroughLruCache(Generic[K, V]):
             self._write_epoch += 1
             self._entries.drop_where(matches)
 
-    def reset_load_calls(self) -> None:
-        """Reset the load counter without dropping entries (tests/diagnostics)."""
-        with self._lock:
-            self._load_calls = 0
-
     def clear(self) -> None:
         """Drop every entry and reset the load counter."""
         with self._lock:

@@ -3,8 +3,9 @@
 ``StoredTurnInfoReader`` owns the stored-decode path: it reads a turn document
 from storage, backfills settings fields an older snapshot lacks from the
 game's stored info, and goes through the process ``TurnInfo`` read-through
-cache when one is wired. Upstream and archive turn payloads decode through the
-same path before they are stored.
+cache when one is wired. It holds the only handle to that cache and fills it
+only with its own decode, through ``get_or_fill``. Upstream and archive turn
+payloads decode through the same path before they are stored.
 
 Stored turns are read in two layers:
 
@@ -71,16 +72,15 @@ StoredTurnKey = tuple[int, int, int]  # (game_id, perspective, turn)
 
 
 class TurnInfoReadThroughCache(Protocol):
-    """Compute-plane TurnInfo LRU; storage stays JSONValue-only."""
+    """Decoded-turn LRU this reader alone fills; storage stays JSONValue-only."""
 
-    def get(
+    def get_or_fill(
         self,
         game_id: int,
         perspective: int,
         turn_number: int,
-        *,
-        load_turn: Callable[[int], TurnInfo | None],
-    ) -> TurnInfo | None: ...
+        fill: Callable[[], TurnInfo],
+    ) -> TurnInfo: ...
 
     def peek(self, game_id: int, perspective: int, turn_number: int) -> TurnInfo | None: ...
 
@@ -136,7 +136,7 @@ class StoredTurnInfoReader:
     def __init__(
         self,
         storage: StorageBackend,
-        turn_info_cache: Callable[[], TurnInfoReadThroughCache] | None = None,
+        turn_info_cache: TurnInfoReadThroughCache | None = None,
     ) -> None:
         self._storage = storage
         self._turn_info_cache = turn_info_cache
@@ -149,13 +149,6 @@ class StoredTurnInfoReader:
         self._header_by_turn: ReadThroughLruCache[StoredTurnKey, StoredTurnHeader] = (
             ReadThroughLruCache(_HEADER_CACHE_MAXSIZE)
         )
-
-    def _read_through_turn_info_cache(self) -> TurnInfoReadThroughCache | None:
-        """Return the live cache from the injected provider, or None."""
-        source = self._turn_info_cache
-        if source is None:
-            return None
-        return source()
 
     def _game_settings_defaults(self, game_id: int) -> dict | None:
         """Settings from stored game info, used to backfill historical turn snapshots.
@@ -271,7 +264,7 @@ class StoredTurnInfoReader:
 
     def _decode_stored_turn(self, game_id: int, perspective: int, turn_number: int) -> TurnInfo:
         """The stored document, hidden or not: a cached ``TurnInfo`` or a decode never cached."""
-        cache = self._read_through_turn_info_cache()
+        cache = self._turn_info_cache
         if cache is not None:
             cached = cache.peek(game_id, perspective, turn_number)
             if cached is not None:
@@ -295,20 +288,15 @@ class StoredTurnInfoReader:
 
     def get_turn_info(self, game_id: int, perspective: int, turn_number: int) -> TurnInfo:
         """One stored turn; a turn that is not stored, or is hidden, raises ``NotFoundError``."""
-        cache = self._read_through_turn_info_cache()
+        cache = self._turn_info_cache
         if cache is None:
             return self._load_visible_turn(game_id, perspective, turn_number)
-
-        def load(_turn_number: int) -> TurnInfo | None:
-            return self._load_visible_turn(game_id, perspective, turn_number)
-
-        turn = cache.get(game_id, perspective, turn_number, load_turn=load)
-        if turn is None:
-            raise RuntimeError(
-                f"TurnInfo cache fill returned None for game {game_id} "
-                f"perspective {perspective} turn {turn_number}"
-            )
-        return turn
+        return cache.get_or_fill(
+            game_id,
+            perspective,
+            turn_number,
+            lambda: self._load_visible_turn(game_id, perspective, turn_number),
+        )
 
     def settings(self, game_id: int, perspective: int, turn_number: int) -> GameSettings:
         """One stored turn's settings, hidden or not, cached until that turn is written again.
@@ -369,7 +357,7 @@ class StoredTurnInfoReader:
         pre-host: only the checked fill installs a pre-host turn. The turn's header
         entry is dropped.
         """
-        cache = self._read_through_turn_info_cache()
+        cache = self._turn_info_cache
         if cache is not None:
             if StoredTurnHeader.of(turn).is_pre_host:
                 cache.drop(game_id, perspective, turn_number)
@@ -387,7 +375,7 @@ class StoredTurnInfoReader:
         """
         self._settings_defaults_by_game.drop(game_id)
         self._accelerated_start_facts_by_game.drop(game_id)
-        cache = self._read_through_turn_info_cache()
+        cache = self._turn_info_cache
         if cache is not None:
             cache.drop_game(game_id)
         self._header_by_turn.drop_where(lambda key: key[0] == game_id)

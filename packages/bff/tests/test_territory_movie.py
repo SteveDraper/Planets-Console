@@ -8,7 +8,6 @@ from pathlib import Path
 
 import pytest
 from api.app import app as api_app
-from api.compute.turn_cache import clear_process_turn_info_cache
 from api.config import ApiConfig
 from api.config import set_config as set_api_config
 from api.serialization.game import game_info_from_json, game_info_to_json
@@ -28,7 +27,6 @@ _PERSPECTIVE = 1
 @pytest.fixture(autouse=True)
 def _reset_storage():
     clear_backend_cache()
-    clear_process_turn_info_cache()
     set_bff_config(BffConfig())
     set_api_config(
         ApiConfig(
@@ -38,7 +36,6 @@ def _reset_storage():
         )
     )
     yield
-    clear_process_turn_info_cache()
     clear_backend_cache()
 
 

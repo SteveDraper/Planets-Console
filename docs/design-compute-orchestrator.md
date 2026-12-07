@@ -219,7 +219,11 @@ Stream teardown unregisters observers only; **in-flight nodes keep their bundle 
 
 ### Turn cache
 
-One **TurnInfo LRU per process**, keyed by `(game_id, perspective, turn)`. Scores and storage `TurnInfo` loads (`TurnLoadService.get_turn_info`) share that cache. The fleet observation job does not carry a turn, so fleet legs do not fill this cache from the job wire. Parent orchestrator `ctx.load_turn` splice uses the same type and key; worker heaps are separate (no cross-process shared memory). This is **not** a `StorageBackend` document cache -- storage stays `JSONValue` only. The file backend may keep a distinct bounded LRU of admitted breakpoint JSON (`packages/api/api/storage/document_lru.py`); that cache does not hold `TurnInfo` and does not admit turn RST. Put the written `TurnInfo` after a turn document write; drop the key only when the writer has JSON and no `TurnInfo`. `turn_cache.clear` on orchestrator shutdown still applies. Interpreter pools call `init_worker_turn_cache`; SAT-session children never import the cache.
+One **TurnInfo LRU per process**, keyed by `(game_id, perspective, turn)` (`compute/turn_cache.py`). `build_service_stack` builds it and hands it to the stack's `StoredTurnInfoReader`, which holds the only handle. The reader is the sole filler, by construction: `TurnInfoCache.get_or_fill` is called only from `stored_turn_info_reader.py` (a guard test enforces it), and every fill is the reader's own decode of the stored document, so a turn held anywhere else is never installed after a write drops it. A fill that overlaps a drop is returned but not cached. Turn writes put the written `TurnInfo` or drop the key; game-info writes drop the game's turns.
+
+The orchestrator holds no turn cache. Orchestration-plane work reads turns through the bundle's `query_context.load_turn` unchanged; in production that loader goes through `reader.get_turn_info`, so there is one fill path and one error policy. After planning a root, `warm_planned_scope_turns` (`orchestrator_submission.py`) loads each concrete turn the planned scopes and their dependency scopes name through `ctx.load_turn`. Contexts that hold a memo (`cached_load`, `load_turn_for_ambient`) never touch the process cache.
+
+Worker processes and interpreters hold no TurnInfo cache: the fleet observation job does not carry a turn, and homeworld gets its turn on the job wire. The scores timing probe reads through a reader built with no cache. This is **not** a `StorageBackend` document cache -- storage stays `JSONValue` only. The file backend may keep a distinct bounded LRU of admitted breakpoint JSON (`packages/api/api/storage/document_lru.py`); that cache does not hold `TurnInfo` and does not admit turn RST.
 
 ### Fleet persist correlation
 
@@ -403,9 +407,8 @@ Scores `ENSURE_DEPENDENCIES` already declare `fleet@(host_turn - 1, same player)
 
 | Layer | Mechanism |
 |-------|-----------|
-| **TurnInfo LRU** | One in-process cache keyed by `(game_id, perspective, turn)`. Scores and storage TurnInfo loads share it. The fleet observation job does not carry a turn. Parent splice and workers use the same type/key; heaps stay separate. Distinct from the file-backend JSON-document LRU. |
+| **TurnInfo LRU** | One in-process cache keyed by `(game_id, perspective, turn)`, filled only by `StoredTurnInfoReader`. Orchestrator contexts read through it via `ctx.load_turn`. Distinct from the file-backend JSON-document LRU. |
 | **Job wire prefetch** | Dependency outputs and turns already loaded included in wire |
-| **Worker fill** | Same TurnInfo LRU in interpreter workers (`init_worker_turn_cache`). Fleet observation legs do not fill it; the job does not carry a turn. |
 | **Persistence** | Durable cache; analytic `PersistencePolicy` hooks |
 
 Defer cross-process shared mutable caches; parent and worker heaps stay separate.
@@ -625,7 +628,7 @@ packages/api/api/compute/
   in_flight_settle.py     # Settle selection, policy protocol and dispositions
   running_step.py    # RunningStepDisposition lattice, its permits and refusal-error tables
   dag_reach.py       # dependency_closure, and needed_scopes: what non-running live work still needs
-  turn_cache.py      # Process-wide TurnInfo LRU keyed by (game_id, perspective, turn)
+  turn_cache.py      # TurnInfo LRU keyed by (game_id, perspective, turn); the stored-turn reader fills it
   pools.py           # Global pool, priority dequeue, backend dispatch
   wire.py            # DependencyOutputs, base JobWire/ResultWire types
   registry.py        # Built from TurnAnalyticRegistration at import

@@ -99,10 +99,9 @@ class OrchestratorEnsureMixin:
         unsatisfied: list[tuple[int, ComputeRequest]] = []
         for index, request in enumerate(requests):
             bundle = self._require_bundle(request)
-            ctx = self._ctx_for_bundle(bundle)
             registration = self._compute_registry[request.scope.analytic_id]
             already_satisfied = registration.persistence_policy.is_satisfied(
-                ctx,
+                bundle.query_context,
                 request.scope,
             )
             if already_satisfied:

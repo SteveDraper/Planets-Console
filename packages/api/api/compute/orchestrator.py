@@ -11,7 +11,6 @@ from types import MappingProxyType
 from api.analytics.export_context import AnalyticQueryContext
 from api.compute.errors import ComputeScopeAbortedError
 from api.compute.in_flight_settle import InFlightWork, PlayerWork
-from api.compute.orchestration_bundle import OrchestrationBundle
 from api.compute.orchestrator_background_lane import (
     OrchestratorBackgroundLaneMixin,
     new_background_lane,
@@ -42,8 +41,6 @@ from api.compute.running_step import StepExit
 from api.compute.scope import ComputeScope
 from api.compute.scope_node_view import ScopeNodeView
 from api.compute.submission_open import SubmissionOpen
-from api.compute.turn_cache import TurnInfoCache, get_process_turn_info_cache
-from api.models.game import TurnInfo
 
 # Re-exports for external callers; in-package compute code imports state types
 # from ``orchestrator_state`` (the owning module).
@@ -215,11 +212,6 @@ class ComputeOrchestrator(
     @property
     def metrics(self) -> OrchestratorMetrics:
         return self._metrics
-
-    @property
-    def turn_cache(self) -> TurnInfoCache:
-        """Live process TurnInfo LRU used by parent splice and prefetch."""
-        return get_process_turn_info_cache()
 
     @property
     def observers(self) -> OrchestratorObservers:
@@ -651,26 +643,10 @@ class ComputeOrchestrator(
             if node.submission_open.open_turn == open_turn:
                 node.open_turn_consumed = True
 
-    def _ctx_for_bundle(self, bundle: OrchestrationBundle) -> AnalyticQueryContext:
-        """Return a ctx view of ``bundle`` with the process-wide turn cache spliced in."""
-        game_id = bundle.game_id
-        perspective = bundle.perspective
-        underlying = bundle.query_context.load_turn
-
-        def cached_load(turn_number: int) -> TurnInfo | None:
-            return self.turn_cache.get(
-                game_id,
-                perspective,
-                turn_number,
-                load_turn=underlying,
-            )
-
-        return bundle.query_context_with_load_turn(cached_load)
-
     def _ctx_for_node(self, node: ComputeNodeRun) -> AnalyticQueryContext:
         if node.bundle is None:
             raise RuntimeError(f"compute node {node.scope!r} has no orchestration bundle")
-        return self._ctx_for_bundle(node.bundle)
+        return node.bundle.query_context
 
     def execution_generation_for_scope(self, scope: ComputeScope) -> int | None:
         """Return the current execution identity for ``scope``."""

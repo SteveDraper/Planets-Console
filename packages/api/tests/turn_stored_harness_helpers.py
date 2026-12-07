@@ -15,7 +15,6 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 
-from api.compute.turn_cache import clear_process_turn_info_cache
 from api.models.game import TurnInfo
 from api.models.player import Score
 from api.models.turn_write import TurnWrite
@@ -163,7 +162,11 @@ class StoredGame:
         for turn_number in turn_numbers:
             if self.stack.turns.is_turn_stored(GAME_ID, PERSPECTIVE, turn_number):
                 self.storage.delete(turn_store_key(GAME_ID, PERSPECTIVE, turn_number))
-        clear_process_turn_info_cache()
+        self.drop_cached_turns()
+
+    def drop_cached_turns(self) -> None:
+        """Forget the stack's decoded turns of the game after storage changed under it."""
+        self.stack.turns._stored_turns.record_game_info_write(GAME_ID)
 
     def store_turn_outside_any_root_plan(self, turn_number: int) -> None:
         """Store a turn the way Load all and the MCP turn-ensure do."""

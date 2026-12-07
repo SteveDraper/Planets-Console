@@ -17,7 +17,6 @@ from api.analytics.team_territory import (
     territory_sections,
 )
 from api.analytics.territory_movie import build_territory_movie, quantize_offset
-from api.compute.turn_cache import clear_process_turn_info_cache
 from api.config import ApiConfig, set_config
 from api.errors import UpstreamPlanetsError, ValidationError
 from api.planets_nu import PlanetsNuClient
@@ -209,7 +208,6 @@ def test_turns_must_share_one_map_rectangle() -> None:
 @pytest.fixture
 def client():
     clear_backend_cache()
-    clear_process_turn_info_cache()
     set_config(
         ApiConfig(
             storage_backend="ephemeral",
@@ -220,7 +218,6 @@ def client():
     from api.app import app
 
     yield TestClient(app, raise_server_exceptions=False)
-    clear_process_turn_info_cache()
     clear_backend_cache()
 
 

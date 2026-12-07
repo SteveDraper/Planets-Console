@@ -25,9 +25,7 @@ from api.compute.sat_gil_overlap import (
 from api.compute.wire import StepResult
 from api.errors import NotFoundError
 from api.models.game import TurnInfo
-from api.serialization.turn import turn_info_from_json
-from api.services.storage_json import require_dict
-from api.services.stored_turn_info_reader import turn_store_key
+from api.services.stored_turn_info_reader import StoredTurnInfoReader
 from api.storage.base import StorageBackend
 
 SCORES_SOLVE_GAME_ID = 683364
@@ -85,9 +83,11 @@ def time_scores_tier_solve_jobs(
 
     Walks admissible rows until a ``Solve()`` lasts at least
     ``GIL_MIN_SOLVE_WALL_SECONDS``, otherwise returns the longest captured
-    solve. Reads an existing game tree via ``storage``. Does not persist.
+    solve. Reads an existing game tree via ``storage``, through a reader built with
+    no TurnInfo cache, so the probe fills none. Does not persist.
     """
-    turn = _load_turn(storage, game_id, perspective, turn_number)
+    stored_turns = StoredTurnInfoReader(storage)
+    turn = stored_turns.get_turn_info(game_id, perspective, turn_number)
     candidates = (
         (player_id,)
         if player_id is not None
@@ -96,7 +96,7 @@ def time_scores_tier_solve_jobs(
     best: ScoresTierSolveTiming | None = None
     for target_player_id in candidates:
         timing = _time_player_tier_solves(
-            storage,
+            stored_turns,
             turn,
             game_id=game_id,
             perspective=perspective,
@@ -125,7 +125,7 @@ def _prefer_timing(
 
 
 def _time_player_tier_solves(
-    storage: StorageBackend,
+    stored_turns: StoredTurnInfoReader,
     turn: TurnInfo,
     *,
     game_id: int,
@@ -136,7 +136,7 @@ def _time_player_tier_solves(
 
     def load_scoreboard_turn(host_turn: int) -> TurnInfo | None:
         try:
-            return _load_turn(storage, game_id, perspective, host_turn)
+            return stored_turns.get_turn_info(game_id, perspective, host_turn)
         except NotFoundError:
             return None
 
@@ -246,28 +246,3 @@ def _admissible_player_ids(turn: TurnInfo, *, perspective: int) -> tuple[int, ..
     if not player_ids:
         raise RuntimeError("no admissible scores row for tier_solve probe")
     return tuple(player_ids)
-
-
-def _load_turn(
-    storage: StorageBackend,
-    game_id: int,
-    perspective: int,
-    turn_number: int,
-) -> TurnInfo:
-    raw = require_dict(
-        storage.get(turn_store_key(game_id, perspective, turn_number)),
-        f"turn {turn_number} of game {game_id} perspective {perspective}",
-    )
-    settings_defaults = _settings_defaults(storage, game_id)
-    return turn_info_from_json(raw, settings_defaults=settings_defaults)
-
-
-def _settings_defaults(storage: StorageBackend, game_id: int) -> dict | None:
-    try:
-        info = storage.get(f"games/{game_id}/info")
-    except NotFoundError:
-        return None
-    if not isinstance(info, dict):
-        return None
-    settings = info.get("settings")
-    return settings if isinstance(settings, dict) else None

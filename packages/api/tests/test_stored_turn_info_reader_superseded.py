@@ -74,7 +74,7 @@ def turn_info_cache() -> TurnInfoCache:
 
 
 def _reader(backend, cache: TurnInfoCache) -> StoredTurnInfoReader:
-    return StoredTurnInfoReader(backend, lambda: cache)
+    return StoredTurnInfoReader(backend, cache)
 
 
 class TestClosedGameHidesPreHostTurnN:

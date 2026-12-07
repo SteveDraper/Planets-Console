@@ -66,10 +66,10 @@ from api.analytics.scores.tier_row_run_registry import (
     register_row_run,
     reset_tier_row_run_registry_for_tests,
 )
-from api.analytics.scores.tier_solve_jobs import _load_turn
 from api.config import get_config, set_config
 from api.errors import NotFoundError
 from api.models.game import TurnInfo
+from api.services.stored_turn_info_reader import StoredTurnInfoReader
 from api.storage.base import StorageBackend
 from api.storage_factory import clear_backend_cache
 from api_test_support.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
@@ -225,7 +225,8 @@ def reproduce_admit_ship_outlier(
     Stops when that tier finishes or the ladder reaches a terminal outcome.
     Does not persist.
     """
-    turn = _load_turn(storage, game_id, perspective, turn_number)
+    stored_turns = StoredTurnInfoReader(storage)
+    turn = stored_turns.get_turn_info(game_id, perspective, turn_number)
     score = next(row for row in turn.scores if row.ownerid == player_id)
     skip = resolve_inference_admission_skip(turn, player_id, perspective=perspective)
     if skip is not None:
@@ -233,7 +234,7 @@ def reproduce_admit_ship_outlier(
 
     def load_scoreboard_turn(host_turn: int) -> TurnInfo | None:
         try:
-            return _load_turn(storage, game_id, perspective, host_turn)
+            return stored_turns.get_turn_info(game_id, perspective, host_turn)
         except NotFoundError:
             return None
 

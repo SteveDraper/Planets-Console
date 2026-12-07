@@ -166,29 +166,43 @@ def _is_parked_node(node: ComputeNodeRun | None) -> bool:
 def prepare_compute_request_dependency_chain(
     request: ComputeRequest,
     *,
-    ctx: AnalyticQueryContext | None = None,
     backfill_earlier_turns: bool,
     before_fetch: Callable[[], None],
 ) -> None:
     """Fetch missing ENSURE_DEPENDENCIES turns before DAG plan (no orchestrator lock).
 
-    Prefer the orchestrator's cache-spliced ``ctx`` so chain-fill walks share the
-    process-wide turn cache with later ``plan_compute_dag`` / prefetch.
     ``before_fetch`` runs once before the fill's first fetch
     (``prepare_dependency_chain_turns``).
     """
     bundle = request.resolved_bundle()
     if bundle is None:
         return
-    query_ctx = ctx if ctx is not None else bundle.query_context
     prepare_dependency_chain_turns(
-        query_ctx,
+        bundle.query_context,
         request.scope.analytic_id,
         compute_scope_to_export_scope(request.scope),
         force_root=force_root_for_entry_step(request.step_kind),
         backfill_earlier_turns=backfill_earlier_turns,
         before_fetch=before_fetch,
     )
+
+
+def warm_planned_scope_turns(
+    ctx: AnalyticQueryContext, planned_nodes: Sequence[PlannedComputeNode]
+) -> None:
+    """Load each concrete turn the planned scopes and their dependency scopes name.
+
+    Loads go through ``ctx.load_turn``, so a turn is decoded and cached only by
+    the loader the context already reads through.
+    """
+    turns = {
+        turn
+        for planned in planned_nodes
+        for scope in (planned.scope, *planned.dependency_scopes)
+        if (turn := _concrete_scope_turn(scope.turn)) is not None
+    }
+    for turn in sorted(turns):
+        ctx.load_turn(turn)
 
 
 class OrchestratorSubmissionMixin:
@@ -294,7 +308,7 @@ class OrchestratorSubmissionMixin:
         return registration.open_root_plan(
             request.scope,
             request.submission_open,
-            self._ctx_for_bundle(bundle),
+            bundle.query_context,
         )
 
     def _prepare_root_planned_request(
@@ -313,7 +327,6 @@ class OrchestratorSubmissionMixin:
         if bundle is not None:
             prepare_compute_request_dependency_chain(
                 planned_request,
-                ctx=self._ctx_for_bundle(bundle),
                 backfill_earlier_turns=planned_request.submission_open.backfill_earlier_turns,
                 before_fetch=self._observers.require_turn_fetch_permit,
             )
@@ -384,7 +397,7 @@ class OrchestratorSubmissionMixin:
         """
         bundle = self._require_bundle(request)
         root_scope = request.scope
-        ctx = self._ctx_for_bundle(bundle)
+        ctx = bundle.query_context
         planned_nodes = plan_compute_dag(
             ctx,
             root_scope.analytic_id,
@@ -393,12 +406,7 @@ class OrchestratorSubmissionMixin:
             force_root=force_root_for_entry_step(request.step_kind),
             backfill_earlier_turns=request.submission_open.backfill_earlier_turns,
         )
-        self.turn_cache.prefetch_planned_nodes(
-            planned_nodes,
-            load_turn=bundle.query_context.load_turn,
-            game_id=bundle.game_id,
-            perspective=bundle.perspective,
-        )
+        warm_planned_scope_turns(ctx, planned_nodes)
         replaced_terminals: list[ComputeNodeRun] = []
         new_nodes: list[NewNode] = []
         for planned in planned_nodes:

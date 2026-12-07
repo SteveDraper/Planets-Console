@@ -15,7 +15,7 @@ from api.analytics.military_score_inference.inference_scheduler import (
 from api.analytics.on_walk_live import submit_on_walks_for_live_streams
 from api.analytics.scores.hull_mask_overrides import HullMaskOverrides
 from api.compute.runtime import peek_compute_orchestrator
-from api.compute.turn_cache import get_process_turn_info_cache
+from api.compute.turn_cache import TurnInfoCache
 from api.concepts.homeworld_layout import homeworld_settings_fingerprint
 from api.models.game import GameInfo
 from api.models.turn_write import TurnWrite
@@ -94,7 +94,7 @@ def build_analytic_state_services(
 
 def build_service_stack(storage: StorageBackend) -> ServiceStack:
     credentials = CredentialService(storage)
-    stored_turns = StoredTurnInfoReader(storage, get_process_turn_info_cache)
+    stored_turns = StoredTurnInfoReader(storage, TurnInfoCache())
     analytic_state = build_analytic_state_services(storage, turn_settings=stored_turns.settings)
     homeworld_persistence = analytic_state.homeworld_persistence
     fleet_persistence = analytic_state.fleet_persistence

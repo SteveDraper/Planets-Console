@@ -643,7 +643,7 @@ def _turns_over_info(
     backend.put(f"games/{GAME_ID}/info", info)
     backend.put("credentials/accounts/player1/api_key", "k")
     credentials = CredentialService(backend)
-    reader = StoredTurnInfoReader(backend, TurnInfoCache)
+    reader = StoredTurnInfoReader(backend, TurnInfoCache())
     turns = TurnLoadService(
         backend,
         credentials,
@@ -831,7 +831,7 @@ class TestStoredTurnSettings:
 
     def test_game_info_write_rebuilds_backfilled_turn_and_settings(self, historical_backend):
         turn_info_cache = TurnInfoCache()
-        reader = StoredTurnInfoReader(historical_backend, lambda: turn_info_cache)
+        reader = StoredTurnInfoReader(historical_backend, turn_info_cache)
         games = GameService(
             historical_backend,
             on_game_info_refreshed=lambda game_id, _previous, _updated: (
