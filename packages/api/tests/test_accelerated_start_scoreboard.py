@@ -206,3 +206,7 @@ def test_p2_unreliable_turn2_backfills_host_turn1_freighter_only():
     assert observation.freighter_delta == 1
     assert with_loader["diagnostics"]["accelerated_backfill"] is True
     assert with_loader["diagnostics"]["accelerated_backfill_host_turn"] == 1
+    # The detail view labels the row it opened from, not the backfill source turn.
+    assert observation.turn == 2
+    assert with_loader["diagnostics"]["constraints"]["turn"] == 2
+    assert with_loader["diagnostics"]["constraints"]["hostTurn"] == 1

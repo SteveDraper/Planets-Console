@@ -408,6 +408,7 @@ def run_inference_with_artifacts(
             return _no_prior_turn_inference_run()
         case AcceleratedBackfillPath():
             return _run_accelerated_backfill_inference(
+                score,
                 turn,
                 resolution,
                 resolved_mask=resolved_mask,
@@ -465,6 +466,7 @@ def run_inference_with_artifacts(
 
 
 def _run_accelerated_backfill_inference(
+    score: Score,
     turn: TurnInfo,
     path: AcceleratedBackfillPath,
     *,
@@ -495,7 +497,8 @@ def _run_accelerated_backfill_inference(
     artifacts = segment_artifacts.get(target_host_turn)
     if artifacts is None:
         return _no_prior_turn_inference_run()
-    segment_observation, segment_catalog = artifacts
+    _, segment_catalog = artifacts
+    row_observation = path.row_observation(score, turn)
     segment_status = segment_payload.get("status")
     if not isinstance(segment_status, str):
         return _no_prior_turn_inference_run()
@@ -524,7 +527,7 @@ def _run_accelerated_backfill_inference(
             ],
             "diagnostics": build_inference_solver_diagnostics(
                 turn=turn.settings.turn,
-                observation=segment_observation,
+                observation=row_observation,
                 catalog=segment_catalog,
                 turn_info=backfill_source.source_turn,
                 extra={
@@ -536,7 +539,7 @@ def _run_accelerated_backfill_inference(
                 },
             ),
         },
-        observation=segment_observation,
+        observation=row_observation,
         catalog=segment_catalog,
     )
 
