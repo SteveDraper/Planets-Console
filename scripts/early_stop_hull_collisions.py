@@ -545,6 +545,11 @@ def load_catalog_turn(
     host_turn: int,
     perspective: int | None,
 ) -> tuple[TurnInfo, int, GameCategory]:
+    """The stored host turn, its perspective slot and the game's native category.
+
+    The turn is decoded raw, without scoreboard normalization: only its component
+    catalogs are read, never its scoreboard change columns.
+    """
     info_path = storage_root / "games" / str(game_id) / "info.json"
     if not info_path.is_file():
         raise FileNotFoundError(f"missing game info: {info_path}")

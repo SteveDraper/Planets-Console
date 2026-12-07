@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import json
 from dataclasses import replace
-from pathlib import Path
 
 import pytest
 from api.concepts.accelerated_scoreboard import starting_scoreboard_snapshot
@@ -18,11 +16,9 @@ from api.concepts.scoreboard_deltas import (
 from api.exceptions import CoreAPIError
 from api.models.game import TurnInfo
 from api.models.player import Score, ScoreChangeSource
-from api.serialization.turn import turn_info_from_json
 
 from tests.fixtures.military_score_inference import turn_with_scoreboard
-
-FIXTURE_691384 = Path(__file__).resolve().parent / "fixtures" / "scoreboard_691384"
+from tests.scoreboard_691384_fixtures import OMITTING_TURN, PRIOR_TURN, raw_turn_691384
 
 
 def _row(template: Score, *, ownerid: int, turn: int, **fields) -> Score:
@@ -321,14 +317,9 @@ def test_prior_turn_with_the_wrong_number_is_refused(sample_turn) -> None:
 # --- 691384 turns 3-4 -------------------------------------------------------
 
 
-def _load_691384(turn_number: int) -> TurnInfo:
-    with open(FIXTURE_691384 / f"{turn_number}.json") as handle:
-        return turn_info_from_json(json.load(handle))
-
-
 def test_691384_turn_4_normalizes_against_turn_3() -> None:
-    turn_three = _load_691384(3)
-    turn_four = _load_691384(4)
+    turn_three = raw_turn_691384(PRIOR_TURN)
+    turn_four = raw_turn_691384(OMITTING_TURN)
     assert board_omits_change_columns(turn_four)
 
     normalized = _by_owner(normalize_scoreboard(turn_four, lambda: turn_three))

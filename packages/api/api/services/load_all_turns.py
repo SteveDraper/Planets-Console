@@ -252,11 +252,10 @@ class LoadAllTurnsService:
                 turn_total=turn_total,
                 message=f"Turn {turn_number}",
             )
-            if self._turns.is_turn_stored(game_id, perspective, turn_number):
+            if self._turns.ensure_turn_stored(game_id, perspective, turn_number, params, planets):
+                turns_written += 1
+            else:
                 turns_skipped += 1
-                continue
-            self._turns.ensure_turn_loaded(game_id, perspective, turn_number, params, planets)
-            turns_written += 1
         yield LoadAllTurnsResponse(
             game_id=game_id,
             is_game_finished=False,

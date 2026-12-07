@@ -271,7 +271,7 @@ def test_turn_load_hits_cache_on_second_get(sample_turn) -> None:
     storage.get.assert_called_once_with(turn_store_key(game_id, perspective, turn_number))
 
 
-def test_storing_turn_document_puts_deserialized_turn(sample_turn) -> None:
+def test_storing_turn_document_installs_nothing_and_reports_the_write(sample_turn) -> None:
     from unittest.mock import MagicMock
 
     cache = TurnInfoCache()
@@ -284,9 +284,8 @@ def test_storing_turn_document_puts_deserialized_turn(sample_turn) -> None:
     rst = turn_info_to_json(sample_turn)
 
     turns._store_turn_rst(game_id, perspective, turn_number, rst, turn=sample_turn)
-    loaded = turns.get_turn_info(game_id, perspective, turn_number)
 
-    assert loaded is sample_turn
+    assert cache.peek(game_id, perspective, turn_number) is None
     assert cache.underlying_load_calls == 0
     storage.get.assert_not_called()
     storage.put.assert_called_once_with(
@@ -298,7 +297,7 @@ def test_storing_turn_document_puts_deserialized_turn(sample_turn) -> None:
     )
 
 
-def test_storing_turn_document_replaces_stale_cached_turn(sample_turn) -> None:
+def test_storing_turn_document_drops_the_stale_cached_turn(sample_turn) -> None:
     from unittest.mock import MagicMock
 
     cache = TurnInfoCache()
@@ -322,12 +321,12 @@ def test_storing_turn_document_replaces_stale_cached_turn(sample_turn) -> None:
         turn_info_to_json(written),
         turn=written,
     )
+    assert cache.peek(game_id, perspective, turn_number) is None
     loaded = turns.get_turn_info(game_id, perspective, turn_number)
 
-    assert loaded is written
     assert loaded is not stale
-    assert cache.underlying_load_calls == 1
-    assert storage.get.call_count == 1
+    assert cache.underlying_load_calls == 2
+    assert storage.get.call_count == 2
 
 
 def test_turn_info_cache_peek_fills_nothing(sample_turn) -> None:
@@ -335,26 +334,8 @@ def test_turn_info_cache_peek_fills_nothing(sample_turn) -> None:
 
     assert cache.peek(628580, 1, 5) is None
     assert cache.underlying_load_calls == 0
-    cache.put(628580, 1, 5, sample_turn)
+    cache.get_or_fill(628580, 1, 5, lambda: sample_turn)
     assert cache.peek(628580, 1, 5) is sample_turn
-
-
-def test_turn_info_cache_put_replaces_cached_turn(sample_turn) -> None:
-    loads: list[int] = []
-    written = turn_info_from_json(turn_info_to_json(sample_turn))
-
-    def counting_fill() -> TurnInfo:
-        loads.append(5)
-        return sample_turn
-
-    cache = TurnInfoCache()
-    cache.get_or_fill(628580, 1, 5, counting_fill)
-    cache.put(628580, 1, 5, written)
-    hit = cache.get_or_fill(628580, 1, 5, counting_fill)
-
-    assert hit is written
-    assert hit is not sample_turn
-    assert loads == [5]
 
 
 def test_turn_info_cache_drop_forces_reload(sample_turn) -> None:

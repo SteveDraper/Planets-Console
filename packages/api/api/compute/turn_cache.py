@@ -24,8 +24,7 @@ TurnCacheKey = tuple[int, int, int]  # (game_id, perspective, turn)
 class TurnInfoCache:
     """Read-through LRU for ``TurnInfo``, keyed by shell + turn.
 
-    A fill that overlaps a write (``put``, ``drop`` or ``drop_game``) is returned
-    but not cached.
+    A fill that overlaps a ``drop`` or ``drop_game`` is returned but not cached.
     """
 
     maxsize: int = _DEFAULT_MAXSIZE
@@ -46,7 +45,7 @@ class TurnInfoCache:
         turn_number: int,
         fill: Callable[[], TurnInfo],
     ) -> TurnInfo:
-        """The cached turn, or ``fill()``'s, cached unless a write overlapped the fill.
+        """The cached turn, or ``fill()``'s, cached unless a drop overlapped the fill.
 
         Only ``StoredTurnInfoReader`` calls this, with a decode of the stored document.
         """
@@ -56,18 +55,8 @@ class TurnInfoCache:
         """The cached turn, or None on a miss; a miss fills nothing."""
         return self._cache.peek((game_id, perspective, turn_number))
 
-    def put(
-        self,
-        game_id: int,
-        perspective: int,
-        turn_number: int,
-        turn: TurnInfo,
-    ) -> None:
-        """Insert or replace a cached turn after that turn document is written."""
-        self._cache.put((game_id, perspective, turn_number), turn)
-
     def drop(self, game_id: int, perspective: int, turn_number: int) -> None:
-        """Forget a cached turn after that turn document is written without a TurnInfo."""
+        """Forget a cached turn after a write its decode depends on."""
         self._cache.drop((game_id, perspective, turn_number))
 
     def drop_game(self, game_id: int) -> None:

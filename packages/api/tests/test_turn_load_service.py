@@ -374,6 +374,20 @@ class TestEnsureTurnLoaded:
         assert planets.load_turn_calls == [(628580, 111, 1)]
         backend.get("games/628580/1/turns/111")
 
+    def test_ensure_turn_stored_reports_a_fetch_and_reads_nothing_back(self, turn_rst):
+        backend = MemoryAssetBackend(initial={})
+        with open(ASSETS_DIR / "game_info_sample.json") as f:
+            info = json.load(f)
+        backend.put("games/628580/info", info)
+        _, turns, _, _, _, _, _ = build_service_stack(backend)
+        planets = FakePlanetsNuWithTurn(info, turn_rst)
+        backend.put("credentials/accounts/player1/api_key", "k")
+        params = RefreshGameInfoParams(username="player1")
+
+        assert turns.ensure_turn_stored(628580, 1, 111, params, planets) is True
+        assert turns.ensure_turn_stored(628580, 1, 111, params, planets) is False
+        assert planets.load_turn_calls == [(628580, 111, 1)]
+
     def test_fetches_with_pseudo_perspective_zero(self, turn_rst):
         backend = MemoryAssetBackend(initial={})
         with open(ASSETS_DIR / "game_info_sample.json") as f:
@@ -713,7 +727,7 @@ class TestSupersededPreHostTurnN:
         monkeypatch.setattr(reader, "is_superseded_document", spy)
         planets = FakePlanetsNuWithTurnByUpstreamTurn({}, {None: rst})
 
-        turns.ensure_turn_loaded(GAME_ID, 3, ACCELERATED_TURNS, self.params, planets)
+        assert turns.ensure_turn_stored(GAME_ID, 3, ACCELERATED_TURNS, self.params, planets)
 
         assert checked == [ACCELERATED_TURNS]
         assert planets.load_turn_calls == [(GAME_ID, None, 3)]

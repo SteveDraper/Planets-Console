@@ -7,8 +7,7 @@ and both contribute their current ship total to the id bound.
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
+from dataclasses import replace
 
 import pytest
 from api.analytics.fleet.chain import ensure_fleet_baseline
@@ -27,18 +26,25 @@ from api.concepts.accelerated_scoreboard import (
     starting_scoreboard_snapshot,
 )
 from api.concepts.accelerated_scoreboard_split import FirstReliableRowChangesUnknownError
-from api.concepts.scoreboard_deltas import normalize_scoreboard
+from api.concepts.scoreboard_deltas import ScoreboardRowChanges, scoreboard_row_changes
 from api.models.game import TurnInfo
 from api.models.player import Score, ScoreChangeSource
-from api.serialization.turn import turn_info_from_json
+from api.services.stored_turn_info_reader import StoredTurnInfoReader
+from api.storage.memory_asset import MemoryAssetBackend
 
 from tests.fixtures.military_score_inference import (
     score_with_cleared_columns,
     turn_with_scoreboard,
 )
 from tests.fleet_fixtures import ledger_for_player
+from tests.scoreboard_691384_fixtures import (
+    GAME_ID,
+    OMITTING_TURN,
+    PERSPECTIVE,
+    PRIOR_TURN,
+    store_turn_691384,
+)
 
-FIXTURE_691384 = Path(__file__).resolve().parent / "fixtures" / "scoreboard_691384"
 NOT_KNOWN_SOURCES = [ScoreChangeSource.UNKNOWN, ScoreChangeSource.JOINED]
 
 
@@ -123,6 +129,18 @@ def test_late_joiner_row_seeds_the_owner_starting_inventory(sample_turn) -> None
     )
 
 
+def test_opening_reveal_row_of_an_owner_missing_from_the_roster_does_not_seed(
+    sample_turn,
+) -> None:
+    roster_row = _baseline_row(sample_turn, ownerid=1, turn=2, source=ScoreChangeSource.REPORTED)
+    stranger = _baseline_row(sample_turn, ownerid=99, turn=2, source=ScoreChangeSource.REPORTED)
+    roster_board = _board(sample_turn, 2, [roster_row])
+    turn = replace(roster_board, scores=[*roster_board.scores, stranger])
+    assert all(player.id != 99 for player in turn.players)
+
+    assert homeworld_seed_counts(stranger, turn) is None
+
+
 @pytest.mark.parametrize("source", [ScoreChangeSource.UNKNOWN, ScoreChangeSource.REPORTED])
 def test_other_rows_off_seed_turns_do_not_seed(sample_turn, source) -> None:
     row = _baseline_row(sample_turn, ownerid=7, turn=6, source=source)
@@ -188,11 +206,6 @@ def test_synthetic_prior_ship_count_refuses_unknown_first_reliable_changes(
 # --- 691384 turn 4 -----------------------------------------------------------
 
 
-def _load_691384(turn_number: int) -> TurnInfo:
-    with open(FIXTURE_691384 / f"{turn_number}.json") as handle:
-        return turn_info_from_json(json.load(handle))
-
-
 def _scoreboard_records(ledger, *, shell_turn: int):
     return [
         record
@@ -203,12 +216,21 @@ def _scoreboard_records(ledger, *, shell_turn: int):
     ]
 
 
-def test_691384_turn_4_ingest_seeds_the_late_joiner_and_places_derived_builds() -> None:
-    turn_four = normalize_scoreboard(_load_691384(4), lambda: _load_691384(3))
-    snapshot = ensure_fleet_baseline(691384, 5, turn_four)
+def test_691384_turn_4_read_from_storage_seeds_the_joiner_and_places_derived_builds() -> None:
+    storage = MemoryAssetBackend(initial={})
+    for turn_number in (PRIOR_TURN, OMITTING_TURN):
+        store_turn_691384(storage, turn_number)
+    turn_four = StoredTurnInfoReader(storage).get_turn_info(GAME_ID, PERSPECTIVE, OMITTING_TURN)
+    snapshot = ensure_fleet_baseline(GAME_ID, PERSPECTIVE, turn_four)
 
     ingest_turn_inferred_acquisitions(snapshot, turn_four)
 
+    rows = {score.ownerid: score for score in turn_four.scores}
+    assert rows[4].change_source is ScoreChangeSource.JOINED
+    assert rows[6].change_source is ScoreChangeSource.PRIOR_ROW_TOTAL_DIFF
+    assert scoreboard_row_changes(rows[6]) == ScoreboardRowChanges(
+        ships=-1, freighters=0, planets=0, starbases=1, military=1501, priority_points=2
+    )
     joiner_records = _scoreboard_records(ledger_for_player(snapshot, 4), shell_turn=4)
     assert len(joiner_records) == 1
     assert all(is_homeworld_starting_inventory_event(event) for event in joiner_records[0].events)

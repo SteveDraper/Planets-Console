@@ -33,7 +33,7 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 
 from api.concepts.accelerated_scoreboard import (
-    homeworld_starting_baseline,
+    ScoreboardSnapshot,
     is_non_accelerated_opening_reveal,
     opening_reveal_baseline,
     prior_chain_turn,
@@ -45,7 +45,7 @@ from api.concepts.scoreboard_rows import (
 )
 from api.exceptions import CoreAPIError
 from api.models.game import TurnInfo
-from api.models.player import Player, Score, ScoreChangeSource
+from api.models.player import Score, ScoreChangeSource
 
 _COLUMNS_NOT_KNOWN = frozenset({ScoreChangeSource.UNKNOWN, ScoreChangeSource.JOINED})
 
@@ -122,10 +122,14 @@ def reported_scoreboard_deltas(score: Score, turn: TurnInfo) -> ReportedScoreboa
 
     On the non-accelerated opening reveal: the totals minus the owner's homeworld
     baseline. Otherwise the row's change columns, with military in 2x units. None
-    for ``UNKNOWN`` and ``JOINED`` rows: neither has a prior host turn to infer.
+    for ``UNKNOWN`` and ``JOINED`` rows: neither has a prior host turn to infer. None
+    on the opening reveal for an owner missing from the roster: its baseline is not
+    known.
     """
     if is_non_accelerated_opening_reveal(turn.settings.turn, turn.settings):
         baseline = opening_reveal_baseline(score, turn)
+        if baseline is None:
+            return None
         return ReportedScoreboardDeltas(
             military_delta_2x=2 * (score.militaryscore - baseline.militaryscore),
             warship_delta=score.capitalships - baseline.capitalships,
@@ -178,6 +182,15 @@ def board_normalizes(turn: TurnInfo) -> bool:
     )
 
 
+def board_depends_on_prior(turn: TurnInfo) -> bool:
+    """True when this raw board is normalized against its prior turn.
+
+    The board is on a turn that normalizes and omits its change columns. Read it on
+    a raw board: a normalized board carries derived columns.
+    """
+    return board_normalizes(turn) and board_omits_change_columns(turn)
+
+
 def normalize_scoreboard(
     turn: TurnInfo,
     load_prior_turn: Callable[[], TurnInfo | None],
@@ -185,19 +198,18 @@ def normalize_scoreboard(
     """Return ``turn`` with an omitting board's change columns derived from the prior turn.
 
     ``load_prior_turn`` returns the raw stored turn ``prior_chain_turn(settings, T)``,
-    or None when it is not stored; it is called only when the board normalizes and
-    omits its change columns. Otherwise ``turn`` is returned as is. The input is
-    never mutated: rewritten rows are new ``Score`` objects in a new ``TurnInfo``.
+    or None when it is not stored; it is called only when ``board_depends_on_prior``.
+    Otherwise ``turn`` is returned as is. The input is never mutated: rewritten rows
+    are new ``Score`` objects in a new ``TurnInfo``.
     """
-    if not board_normalizes(turn) or not board_omits_change_columns(turn):
+    if not board_depends_on_prior(turn):
         return turn
     prior_turn = load_prior_turn()
     prior_rows = {} if prior_turn is None else _prior_rows_by_owner(turn, prior_turn)
-    players_by_id = {player.id: player for player in turn.players}
     return replace(
         turn,
         scores=[
-            _normalized_row(score, prior_rows, players_by_id, turn)
+            _normalized_row(score, prior_rows, turn)
             if is_current_turn_score(score, turn)
             else score
             for score in turn.scores
@@ -218,7 +230,6 @@ def _prior_rows_by_owner(turn: TurnInfo, prior_turn: TurnInfo) -> dict[int, Scor
 def _normalized_row(
     score: Score,
     prior_rows: dict[int, Score],
-    players_by_id: dict[int, Player],
     turn: TurnInfo,
 ) -> Score:
     prior_row = prior_rows.get(score.ownerid)
@@ -233,18 +244,17 @@ def _normalized_row(
             prioritypointchange=score.prioritypoints - prior_row.prioritypoints,
             change_source=ScoreChangeSource.PRIOR_ROW_TOTAL_DIFF,
         )
-    owner = players_by_id.get(score.ownerid)
-    if prior_rows and owner is not None and _totals_at_baseline(score, owner, turn):
+    baseline = opening_reveal_baseline(score, turn)
+    if prior_rows and baseline is not None and _totals_at_baseline(score, baseline):
         return replace(score, change_source=ScoreChangeSource.JOINED)
     return replace(score, change_source=ScoreChangeSource.UNKNOWN)
 
 
-def _totals_at_baseline(score: Score, owner: Player, turn: TurnInfo) -> bool:
+def _totals_at_baseline(score: Score, baseline: ScoreboardSnapshot) -> bool:
     """Warship, freighter, planet, starbase and military totals equal the starting baseline.
 
     Priority points are excluded: an open-slot joiner can show points on its first row.
     """
-    baseline = homeworld_starting_baseline(owner, turn.settings)
     return (
         score.capitalships == baseline.capitalships
         and score.freighters == baseline.freighters

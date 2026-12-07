@@ -71,13 +71,12 @@ def test_ensure_turn_already_stored_does_not_return_turn_info(
     games = MagicMock(spec=GameService)
     games.get_game_info.return_value = running_game_info
     turns = MagicMock(spec=TurnLoadService)
-    turns.is_turn_stored.return_value = True
-    planets_factory = MagicMock(return_value=MagicMock(spec=PlanetsNuClient))
+    turns.ensure_turn_stored.return_value = False
     mcp = build_test_mcp(
         game_service=games,
         turn_load_service=turns,
         resolve_login=resolve_as("arlowat"),
-        planets_client_factory=planets_factory,
+        planets_client_factory=lambda: MagicMock(spec=PlanetsNuClient),
     )
 
     result = _call(
@@ -89,19 +88,15 @@ def test_ensure_turn_already_stored_does_not_return_turn_info(
     assert result.is_error is False
     assert result.structured_content == {"status": "already_stored"}
     assert set(result.structured_content) == {"status"}
+    turns.ensure_turn_stored.assert_called_once()
     turns.ensure_turn_loaded.assert_not_called()
-    planets_factory.assert_not_called()
 
 
-def test_ensure_turn_loaded_discards_turn_info_blob(running_game_info: GameInfo):
+def test_ensure_turn_stores_a_missing_turn_without_reading_it(running_game_info: GameInfo):
     games = MagicMock(spec=GameService)
     games.get_game_info.return_value = running_game_info
     turns = MagicMock(spec=TurnLoadService)
-    turns.is_turn_stored.return_value = False
-    blob = MagicMock()
-    blob.planets = [{"id": 1}]
-    blob.ships = [{"id": 99}]
-    turns.ensure_turn_loaded.return_value = blob
+    turns.ensure_turn_stored.return_value = True
     planets = MagicMock(spec=PlanetsNuClient)
     mcp = build_test_mcp(
         game_service=games,
@@ -118,9 +113,9 @@ def test_ensure_turn_loaded_discards_turn_info_blob(running_game_info: GameInfo)
 
     assert result.is_error is False
     assert result.structured_content == {"status": "loaded"}
-    assert "planets" not in result.structured_content
-    assert "ships" not in result.structured_content
-    game_id, perspective, turn_number, params, client = turns.ensure_turn_loaded.call_args[0]
+    turns.ensure_turn_loaded.assert_not_called()
+    turns.get_turn_info.assert_not_called()
+    game_id, perspective, turn_number, params, client = turns.ensure_turn_stored.call_args[0]
     assert (game_id, perspective, turn_number) == (_GAME_ID, 2, _TURN)
     assert params.username == "arlowat"
     assert params.password is None
@@ -148,8 +143,7 @@ def test_ensure_turn_refuses_ineligible_perspective(running_game_info: GameInfo)
     text = result.content[0].text
     assert "Perspective 1 is not allowed" in text
     assert "arlowat" in text
-    turns.is_turn_stored.assert_not_called()
-    turns.ensure_turn_loaded.assert_not_called()
+    turns.ensure_turn_stored.assert_not_called()
 
 
 def test_list_stored_perspectives_filters_to_eligible_slots(

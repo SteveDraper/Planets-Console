@@ -5,7 +5,6 @@ Accelerated games keep reported change columns on the first reliable row.
 
 from dataclasses import replace
 
-import pytest
 from api.analytics.fleet.scoreboard_placeholder_targets import (
     ScoreboardPlaceholderTarget,
     scoreboard_placeholder_targets,
@@ -257,14 +256,13 @@ def test_horwasp_turn2_extra_freighter_is_one_freighter(sample_turn):
     assert deltas.planet_delta == 0
 
 
-def test_turn2_score_owner_missing_from_roster_raises(sample_turn):
+def test_turn2_score_owner_missing_from_roster_has_unknown_deltas(sample_turn):
     template = sample_turn.scores[0]
     forger = _forger(template, turn_number=2)
     turn = turn_with_scoreboard(sample_turn, turn_number=2, acceleratedturns=0, scores=[forger])
     turn = replace(turn, players=())
 
-    with pytest.raises(ValueError, match="51"):
-        reported_scoreboard_deltas(forger, turn)
+    assert reported_scoreboard_deltas(forger, turn) is None
 
 
 def test_later_turn_does_not_need_the_score_owner_in_roster(sample_turn):

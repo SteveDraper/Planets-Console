@@ -149,15 +149,12 @@ def homeworld_starting_baseline(player: Player, settings: GameSettings) -> Score
     return starting_scoreboard_snapshot(settings)
 
 
-def opening_reveal_baseline(score: Score, turn: TurnInfo) -> ScoreboardSnapshot:
-    """Homeworld baseline the score owner starts with; raises when the owner is off the roster."""
+def opening_reveal_baseline(score: Score, turn: TurnInfo) -> ScoreboardSnapshot | None:
+    """Homeworld baseline the score owner starts with; None when the owner is off the roster."""
     for player in turn.players:
         if player.id == score.ownerid:
             return homeworld_starting_baseline(player, turn.settings)
-    raise ValueError(
-        f"Score owner {score.ownerid} is not in turn {turn.settings.turn} players; "
-        "cannot choose the opening-reveal baseline"
-    )
+    return None
 
 
 def homeworld_starting_inventory_counts(settings: GameSettings) -> tuple[int, int]:
@@ -195,13 +192,16 @@ def homeworld_seed_counts(score: Score, turn: TurnInfo) -> HomeworldSeedCounts |
     owner's baseline, so a Horwasp still has the starting freighter when the
     homeworld has no starbase, and a starter sighting fills that freighter slot.
     Accelerated seeding uses the settings snapshot and does not treat a sighting
-    as the slot.
+    as the slot. An opening-reveal row whose owner is off the roster does not seed:
+    its baseline is not known.
     """
     turn_number = turn.settings.turn
     if score.change_source is ScoreChangeSource.JOINED or is_non_accelerated_opening_reveal(
         turn_number, turn.settings
     ):
         baseline = opening_reveal_baseline(score, turn)
+        if baseline is None:
+            return None
         return HomeworldSeedCounts(
             freighters=baseline.freighters,
             warships=baseline.capitalships,
