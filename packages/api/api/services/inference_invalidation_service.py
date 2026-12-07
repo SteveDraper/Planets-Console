@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import threading
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from functools import partial
 
 from api.analytics.fleet.compute_orchestration import wake_fleet_scope
@@ -26,7 +26,7 @@ from api.analytics.off_mode import MarkPersist, off_mode_mark_persist
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.analytics.walk_row_reschedule import reschedule_walk_rows
 from api.analytics.walk_shell_watch import LiveWalkShell
-from api.callback_containment import FailureCollector
+from api.callback_containment import FailureCollector, run_contained
 from api.compute.in_flight_settle import PlayerWork
 from api.compute.orchestrator import ComputeOrchestrator
 from api.compute.scope import ComputeScope
@@ -53,7 +53,7 @@ from api.services.in_flight_orchestrator import (
 )
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.services.player_scores_row_sweep import RowsSuperseded, RowsSupersededTally
-from api.services.stored_turn_info_reader import TurnSettingsReader
+from api.services.stored_turn_info_reader import StoredTurnFacts
 
 
 def mask_change_bumps(
@@ -90,6 +90,25 @@ def mask_change_bumps(
     return dict(sorted(earliest.items()))
 
 
+@dataclass(frozen=True)
+class ScoresTurnWritePlan:
+    """The scores host turns one stored turn invalidates, computed once for the whole fan-out.
+
+    ``host_turns`` are always W and W-1 (from 1); W+1 joins them when board
+    W+1 depends on W, or as the fail-safe when that lookup failed
+    (``lookup_failure``, raised by the fan-out once it has run).
+    """
+
+    write: TurnWrite
+    host_turns: tuple[int, ...]
+    lookup_failure: Exception | None
+
+    @property
+    def widens_to_next_turn(self) -> bool:
+        """True when the plan includes host turn W+1."""
+        return self.write.turn_number + 1 in self.host_turns
+
+
 def _no_process_orchestrator() -> ComputeOrchestrator | None:
     """No orchestrator is wired, so none can be in flight."""
     return None
@@ -101,19 +120,15 @@ class InferenceInvalidationService:
         persistence: InferenceRowPersistenceService,
         scheduler: InferenceRowScheduler | None = None,
         *,
-        turn_settings: TurnSettingsReader,
+        stored_turn_facts: StoredTurnFacts,
         fleet_persistence: FleetSnapshotPersistenceService | None = None,
         orchestrator: OrchestratorResolver = _no_process_orchestrator,
     ) -> None:
         self._persistence = persistence
         self._scheduler = scheduler
-        self._turn_settings = turn_settings
+        self._stored_turn_facts = stored_turn_facts
         self._fleet_persistence = fleet_persistence
         self._resolve_orchestrator = orchestrator
-        # Cascade wake targets of each stored turn, kept by invalidate_for_turn_write
-        # until the wake the fan-out always posts after it (wake_for_turn_write) pops them.
-        self._turn_write_wakes: dict[TurnWrite, tuple[WakeTarget, ...]] = {}
-        self._turn_write_wakes_lock = threading.Lock()
 
     def _current_orchestrator(self) -> InFlightOrchestrator:
         """Process orchestrator for this persist, or a stand-in when none exists.
@@ -162,7 +177,7 @@ class InferenceInvalidationService:
             return ()
         stale: list[StaleLedgers] = []
         failures.run(
-            lambda: stale.extend(ledger_deletes_for(report, self._turn_settings)),
+            lambda: stale.extend(ledger_deletes_for(report, self._stored_turn_facts.settings)),
             "Superseded rows cascade",
         )
         targets: list[WakeTarget] = []
@@ -178,54 +193,115 @@ class InferenceInvalidationService:
         if targets:
             self._current_orchestrator().run_in_background_lane(partial(self.wake, targets))
 
-    def invalidate_for_turn_write(self, write: TurnWrite) -> None:
-        """Delete the scores rows a stored turn invalidates, then cascade what they superseded.
+    def plan_turn_write(self, write: TurnWrite) -> ScoresTurnWritePlan:
+        """The scores host turns stored turn W invalidates; never raises.
 
-        The rows at :meth:`host_turns_for_turn_write` are deleted, and
-        :meth:`cascade_superseded` runs on every row that went, the rows of a
-        delete that failed partway included. Storing turn N or N+1 removes
-        row N, so the cascade's deletes and bumps land here, in the fan-out's
-        invalidator phase, before the scores re-admit. Its wake targets are
-        kept for :meth:`wake_for_turn_write`. Both steps are contained, and
-        the first failure is raised once the targets are kept.
+        Always W and W-1 (from 1). W+1 joins them when its stored board depends
+        on W (``StoredTurnFacts.board_depends_on_prior``, a raw decode of W+1):
+        that board's change columns are derived from W, so a row admitted on it
+        before W was stored is stale. A failed lookup is logged and kept on the
+        plan, and widens the plan to W+1 as a fail-safe.
         """
-        failures = FailureCollector()
-        superseded = _superseded_by(
-            write.game_id, partial(self._persistence.invalidate_for_turn_write, write), failures
+        turn_number = write.turn_number
+        host_turns = [host_turn for host_turn in (turn_number, turn_number - 1) if host_turn >= 1]
+        depends: list[bool] = []
+        lookup_failure = run_contained(
+            lambda: depends.append(
+                self._stored_turn_facts.board_depends_on_prior(
+                    write.game_id, write.perspective, turn_number + 1
+                )
+            ),
+            "Turn-stored prior-dependence lookup",
         )
-        targets = self.cascade_superseded(superseded, failures)
-        if targets:
-            with self._turn_write_wakes_lock:
-                self._turn_write_wakes[write] = (*self._turn_write_wakes.get(write, ()), *targets)
-        if failures.first_error is not None:
-            raise failures.first_error
+        if lookup_failure is not None or depends[0]:
+            host_turns.append(turn_number + 1)
+        return ScoresTurnWritePlan(
+            write=write, host_turns=tuple(host_turns), lookup_failure=lookup_failure
+        )
 
-    def cancel_for_turn_write(self, write: TurnWrite) -> None:
-        """Cancel the open streams' row runs at the stored turn's host turns.
+    def invalidate_for_turn_write(
+        self, plan: ScoresTurnWritePlan, failures: FailureCollector
+    ) -> tuple[WakeTarget, ...]:
+        """Bump fleet epochs when the plan widened, then delete its rows and cascade them.
+
+        Only a widened plan bumps: for every owner on boards W and W+1
+        (``StoredTurnFacts.board_owner_ids``), the player epoch (which
+        ``put_ledger`` checks) and the turn generation at W (the scores epoch's
+        fleet term for row W+1, since W is its prior chain turn). The bump runs
+        before any row is deleted, so a scores write in flight on the stale
+        board W+1 either lands before the bump and is deleted, or is refused by
+        its epoch guard. A plan that did not widen bumps nothing, so ordinary
+        writes do not abort in-flight fleet work.
+
+        The rows at the plan's host turns are then deleted, and
+        :meth:`cascade_superseded` runs on every row that went, the rows of a
+        delete that failed partway included. Returns the cascade's wake
+        targets, for :meth:`wake_for_turn_write`. Never raises: the plan's
+        lookup failure and each step's failure go to ``failures``, and the
+        bump and the deletes each run when the other failed.
+        """
+        write = plan.write
+        failures.record(plan.lookup_failure)
+        if plan.widens_to_next_turn:
+            failures.run(
+                partial(self._bump_for_widened_turn_write, write), "Turn-stored fleet epoch bump"
+            )
+        superseded = _superseded_by(
+            write.game_id,
+            partial(
+                self._persistence.delete_host_turn_documents,
+                write.game_id,
+                write.perspective,
+                plan.host_turns,
+            ),
+            failures,
+        )
+        return self.cascade_superseded(superseded, failures)
+
+    def _bump_for_widened_turn_write(self, write: TurnWrite) -> None:
+        """Bump the player epoch and the turn generation at W of each owner on boards W and W+1."""
+        fleet = self._fleet_persistence
+        if fleet is None:
+            return
+        facts = self._stored_turn_facts
+        owner_ids = facts.board_owner_ids(
+            write.game_id, write.perspective, write.turn_number
+        ) | facts.board_owner_ids(write.game_id, write.perspective, write.turn_number + 1)
+        for owner_id in sorted(owner_ids):
+            fleet.bump_player_and_turn_invalidations(
+                write.game_id, write.perspective, owner_id, (write.turn_number,)
+            )
+
+    def cancel_for_turn_write(self, plan: ScoresTurnWritePlan) -> None:
+        """Cancel the open streams' row runs at the plan's host turns.
 
         Each run gets lifecycle CANCEL and a queued abort of its node
         (:meth:`~InferenceRowScheduler.cancel_run_queued`) through its
         stream's scheduler, the one :meth:`wake_for_turn_write` re-admits
         through: nothing plans, submits or drains, so this is safe inside an
         open root plan. The streams keep their scheduled rows for the wake.
+        A widened plan cancels row W+1 too, including a row whose own ensure
+        stored W; the wake restarts it once.
         """
-        for host_turn in self._persistence.host_turns_for_turn_write(write):
+        write = plan.write
+        for host_turn in plan.host_turns:
             cancel_inference_rows_queued(self._scope(write.game_id, write.perspective, host_turn))
 
-    def wake_for_turn_write(self, write: TurnWrite) -> None:
-        """Re-admit the open streams' rows at the stored turn's host turns, then wake the cascade's.
+    def wake_for_turn_write(
+        self, plan: ScoresTurnWritePlan, cascade_wake: tuple[WakeTarget, ...]
+    ) -> None:
+        """Re-admit the open streams' rows at the plan's host turns, then wake the cascade's.
 
         ``force_schedule`` keeps a re-admitted row from painting a cached
         complete over its replaced node. The reschedule's own cancel finds no
         entry for a run :meth:`cancel_for_turn_write` already cancelled, so
-        for those rows it only re-admits. The wake targets
-        :meth:`invalidate_for_turn_write` kept for this write are then woken,
-        even when a re-admit raised; they sit below the stored turn.
+        for those rows it only re-admits. ``cascade_wake``, the targets
+        :meth:`invalidate_for_turn_write` returned, are then woken, even when a
+        re-admit raised.
         """
-        with self._turn_write_wakes_lock:
-            cascade_wake = self._turn_write_wakes.pop(write, ())
+        write = plan.write
         try:
-            for host_turn in self._persistence.host_turns_for_turn_write(write):
+            for host_turn in plan.host_turns:
                 reschedule_all_inference_rows(
                     self._scope(write.game_id, write.perspective, host_turn),
                     force_schedule=True,
@@ -532,7 +608,9 @@ class InferenceInvalidationService:
         orchestrator's background lane, so it runs after the delete.
         """
         host_turn = event.fleet_turn + 1
-        settings = self._turn_settings(event.game_id, event.perspective, event.fleet_turn)
+        settings = self._stored_turn_facts.settings(
+            event.game_id, event.perspective, event.fleet_turn
+        )
         if prior_chain_turn(settings, host_turn) != event.fleet_turn:
             return
         failures = FailureCollector()

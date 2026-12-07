@@ -26,9 +26,9 @@ from api.analytics.scores.compute_orchestration import (
     CLAIM_EPOCH_WIRE_FIELD,
     SCORES_PERSISTENCE_POLICY,
     SCORES_TIER_SOLVE,
-    ClaimEpochPersistGuard,
 )
 from api.analytics.scores.epoch import (
+    ScoresEpochPersistGuard,
     current_scores_epoch,
     scores_epoch_from,
 )
@@ -44,7 +44,11 @@ from api.compute import ComputeRequest
 from api.compute.scope import compute_scope_to_export_scope
 from api.exceptions import DiscardedWorkRefused, NotFoundError
 from api.services.inference_invalidation_service import InferenceInvalidationService
-from api_test_support.export_chain_test_fixtures import NO_STORED_TURNS, fixed_turn_settings
+from api_test_support.export_chain_test_fixtures import (
+    NO_STORED_TURNS,
+    SettingsOnlyTurnFacts,
+    fixed_turn_settings,
+)
 
 from tests.scores_exports_helpers import GAME_ID, cached_inference_row, inference_solution
 from tests.scores_ladder_helpers import ShellLadder
@@ -134,13 +138,11 @@ def test_the_wire_build_the_guard_and_the_orchestrator_share_one_epoch(ladder):
 
     assert wire[CLAIM_EPOCH_WIRE_FIELD] == epoch
     assert SCORES_PERSISTENCE_POLICY.invalidation_generation(ladder.ctx, ladder.scope) == epoch
-    with ClaimEpochPersistGuard(ctx=ladder.ctx, scope=ladder.scope, claim_epoch=epoch).admitted():
+    with ScoresEpochPersistGuard(ctx=ladder.ctx, scope=ladder.scope, epoch=epoch).admitted():
         pass
     with (
         pytest.raises(DiscardedWorkRefused),
-        ClaimEpochPersistGuard(
-            ctx=ladder.ctx, scope=ladder.scope, claim_epoch=epoch + 1
-        ).admitted(),
+        ScoresEpochPersistGuard(ctx=ladder.ctx, scope=ladder.scope, epoch=epoch + 1).admitted(),
     ):
         pass
 
@@ -205,7 +207,7 @@ def test_a_fleet_ledger_persist_reaches_the_next_scores_row_only_past_the_accele
     invalidation = InferenceInvalidationService(
         persistence,
         scheduler=InferenceRowScheduler(worker_count=0),
-        turn_settings=fixed_turn_settings(sample_turn.settings),
+        stored_turn_facts=SettingsOnlyTurnFacts(fixed_turn_settings(sample_turn.settings)),
     )
 
     invalidation.on_fleet_ledger_persisted(

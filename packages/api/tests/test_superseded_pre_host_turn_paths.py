@@ -17,6 +17,7 @@ from api.analytics.export_turn_fill import prepare_dependency_chain_turns
 from api.analytics.export_types import ExportScope
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.military_score_inference.inference_api_payload import STATUS_NO_PRIOR_TURN
+from api.callback_containment import FailureCollector
 from api.errors import NotFoundError
 from api.models.game import TurnInfo
 from api.models.player import Score
@@ -98,7 +99,7 @@ def test_writing_n_plus_1_over_a_superseded_n_and_row_n_deletes_the_backfill_led
     rows = InferenceRowPersistenceService(storage)
     fleet = FleetSnapshotPersistenceService(MemoryAssetBackend(initial={}))
     invalidation = InferenceInvalidationService(
-        rows, turn_settings=reader.settings, fleet_persistence=fleet
+        rows, stored_turn_facts=reader, fleet_persistence=fleet
     )
     rows.put_row_without_notify(
         GAME_ID, PERSPECTIVE, accelerated_turns, PLAYER_ID, cached_inference_row()
@@ -111,7 +112,11 @@ def test_writing_n_plus_1_over_a_superseded_n_and_row_n_deletes_the_backfill_led
     with pytest.raises(NotFoundError):
         reader.get_turn_info(GAME_ID, PERSPECTIVE, accelerated_turns)
 
-    invalidation.invalidate_for_turn_write(TurnWrite(GAME_ID, PERSPECTIVE, accelerated_turns + 1))
+    write = TurnWrite(GAME_ID, PERSPECTIVE, accelerated_turns + 1)
+    failures = FailureCollector()
+    invalidation.invalidate_for_turn_write(invalidation.plan_turn_write(write), failures)
+
+    assert failures.first_error is None
 
     assert not any(
         fleet.has_ledger(GAME_ID, PERSPECTIVE, turn_number, PLAYER_ID)

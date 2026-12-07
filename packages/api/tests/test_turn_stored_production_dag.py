@@ -22,8 +22,11 @@ from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 from api.analytics.scores.tier_row_run_registry import decide_scores_row_persist
 from api.compute import orchestrator_submission
-from api.models.turn_write import TurnWrite
-from api.services.inference_invalidation_service import InferenceInvalidationService
+from api.services.evidence_bump import WakeTarget
+from api.services.inference_invalidation_service import (
+    InferenceInvalidationService,
+    ScoresTurnWritePlan,
+)
 from api.streaming.table_stream import stream_drain
 from api.streaming.table_stream.row_stream_resolution import RowStreamResolutionState
 from api.streaming.table_stream.row_stream_resolution_registry import get_stream_resolution
@@ -65,18 +68,18 @@ def _record_wakes(dag: ProductionDag, monkeypatch) -> tuple[list[_WakeRecord], t
     real_wake = InferenceInvalidationService.wake_for_turn_write
     stream_scope = dag.scope("scores", STREAM_TURN)
 
-    def wake(self, write: TurnWrite) -> None:
+    def wake(self, plan: ScoresTurnWritePlan, cascade_wake: tuple[WakeTarget, ...]) -> None:
         node = dag.orchestrator.nodes.get(stream_scope)
         wakes.append(
             _WakeRecord(
-                turn=write.turn_number,
+                turn=plan.write.turn_number,
                 is_mark_stored=dag.is_mark_stored(),
                 mark_seen=dag.fleet.evidence_mark(GAME_ID, PERSPECTIVE, dag.player_id),
                 scores_node_state=None if node is None else node.state,
             )
         )
         try:
-            real_wake(self, write)
+            real_wake(self, plan, cascade_wake)
         finally:
             woke.set()
 
@@ -179,10 +182,10 @@ def test_a_held_readmit_whose_submit_fails_closes_its_row_with_an_error(dag, mon
     real_wake = InferenceInvalidationService.wake_for_turn_write
     real_prepare = orchestrator_submission.prepare_dependency_chain_turns
 
-    def wake(self, write: TurnWrite) -> None:
+    def wake(self, plan: ScoresTurnWritePlan, cascade_wake: tuple[WakeTarget, ...]) -> None:
         waking.set()
         try:
-            real_wake(self, write)
+            real_wake(self, plan, cascade_wake)
         finally:
             waking.clear()
             failed_run_id = registered[-1]

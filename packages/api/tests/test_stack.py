@@ -157,7 +157,7 @@ def test_scores_bundle_and_invalidation_read_settings_through_the_turn_reader():
     storage.put("games/628580/1/turns/111", turn_rst)
     stack = build_service_stack(storage)
     scores_settings = stack.analytics._scores_export_context().turn_settings
-    invalidation_settings = stack.analytics._inference_invalidation._turn_settings
+    invalidation_settings = stack.analytics._inference_invalidation._stored_turn_facts.settings
     accelerated = turn_rst["settings"]["acceleratedturns"]
     assert scores_settings(628580, 1, 111).acceleratedturns == accelerated
     assert invalidation_settings(628580, 1, 111).acceleratedturns == accelerated

@@ -167,7 +167,7 @@ def _persist_fleet_ledger_over_stored_row(monkeypatch, scheduler, event) -> tupl
         inference_persistence,
         scheduler=scheduler,
         fleet_persistence=FleetSnapshotPersistenceService(backend),
-        turn_settings=StoredTurnInfoReader(backend).settings,
+        stored_turn_facts=StoredTurnInfoReader(backend),
     ).on_fleet_ledger_persisted(event)
     row = inference_persistence.get_row(
         event.game_id, event.perspective, host_turn, event.player_id
@@ -610,7 +610,7 @@ def test_later_refresh_write_drops_the_row_of_a_running_own_dag_dependent(monkey
         inference_persistence,
         scheduler=scheduler,
         fleet_persistence=fleet_persistence,
-        turn_settings=StoredTurnInfoReader(backend).settings,
+        stored_turn_facts=StoredTurnInfoReader(backend),
     ).wire_scores_invalidation_to_fleet_persistence()
     monkeypatch.setattr(
         approximate_fleet,

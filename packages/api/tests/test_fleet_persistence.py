@@ -612,7 +612,7 @@ def _wired_fleet_inference_services(memory_backend):
         inference_persistence,
         fleet_persistence=fleet_persistence,
         orchestrator=peek_compute_orchestrator,
-        turn_settings=StoredTurnInfoReader(memory_backend).settings,
+        stored_turn_facts=StoredTurnInfoReader(memory_backend),
     )
     invalidation.wire_fleet_invalidation_to_persistence()
     from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler

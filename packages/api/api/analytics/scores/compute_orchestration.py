@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
 from functools import partial
 from typing import Any, assert_never
 
@@ -34,10 +32,9 @@ from api.analytics.off_mode_wire import (
     parse_off_mode_wire,
 )
 from api.analytics.scores.epoch import (
+    ScoresEpochPersistGuard,
     current_scores_epoch,
     scores_epoch_from,
-    scores_epoch_held,
-    scores_player_id,
 )
 from api.analytics.scores.export_services import resolve_scores_services
 from api.analytics.scores.exports import stored_closed_horwasp_skip
@@ -54,11 +51,10 @@ from api.compute.profile import AnalyticComputeProfile, ComputeStepSpec
 from api.compute.scope import (
     ComputeScope,
     compute_scope_to_export_scope,
-    format_compute_scope_key,
 )
 from api.compute.submission_open import SubmissionOpen
 from api.compute.wire import DependencyOutputs, StepResult
-from api.exceptions import DiscardedWorkRefused, ScoresTierOutcomeError, ValidationError
+from api.exceptions import ScoresTierOutcomeError, ValidationError
 from api.streaming.table_stream.row_run_admission import RowLifecycleOp
 
 SCORES_MATERIALIZE = "materialize"
@@ -389,37 +385,6 @@ def _tier_persist_payload(
     return payload
 
 
-@dataclass(frozen=True)
-class ClaimEpochPersistGuard:
-    """Admits a scores row write only while its ladder's claim epoch is current.
-
-    The orchestrator checks the epoch under its own lock, then releases it
-    before ``persist``. This guard checks again under the player's hull mask
-    key lock and then fleet's generation lock for ``fleet@(N-1)``
-    (``scores_epoch_held``), and holds both across the write, so a mask
-    change or a fleet@(N-1) bump lands either before the check (and the write
-    is refused) or after the write.
-    """
-
-    ctx: AnalyticQueryContext
-    scope: ComputeScope
-    claim_epoch: int
-
-    @contextmanager
-    def admitted(self) -> Iterator[None]:
-        services = resolve_scores_services(self.ctx)
-        with (
-            services.mask_overrides.hold(self.scope.game_id, scores_player_id(self.scope)),
-            scores_epoch_held(services, self.scope) as current,
-        ):
-            if current != self.claim_epoch:
-                raise DiscardedWorkRefused(
-                    f"scores persist refused for {format_compute_scope_key(self.scope)}: "
-                    f"claimed at scores epoch {self.claim_epoch}, now {current}"
-                )
-            yield
-
-
 class ScoresPersistencePolicy:
     """Orchestrator persistence hooks for per-player scores inference scopes."""
 
@@ -495,11 +460,7 @@ class ScoresPersistencePolicy:
 
         services.persistence.persist_row_complete_guarded(
             row_complete,
-            guard=ClaimEpochPersistGuard(
-                ctx=ctx,
-                scope=scope,
-                claim_epoch=claim_epoch,
-            ),
+            guard=ScoresEpochPersistGuard(ctx=ctx, scope=scope, epoch=claim_epoch),
             game_id=export_scope.game_id,
             perspective=export_scope.perspective,
             host_turn=export_scope.turn,

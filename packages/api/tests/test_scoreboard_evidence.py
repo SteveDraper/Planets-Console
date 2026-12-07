@@ -45,6 +45,7 @@ from api.services.inference_row_persistence_service import InferenceRowPersisten
 from api.services.player_scores_row_sweep import RowsSuperseded, ScoresRowLocation
 from api_test_support.export_chain_test_fixtures import (
     PROCESS_SCOPE_NODE_VIEWS,
+    SettingsOnlyTurnFacts,
     fixed_turn_settings,
 )
 
@@ -256,14 +257,12 @@ def test_both_write_paths_call_the_persist_stamp(
         on_walk=False,
     )
     _persist_immediate_row_admission(
-        scores_export_context(
-            fleet_persistence=fleet_persistence,
-            persistence=persistence,
-            turn_settings=fixed_turn_settings(sample_turn.settings),
-        ),
+        persistence,
         ExportScope(game_id=GAME_ID, perspective=1, turn=turn, player_id=immediate_player),
+        immediate_player,
         ImmediateRowAdmission(events=(_dead_complete(),)),
         query_context=context,
+        guard=ADMIT_EVERY_WRITE,
     )
 
     assert calls == [(GAME_ID, durable_player), (GAME_ID, immediate_player)]
@@ -659,7 +658,7 @@ def test_a_row_that_bumps_the_mark_reads_its_own_bump(
     InferenceInvalidationService(
         persistence,
         fleet_persistence=fleet_persistence,
-        turn_settings=fixed_turn_settings(sample_turn.settings),
+        stored_turn_facts=SettingsOnlyTurnFacts(fixed_turn_settings(sample_turn.settings)),
     ).wire_fleet_invalidation_to_persistence()
 
     persistence.persist_row_complete_guarded(

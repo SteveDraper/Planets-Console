@@ -46,7 +46,7 @@ from api.services.stored_turn_info_reader import StoredTurnInfoReader, turn_stor
 from api.services.turn_stored_fan_out import TurnStoredFanOut
 from api.storage.memory_asset import MemoryAssetBackend
 from api.streaming.table_stream.controller_base import AdmissionInstallMode
-from api_test_support.export_chain_test_fixtures import fixed_turn_settings
+from api_test_support.export_chain_test_fixtures import SettingsOnlyTurnFacts, fixed_turn_settings
 
 from tests.compute_pool_test_helpers import complete_running_pool_step
 from tests.scores_exports_helpers import minimal_stream_query_context
@@ -111,7 +111,7 @@ def _invalidation_with_fleet(
         persistence,
         scheduler=scheduler,
         fleet_persistence=FleetSnapshotPersistenceService(storage),
-        turn_settings=StoredTurnInfoReader(storage).settings,
+        stored_turn_facts=StoredTurnInfoReader(storage),
     )
 
 
@@ -416,7 +416,9 @@ def test_recompute_reschedules_all_rows_while_table_stream_active_cases_1_and_2(
 
     before = _run_ids_for_players(scheduler, player_ids)
     invalidation = InferenceInvalidationService(
-        persistence, scheduler=scheduler, turn_settings=fixed_turn_settings(sample_turn.settings)
+        persistence,
+        scheduler=scheduler,
+        stored_turn_facts=SettingsOnlyTurnFacts(fixed_turn_settings(sample_turn.settings)),
     )
     invalidation.recompute_host_turn(628580, 1, turn_number)
 
@@ -601,7 +603,9 @@ def test_all_cached_replay_keeps_stream_open_for_recompute_cases_1_and_2_integra
     turn_number = sample_turn.settings.turn
     persistence = InferenceRowPersistenceService(memory_backend)
     invalidation = InferenceInvalidationService(
-        persistence, scheduler=scheduler, turn_settings=fixed_turn_settings(sample_turn.settings)
+        persistence,
+        scheduler=scheduler,
+        stored_turn_facts=SettingsOnlyTurnFacts(fixed_turn_settings(sample_turn.settings)),
     )
     _seed_cached_rows(persistence, turn_number=turn_number, player_ids=player_ids)
 
@@ -658,7 +662,9 @@ def test_turn_invalidation_reschedule_skips_immediate_path_players(
     turn_number = first_turn.settings.turn
     persistence = InferenceRowPersistenceService(memory_backend)
     invalidation = InferenceInvalidationService(
-        persistence, scheduler=scheduler, turn_settings=fixed_turn_settings(first_turn.settings)
+        persistence,
+        scheduler=scheduler,
+        stored_turn_facts=SettingsOnlyTurnFacts(fixed_turn_settings(first_turn.settings)),
     )
 
     stream = iter_scores_table_inference_events(
@@ -729,7 +735,9 @@ def test_turn_stored_reschedule_uses_refreshed_host_turn(
     )
     persistence = InferenceRowPersistenceService(memory_backend)
     invalidation = InferenceInvalidationService(
-        persistence, scheduler=scheduler, turn_settings=fixed_turn_settings(sample_turn.settings)
+        persistence,
+        scheduler=scheduler,
+        stored_turn_facts=SettingsOnlyTurnFacts(fixed_turn_settings(sample_turn.settings)),
     )
 
     stream = iter_scores_table_inference_events(
@@ -818,7 +826,9 @@ def test_recompute_force_schedules_immediate_path_players(
 
     persistence = InferenceRowPersistenceService(memory_backend)
     invalidation = InferenceInvalidationService(
-        persistence, scheduler=scheduler, turn_settings=fixed_turn_settings(first_turn.settings)
+        persistence,
+        scheduler=scheduler,
+        stored_turn_facts=SettingsOnlyTurnFacts(fixed_turn_settings(first_turn.settings)),
     )
     invalidation.recompute_host_turn(628580, 1, turn_number)
 

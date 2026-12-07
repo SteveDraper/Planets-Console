@@ -14,7 +14,7 @@ from api.analytics.military_score_inference.inference_stream_rows import (
 )
 from api.analytics.military_score_inference.inference_stream_scope import InferenceStreamScope
 from api.analytics.scores.epoch import (
-    SCORES_SCOPE_KEY_SPEC,
+    scores_compute_scope,
     scores_epoch_from,
     scores_player_id,
 )
@@ -23,7 +23,6 @@ from api.analytics.scores.export_wire import terminal_row_admission
 from api.analytics.scores.hull_mask_overrides import HullMaskSnapshot
 from api.analytics.scores.scheduler_ladder_view import SchedulerLadderView, scheduler_ladder_view
 from api.analytics.scores_assets import ANALYTIC_ID
-from api.compute.scope import normalize_export_scope_to_compute_scope
 from api.models.game import TurnInfo
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 
@@ -66,9 +65,7 @@ class _GatherStart:
 
 
 def _start_gather(services: ScoresExportContext, scope: ExportScope) -> _GatherStart:
-    compute_scope = normalize_export_scope_to_compute_scope(
-        scope, analytic_id=ANALYTIC_ID, scope_key_spec=SCORES_SCOPE_KEY_SPEC
-    )
+    compute_scope = scores_compute_scope(scope)
     scores_epoch, mask_snapshot = scores_epoch_from(services, compute_scope)
     return _GatherStart(
         player_id=scores_player_id(compute_scope),

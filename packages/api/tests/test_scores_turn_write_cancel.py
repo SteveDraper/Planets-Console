@@ -38,7 +38,7 @@ from api.services.inference_row_persistence_service import InferenceRowPersisten
 from api.storage.memory_asset import MemoryAssetBackend
 from api.streaming.table_stream import stream_drain
 from api.streaming.table_stream.row_run_admission import PersistAdmission
-from api_test_support.export_chain_test_fixtures import NO_STORED_TURNS
+from api_test_support.export_chain_test_fixtures import NO_STORED_TURNS, SettingsOnlyTurnFacts
 
 from tests.scores_row_lifecycle_test_helpers import (
     _patch_scores_dag_without_fleet_deps,
@@ -103,7 +103,7 @@ def invalidation(open_stream, make_inference_scheduler) -> InferenceInvalidation
     return InferenceInvalidationService(
         InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
         scheduler=make_inference_scheduler(),
-        turn_settings=NO_STORED_TURNS,
+        stored_turn_facts=SettingsOnlyTurnFacts(NO_STORED_TURNS),
     )
 
 
@@ -112,7 +112,7 @@ def test_cancel_for_turn_write_aborts_with_queued_listeners_and_keeps_the_rows(
 ):
     before = open_stream.run_ids()
 
-    invalidation.cancel_for_turn_write(open_stream.turn_write)
+    invalidation.cancel_for_turn_write(invalidation.plan_turn_write(open_stream.turn_write))
 
     assert open_stream.run_ids() == before
     for player_id, run_id in before.items():
@@ -140,8 +140,8 @@ def test_cancel_and_wake_use_the_stream_scheduler_not_the_service_scheduler(
         monkeypatch.setattr(service_scheduler, method, service_cancels.append)
     before = open_stream.run_ids()
 
-    invalidation.cancel_for_turn_write(open_stream.turn_write)
-    invalidation.wake_for_turn_write(open_stream.turn_write)
+    invalidation.cancel_for_turn_write(invalidation.plan_turn_write(open_stream.turn_write))
+    invalidation.wake_for_turn_write(invalidation.plan_turn_write(open_stream.turn_write), ())
 
     assert service_cancels == []
     after = open_stream.run_ids()
@@ -184,7 +184,7 @@ def test_cancel_run_variants_skip_the_abort_while_a_sibling_owns_the_scope(
 
 def test_wake_after_the_cancel_only_re_admits(open_stream, invalidation, monkeypatch):
     before = open_stream.run_ids()
-    invalidation.cancel_for_turn_write(open_stream.turn_write)
+    invalidation.cancel_for_turn_write(invalidation.plan_turn_write(open_stream.turn_write))
     wake_aborts: list[tuple] = []
     monkeypatch.setattr(
         open_stream.scheduler,
@@ -192,7 +192,7 @@ def test_wake_after_the_cancel_only_re_admits(open_stream, invalidation, monkeyp
         lambda *args: wake_aborts.append(args),
     )
 
-    invalidation.wake_for_turn_write(open_stream.turn_write)
+    invalidation.wake_for_turn_write(invalidation.plan_turn_write(open_stream.turn_write), ())
 
     assert wake_aborts == []
     after = open_stream.run_ids()
@@ -205,7 +205,7 @@ def test_wake_after_the_cancel_only_re_admits(open_stream, invalidation, monkeyp
 
 
 def test_old_runs_late_abort_listeners_close_no_re_admitted_run(open_stream, invalidation):
-    invalidation.cancel_for_turn_write(open_stream.turn_write)
+    invalidation.cancel_for_turn_write(invalidation.plan_turn_write(open_stream.turn_write))
     assert open_stream.aborted_outcomes() == []
 
     assert open_stream.controller.reschedule_all_rows(force_schedule=True)

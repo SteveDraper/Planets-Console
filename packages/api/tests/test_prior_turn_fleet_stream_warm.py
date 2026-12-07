@@ -49,6 +49,7 @@ from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api_test_support.export_chain_test_fixtures import (
     PROCESS_SCOPE_NODE_VIEWS,
+    SettingsOnlyTurnFacts,
     enable_backfill_earlier_turns,
     export_chain_query_context,
     turn_settings_from,
@@ -91,7 +92,7 @@ def _wire_fleet_scores_invalidation(
         inference_persistence,
         scheduler=scheduler,
         fleet_persistence=fleet_persistence,
-        turn_settings=turn_settings_from(load_turn),
+        stored_turn_facts=SettingsOnlyTurnFacts(turn_settings_from(load_turn)),
     )
     invalidation.wire_scores_invalidation_to_fleet_persistence()
     return invalidation

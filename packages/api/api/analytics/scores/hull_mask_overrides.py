@@ -34,7 +34,7 @@ publishes with ``setdefault``, returning whatever is published, so a late
 first load never replaces a change and the revision never moves backwards.
 :meth:`HullMaskOverrides.revision` never loads, so the orchestrator, which
 reads epochs under its own lock, does no storage reads there. The scores
-persist guard (``ClaimEpochPersistGuard``) takes fleet persistence's
+persist guard (``ScoresEpochPersistGuard``) takes fleet persistence's
 generation lock under a key lock and holds both across a scores row write;
 nothing takes a key lock while holding the orchestrator's lock or fleet's
 generation lock.

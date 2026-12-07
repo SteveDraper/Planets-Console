@@ -119,6 +119,29 @@ def _no_stored_turns(game_id: int, perspective: int, turn_number: int, /) -> Gam
 NO_STORED_TURNS: TurnSettingsReader = _no_stored_turns
 
 
+@dataclass(frozen=True)
+class SettingsOnlyTurnFacts:
+    """Stored-turn facts over a settings reader, for tests whose turn writes never widen.
+
+    No board depends on its prior and no board has owners, so a turn write
+    invalidates host turns W and W-1 only and bumps no fleet epoch. A test of
+    the widening passes a ``StoredTurnInfoReader`` over its stored turns.
+    """
+
+    read_settings: TurnSettingsReader
+
+    def settings(self, game_id: int, perspective: int, turn_number: int) -> GameSettings:
+        return self.read_settings(game_id, perspective, turn_number)
+
+    def board_depends_on_prior(self, game_id: int, perspective: int, turn_number: int) -> bool:
+        del game_id, perspective, turn_number
+        return False
+
+    def board_owner_ids(self, game_id: int, perspective: int, turn_number: int) -> frozenset[int]:
+        del game_id, perspective, turn_number
+        return frozenset()
+
+
 def scores_export_context(
     *,
     fleet_persistence: FleetSnapshotPersistenceService | None,

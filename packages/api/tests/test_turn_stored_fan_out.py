@@ -15,9 +15,14 @@ import pytest
 from api.analytics.fleet.fleet_table_stream_registry import get_fleet_table_stream_registry
 from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
+from api.callback_containment import FailureCollector
 from api.compute import ComputeOrchestrator, build_compute_registry
 from api.models.turn_write import TurnWrite
-from api.services.inference_invalidation_service import InferenceInvalidationService
+from api.services.evidence_bump import WakeTarget
+from api.services.inference_invalidation_service import (
+    InferenceInvalidationService,
+    ScoresTurnWritePlan,
+)
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.services.turn_stored_fan_out import TurnStoredFanOut, TurnStoredInvalidationError
 
@@ -33,7 +38,7 @@ from tests.turn_stored_harness_helpers import (
     TurnSource,
     build_stored_game,
     record_calls,
-    turn_of_write_call,
+    turn_of_plan_call,
 )
 
 WRITE = TurnWrite(game_id=628580, perspective=1, turn_number=111)
@@ -56,14 +61,22 @@ class _RecordingScores:
         if name in self._failing:
             raise _InjectedFailure(name)
 
-    def invalidate_for_turn_write(self, write: TurnWrite) -> None:
-        self._record("scores delete", write)
+    def plan_turn_write(self, write: TurnWrite) -> ScoresTurnWritePlan:
+        return ScoresTurnWritePlan(write=write, host_turns=(111, 110), lookup_failure=None)
 
-    def cancel_for_turn_write(self, write: TurnWrite) -> None:
-        self._record("scores cancel", write)
+    def invalidate_for_turn_write(
+        self, plan: ScoresTurnWritePlan, failures: FailureCollector
+    ) -> tuple[WakeTarget, ...]:
+        self._record("scores delete", plan.write)
+        return ()
 
-    def wake_for_turn_write(self, write: TurnWrite) -> None:
-        self._record("scores wake", write)
+    def cancel_for_turn_write(self, plan: ScoresTurnWritePlan) -> None:
+        self._record("scores cancel", plan.write)
+
+    def wake_for_turn_write(
+        self, plan: ScoresTurnWritePlan, cascade_wake: tuple[WakeTarget, ...]
+    ) -> None:
+        self._record("scores wake", plan.write)
 
 
 def _invalidator(calls: list[str], name: str, *, fails: bool = False):
@@ -229,7 +242,7 @@ def test_storing_turn_n_plus_one_cascades_row_n_before_the_scores_re_admit(
         events,
     )
     record_calls(
-        monkeypatch, InferenceInvalidationService, "wake_for_turn_write", turn_of_write_call, events
+        monkeypatch, InferenceInvalidationService, "wake_for_turn_write", turn_of_plan_call, events
     )
 
     game.store_turn_outside_any_root_plan(ACCELERATED_TURNS + 1)

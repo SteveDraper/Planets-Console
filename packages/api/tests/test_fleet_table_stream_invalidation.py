@@ -34,6 +34,7 @@ from api.storage.memory_asset import MemoryAssetBackend
 from api.transport.fleet_table_stream import fleet_complete_event
 from api_test_support.export_chain_test_fixtures import (
     PROCESS_SCOPE_NODE_VIEWS,
+    SettingsOnlyTurnFacts,
     fixed_turn_settings,
 )
 from api_test_support.fleet_compute_services_helpers import (
@@ -228,7 +229,7 @@ def test_all_cached_replay_keeps_stream_open_for_evidence_invalidation_integrati
         inference_persistence,
         fleet_persistence=fleet_persistence,
         orchestrator=peek_compute_orchestrator,
-        turn_settings=fixed_turn_settings(sample_turn.settings),
+        stored_turn_facts=SettingsOnlyTurnFacts(fixed_turn_settings(sample_turn.settings)),
     )
     for player_id in player_ids:
         fleet_persistence.put_ledger(
@@ -407,7 +408,7 @@ def test_evidence_invalidation_reschedules_player_on_open_stream_integration(
         inference_persistence,
         fleet_persistence=fleet_persistence,
         orchestrator=peek_compute_orchestrator,
-        turn_settings=fixed_turn_settings(sample_turn.settings),
+        stored_turn_facts=SettingsOnlyTurnFacts(fixed_turn_settings(sample_turn.settings)),
     )
     for player_id in player_ids:
         fleet_persistence.put_ledger(
@@ -576,7 +577,7 @@ def test_scores_evidence_invalidation_rematerializes_orchestrator_completed_flee
         inference_persistence,
         fleet_persistence=fleet_persistence,
         orchestrator=peek_compute_orchestrator,
-        turn_settings=fixed_turn_settings(sample_turn.settings),
+        stored_turn_facts=SettingsOnlyTurnFacts(fixed_turn_settings(sample_turn.settings)),
     )
     fleet_persistence.put_ledger(
         628580,

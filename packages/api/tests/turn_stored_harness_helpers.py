@@ -200,9 +200,9 @@ def build_stored_game(turns: TurnSource, monkeypatch) -> StoredGame:
     )
 
 
-def turn_of_write_call(args: tuple) -> int:
-    """The turn of a ``(write: TurnWrite)`` call."""
-    return args[0].turn_number
+def turn_of_plan_call(args: tuple) -> int:
+    """The stored turn of a ``(plan: ScoresTurnWritePlan, ...)`` call."""
+    return args[0].write.turn_number
 
 
 def turn_of_ids_call(args: tuple) -> int:

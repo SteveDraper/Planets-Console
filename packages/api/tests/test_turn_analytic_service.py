@@ -13,7 +13,11 @@ from api.errors import NotFoundError
 from api.services.stack import build_analytic_state_services, build_service_stack
 from api.services.turn_analytic_service import TurnAnalyticService
 from api.storage.memory_asset import MemoryAssetBackend
-from api_test_support.export_chain_test_fixtures import NO_STORED_TURNS, turn_settings_from
+from api_test_support.export_chain_test_fixtures import (
+    NO_STORED_TURNS,
+    SettingsOnlyTurnFacts,
+    turn_settings_from,
+)
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
 
@@ -234,7 +238,9 @@ class TestTurnAnalytics:
 
         svc = TurnAnalyticService(
             _FetchingTurns(turns),  # type: ignore[arg-type]
-            build_analytic_state_services(storage, turn_settings=turn_settings_from(turns.get)),
+            build_analytic_state_services(
+                storage, stored_turn_facts=SettingsOnlyTurnFacts(turn_settings_from(turns.get))
+            ),
             orchestrator=peek_compute_orchestrator,
             planets_client_factory=_FakePlanets.from_config,
         )
@@ -285,7 +291,8 @@ class TestTurnAnalytics:
         svc = TurnAnalyticService(
             _StoredTurns(turns),  # type: ignore[arg-type]
             build_analytic_state_services(
-                MemoryAssetBackend(initial={}), turn_settings=turn_settings_from(turns.get)
+                MemoryAssetBackend(initial={}),
+                stored_turn_facts=SettingsOnlyTurnFacts(turn_settings_from(turns.get)),
             ),
             orchestrator=peek_compute_orchestrator,
         )
@@ -319,7 +326,8 @@ class TestTurnAnalytics:
         svc = TurnAnalyticService(
             _StoredTurns({}),  # type: ignore[arg-type]
             build_analytic_state_services(
-                MemoryAssetBackend(initial={}), turn_settings=NO_STORED_TURNS
+                MemoryAssetBackend(initial={}),
+                stored_turn_facts=SettingsOnlyTurnFacts(NO_STORED_TURNS),
             ),
             orchestrator=lambda: process_orchestrator[0] if process_orchestrator else None,
         )

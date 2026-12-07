@@ -30,7 +30,7 @@ from api.compute.scope import ComputeScope
 from api.services import inference_invalidation_service
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
-from api_test_support.export_chain_test_fixtures import fixed_turn_settings
+from api_test_support.export_chain_test_fixtures import SettingsOnlyTurnFacts, fixed_turn_settings
 
 from tests.inference_observation_helpers import reported_row_observation
 from tests.scores_exports_helpers import (
@@ -221,7 +221,9 @@ def _install_recompute(
     )
     persistence = InferenceRowPersistenceService(memory_backend)
     return InferenceInvalidationService(
-        persistence, scheduler=scheduler, turn_settings=fixed_turn_settings(sample_turn.settings)
+        persistence,
+        scheduler=scheduler,
+        stored_turn_facts=SettingsOnlyTurnFacts(fixed_turn_settings(sample_turn.settings)),
     ), paused_at_reschedule
 
 

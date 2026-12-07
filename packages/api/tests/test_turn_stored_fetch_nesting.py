@@ -55,7 +55,11 @@ from api.compute.errors import ComputeScopeAbortedError
 from api.compute.orchestrator_background_lane import BACKGROUND_LANE_THREAD_NAME
 from api.compute.pools import reset_compute_worker_pool_for_tests
 from api.models.turn_write import TurnWrite
-from api.services.inference_invalidation_service import InferenceInvalidationService
+from api.services.evidence_bump import WakeTarget
+from api.services.inference_invalidation_service import (
+    InferenceInvalidationService,
+    ScoresTurnWritePlan,
+)
 from api.services.turn_stored_fan_out import TurnStoredInvalidationError
 from api.streaming.table_stream import stream_drain
 
@@ -85,7 +89,7 @@ from tests.turn_stored_harness_helpers import (
     record_calls,
     stack_depth,
     turn_of_ids_call,
-    turn_of_write_call,
+    turn_of_plan_call,
 )
 
 pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
@@ -395,6 +399,40 @@ def test_a_storer_outside_any_root_plan_defers_the_re_admit_fill_to_the_lane(har
     harness.assert_stream_rows_re_admitted(before)
 
 
+def test_a_row_whose_own_fill_stores_the_turn_its_board_depends_on_restarts_once(
+    harness, monkeypatch
+):
+    """Board H omits its change columns, so storing H-1 widens to row H, the row that filled it.
+
+    Storing H+1 wakes the rows at H; their fill stores H-1, whose plan cancels
+    row H and wakes it again. That second re-admit finds no hole and fetches
+    nothing more.
+    """
+    stream_turn = harness.stream_turn
+    harness.game.turns.quiet_scoreboard = True
+    harness.game.store_turns(range(1, stream_turn + 1))
+    harness.game.forget_turns([stream_turn - 1, stream_turn + 1])
+    before = harness.stream_run_ids()
+    planned: list[tuple[int, tuple[int, ...]]] = []
+    real_wake = InferenceInvalidationService.wake_for_turn_write
+
+    def wake(self, plan: ScoresTurnWritePlan, cascade_wake: tuple[WakeTarget, ...]) -> None:
+        planned.append((plan.write.turn_number, plan.host_turns))
+        real_wake(self, plan, cascade_wake)
+
+    monkeypatch.setattr(InferenceInvalidationService, "wake_for_turn_write", wake)
+
+    harness.game.store_turn_outside_any_root_plan(stream_turn + 1)
+    assert harness.orchestrator.drain_background_lane(timeout=LANE_FILL_WAIT_SECONDS)
+
+    assert harness.game.planets.fetched_turns() == [stream_turn + 1, stream_turn - 1]
+    assert planned == [
+        (stream_turn + 1, (stream_turn + 1, stream_turn)),
+        (stream_turn - 1, (stream_turn - 1, stream_turn - 2, stream_turn)),
+    ]
+    harness.assert_stream_rows_re_admitted(before)
+
+
 def test_every_invalidation_of_the_fill_precedes_the_first_re_admit(harness, monkeypatch):
     stream_turn = harness.stream_turn
     _missing_up_to(harness, stream_turn + 2, first_missing=stream_turn - 2)
@@ -414,7 +452,7 @@ def test_every_invalidation_of_the_fill_precedes_the_first_re_admit(harness, mon
         events,
     )
     record_calls(
-        monkeypatch, InferenceInvalidationService, "wake_for_turn_write", turn_of_write_call, events
+        monkeypatch, InferenceInvalidationService, "wake_for_turn_write", turn_of_plan_call, events
     )
 
     harness.submit_chain(stream_turn + 2)
@@ -440,8 +478,8 @@ class _InjectedFailure(RuntimeError):
 
 
 _INVALIDATIONS = (
-    (InferenceInvalidationService, "invalidate_for_turn_write", turn_of_write_call),
-    (InferenceInvalidationService, "cancel_for_turn_write", turn_of_write_call),
+    (InferenceInvalidationService, "invalidate_for_turn_write", turn_of_plan_call),
+    (InferenceInvalidationService, "cancel_for_turn_write", turn_of_plan_call),
     (FleetSnapshotPersistenceService, "invalidate_for_turn_write", turn_of_ids_call),
     (HomeworldLocatorPersistenceService, "invalidate_evidence_from_turn", turn_of_ids_call),
 )
@@ -489,8 +527,8 @@ def test_a_failed_held_re_admit_is_contained_and_logged(harness, monkeypatch, ca
     stream_turn = harness.stream_turn
     _missing_up_to(harness, stream_turn + 2, first_missing=stream_turn - 2)
 
-    def fail(self, write: TurnWrite) -> None:
-        raise _InjectedFailure(f"re-admit at {write.turn_number}")
+    def fail(self, plan: ScoresTurnWritePlan, cascade_wake: tuple[WakeTarget, ...]) -> None:
+        raise _InjectedFailure(f"re-admit at {plan.write.turn_number}")
 
     monkeypatch.setattr(InferenceInvalidationService, "wake_for_turn_write", fail)
 
@@ -520,7 +558,7 @@ def test_the_stale_run_is_aborted_before_the_outer_plan_and_re_admitted_after(ha
         )
     )
     record_calls(
-        monkeypatch, InferenceInvalidationService, "wake_for_turn_write", turn_of_write_call, events
+        monkeypatch, InferenceInvalidationService, "wake_for_turn_write", turn_of_plan_call, events
     )
     at_accept_plan: list[object] = []
 

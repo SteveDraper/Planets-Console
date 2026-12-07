@@ -16,6 +16,7 @@ from api.services.inference_row_persistence_service import InferenceRowPersisten
 from api.services.player_scores_row_sweep import RowsSuperseded
 from api.storage.memory_asset import MemoryAssetBackend
 from api_test_support.export_chain_test_fixtures import (
+    SettingsOnlyTurnFacts,
     enable_backfill_earlier_turns,
     turn_settings_from,
 )
@@ -59,7 +60,7 @@ def _invalidation(ctx, orchestrator: ComputeOrchestrator) -> InferenceInvalidati
         InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
         fleet_persistence=fleet_persistence(ctx),
         orchestrator=lambda: orchestrator,
-        turn_settings=turn_settings_from(ctx.load_turn),
+        stored_turn_facts=SettingsOnlyTurnFacts(turn_settings_from(ctx.load_turn)),
     )
 
 

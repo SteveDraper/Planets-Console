@@ -35,7 +35,7 @@ from api.services.inference_invalidation_service import InferenceInvalidationSer
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.services.player_scores_row_sweep import RowsSuperseded, ScoresRowLocation
 from api.storage.memory_asset import MemoryAssetBackend
-from api_test_support.export_chain_test_fixtures import fixed_turn_settings
+from api_test_support.export_chain_test_fixtures import SettingsOnlyTurnFacts, fixed_turn_settings
 
 from tests.compute_orchestrator_fixtures import RecordingPoolSubmitter
 from tests.compute_pool_test_helpers import complete_running_pool_step
@@ -135,7 +135,9 @@ def cascade(accelerated) -> _Cascade:
     rows = InferenceRowPersistenceService(backend)
     fleet = FleetSnapshotPersistenceService(MemoryAssetBackend(initial={}))
     invalidation = InferenceInvalidationService(
-        rows, turn_settings=fixed_turn_settings(accelerated), fleet_persistence=fleet
+        rows,
+        stored_turn_facts=SettingsOnlyTurnFacts(fixed_turn_settings(accelerated)),
+        fleet_persistence=fleet,
     )
     invalidation.wire_fleet_invalidation_to_persistence()
     return _Cascade(backend=backend, rows=rows, fleet=fleet, invalidation=invalidation)
@@ -514,7 +516,7 @@ def test_fleet_work_at_turn_n_and_up_the_cascade_refuses_re_queues_and_completes
     store_generation(fleet, ctx.game_id, ctx.perspective, 40, player_id, 4, ship_id=40)
     invalidation = InferenceInvalidationService(
         InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
-        turn_settings=fixed_turn_settings(accelerated),
+        stored_turn_facts=SettingsOnlyTurnFacts(fixed_turn_settings(accelerated)),
         fleet_persistence=fleet,
     )
     scope = ComputeScope(

@@ -551,7 +551,7 @@ def test_turn_analytic_service_wires_ensure_turn_when_username_set(
         _Turns(),  # type: ignore[arg-type]
         build_analytic_state_services(
             persistence._storage,
-            turn_settings=StoredTurnInfoReader(persistence._storage).settings,
+            stored_turn_facts=StoredTurnInfoReader(persistence._storage),
         ),
         orchestrator=peek_compute_orchestrator,
         planets_client_factory=_FakePlanets.from_config,
