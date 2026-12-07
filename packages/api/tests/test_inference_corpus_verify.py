@@ -2,11 +2,12 @@
 
 from api.analytics.military_score_inference.actions import ActionCatalog
 from api.analytics.military_score_inference.models import CandidateAction, InferenceObservation
+from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 
 from tests.inference_corpus.verify import verify_top_solution_hard_equalities
 
 
-def _observation(**overrides: int) -> InferenceObservation:
+def _observation(**overrides: object) -> InferenceObservation:
     defaults = {
         "player_id": 1,
         "turn": 3,
@@ -16,6 +17,7 @@ def _observation(**overrides: int) -> InferenceObservation:
         "priority_point_delta": 0,
         "starbases_owned": 1,
         "is_after_ship_limit": False,
+        "scoreboard_delta_source": ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     }
     defaults.update(overrides)
     return InferenceObservation(**defaults)

@@ -34,6 +34,7 @@ from api.analytics.military_score_inference.solver import (
     solve_inference_problem,
 )
 from api.analytics.scores import get_scores_row_inference, get_scores_table
+from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 from api.concepts.scoreboard_rows import has_inferable_scoreboard_row
 
 
@@ -238,6 +239,7 @@ def test_inference_result_payload_includes_military_score_arithmetic(sample_turn
         priority_point_delta=0,
         starbases_owned=2,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
     problem = _minimal_inference_problem(observation, catalog)
     result = InferenceResult(
@@ -280,6 +282,7 @@ def test_solution_military_score_arithmetic_flags_mismatch():
         priority_point_delta=0,
         starbases_owned=1,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
     action = CandidateAction(
         id="starbase_fighter",
@@ -315,6 +318,7 @@ def test_constraints_payload_exposes_requested_pp_as_diagnostic_only():
         priority_point_delta=54,
         starbases_owned=3,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
     constraints = observation_to_constraints_payload(observation)
 

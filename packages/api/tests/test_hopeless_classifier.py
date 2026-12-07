@@ -32,6 +32,7 @@ from api.analytics.military_score_inference.solver import (
 )
 from api.analytics.military_score_inference.tier_policy import resolve_tier_policies
 from api.analytics.scores.tier_row_run_registry import new_tier_row_run
+from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 
 from tests.fixtures.military_score_inference import _observation, without_player_minefields
 
@@ -784,6 +785,7 @@ def test_exact_persist_clears_n_window_in_hopeless_context(sample_turn) -> None:
         starbases_owned=3,
         is_after_ship_limit=False,
         military_partition_slack_2x=0,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
     context = hopeless_context_for_row(
         observation,

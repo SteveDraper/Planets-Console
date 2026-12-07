@@ -69,6 +69,7 @@ from api.analytics.military_score_inference.tier_policy import (  # noqa: E402
     resolve_tier_policies,
 )
 from api.concepts.game_category import GameCategory  # noqa: E402
+from api.concepts.scoreboard_deltas import ScoreboardDeltaSource  # noqa: E402
 from api.models.game import GameSettings, TurnInfo  # noqa: E402
 from api.models.player import Player  # noqa: E402
 from api.serialization.game import game_info_from_json  # noqa: E402
@@ -243,7 +244,7 @@ def _dummy_observation(player_id: int) -> InferenceObservation:
         starbases_owned=1,
         is_after_ship_limit=False,
         military_partition_slack_2x=1,
-        scoreboard_delta_source="reported_change_fields",
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
 
 

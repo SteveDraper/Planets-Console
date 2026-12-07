@@ -12,12 +12,13 @@ it has nothing to infer, and neither do the backfill rows 2..N-1 that would spli
 
 from dataclasses import replace
 
-from api.concepts.accelerated_scoreboard import (
-    OPENING_BASELINE_DELTA_SOURCE,
+from api.concepts.accelerated_scoreboard import accelerated_backfill_scoreboard_turns
+from api.concepts.scoreboard_deltas import (
     ReportedScoreboardDeltas,
-    accelerated_backfill_scoreboard_turns,
+    ScoreboardDeltaSource,
     reported_scoreboard_deltas,
 )
+from api.exceptions import CoreAPIError
 from api.models.game import GameSettings, TurnInfo
 from api.models.player import Score
 
@@ -25,8 +26,6 @@ from api.models.player import Score
 # components (starbase fighters, defense posts) can lose up to one 2x unit when a host-turn
 # delta is rounded or when an accelerated-start segment partition subtracts 1x values.
 SCOREBOARD_MILITARY_PARTITION_SLACK_2X = 1
-
-PRIOR_ROW_TOTAL_DIFF_DELTA_SOURCE = "prior_row_total_diff"
 
 
 def scoreboard_host_turn(scoreboard_turn: int) -> int | None:
@@ -73,11 +72,17 @@ def observation_deltas_from_score(
 
     The non-accelerated opening reveal stays on ``opening_baseline`` when the
     prior row is the all-zero turn 1 board. On any other row, zero build deltas
-    fall back to that prior row's totals when one is given.
+    fall back to that prior row's totals when one is given. Raises when the row's
+    deltas are not known.
     """
     reported = reported_scoreboard_deltas(score, turn)
+    if reported is None:
+        raise CoreAPIError(
+            f"Player {score.ownerid}'s row on turn {turn.settings.turn} has no known "
+            f"scoreboard deltas (change source {score.change_source})"
+        )
     if (
-        reported.delta_source == OPENING_BASELINE_DELTA_SOURCE
+        reported.delta_source is ScoreboardDeltaSource.OPENING_BASELINE
         or prior_score is None
         or not _build_deltas_are_zero(reported)
     ):
@@ -92,5 +97,5 @@ def observation_deltas_from_score(
         warship_delta=warship_delta,
         freighter_delta=freighter_delta,
         priority_point_delta=priority_point_delta,
-        delta_source=PRIOR_ROW_TOTAL_DIFF_DELTA_SOURCE,
+        delta_source=ScoreboardDeltaSource.PRIOR_ROW_TOTAL_DIFF,
     )

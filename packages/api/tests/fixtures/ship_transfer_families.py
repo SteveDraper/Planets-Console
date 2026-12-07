@@ -18,6 +18,7 @@ from api.analytics.military_score_inference.ship_transfer_families import (
     build_ship_transfer_catalog_fragment,
 )
 from api.concepts.hulls import UNKNOWN_MILITARY_SHIP_SENTINEL_HULL_ID
+from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 from api.concepts.ship_build_military import ship_build_military_score_delta_2x
 from api.models.game import GameSettings
 from tests.fixtures.military_score_inference import _observation
@@ -337,6 +338,7 @@ def _unpinned_pp_gap_two_ship_gift_fragment(
         priority_point_delta=0,
         starbases_owned=3,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
     receiver = PublicScoreboardRow(
         player_id=UNPINNED_GIFT_COUNTERPARTY_ID,

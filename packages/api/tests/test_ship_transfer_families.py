@@ -36,6 +36,7 @@ from api.analytics.military_score_inference.ship_transfer_families import (
 )
 from api.analytics.military_score_inference.tier_policy import resolve_tier_policies
 from api.concepts.inference_probability_scale import INFERENCE_PROBABILITY_WEIGHT_SCALE
+from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 
 from tests.fixtures.military_score_inference import _observation
 from tests.fixtures.pp_gap_transfer import (
@@ -285,6 +286,7 @@ def test_catalog_idle_dock_flag_follows_lattice(sample_turn, synthetic_catalog_b
         is_after_ship_limit=False,
         planet_delta=0,
         starbase_delta=0,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
     catalog = build_action_catalog(
         on_lattice,

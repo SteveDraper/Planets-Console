@@ -35,6 +35,7 @@ from api.analytics.military_score_inference.tier_policy import (
     resolve_tier_policies,
 )
 from api.analytics.military_score_inference.tier_solve_cache import TierSolveCache
+from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 
 
 def _minimal_policy_step(
@@ -384,6 +385,7 @@ def _explainable_seed_inputs() -> tuple[InferenceObservation, ActionCatalog, Tie
         priority_point_delta=0,
         starbases_owned=2,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
     return observation, catalog, TierSolveCache(build_catalog_merge_plan((ship,)))
 

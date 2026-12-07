@@ -21,17 +21,21 @@ totals and marks each row with a ``ScoreChangeSource``:
 
 ``scoreboard_row_changes`` is the only reader of the six columns for every
 consumer. It returns ``None`` for ``UNKNOWN`` and ``JOINED`` rows, so an unknown row
-is never read as zero.
+is never read as zero. ``reported_scoreboard_deltas`` is built on it: the build
+deltas a row reports for its host turn, in the units inference reads (2x military),
+or ``None`` when the row has no known prior host turn to infer.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from enum import StrEnum
 
 from api.concepts.accelerated_scoreboard import (
     homeworld_starting_baseline,
     is_non_accelerated_opening_reveal,
+    opening_reveal_baseline,
     prior_chain_turn,
 )
 from api.concepts.scoreboard_rows import (
@@ -83,6 +87,66 @@ def scoreboard_row_changes(score: Score) -> ScoreboardRowChanges | None:
     if score.change_source in _COLUMNS_NOT_KNOWN:
         return None
     return _stored_columns(score)
+
+
+class ScoreboardDeltaSource(StrEnum):
+    """Where an inference observation's build deltas came from."""
+
+    OPENING_BASELINE = "opening_baseline"
+    REPORTED_CHANGE_FIELDS = "reported_change_fields"
+    PRIOR_ROW_TOTAL_DIFF = "prior_row_total_diff"
+    ACCELERATED_SEGMENT = "accelerated_segment"
+
+
+_DELTA_SOURCE_BY_CHANGE_SOURCE = {
+    ScoreChangeSource.REPORTED: ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
+    ScoreChangeSource.PRIOR_ROW_TOTAL_DIFF: ScoreboardDeltaSource.PRIOR_ROW_TOTAL_DIFF,
+}
+
+
+@dataclass(frozen=True)
+class ReportedScoreboardDeltas:
+    """Per-row build deltas a score row reports for its host turn."""
+
+    military_delta_2x: int
+    warship_delta: int
+    freighter_delta: int
+    priority_point_delta: int
+    planet_delta: int
+    starbase_delta: int
+    delta_source: ScoreboardDeltaSource
+
+
+def reported_scoreboard_deltas(score: Score, turn: TurnInfo) -> ReportedScoreboardDeltas | None:
+    """Build deltas this score row reports for its host turn, or None when not known.
+
+    On the non-accelerated opening reveal: the totals minus the owner's homeworld
+    baseline. Otherwise the row's change columns, with military in 2x units. None
+    for ``UNKNOWN`` and ``JOINED`` rows: neither has a prior host turn to infer.
+    """
+    if is_non_accelerated_opening_reveal(turn.settings.turn, turn.settings):
+        baseline = opening_reveal_baseline(score, turn)
+        return ReportedScoreboardDeltas(
+            military_delta_2x=2 * (score.militaryscore - baseline.militaryscore),
+            warship_delta=score.capitalships - baseline.capitalships,
+            freighter_delta=score.freighters - baseline.freighters,
+            priority_point_delta=score.prioritypoints - baseline.prioritypoints,
+            planet_delta=score.planets - baseline.planets,
+            starbase_delta=score.starbases - baseline.starbases,
+            delta_source=ScoreboardDeltaSource.OPENING_BASELINE,
+        )
+    changes = scoreboard_row_changes(score)
+    if changes is None:
+        return None
+    return ReportedScoreboardDeltas(
+        military_delta_2x=2 * changes.military,
+        warship_delta=changes.ships,
+        freighter_delta=changes.freighters,
+        priority_point_delta=changes.priority_points,
+        planet_delta=changes.planets,
+        starbase_delta=changes.starbases,
+        delta_source=_DELTA_SOURCE_BY_CHANGE_SOURCE[score.change_source],
+    )
 
 
 def board_omits_change_columns(turn: TurnInfo) -> bool:

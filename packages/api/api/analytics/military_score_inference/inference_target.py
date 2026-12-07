@@ -11,13 +11,13 @@ from api.analytics.military_score_inference.accelerated_start import (
     scoreboard_host_turn,
 )
 from api.analytics.military_score_inference.models import InferenceObservation
-from api.concepts.accelerated_scoreboard import (
+from api.concepts.accelerated_scoreboard import first_reliable_accelerated_scoreboard_turn
+from api.concepts.accelerated_scoreboard_split import (
     AcceleratedInferenceSegment,
-    ReportedScoreboardDeltas,
     accelerated_inference_segments,
-    first_reliable_accelerated_scoreboard_turn,
-    reported_scoreboard_deltas,
+    first_reliable_row_deltas,
 )
+from api.concepts.scoreboard_deltas import ReportedScoreboardDeltas, ScoreboardDeltaSource
 from api.concepts.scoreboard_rows import has_inferable_scoreboard_row
 from api.concepts.ship_limit import is_at_or_over_shared_ship_limit, reported_ships_for_score
 from api.models.game import TurnInfo
@@ -98,12 +98,12 @@ def observation_from_accelerated_segment(
         score,
         turn,
         replace(
-            reported_scoreboard_deltas(score, turn),
+            first_reliable_row_deltas(score, turn),
             military_delta_2x=segment.military_delta_2x,
             warship_delta=segment.warship_delta,
             freighter_delta=segment.freighter_delta,
             priority_point_delta=segment.priority_point_delta,
-            delta_source="accelerated_segment",
+            delta_source=ScoreboardDeltaSource.ACCELERATED_SEGMENT,
         ),
     )
 

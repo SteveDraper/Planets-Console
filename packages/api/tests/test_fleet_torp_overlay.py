@@ -42,6 +42,7 @@ from api.analytics.military_score_inference.tier_policy import (
     resolve_fleet_inference_tuning,
     resolve_tier_policies,
 )
+from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 
 from tests.fixtures.military_score_inference import (
     _observation,
@@ -331,6 +332,7 @@ def test_ranking_ship_build_beats_belief_torp_beats_non_belief_torp():
         priority_point_delta=0,
         starbases_owned=1,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
     narrowed = ActionCatalog(
         aggregate_actions=(belief_torp, non_belief_torp),

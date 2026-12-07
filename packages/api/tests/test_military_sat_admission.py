@@ -62,11 +62,12 @@ from api.analytics.military_score_inference.uncharacterized_roster_types import 
     UnknownLossBoundLeftover,
 )
 from api.analytics.scores.tier_row_run_registry import new_tier_row_run
-from api.concepts.accelerated_scoreboard import (
+from api.concepts.accelerated_scoreboard_split import (
     ACCEL_WINDOW_SEGMENT_ID,
     REPORTED_HOST_TURN_SEGMENT_ID,
     AcceleratedInferenceSegment,
 )
+from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 
 from tests.fixtures.military_score_inference import _observation, without_player_minefields
 from tests.fixtures.pp_gap_transfer import (
@@ -155,6 +156,7 @@ def _observation_from_row(row: PublicScoreboardRow) -> InferenceObservation:
         is_after_ship_limit=False,
         planet_delta=row.planet_delta,
         starbase_delta=row.starbase_delta,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
 
 

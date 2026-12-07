@@ -41,7 +41,7 @@ from api.analytics.military_score_inference.models import (
 )
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.scores.tier_row_run_registry import new_tier_row_run
-from api.concepts.accelerated_scoreboard import (
+from api.concepts.accelerated_scoreboard_split import (
     ACCEL_WINDOW_SEGMENT_ID,
     REPORTED_HOST_TURN_SEGMENT_ID,
     AcceleratedInferenceSegment,

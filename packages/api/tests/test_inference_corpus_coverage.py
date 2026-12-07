@@ -332,7 +332,7 @@ def test_a_pre_host_n_case_skips_coverage(expect_coverage: bool):
 
 
 def test_host2_reported_host_turn_observation_matches_turn_pair_ground_truth():
-    from api.concepts.accelerated_scoreboard import accelerated_inference_segments
+    from api.concepts.accelerated_scoreboard_split import accelerated_inference_segments
 
     _, cases = load_manifest()
     host2 = next(case for case in cases if case.id == "628580-p1-host2")

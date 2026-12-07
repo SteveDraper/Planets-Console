@@ -17,7 +17,7 @@ from api.analytics.military_score_inference.ship_transfer_families import (
     TRADE_ACTION_PREFIX,
     public_scoreboard_rows_from_scores,
 )
-from api.concepts.accelerated_scoreboard import accelerated_inference_segments
+from api.concepts.accelerated_scoreboard_split import accelerated_inference_segments
 from api.concepts.ship_build_military import ship_build_military_score_delta_2x
 from api.models.game import TurnInfo
 from api.models.ship import Ship

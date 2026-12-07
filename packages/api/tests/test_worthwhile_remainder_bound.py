@@ -29,6 +29,7 @@ from api.concepts.minefield_decay import (
     equal_split_field_units,
     lost_units_after_default_decay,
 )
+from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 
 RACE_ID = 4
 OTHER_RACE_ID = 1
@@ -106,6 +107,7 @@ def _remainder_observation(turn, *, slack_2x: int = 1) -> InferenceObservation:
         starbases_owned=1,
         is_after_ship_limit=False,
         military_partition_slack_2x=slack_2x,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
 
 
@@ -364,6 +366,7 @@ def test_ladder_diagnostics_record_remainder_bound(sample_turn, monkeypatch):
         starbases_owned=1,
         is_after_ship_limit=False,
         military_partition_slack_2x=1,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
     catalog = ActionCatalog((), (), {})
     problem = InferenceProblem(observation=observation, aggregate_actions=())

@@ -50,6 +50,7 @@ from api.analytics.scores.export_wire import (
     product_fields_from_wire_complete,
 )
 from api.concepts.hulls import UNKNOWN_MILITARY_SHIP_SENTINEL_HULL_ID
+from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.serialization.uncharacterized_roster import (
     PLACEHOLDER_DEPARTURE_ID,
@@ -86,6 +87,7 @@ def _observation_from_row(row) -> InferenceObservation:
         is_after_ship_limit=False,
         planet_delta=row.planet_delta,
         starbase_delta=row.starbase_delta,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
 
 

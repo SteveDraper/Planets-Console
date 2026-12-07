@@ -11,6 +11,7 @@ from api.analytics.military_score_inference.solver import (
     _expand_score_equivalent_solutions,
     solution_rank_objective,
 )
+from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 
 
 def _observation() -> InferenceObservation:
@@ -23,6 +24,7 @@ def _observation() -> InferenceObservation:
         priority_point_delta=0,
         starbases_owned=2,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
 
 

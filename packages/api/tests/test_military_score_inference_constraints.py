@@ -23,6 +23,7 @@ from api.analytics.military_score_inference.solver import (
     solve_inference_problem,
 )
 from api.concepts.military_score import STARBASE_FIGHTER_SCORE_DELTA_2X
+from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 
 
 def _fighter_transfer_actions(*, upper_bound: int = 4) -> tuple[CandidateAction, CandidateAction]:
@@ -67,6 +68,7 @@ def _observation(
         starbases_owned=starbases_owned,
         is_after_ship_limit=False,
         military_partition_slack_2x=military_partition_slack_2x,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
 
 

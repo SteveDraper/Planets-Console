@@ -32,7 +32,7 @@ from api.analytics.military_score_inference.uncharacterized_roster_types import 
     ExactSetPinRecord,
     PlaceholderDeparture,
 )
-from api.concepts.accelerated_scoreboard import AcceleratedInferenceSegment
+from api.concepts.accelerated_scoreboard_split import AcceleratedInferenceSegment
 from api.concepts.hulls import UNKNOWN_MILITARY_SHIP_SENTINEL_HULL_ID
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.serialization.uncharacterized_roster import (

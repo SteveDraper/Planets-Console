@@ -17,7 +17,7 @@ from api.analytics.military_score_inference.inference_target import (
     observation_from_accelerated_segment,
 )
 from api.analytics.military_score_inference.models import InferenceObservation
-from api.concepts.accelerated_scoreboard import AcceleratedInferenceSegment
+from api.concepts.accelerated_scoreboard_split import AcceleratedInferenceSegment
 from api.models.game import TurnInfo
 from api.models.player import Score
 

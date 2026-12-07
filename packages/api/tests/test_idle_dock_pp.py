@@ -8,6 +8,7 @@ from api.analytics.military_score_inference.idle_dock_pp import (
     should_enforce_idle_dock_pp,
 )
 from api.analytics.military_score_inference.models import InferenceObservation
+from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 
 
 def _observation(
@@ -29,6 +30,7 @@ def _observation(
         is_after_ship_limit=is_after_ship_limit,
         planet_delta=planet_delta,
         starbase_delta=starbase_delta,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
 
 

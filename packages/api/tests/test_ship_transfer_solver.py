@@ -17,6 +17,7 @@ from api.analytics.military_score_inference.solver import (
     STATUS_NO_EXACT_SOLUTION,
     solve_inference_problem,
 )
+from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 
 
 def test_solver_exact_ship_loss_uses_prior_fleet_military():
@@ -50,6 +51,7 @@ def test_solver_exact_ship_loss_uses_prior_fleet_military():
         priority_point_delta=1,
         starbases_owned=2,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
     result = solve_inference_problem(
         InferenceProblem(
@@ -85,6 +87,7 @@ def test_solver_gift_vs_loss_are_distinct_and_gift_pins_counterparty():
         priority_point_delta=1,
         starbases_owned=2,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
     result = solve_inference_problem(
         InferenceProblem(
@@ -121,6 +124,7 @@ def test_solver_trade_class_flip_is_exact():
         priority_point_delta=1,
         starbases_owned=2,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
     result = solve_inference_problem(
         InferenceProblem(
@@ -167,6 +171,7 @@ def test_solver_acquired_ship_is_not_a_build_combo():
         priority_point_delta=1,
         starbases_owned=2,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
     result = solve_inference_problem(
         InferenceProblem(
@@ -202,6 +207,7 @@ def test_envelope_military_interval_is_exact():
         priority_point_delta=1,
         starbases_owned=2,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
     result = solve_inference_problem(
         InferenceProblem(
@@ -240,6 +246,7 @@ def test_idle_dock_pp_equality_requires_ships_built_on_lattice():
         priority_point_delta=2,
         starbases_owned=2,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
     result = solve_inference_problem(
         InferenceProblem(
@@ -282,6 +289,7 @@ def test_gift_and_loss_share_prior_fleet_departure_cap():
         priority_point_delta=1,
         starbases_owned=2,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
     result = solve_inference_problem(
         InferenceProblem(
@@ -319,6 +327,7 @@ def test_group_departure_cap_forbids_two_ship_trade_over_single_record_group():
         priority_point_delta=1,
         starbases_owned=2,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
     result = solve_inference_problem(
         InferenceProblem(
@@ -375,6 +384,7 @@ def test_unpinned_gift_class_xor_allows_two_warship_groups_not_a_class_mix():
         priority_point_delta=1,
         starbases_owned=2,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
     mixed_classes = InferenceObservation(
         player_id=8,
@@ -385,6 +395,7 @@ def test_unpinned_gift_class_xor_allows_two_warship_groups_not_a_class_mix():
         priority_point_delta=1,
         starbases_owned=2,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
     actions = (warship_a, warship_b, freighter)
     same_class = solve_inference_problem(

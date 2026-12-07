@@ -69,7 +69,7 @@ from api.analytics.military_score_inference.solver import (
     STATUS_TIME_LIMITED,
     solve_inference_problem,
 )
-from api.concepts.accelerated_scoreboard import AcceleratedInferenceSegment
+from api.concepts.accelerated_scoreboard_split import AcceleratedInferenceSegment
 from api.models.game import TurnInfo
 from api.models.player import Score
 

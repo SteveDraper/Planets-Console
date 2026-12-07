@@ -12,7 +12,7 @@ from api.analytics.military_score_inference.inference_target import (
     ScoreboardTurnLoader,
     load_accelerated_backfill_source_for_host_turn,
 )
-from api.concepts.accelerated_scoreboard import (
+from api.concepts.accelerated_scoreboard_split import (
     AcceleratedInferenceSegment,
     accelerated_inference_segments,
 )

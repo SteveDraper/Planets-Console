@@ -15,13 +15,12 @@ from api.analytics.military_score_inference.ship_transfer_families import (
     public_scoreboard_rows_from_scores,
 )
 from api.concepts.accelerated_scoreboard import (
-    OPENING_BASELINE_DELTA_SOURCE,
-    accelerated_inference_segments,
     homeworld_baseline_military_2x,
-    reported_scoreboard_deltas,
     starting_scoreboard_snapshot,
 )
+from api.concepts.accelerated_scoreboard_split import accelerated_inference_segments
 from api.concepts.races import HORWASP_RACE_ID
+from api.concepts.scoreboard_deltas import ScoreboardDeltaSource, reported_scoreboard_deltas
 
 from tests.fixtures.military_score_inference import (
     score_with_cleared_columns,
@@ -100,7 +99,7 @@ def test_non_accelerated_turn2_forger_is_one_freighter(sample_turn):
     observation = build_inference_observation(forger, turn)
 
     assert homeworld_baseline_military_2x(turn.settings) == 4220
-    assert observation.scoreboard_delta_source == OPENING_BASELINE_DELTA_SOURCE
+    assert observation.scoreboard_delta_source == ScoreboardDeltaSource.OPENING_BASELINE
     assert observation.military_delta_2x == 0
     assert observation.warship_delta == 0
     assert observation.freighter_delta == 1
@@ -181,7 +180,7 @@ def test_non_accelerated_turn2_without_homeworld_starbase_keeps_the_homeworld(sa
 
     assert baseline.planets == 1
     assert baseline.starbases == 0
-    assert deltas.delta_source == OPENING_BASELINE_DELTA_SOURCE
+    assert deltas.delta_source == ScoreboardDeltaSource.OPENING_BASELINE
     assert deltas.planet_delta == 0
     assert deltas.starbase_delta == 0
     assert deltas.freighter_delta == 0
@@ -225,7 +224,7 @@ def _zero_turn1(template, *, ownerid: int):
 
 
 def _assert_zero_opening_baseline(observation):
-    assert observation.scoreboard_delta_source == OPENING_BASELINE_DELTA_SOURCE
+    assert observation.scoreboard_delta_source == ScoreboardDeltaSource.OPENING_BASELINE
     assert observation.military_delta_2x == 0
     assert observation.warship_delta == 0
     assert observation.freighter_delta == 0
@@ -270,7 +269,7 @@ def test_horwasp_turn2_subtracts_the_starbaseless_baseline(sample_turn):
 
     observation = build_inference_observation(horwasp, turn)
 
-    assert observation.scoreboard_delta_source == OPENING_BASELINE_DELTA_SOURCE
+    assert observation.scoreboard_delta_source == ScoreboardDeltaSource.OPENING_BASELINE
     assert observation.military_delta_2x == 0
     assert observation.warship_delta == 0
     assert observation.freighter_delta == 0
@@ -286,7 +285,7 @@ def test_horwasp_turn2_extra_freighter_is_one_freighter(sample_turn):
 
     deltas = reported_scoreboard_deltas(horwasp, turn)
 
-    assert deltas.delta_source == OPENING_BASELINE_DELTA_SOURCE
+    assert deltas.delta_source == ScoreboardDeltaSource.OPENING_BASELINE
     assert deltas.military_delta_2x == 0
     assert deltas.freighter_delta == 1
     assert deltas.starbase_delta == 0

@@ -13,6 +13,7 @@ from api.analytics.military_score_inference.row_complete_factory import row_comp
 from api.analytics.military_score_inference.uncharacterized_roster import (
     STATUS_UNCHARACTERIZED_ROSTER,
 )
+from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 from api.serialization.inference_row_persistence import persisted_inference_row_to_json
 from api.serialization.uncharacterized_roster import PLACEHOLDER_DEPARTURE_ID
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
@@ -47,6 +48,7 @@ def _observation_from_row(row) -> InferenceObservation:
         is_after_ship_limit=False,
         planet_delta=row.planet_delta,
         starbase_delta=row.starbase_delta,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
 
 

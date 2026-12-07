@@ -33,6 +33,7 @@ from api.analytics.military_score_inference.solver import (
     solve_inference_problem,
 )
 from api.analytics.military_score_inference.tier_policy import resolve_tier_policies
+from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 from api.concepts.ship_build_military import (
     ship_build_counts_as_warship,
     ship_build_military_score_delta_2x,
@@ -360,6 +361,7 @@ def test_solver_joint_constraints_with_combo_and_aggregate():
             priority_point_delta=0,
             starbases_owned=1,
             is_after_ship_limit=False,
+            scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
         ),
         aggregate_actions=(load_torps,),
         ship_build_combos=(combo,),
@@ -448,6 +450,7 @@ def test_score_equivalent_merge_preserves_distinct_probability_ranked_solutions(
         priority_point_delta=0,
         starbases_owned=1,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
     problem = InferenceProblem(
         observation=observation,
@@ -499,6 +502,7 @@ def test_score_equivalent_expansion_prefers_top_k_by_probability():
         priority_point_delta=0,
         starbases_owned=1,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
     problem = InferenceProblem(
         observation=observation,
@@ -570,6 +574,7 @@ def test_structural_top_k_not_flooded_by_score_equivalent_labels():
         priority_point_delta=0,
         starbases_owned=2,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
     problem = InferenceProblem(
         observation=observation,
@@ -638,6 +643,7 @@ def test_near_best_objective_banding_skips_far_worse_structures():
         priority_point_delta=0,
         starbases_owned=2,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
     problem = InferenceProblem(
         observation=observation,
@@ -704,6 +710,7 @@ def test_seed_no_goods_skip_already_held_structures():
         priority_point_delta=0,
         starbases_owned=2,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
     problem = InferenceProblem(
         observation=observation,
@@ -768,6 +775,7 @@ def test_solver_no_good_cuts_include_combo_variables():
         priority_point_delta=0,
         starbases_owned=1,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
     problem = InferenceProblem(
         observation=observation,

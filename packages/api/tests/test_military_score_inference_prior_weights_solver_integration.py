@@ -21,6 +21,7 @@ from api.analytics.military_score_inference.ship_build_combos import ship_build_
 from api.analytics.military_score_inference.solver import STATUS_EXACT, solve_inference_problem
 from api.analytics.military_score_inference.tier_policy import resolve_tier_policies
 from api.concepts.game_category import GameCategory
+from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 
 from tests.fixtures.hand_seeded_prior_weights import HAND_SEEDED_PRIOR_WEIGHTS_DIR
 from tests.fixtures.military_score_inference import _observation
@@ -152,6 +153,7 @@ def test_top_k_prefers_higher_prior_feasible_combo(sample_turn, synthetic_catalo
         priority_point_delta=0,
         starbases_owned=1,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
     result = solve_inference_problem(
         InferenceProblem(
@@ -183,6 +185,7 @@ def test_full_path_catalog_build_top_k_prefers_higher_prior_combo(sample_turn):
         priority_point_delta=0,
         starbases_owned=3,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
     full_step = resolve_tier_policies()[-1]
     catalog = build_action_catalog_from_turn(
@@ -210,6 +213,7 @@ def test_full_path_catalog_build_top_k_prefers_higher_prior_combo(sample_turn):
         priority_point_delta=0,
         starbases_owned=3,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
     narrowed_catalog = replace(
         catalog,

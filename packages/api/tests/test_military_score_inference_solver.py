@@ -22,6 +22,7 @@ from api.concepts.military_score import (
     PLANET_DEFENSE_POST_SCORE_DELTA_2X,
     STARBASE_FIGHTER_SCORE_DELTA_2X,
 )
+from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 
 from tests.fixtures.military_score_inference_prior_weights import (
     probability_buckets_for_test_action,
@@ -49,6 +50,7 @@ def _observation(
         priority_point_delta=priority_point_delta,
         starbases_owned=starbases_owned,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
 
 

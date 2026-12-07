@@ -30,6 +30,7 @@ from api.analytics.military_score_inference.ranked_solution_buffer import (
 )
 from api.analytics.military_score_inference.solver import STATUS_NO_EXACT_SOLUTION
 from api.analytics.military_score_inference.tier_policy import resolve_tier_policies
+from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 
 # Game 686688 turn 2, Birds (raceid 3): both fittings score exactly 2580 (2x = 5160).
 EXACT_MILITARY_2X = 5160
@@ -49,6 +50,7 @@ def _observation() -> InferenceObservation:
         priority_point_delta=0,
         starbases_owned=1,
         is_after_ship_limit=False,
+        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
 
 
