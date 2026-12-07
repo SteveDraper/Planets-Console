@@ -37,8 +37,8 @@ from api.services.stack import build_service_stack
 from api.services.stored_turn_info_reader import StoredTurnInfoReader
 from api.storage.memory_asset import MemoryAssetBackend
 from api_test_support.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, turn_settings_from
-from api_test_support.fleet_compute_services_helpers import turn_chain_through
 
+from tests.fleet_exports_helpers import host_turn_at
 from tests.fleet_fixtures import legacy_fleet_ledgers_document, put_non_final_snapshot
 from tests.scores_exports_helpers import scores_export_context
 
@@ -1257,8 +1257,6 @@ def test_get_or_materialize_fleet_ledger_for_player_raises_on_epoch_abort(
     persistence, load_turn, sample_turn, memory_backend
 ):
     """Leaf surfaces epoch invalidation as FleetGapFillEpochInvalidated."""
-    from dataclasses import replace
-
     from api.analytics.export_types import ExportScope
     from api.analytics.fleet.chain import (
         _FleetSnapshotInvalidated,
@@ -1281,12 +1279,7 @@ def test_get_or_materialize_fleet_ledger_for_player_raises_on_epoch_abort(
 
     player_id = first_player_id(sample_turn)
     turn_number = 8
-    host_turn = replace(
-        sample_turn,
-        settings=replace(sample_turn.settings, turn=turn_number),
-        game=replace(sample_turn.game, turn=turn_number),
-    )
-    stored_turns = turn_chain_through(host_turn)
+    host_turn, stored_turns = host_turn_at(sample_turn, turn_number)
     inference_persistence = InferenceRowPersistenceService(memory_backend)
     ctx = export_chain_query_context(
         host_turn,
