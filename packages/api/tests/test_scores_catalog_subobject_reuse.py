@@ -362,10 +362,10 @@ def test_ladder_rungs_share_the_row_combo_tuple(sample_turn, monkeypatch) -> Non
         )
     )
     observation = _observation_for(turn)
-    run_policy_ladder_tier_step(state, observation, turn, time_limit_seconds=None)
+    run_policy_ladder_tier_step(state, observation, turn, prior_fleet=None, time_limit_seconds=None)
     first = state.catalog
     assert first is not None
-    run_policy_ladder_tier_step(state, observation, turn, time_limit_seconds=None)
+    run_policy_ladder_tier_step(state, observation, turn, prior_fleet=None, time_limit_seconds=None)
     assert state.catalog is not None
     assert state.catalog is not first
     assert state.catalog.ship_build_combos is first.ship_build_combos

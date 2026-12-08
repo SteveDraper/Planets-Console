@@ -50,14 +50,15 @@ from api.analytics.military_score_inference.inference_admission import (
 from api.analytics.military_score_inference.inference_stream_session import (
     InferenceRowStreamSession,
 )
-from api.analytics.military_score_inference.prior_turn_fleet_torp_overlay import (
+from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
     PriorTurnFleetTorpResolution,
-    records_for_scope,
     resolution_from_fleet_records,
+)
+from api.analytics.military_score_inference.prior_turn_fleet_torp_overlay import (
+    records_for_scope,
 )
 from api.analytics.options import TurnAnalyticsOptions
 from api.analytics.scores.compute_orchestration import (
-    _apply_fleet_resolution_to_row_run,
     run_scores_tier_solve,
 )
 from api.analytics.scores.tier_row_run_registry import (
@@ -205,7 +206,7 @@ def _prior_fleet_resolution(
             player_id=player_id,
         ),
     )
-    return resolution_from_fleet_records(records, prior_turn=prior_turn)
+    return resolution_from_fleet_records(records, catalog_turn=prior_turn)
 
 
 def reproduce_admit_ship_outlier(
@@ -258,6 +259,7 @@ def reproduce_admit_ship_outlier(
         perspective=perspective,
         turn_number=turn.settings.turn,
         load_scoreboard_turn=load_scoreboard_turn,
+        prior_fleet=resolution,
     )
     if load_counterparty_fleets:
         session.query_context = make_analytic_query_context(
@@ -286,7 +288,6 @@ def reproduce_admit_ship_outlier(
         starbases_owned=observation.starbases_owned,
     )
     run = new_tier_row_run(session)
-    _apply_fleet_resolution_to_row_run(run, resolution)
     register_row_run(run, precedence=ClaimPrecedence.STREAM)
     probe = PhaseProbe(report)
     probe.install()

@@ -16,6 +16,9 @@ from api.analytics.military_score_inference.models import (
     InferenceSolution,
     InferenceSolutionAction,
 )
+from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
+    PriorTurnFleetTorpResolution,
+)
 from api.analytics.military_score_inference.row_complete_factory import row_complete_with_summary
 from api.analytics.military_score_inference.solver import (
     STATUS_EXACT,
@@ -358,7 +361,7 @@ def test_row_domain_event_to_wire_events_solution_includes_session_fleet_torp_st
         game_id=628580,
         perspective=1,
         turn_number=sample_turn.settings.turn,
-        fleet_torp_input_status="pending",
+        prior_fleet=PriorTurnFleetTorpResolution(overlay=None, input_status="pending"),
     )
     solution = InferenceSolution(
         objective_value=10,

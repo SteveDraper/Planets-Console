@@ -219,7 +219,7 @@ def test_floor_row_finalizes_as_mine_residual_without_a_solve(sample_turn, monke
         ),
         load_counterparty_fleet=lambda player_id: (_record(24),) if player_id == 16 else (),
     )
-    run_policy_ladder_tier_step(state, observation, turn, time_limit_seconds=1.0)
+    run_policy_ladder_tier_step(state, observation, turn, prior_fleet=None, time_limit_seconds=1.0)
     result, catalog, problem, _attempted, steps = finalize_policy_ladder_result(
         state,
         observation,

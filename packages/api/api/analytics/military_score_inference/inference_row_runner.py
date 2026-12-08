@@ -5,6 +5,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from api.analytics.military_score_inference.accelerated_window_fleet import (
+    prior_fleet_for_segment,
+)
 from api.analytics.military_score_inference.inference_stream_domain_events import RowComplete
 from api.analytics.military_score_inference.inference_stream_orchestration import (
     InferenceStreamOrchestration,
@@ -142,9 +145,7 @@ def _outcome_after_ladder_complete(
             step_diagnostics,
             observation=observation,
             turn=turn,
-            extra_diagnostics=fleet_torp_input_status_diagnostics(
-                run.session.fleet_torp_input_status,
-            ),
+            extra_diagnostics=fleet_torp_input_status_diagnostics(run.session.prior_fleet),
             resolved_mask=state.resolved_mask,
         ),
     )
@@ -181,6 +182,11 @@ def _run_inference_tier_job_locked(
         return _outcome_when_accelerated_segments_exhausted(run, orchestration)
 
     observation, turn = solve_context(run)
+    prior_fleet = session.prior_fleet
+    if orchestration is not None:
+        prior_fleet = prior_fleet_for_segment(
+            prior_fleet, orchestration.segment_solves, solve_turn=turn
+        )
 
     def on_admitted(_solution: InferenceSolution) -> None:
         callbacks.emit_held_solutions()
@@ -190,6 +196,7 @@ def _run_inference_tier_job_locked(
         state,
         observation,
         turn,
+        prior_fleet=prior_fleet,
         time_limit_seconds=None,
         search_effort_allowance=stream_row_search_effort_allowance(),
         cancel_token=session.cancel_token,

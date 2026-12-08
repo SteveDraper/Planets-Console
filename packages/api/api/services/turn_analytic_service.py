@@ -359,10 +359,7 @@ class TurnAnalyticService:
             perspective=perspective,
             load_scoreboard_turn=load_scoreboard_turn,
             resolved_mask=resolved_mask,
-            fleet_torp_overlay=fleet_resolution.overlay,
-            fleet_torp_input_status=fleet_resolution.input_status,
-            prior_fleet_max_tech_by_axis=fleet_resolution.prior_fleet_max_tech_for_admission(),
-            prior_fleet_records=fleet_resolution.records,
+            prior_fleet=fleet_resolution,
         )
 
     def iter_scores_table_inference_stream(
@@ -373,8 +370,10 @@ class TurnAnalyticService:
         player_ids: tuple[int, ...],
         username: str = "",
     ):
-        from api.analytics.military_score_inference.prior_turn_fleet_torp_overlay import (
+        from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
             PriorTurnFleetTorpResolution,
+        )
+        from api.analytics.military_score_inference.prior_turn_fleet_torp_overlay import (
             resolve_prior_turn_fleet_torp_overlay,
             schedule_background_prior_turn_fleet_warm,
         )

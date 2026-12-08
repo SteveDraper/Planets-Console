@@ -4,11 +4,12 @@ A ladder is the policy ladder state plus, for a row solved in accelerated
 segments (split or backfill), the segment orchestration that records each
 segment's solve. The two belong together: hand-over moves both to another
 run, and progress in one without the other would combine segments from
-different ladders. Both held parts are mutable: tier steps and fleet resolution
-update the ``ladder_state`` in place, and recording a finished segment
-updates the ``orchestration`` in place. ``TierLadder`` itself is frozen, so
-only the pairing changes as a unit: a rebuild, a hand-over or the move to the
-next accelerated segment installs a new pairing.
+different ladders. Both held parts are mutable: tier steps update the
+``ladder_state`` in place, and recording a finished segment updates the
+``orchestration`` in place. ``TierLadder`` itself is frozen, so only the
+pairing changes as a unit: a rebuild, a hand-over or the move to the next
+accelerated segment installs a new pairing. The prior fleet is not part of a
+ladder: each tier step takes it as an argument.
 """
 
 from __future__ import annotations
@@ -68,10 +69,9 @@ def rebuild_tier_ladder(
 ) -> TierLadder:
     """A fresh ladder for ``session`` under ``rebuild``'s mask and epoch, with nothing solved.
 
-    Sets ``session.resolved_mask``, which the fresh ladder seeds from. Every
-    other seeded input comes from the session, whose fleet fields the wire
-    build has just refreshed. The counterparty fleet loader is carried over
-    from ``previous``. Caller holds the run's ``tier_lock``.
+    Sets ``session.resolved_mask``, which the fresh ladder seeds from. The
+    counterparty fleet loader is carried over from ``previous``; every other
+    seeded input comes from the session. Caller holds the run's ``tier_lock``.
     """
     session.resolved_mask = resolve_hull_catalog_mask(
         session.turn, session.player_id, user_enabled_hull_ids=rebuild.user_override

@@ -177,65 +177,6 @@ def fleet_build_option_set_to_json(option_set: FleetBuildOptionSet) -> dict[str,
     return payload
 
 
-def _resolved_fleet_component_id(component_id: int) -> int | None:
-    """Map non-positive solver component ids to unknown on fleet option sets."""
-    return component_id if component_id > 0 else None
-
-
-def _resolved_fleet_hull_id(hull_id: int) -> int | None:
-    """Preserve documented hull sentinels; map other non-positive ids to unknown.
-
-    ``GENERIC_FREIGHTER_SENTINEL_HULL_ID`` (0) is a documented fleet/solver
-    pseudo-id meaning "some freighter hull" -- not a host catalog id.
-    ``UNKNOWN_MILITARY_SHIP_SENTINEL_HULL_ID`` (-1) is a documented post-unsat
-    residual pseudo-id meaning "some military ship" -- not a host catalog id.
-    Both must survive on fleet option sets; other non-positive ids map to
-    unknown (``None``).
-    """
-    from api.concepts.hulls import (
-        GENERIC_FREIGHTER_SENTINEL_HULL_ID,
-        UNKNOWN_MILITARY_SHIP_SENTINEL_HULL_ID,
-        is_generic_freighter_sentinel_hull_id,
-        is_unknown_military_ship_sentinel_hull_id,
-    )
-
-    if is_generic_freighter_sentinel_hull_id(hull_id):
-        return GENERIC_FREIGHTER_SENTINEL_HULL_ID
-    if is_unknown_military_ship_sentinel_hull_id(hull_id):
-        return UNKNOWN_MILITARY_SHIP_SENTINEL_HULL_ID
-    return hull_id if hull_id > 0 else None
-
-
-def fleet_build_option_set_from_inference_ship_build(
-    ship_build: object,
-    *,
-    solution_rank_weight: int,
-) -> FleetBuildOptionSet:
-    """Map one inference solution ship build into a fleet build option set."""
-    from api.analytics.military_score_inference.models import InferenceSolutionShipBuild
-
-    if not isinstance(ship_build, InferenceSolutionShipBuild):
-        raise TypeError(
-            f"ship_build must be InferenceSolutionShipBuild, got {type(ship_build).__name__}",
-        )
-    combo_id = ship_build.combo_id or None
-    return FleetBuildOptionSet(
-        combo_id=combo_id,
-        label=ship_build.label,
-        solution_rank_weight=solution_rank_weight,
-        hull_id=_resolved_fleet_hull_id(ship_build.hull_id),
-        engine_id=_resolved_fleet_component_id(ship_build.engine_id),
-        beam_id=_resolved_fleet_component_id(ship_build.beam_id)
-        if ship_build.beam_id is not None
-        else None,
-        torp_id=_resolved_fleet_component_id(ship_build.torp_id)
-        if ship_build.torp_id is not None
-        else None,
-        beam_count=ship_build.beam_count,
-        launcher_count=ship_build.launcher_count,
-    )
-
-
 def fleet_build_option_set_from_json(data: dict[str, Any]) -> FleetBuildOptionSet:
     combo_id = data.get("comboId")
     if combo_id is not None and not isinstance(combo_id, str):

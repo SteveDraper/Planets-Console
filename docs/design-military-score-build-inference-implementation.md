@@ -87,7 +87,7 @@ When `settings.acceleratedturns = N` with `N > 0`:
 |------|------|-----------------|
 | `NoPriorTurnPath` | A row whose change columns are not known (`unknown` or `joined_at_baseline`, decided before every other path), turn 1, a row that does not report its own turn, or unreliable accelerated row with no backfill | Return `no_prior_turn` without CP-SAT |
 | `AcceleratedBackfillPath(source, target_segment)` | Unreliable accelerated row; first reliable turn stored and its split has a segment for this row's host turn | Re-run split inference from the carried source (never reloaded); return the target segment. The row observation is the target segment's, on the row's own turn |
-| `AcceleratedSplitPath(deltas, segments)` | First reliable row (`turn == N`) | Per-segment policy ladders; primary API payload from `reported_host_turn` |
+| `AcceleratedSplitPath(deltas, segments)` | First reliable row (`turn == N`) | Per-segment policy ladders, accelerated window first; `reported_host_turn` solves with the window's ships as fleet evidence (section 8.8.1); primary API payload from `reported_host_turn` |
 | `PolicyLadderPath(deltas)` | Normal rows with a prior scoreboard row | Single `solve_with_policy_ladder` call |
 | corpus (split or ladder row, prebuilt catalog) | Corpus harness passes a prebuilt catalog to `run_inference_with_artifacts` | Single solve on supplied catalog |
 
@@ -434,7 +434,7 @@ One schedulable step = one full **inference search tier** for one scoreboard row
 
 **Cancellation vs disconnect:** each row run has a cancel token. Disabling build inference and explicit cancel/recompute call `cancel_run` (lifecycle `CANCEL` + `abort_scope`), which cooperatively stops in-flight work and refuses late persist. **Client disconnect and a turn or perspective change are not cancel** -- a stream detaches its own rows when it ends, retaining shells for late persist, and claiming a new scope (`begin_scope`) detaches no run. There is no per-row halt API in the SPA. See [ADR 0006](adr/0006-table-stream-lifecycle-invariants.md).
 
-**Accelerated-start lifecycle:** segment chaining and terminal row-complete assembly live in `InferenceStreamOrchestration`; the scheduler delegates after each segment's ladder finishes. Batch JSON uses `run_accelerated_split_inference` with per-segment time budgets (see module docstring in `inference_accelerated.py`).
+**Accelerated-start lifecycle:** segment chaining and terminal row-complete assembly live in `InferenceStreamOrchestration`; the scheduler delegates after each segment's ladder finishes. Batch JSON uses `run_accelerated_split_inference` with per-segment time budgets (see module docstring in `inference_accelerated.py`). Both paths take each segment's prior fleet from `prior_fleet_for_segment` (section 8.8.1). The stream path derives it at every tier step, under the run's `tier_lock`, from the segment solves the ladder carries, so a hand-over keeps the window evidence and a ladder rebuild drops it.
 
 **Inference solve interrupt boundary (v1):** cooperative cancel at sub-step boundaries inside a tier job (top-K iterations, seed attempts, exact vs band passes) plus `StopSearch()` when cancel fires mid-`Solve()`. Disconnect is **not** this boundary. OR-Tools CP-SAT cannot resume internal search state across `Solve()` calls. **Known gap:** a long first-feasible `Solve()` on a huge catalog may block cancel until that call returns. **Follow-on:** retry `UNKNOWN` sub-steps until feasible or cancelled (see `CONTEXT.md` **Inference solve interrupt boundary**).
 
@@ -793,6 +793,8 @@ fleetInferenceTuning:
 
 Empty when no active row has a known launcher or a mass-eligible soft tube fit. **Absent overlay behaves like empty belief set** (turn 1 included) -- not legacy admit-all torps on early tiers.
 
+**Accelerated window evidence:** no fleet ledger covers the ships built in the accelerated window when the first reliable row's `reported_host_turn` segment solves. `prior_fleet_for_segment` (`accelerated_window_fleet.py`) builds one in-memory ship record per window warship from the window segment's solutions, with the slot rule the fleet ledger uses (`option_sets_by_slot`), and resolves them like a ledger: same threshold, belief mass and max tech. The result replaces the overlay and max tech of the row's prior-turn fleet for that segment, including when an earlier row backfills from the split. The prior-turn ship records are unchanged, so window ships are not departure candidates. A window with no warship option sets, or a disabled overlay, changes nothing.
+
 **Inference fleet launcher belief mass** (#253) scales ranking separately from admission membership:
 
 - **Hard**: known positive `fields.launchers` → mass 1 for that torp id from the row
@@ -836,13 +838,13 @@ Follow-on to #87. Per-axis fleet ceiling = max catalog `techlevel` over mass-thr
 | Field | Values | Meaning |
 |-------|--------|---------|
 | `diagnostics.fleetTorpInputStatus` | `not_applicable` \| `pending` \| `applied` \| `unavailable` | Whether prior-turn fleet overlay input was authoritative when the row completed |
-| `diagnostics.fleetTorpOverlay.beliefSetTorpIds` | `number[]` (when applied) | Torp ids in the belief set used for admission |
+| `diagnostics.fleetTorpOverlay.beliefSetTorpIds` | `number[]` | Torp ids in the belief set used for admission: from the prior-turn fleet when the status is `applied`, or from accelerated window evidence, which leaves the status unchanged |
 | `diagnostics.fleetTorpOverlay.launcherBeliefMassByTorpId` | `{ "<torpId>": number }` | Per-torp **inference fleet launcher belief mass** used for ranking |
 | `diagnostics.fleetTorpOverlay.effectiveTorpMisalignmentLogPenaltyByTorpId` | `{ "<torpId>": number }` | Effective misalignment penalties applied |
 
 | Status | When |
 |--------|------|
-| `not_applicable` | Host turn 1 (no prior turn) |
+| `not_applicable` | No prior-turn fleet ledger in the chain: turn 1, or the first reliable accelerated turn `N`. Accelerated window evidence does not change it |
 | `pending` | Prior-turn RST exists but `fleet@(host_turn - 1)` snapshot not yet available at schedule time |
 | `applied` | Overlay read from persisted prior-turn fleet snapshot |
 | `unavailable` | Fleet export services not available for this scope |

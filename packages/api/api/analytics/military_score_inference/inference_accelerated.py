@@ -9,14 +9,17 @@ Both paths share segment payload builders and terminal status aggregation here.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
 
-from api.analytics.fleet.types import FleetShipRecord
+from api.analytics.military_score_inference.accelerated_segment_result import (
+    AcceleratedSegmentResult,
+)
+from api.analytics.military_score_inference.accelerated_window_fleet import (
+    prior_fleet_for_segment,
+)
 from api.analytics.military_score_inference.actions import (
     DEFAULT_INFERENCE_TIME_LIMIT_SECONDS,
     ActionCatalog,
 )
-from api.analytics.military_score_inference.fleet_torp_overlay import FleetTorpOverlay
 from api.analytics.military_score_inference.host_turn_targets import (
     functional_host_turn_target_from_segment_payload,
     host_turn_functional_target_to_wire_dict,
@@ -43,11 +46,13 @@ from api.analytics.military_score_inference.inference_target import (
 )
 from api.analytics.military_score_inference.models import (
     InferenceObservation,
-    InferenceProblem,
     InferenceResult,
     InferenceSolution,
 )
 from api.analytics.military_score_inference.policy_ladder import solve_with_policy_ladder
+from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
+    PriorTurnFleetTorpResolution,
+)
 from api.analytics.military_score_inference.row_complete_factory import (
     row_complete_wire_payload_from_api_payload,
 )
@@ -84,20 +89,6 @@ def payload_with_host_turn_targets(
     }
 
 
-@dataclass(frozen=True)
-class AcceleratedSegmentResult:
-    """Policy-ladder outcome for one accelerated inference segment."""
-
-    segment: AcceleratedInferenceSegment
-    observation: InferenceObservation
-    result: InferenceResult
-    catalog: ActionCatalog | None
-    problem: InferenceProblem | None
-    policy_steps_attempted: list[str]
-    step_diagnostics: list[dict[str, object]]
-    payload: dict[str, object] | None = None
-
-
 def run_accelerated_segment_policy_ladder(
     score: Score,
     turn: TurnInfo,
@@ -108,9 +99,7 @@ def run_accelerated_segment_policy_ladder(
     cancel_token: InferenceCancelToken | None = None,
     on_admitted: Callable[[InferenceSolution], None] | None = None,
     resolved_mask: ResolvedHullCatalogMask | None = None,
-    fleet_torp_overlay: FleetTorpOverlay | None = None,
-    prior_fleet_max_tech_by_axis: dict[str, int] | None = None,
-    prior_fleet_records: tuple[FleetShipRecord, ...] = (),
+    prior_fleet: PriorTurnFleetTorpResolution | None = None,
 ) -> AcceleratedSegmentResult:
     """Run the policy ladder for one accelerated segment."""
     observation = observation_from_accelerated_segment(score, turn, segment)
@@ -127,9 +116,7 @@ def run_accelerated_segment_policy_ladder(
         cancel_token=cancel_token,
         on_admitted=on_admitted,
         resolved_mask=resolved_mask,
-        fleet_torp_overlay=fleet_torp_overlay,
-        prior_fleet_max_tech_by_axis=prior_fleet_max_tech_by_axis,
-        prior_fleet_records=prior_fleet_records,
+        prior_fleet=prior_fleet,
     )
     return AcceleratedSegmentResult(
         segment=segment,
@@ -267,72 +254,50 @@ def run_accelerated_split_inference(
     *,
     time_limit_seconds: float = DEFAULT_INFERENCE_TIME_LIMIT_SECONDS,
     resolved_mask: ResolvedHullCatalogMask | None = None,
-    fleet_torp_overlay: FleetTorpOverlay | None = None,
-    prior_fleet_max_tech_by_axis: dict[str, int] | None = None,
-    prior_fleet_records: tuple[FleetShipRecord, ...] = (),
+    prior_fleet: PriorTurnFleetTorpResolution | None = None,
 ) -> tuple[
     dict[str, object],
     InferenceObservation,
     ActionCatalog | None,
     dict[int, AcceleratedSegmentArtifacts],
 ]:
-    """Solve accel-window and reported-host-turn targets independently."""
-    segment_count = len(segments)
-    per_segment_time = time_limit_seconds / segment_count
+    """Solve the accel window, then the reported host turn with the window's ships as evidence.
 
-    segment_payloads: list[dict[str, object]] = []
-    segment_artifacts: dict[int, AcceleratedSegmentArtifacts] = {}
-    reported_observation: InferenceObservation | None = None
-    reported_catalog: ActionCatalog | None = None
-    reported_problem: InferenceProblem | None = None
-    reported_result: InferenceResult | None = None
-    reported_policy_steps: list[str] = []
-    reported_step_diagnostics: list[dict[str, object]] = []
-    combined_time_limited = False
-
+    Each segment solves with the prior fleet ``prior_fleet_for_segment`` gives it.
+    """
+    per_segment_time = time_limit_seconds / len(segments)
+    segment_solves: list[AcceleratedSegmentResult] = []
     for segment in segments:
-        ladder_result = run_accelerated_segment_policy_ladder(
-            score,
-            turn,
-            segment,
-            max_solutions=20,
-            time_limit_seconds=per_segment_time,
-            resolved_mask=resolved_mask,
-            fleet_torp_overlay=fleet_torp_overlay,
-            prior_fleet_max_tech_by_axis=prior_fleet_max_tech_by_axis,
-            prior_fleet_records=prior_fleet_records,
-        )
-        if segment.is_streaming_target:
-            reported_observation = ladder_result.observation
-            reported_catalog = ladder_result.catalog
-            reported_problem = ladder_result.problem
-            reported_result = ladder_result.result
-            reported_policy_steps = ladder_result.policy_steps_attempted
-            reported_step_diagnostics = ladder_result.step_diagnostics
-        if ladder_result.result.status == STATUS_TIME_LIMITED:
-            combined_time_limited = True
-
-        segment_artifacts[segment.host_turn] = (
-            ladder_result.observation,
-            ladder_result.catalog,
-        )
-        segment_payloads.append(
-            build_accelerated_segment_payload(
+        segment_solves.append(
+            run_accelerated_segment_policy_ladder(
+                score,
+                turn,
                 segment,
-                ladder_result.observation,
-                ladder_result.result,
-                ladder_result.catalog,
-                policy_steps_attempted=ladder_result.policy_steps_attempted,
-                step_diagnostics=ladder_result.step_diagnostics,
+                max_solutions=20,
+                time_limit_seconds=per_segment_time,
+                resolved_mask=resolved_mask,
+                prior_fleet=prior_fleet_for_segment(prior_fleet, segment_solves, solve_turn=turn),
             )
         )
 
-    if (
-        reported_observation is None
-        or reported_catalog is None
-        or reported_problem is None
-        or reported_result is None
-    ):
+    segment_payloads = [
+        build_accelerated_segment_payload(
+            solved.segment,
+            solved.observation,
+            solved.result,
+            solved.catalog,
+            policy_steps_attempted=solved.policy_steps_attempted,
+            step_diagnostics=solved.step_diagnostics,
+        )
+        for solved in segment_solves
+    ]
+    segment_artifacts: dict[int, AcceleratedSegmentArtifacts] = {
+        solved.segment.host_turn: (solved.observation, solved.catalog) for solved in segment_solves
+    }
+    reported = next(
+        (solved for solved in segment_solves if solved.segment.is_streaming_target), None
+    )
+    if reported is None or reported.catalog is None or reported.problem is None:
         return accelerated_split_missing_reported_segment_result(
             score,
             turn,
@@ -340,26 +305,29 @@ def run_accelerated_split_inference(
             segment_artifacts=segment_artifacts,
         )
 
+    combined_time_limited = any(
+        solved.result.status == STATUS_TIME_LIMITED for solved in segment_solves
+    )
     overall_status = accelerated_split_status(segment_payloads, combined_time_limited)
-    primary_result = _accelerated_split_result(overall_status, reported_result, segment_payloads)
+    primary_result = _accelerated_split_result(overall_status, reported.result, segment_payloads)
 
     return (
         payload_with_host_turn_targets(
             inference_result_to_api_payload(
                 primary_result,
-                reported_catalog,
-                reported_observation,
+                reported.catalog,
+                reported.observation,
                 turn,
-                reported_problem,
-                policy_steps_attempted=reported_policy_steps,
-                step_diagnostics=reported_step_diagnostics,
+                reported.problem,
+                policy_steps_attempted=reported.policy_steps_attempted,
+                step_diagnostics=reported.step_diagnostics,
                 extra_diagnostics={"accelerated_segments": segment_payloads},
                 resolved_mask=resolved_mask,
             ),
             segment_payloads,
         ),
-        reported_observation,
-        reported_catalog,
+        reported.observation,
+        reported.catalog,
         segment_artifacts,
     )
 

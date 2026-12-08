@@ -46,7 +46,7 @@ from api.analytics.military_score_inference.models import (
     InferenceSolution,
     InferenceSolutionAction,
 )
-from api.analytics.military_score_inference.prior_turn_fleet_torp_overlay import (
+from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
     PriorTurnFleetTorpResolution,
 )
 from api.analytics.military_score_inference.row_complete_factory import row_complete_with_summary
@@ -162,6 +162,36 @@ def test_a_stream_reopened_mid_ladder_continues_the_ladder_under_its_own_run(lad
     assert ladder.orchestrator.nodes[ladder.scope].state == "complete"
     assert ladder.tier_runs[-1] == winner_id
     assert ladder.persisted_summary() == "continued by the reopened stream"
+
+
+def test_each_wire_builds_prior_fleet_reaches_the_next_tier_step(ladder):
+    pending = PriorTurnFleetTorpResolution(overlay=None, input_status="pending")
+    applied = PriorTurnFleetTorpResolution(overlay=None, input_status="applied")
+    ladder.submit()
+
+    assert ladder.run_tier_solving_with(pending) is pending
+    ladder_state = get_row_run(ladder.session.run_id).ladder.ladder_state
+    assert ladder.run_tier_solving_with(applied) is applied
+
+    assert get_row_run(ladder.session.run_id).ladder.ladder_state is ladder_state
+    assert ladder.session.fleet_torp_input_status == "applied"
+
+
+def test_a_handed_over_ladder_solves_with_the_claiming_runs_prior_fleet(ladder):
+    pending = PriorTurnFleetTorpResolution(overlay=None, input_status="pending")
+    applied = PriorTurnFleetTorpResolution(overlay=None, input_status="applied")
+    ladder.submit()
+    retired_session = ladder.session
+    assert ladder.run_tier_solving_with(pending) is pending
+    handed_over = get_row_run(retired_session.run_id).ladder.ladder_state
+
+    ladder.close_stream()
+    claiming_session = ladder.open_stream()
+    assert ladder.run_tier_solving_with(applied) is applied
+
+    assert get_row_run(claiming_session.run_id).ladder.ladder_state is handed_over
+    assert claiming_session.prior_fleet is applied
+    assert retired_session.prior_fleet is pending
 
 
 def test_a_stream_opened_at_a_walk_hop_continues_the_walks_ladder(ladder):

@@ -65,7 +65,11 @@ from api.serialization.uncharacterized_roster import (
     placeholder_departure_to_json,
 )
 
-from tests.fixtures.military_score_inference import _observation, without_player_minefields
+from tests.fixtures.military_score_inference import (
+    _observation,
+    prior_fleet_without_max_tech,
+    without_player_minefields,
+)
 from tests.fixtures.pp_gap_transfer import birds_row
 from tests.fixtures.ship_transfer_families import (
     _class_only_freighter_record,
@@ -318,7 +322,7 @@ def test_freighter_only_unpin_keeps_point_leftover(sample_turn, monkeypatch):
     result, catalog, _problem, attempted, _ = solve_with_policy_ladder(
         observation,
         without_player_minefields(sample_turn, observation.player_id),
-        prior_fleet_records=(_class_only_freighter_record(),),
+        prior_fleet=prior_fleet_without_max_tech(_class_only_freighter_record()),
     )
     assert result.status != STATUS_UNCHARACTERIZED_ROSTER
     assert catalog is not None

@@ -30,7 +30,7 @@ from api.analytics.military_score_inference.inference_table_stream_registry impo
     attach_inference_table_stream,
     detach_inference_table_stream,
 )
-from api.analytics.military_score_inference.prior_turn_fleet_torp_overlay import (
+from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
     PriorTurnFleetTorpResolution,
 )
 from api.analytics.military_score_inference.tier_ladder_registration import (
@@ -126,10 +126,7 @@ class InferenceTableStreamController(
             game_id=self.game_id,
             perspective=self.perspective,
             load_scoreboard_turn=self.load_scoreboard_turn,
-            fleet_torp_overlay=fleet_resolution.overlay,
-            fleet_torp_input_status=fleet_resolution.input_status,
-            prior_fleet_max_tech_by_axis=fleet_resolution.prior_fleet_max_tech_for_admission(),
-            prior_fleet_records=fleet_resolution.records,
+            prior_fleet=fleet_resolution,
             export_services=self.export_services,
             query_context=self.query_context,
             persistence=self.persistence,

@@ -34,6 +34,9 @@ from api.analytics.military_score_inference.inference_stream_session import (
     InferenceRowStreamSession,
 )
 from api.analytics.military_score_inference.models import InferenceResult
+from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
+    PriorTurnFleetTorpResolution,
+)
 from api.analytics.military_score_inference.row_complete_factory import row_complete_with_summary
 from api.analytics.military_score_inference.row_run import RowRun
 from api.analytics.military_score_inference.solver import (
@@ -1107,7 +1110,7 @@ def test_build_scores_tier_solve_job_wire_uses_fleet_dependency_output(sample_tu
     )
 
     run = _register_run(host_turn, player_id=player_id)
-    run.session.fleet_torp_input_status = "pending"
+    run.session.prior_fleet = PriorTurnFleetTorpResolution(overlay=None, input_status="pending")
 
     prior_fleet_scope = ComputeScope(
         analytic_id=_FLEET_ANALYTIC_ID,
@@ -1132,7 +1135,7 @@ def test_build_scores_tier_solve_job_wire_uses_fleet_dependency_output(sample_tu
     )
 
     assert run.session.fleet_torp_input_status == "applied"
-    assert run.session.fleet_torp_overlay is not None
+    assert run.session.prior_fleet.overlay is not None
 
 
 def test_scores_tier_wire_stale_dependency_prior_must_not_override_final_disk(
@@ -1190,7 +1193,7 @@ def test_scores_tier_wire_stale_dependency_prior_must_not_override_final_disk(
     )
 
     run = _register_run(host_turn, player_id=player_id)
-    run.session.fleet_torp_input_status = "pending"
+    run.session.prior_fleet = PriorTurnFleetTorpResolution(overlay=None, input_status="pending")
 
     prior_fleet_scope = ComputeScope(
         analytic_id=_FLEET_ANALYTIC_ID,
@@ -1215,8 +1218,8 @@ def test_scores_tier_wire_stale_dependency_prior_must_not_override_final_disk(
     )
 
     assert run.session.fleet_torp_input_status == "applied"
-    assert run.session.fleet_torp_overlay is not None
-    belief = run.session.fleet_torp_overlay.belief_set.torp_ids
+    assert run.session.prior_fleet.overlay is not None
+    belief = run.session.prior_fleet.overlay.belief_set.torp_ids
     assert 6 in belief, "tier wire preferred stale DepOutputs prior over final disk"
     assert 3 not in belief
 

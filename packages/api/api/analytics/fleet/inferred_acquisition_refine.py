@@ -25,10 +25,8 @@ from api.analytics.fleet.observation_option_locks import (
     resolve_option_sets_respecting_locks,
 )
 from api.analytics.fleet.pinned_departure_retire import retire_exact_set_pinned_departures
-from api.analytics.fleet.serialization import (
-    append_fleet_evidence_event,
-    fleet_build_option_set_from_inference_ship_build,
-)
+from api.analytics.fleet.serialization import append_fleet_evidence_event
+from api.analytics.fleet.solution_option_sets import RankedShipBuilds, option_sets_by_slot
 from api.analytics.fleet.types import (
     FleetAcquisitionLedger,
     FleetBuildOptionSet,
@@ -44,7 +42,6 @@ from api.analytics.military_score_inference.inference_api_payload import (
     inference_wire_ship_build_entries,
     inference_wire_solution_objective_value,
 )
-from api.analytics.military_score_inference.models import InferenceSolutionShipBuild
 from api.analytics.military_score_inference.post_unsat_placeholders import (
     UNKNOWN_MILITARY_SHIP_PLACEHOLDER_ID,
     explode_placeholder_to_unit_payloads,
@@ -53,7 +50,6 @@ from api.analytics.military_score_inference.ship_build_combos import (
     GENERIC_ZERO_MILITARY_SCORE_LABEL,
     is_generic_zero_military_score_combo_id,
 )
-from api.analytics.scores.export_wire import ranked_solutions_from_wire
 from api.concepts.hulls import (
     GENERIC_FREIGHTER_SENTINEL_HULL_ID,
     UNKNOWN_MILITARY_SHIP_SENTINEL_HULL_ID,
@@ -156,82 +152,65 @@ def _refine_player_placeholders_for_built_turn(
     persist_placeholders: list[dict[str, object]],
     search_status: str,
 ) -> None:
-    warship_placeholders = _placeholder_rows_for_built_turn(
-        ledger,
-        shell_turn=shell_turn,
-        built_turn=built_turn,
-        ship_class="warship",
-    )
-    freighter_placeholders = _placeholder_rows_for_built_turn(
-        ledger,
-        shell_turn=shell_turn,
-        built_turn=built_turn,
-        ship_class="freighter",
-    )
-    if solutions:
-        ranked = ranked_solutions_from_wire(solutions)
+    ranked_ship_builds = [_ranked_ship_builds_from_wire(solution) for solution in solutions]
+    for ship_class in ("warship", "freighter"):
+        rows = _placeholder_rows_for_built_turn(
+            ledger,
+            shell_turn=shell_turn,
+            built_turn=built_turn,
+            ship_class=ship_class,
+        )
+        if ranked_ship_builds:
+            option_sets_by_row = option_sets_by_slot(
+                ranked_ship_builds,
+                ship_class=ship_class,
+                slot_count=len(rows),
+            )
+        else:
+            option_sets_by_row = _option_sets_by_persist_unit(
+                persist_placeholders,
+                ship_class=ship_class,
+                slot_count=len(rows),
+            )
         _assign_option_sets_to_placeholders(
-            warship_placeholders,
-            _expanded_builds_by_solution(ranked, ship_class="warship"),
+            rows,
+            option_sets_by_row,
             shell_turn=shell_turn,
             search_status=search_status,
             built_turn=built_turn,
         )
-        _assign_option_sets_to_placeholders(
-            freighter_placeholders,
-            _expanded_builds_by_solution(ranked, ship_class="freighter"),
-            shell_turn=shell_turn,
-            search_status=search_status,
-            built_turn=built_turn,
-        )
-        return
-    _assign_persist_placeholders_to_unit_rows(
-        warship_placeholders,
-        persist_placeholders,
-        ship_class="warship",
-        shell_turn=shell_turn,
-        search_status=search_status,
-        built_turn=built_turn,
+
+
+def _ranked_ship_builds_from_wire(solution: dict[str, object]) -> RankedShipBuilds:
+    """Decode one held solution, skipping ship build entries that do not decode."""
+    decoded = map(
+        inference_solution_ship_build_from_wire,
+        inference_wire_ship_build_entries(solution),
     )
-    _assign_persist_placeholders_to_unit_rows(
-        freighter_placeholders,
-        persist_placeholders,
-        ship_class="freighter",
-        shell_turn=shell_turn,
-        search_status=search_status,
-        built_turn=built_turn,
+    return RankedShipBuilds(
+        rank_weight=inference_wire_solution_objective_value(solution),
+        ship_builds=tuple(ship_build for ship_build in decoded if ship_build is not None),
     )
 
 
-def _assign_persist_placeholders_to_unit_rows(
-    rows: list[FleetShipRecord],
+def _option_sets_by_persist_unit(
     persist_placeholders: list[dict[str, object]],
     *,
     ship_class: FleetShipClass,
-    shell_turn: int,
-    search_status: str,
-    built_turn: int,
-) -> None:
-    """Explode persist placeholders 1:1 onto scoreboard-seeded unit rows of one class.
+    slot_count: int,
+) -> list[tuple[FleetBuildOptionSet, ...]]:
+    """Explode persist placeholders of one class into one single-item tuple per unit.
 
-    Assigns only when exploded unit count equals the seeded row count. Does not
-    pad, truncate, or merge when those cardinalities disagree.
+    Every slot is empty when the exploded unit count differs from ``slot_count``:
+    units are never padded, truncated, or merged to fit the scoreboard-seeded rows.
     """
     units: list[dict[str, object]] = []
     for placeholder in persist_placeholders:
-        if _placeholder_ship_class(placeholder) != ship_class:
-            continue
-        units.extend(explode_placeholder_to_unit_payloads(placeholder))
-    if not units or len(units) != len(rows):
-        return
-    option_sets = [_option_set_from_placeholder_unit(unit) for unit in units]
-    _assign_option_sets_to_placeholders(
-        rows,
-        [option_sets],
-        shell_turn=shell_turn,
-        search_status=search_status,
-        built_turn=built_turn,
-    )
+        if _placeholder_ship_class(placeholder) == ship_class:
+            units.extend(explode_placeholder_to_unit_payloads(placeholder))
+    if len(units) != slot_count:
+        return [()] * slot_count
+    return [(_option_set_from_placeholder_unit(unit),) for unit in units]
 
 
 def _placeholder_ship_class(placeholder: Mapping[str, object]) -> FleetShipClass | None:
@@ -285,44 +264,19 @@ def _option_set_from_placeholder_unit(unit: Mapping[str, object]) -> FleetBuildO
     )
 
 
-def _expanded_builds_by_solution(
-    solutions: list[dict[str, object]],
-    *,
-    ship_class: FleetShipClass,
-) -> list[list[FleetBuildOptionSet]]:
-    per_solution: list[list[FleetBuildOptionSet]] = []
-    for solution in solutions:
-        rank_weight = inference_wire_solution_objective_value(solution)
-        expanded: list[FleetBuildOptionSet] = []
-        for wire_build in inference_wire_ship_build_entries(solution):
-            ship_build = inference_solution_ship_build_from_wire(wire_build)
-            if ship_build is None:
-                continue
-            if _inference_ship_build_class(ship_build) != ship_class:
-                continue
-            option_set = fleet_build_option_set_from_inference_ship_build(
-                ship_build,
-                solution_rank_weight=rank_weight,
-            )
-            expanded.extend([option_set] * ship_build.count)
-        per_solution.append(expanded)
-    return per_solution
-
-
 def _assign_option_sets_to_placeholders(
     placeholders: list[FleetShipRecord],
-    builds_by_solution: list[list[FleetBuildOptionSet]],
+    option_sets_by_row: list[tuple[FleetBuildOptionSet, ...]],
     *,
     shell_turn: int,
     search_status: str,
-    built_turn: int | None = None,
+    built_turn: int,
 ) -> None:
-    for index, record in enumerate(placeholders):
+    for record, option_sets in zip(placeholders, option_sets_by_row, strict=True):
         # Full-information observation already locked a confirmed fit; do not
         # replace it with inferred alternates (phase-2 refine after sighting).
         if observation_established_full_fit(record):
             continue
-        option_sets = _option_sets_for_slot(builds_by_solution, index)
         if not option_sets:
             continue
         if record_has_direct_observation(record):
@@ -354,27 +308,6 @@ def _assign_option_sets_to_placeholders(
         )
 
 
-def _option_sets_for_slot(
-    builds_by_solution: list[list[FleetBuildOptionSet]],
-    slot_index: int,
-) -> tuple[FleetBuildOptionSet, ...]:
-    best_by_combo_key: dict[str, FleetBuildOptionSet] = {}
-    for solution_builds in builds_by_solution:
-        if slot_index >= len(solution_builds):
-            continue
-        option_set = solution_builds[slot_index]
-        combo_key = option_set.combo_id or option_set.label
-        existing = best_by_combo_key.get(combo_key)
-        if existing is None or option_set.solution_rank_weight > existing.solution_rank_weight:
-            best_by_combo_key[combo_key] = option_set
-    ordered = sorted(
-        best_by_combo_key.values(),
-        key=lambda option_set: option_set.solution_rank_weight,
-        reverse=True,
-    )
-    return tuple(ordered)
-
-
 def _ensure_unknown_spec_fields(record: FleetShipRecord) -> None:
     """Clear component fields so display comes from build option sets.
 
@@ -394,24 +327,18 @@ def _ensure_unknown_spec_fields(record: FleetShipRecord) -> None:
         record.fields.location = FleetFieldUnknown()
 
 
-def _inference_ship_build_class(ship_build: InferenceSolutionShipBuild) -> FleetShipClass:
-    if is_generic_zero_military_score_combo_id(ship_build.combo_id):
-        return "freighter"
-    return "warship"
-
-
 def _inference_update_event(
     *,
     turn: int,
     search_status: str,
     option_set_count: int,
-    built_turn: int | None = None,
+    built_turn: int,
 ) -> FleetEvidenceEvent:
     payload: dict[str, object] = {
         "searchStatus": search_status,
         "optionSetCount": option_set_count,
     }
-    if built_turn is not None and built_turn < turn:
+    if built_turn < turn:
         payload["segmentHostTurn"] = built_turn
         payload["acceleratedIngest"] = True
     return FleetEvidenceEvent(

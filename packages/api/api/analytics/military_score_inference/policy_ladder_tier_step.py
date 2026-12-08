@@ -81,6 +81,9 @@ from api.analytics.military_score_inference.policy_ladder_tier_finish import (
 from api.analytics.military_score_inference.prior_fleet_tech_raise import (
     resolve_prior_fleet_tech_raise_plan,
 )
+from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
+    PriorTurnFleetTorpResolution,
+)
 from api.analytics.military_score_inference.ranked_solution_buffer import (
     solution_signature,
 )
@@ -318,6 +321,7 @@ def run_policy_ladder_tier_step(
     observation: InferenceObservation,
     turn: TurnInfo,
     *,
+    prior_fleet: PriorTurnFleetTorpResolution | None,
     time_limit_seconds: float | None,
     cancel_token: InferenceCancelToken | None = None,
     on_admitted: Callable[[InferenceSolution], None] | None = None,
@@ -333,6 +337,9 @@ def run_policy_ladder_tier_step(
     Batch callers pass ``time_limit_seconds`` and leave the effort allowance
     unset. That path still clips each Solve on remaining case wall time.
 
+    ``prior_fleet`` is an input of this step, like ``observation`` and ``turn``:
+    the ladder does not hold one. None solves as no known prior fleet.
+
     Ship-build combos, prior-weight tables, and the ship-transfer fragment come
     from ``state.catalog_reuse`` when this rung's inputs match or only widen.
     Each rung still receives its own action catalog.
@@ -341,11 +348,14 @@ def run_policy_ladder_tier_step(
         state.ladder_complete = True
         return
 
+    if prior_fleet is None:
+        prior_fleet = PriorTurnFleetTorpResolution(overlay=None, input_status="unavailable")
+
     if state.catalog is None:
         admission, pairing, idle_dock = military_sat_admission_from_turn(
             observation,
             turn,
-            state.prior_fleet_records,
+            prior_fleet.records,
         )
         state.sat_admission = admission
         state.scoreboard_pairing = pairing
@@ -355,7 +365,7 @@ def run_policy_ladder_tier_step(
                 pairing,
                 idle_dock,
                 turn,
-                state.prior_fleet_records,
+                prior_fleet.records,
             )
             state.refused_result = refusal
             state.last_status = refusal.status
@@ -489,7 +499,7 @@ def run_policy_ladder_tier_step(
     prior_fleet_tech_raise = resolve_prior_fleet_tech_raise_plan(
         policy_step,
         turn=turn,
-        prior_fleet_max_tech_by_axis=state.prior_fleet_max_tech_by_axis,
+        prior_fleet_max_tech_by_axis=prior_fleet.prior_fleet_max_tech_for_admission(),
     )
     if prior_fleet_tech_raise is not None:
         if prior_fleet_tech_raise.skipped:
@@ -521,8 +531,8 @@ def run_policy_ladder_tier_step(
         policy_step=policy_step,
         policy_step_index=step_index,
         resolved_mask=state.resolved_mask,
-        fleet_torp_overlay=state.fleet_torp_overlay,
-        prior_fleet_records=state.prior_fleet_records,
+        fleet_torp_overlay=prior_fleet.overlay,
+        prior_fleet_records=prior_fleet.records,
         catalog_reuse=state.catalog_reuse,
     )
     state.catalog = catalog

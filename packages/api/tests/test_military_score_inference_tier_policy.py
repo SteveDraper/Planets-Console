@@ -39,6 +39,7 @@ from api.models.components import Engine
 from tests.fixtures.military_score_inference import (
     _observation,
     legacy_fleet_torp_overlay,
+    prior_fleet_without_max_tech,
     without_player_minefields,
 )
 
@@ -1105,7 +1106,7 @@ def test_solve_with_policy_ladder_continues_when_aggregate_actions_are_added(
     result, catalog, _, attempted, _ = solve_with_policy_ladder(
         observation,
         sample_turn,
-        fleet_torp_overlay=legacy_fleet_torp_overlay(),
+        prior_fleet=prior_fleet_without_max_tech(overlay=legacy_fleet_torp_overlay()),
     )
 
     assert "admit_ship_torpedoes" in attempted

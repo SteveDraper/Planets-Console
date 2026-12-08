@@ -38,7 +38,7 @@ if TYPE_CHECKING:
     from api.analytics.military_score_inference.inference_scheduler import (
         InferenceRowScheduler,
     )
-    from api.analytics.military_score_inference.prior_turn_fleet_torp_overlay import (
+    from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
         PriorTurnFleetTorpResolution,
     )
 

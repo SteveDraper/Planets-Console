@@ -7,8 +7,6 @@ from dataclasses import dataclass
 from typing import Literal
 
 from api.analytics.export_context import AnalyticQueryContext
-from api.analytics.fleet.types import FleetShipRecord
-from api.analytics.military_score_inference.fleet_torp_overlay import FleetTorpOverlay
 from api.analytics.military_score_inference.inference_admission import (
     InferenceAdmissionSkip,
     admission_skip_complete_event,
@@ -38,8 +36,7 @@ from api.analytics.military_score_inference.inference_stream_session import (
     InferenceRowStreamSession,
 )
 from api.analytics.military_score_inference.prior_fleet_walk import row_awaits_its_walk
-from api.analytics.military_score_inference.prior_turn_fleet_torp_overlay import (
-    FleetTorpInputStatus,
+from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
     PriorTurnFleetTorpResolution,
 )
 from api.analytics.scoreboard_evidence import annotate_scoreboard_paint
@@ -244,10 +241,7 @@ def build_inference_row_plan(
     game_id: int,
     perspective: int,
     load_scoreboard_turn: Callable[[int], TurnInfo | None] | None = None,
-    fleet_torp_overlay: FleetTorpOverlay | None = None,
-    fleet_torp_input_status: FleetTorpInputStatus | None = None,
-    prior_fleet_max_tech_by_axis: dict[str, int] | None = None,
-    prior_fleet_records: tuple[FleetShipRecord, ...] = (),
+    prior_fleet: PriorTurnFleetTorpResolution | None = None,
     export_services: Mapping[str, object] | None = None,
     query_context: AnalyticQueryContext | None = None,
     persistence: InferenceRowPersistenceService | None = None,
@@ -295,10 +289,7 @@ def build_inference_row_plan(
         load_scoreboard_turn=load_scoreboard_turn,
         export_services=export_services if export_services is not None else {},
         query_context=query_context,
-        fleet_torp_overlay=fleet_torp_overlay,
-        fleet_torp_input_status=fleet_torp_input_status,
-        prior_fleet_max_tech_by_axis=prior_fleet_max_tech_by_axis,
-        prior_fleet_records=prior_fleet_records,
+        prior_fleet=prior_fleet,
         persistence=persistence,
     )
     return InferenceRowPlan(session=session, orchestration=orchestration)

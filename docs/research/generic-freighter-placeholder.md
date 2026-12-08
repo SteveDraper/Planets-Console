@@ -129,7 +129,7 @@ Cross-analytic consumers (fleet) must read top-level `$.solutions` only ([`docs/
 
 ## 4. Fleet option sets (hull id 0)
 
-[`fleet_build_option_set_from_inference_ship_build`](../../packages/api/api/analytics/fleet/serialization.py):
+[`fleet_build_option_set_from_inference_ship_build`](../../packages/api/api/analytics/fleet/solution_option_sets.py):
 
 - **Preserves** `hullId == 0` (`_resolved_fleet_hull_id`).
 - Maps other non-positive component ids to **omitted / unknown** (`engineId` 0 is dropped on the fleet wire).
@@ -137,7 +137,7 @@ Cross-analytic consumers (fleet) must read top-level `$.solutions` only ([`docs/
 
 Test: [`test_generic_freighter_option_set_omits_zero_component_ids_on_wire`](../../packages/api/tests/test_fleet_inference_ingest.py) -- domain `hull_id == 0`, `engine_id is None`; compute wire has `hullId: 0` and no `engineId`.
 
-Refine ([`inferred_acquisition_refine.py`](../../packages/api/api/analytics/fleet/inferred_acquisition_refine.py)) classifies `combo_freighter` as **freighter** (`_inference_ship_build_class`); every other combo id is **warship**. Scoreboard placeholders are created **before** refine from `freighterchange` / `shipchange` counts ([`scoreboard_placeholder_targets.py`](../../packages/api/api/analytics/fleet/scoreboard_placeholder_targets.py)); option sets attach only when held solutions contain matching `shipBuilds`.
+`option_sets_by_slot` (same module), which refine ([`inferred_acquisition_refine.py`](../../packages/api/api/analytics/fleet/inferred_acquisition_refine.py)) uses, classifies `combo_freighter` as **freighter** (`_inference_ship_build_class`); every other combo id is **warship**. Scoreboard placeholders are created **before** refine from `freighterchange` / `shipchange` counts ([`scoreboard_placeholder_targets.py`](../../packages/api/api/analytics/fleet/scoreboard_placeholder_targets.py)); option sets attach only when held solutions contain matching `shipBuilds`.
 
 Observation match ([`observation_ingest.py`](../../packages/api/api/analytics/fleet/observation_ingest.py), [`docs/design-fleet-analytic.md`](../design-fleet-analytic.md) §4.3) treats sentinel hull 0 as typed "some freighter":
 

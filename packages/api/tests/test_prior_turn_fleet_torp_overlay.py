@@ -17,8 +17,10 @@ from api.analytics.fleet.types import (
     FleetShipRecordFields,
     PersistedFleetLedger,
 )
-from api.analytics.military_score_inference.prior_turn_fleet_torp_overlay import (
+from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
     PriorTurnFleetTorpResolution,
+)
+from api.analytics.military_score_inference.prior_turn_fleet_torp_overlay import (
     resolve_prior_turn_fleet_torp_overlay,
     schedule_background_prior_turn_fleet_warm,
 )
@@ -345,7 +347,7 @@ def test_scores_tier_wire_applies_prior_fleet_dependency_output(sample_turn, per
         game_id=ctx.game_id,
         perspective=ctx.perspective,
         turn_number=host_turn.settings.turn,
-        fleet_torp_input_status="pending",
+        prior_fleet=PriorTurnFleetTorpResolution(overlay=None, input_status="pending"),
     )
     run = new_tier_row_run(session)
     register_row_run(run, precedence=ClaimPrecedence.STREAM)
@@ -379,8 +381,8 @@ def test_scores_tier_wire_applies_prior_fleet_dependency_output(sample_turn, per
     )
 
     assert run.session.fleet_torp_input_status == "applied"
-    assert run.session.fleet_torp_overlay is not None
-    assert run.session.fleet_torp_overlay.belief_set.torp_ids == frozenset({4, 8})
+    assert run.session.prior_fleet.overlay is not None
+    assert run.session.prior_fleet.overlay.belief_set.torp_ids == frozenset({4, 8})
 
 
 def test_resolve_prior_turn_overlay_without_export_services_returns_none(sample_turn):

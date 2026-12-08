@@ -242,7 +242,7 @@ def test_ensure_prior_turn_schedules_inference_row_without_sync_solve(sample_tur
     assert EXPORT_CATALOG.is_ensure_satisfied(ctx, scope) is True
 
 
-def test_ensure_prior_turn_scheduler_passes_fleet_torp_input_status(sample_turn, persistence):
+def test_ensure_prior_turn_scheduler_passes_applied_prior_fleet(sample_turn, persistence):
     scheduler = InferenceRowScheduler(worker_count=0)
     ctx, scope, player_id, _, _ = prior_turn_ensure_context(
         sample_turn,
@@ -263,7 +263,7 @@ def test_ensure_prior_turn_scheduler_passes_fleet_torp_input_status(sample_turn,
             ctx, scope, step=LIVE_STEP, backfill_earlier_turns=ctx.backfill_earlier_turns_enabled()
         )
 
-    assert captured.get("fleet_torp_input_status") == "applied"
+    assert captured["prior_fleet"].input_status == "applied"
     assert captured.get("query_context") is ctx
 
 
@@ -508,7 +508,7 @@ def test_ensure_schedules_inference_row_on_current_turn(sample_turn, persistence
     assert scheduler.row_run_for_player(stream_scope, player_id) is not None
 
 
-def test_ensure_current_turn_scheduler_passes_fleet_torp_input_status(
+def test_ensure_current_turn_scheduler_passes_applied_prior_fleet(
     sample_turn,
     persistence,
 ):
@@ -540,7 +540,7 @@ def test_ensure_current_turn_scheduler_passes_fleet_torp_input_status(
             ctx, scope, step=LIVE_STEP, backfill_earlier_turns=ctx.backfill_earlier_turns_enabled()
         )
 
-    assert captured.get("fleet_torp_input_status") == "applied"
+    assert captured["prior_fleet"].input_status == "applied"
     assert captured.get("query_context") is ctx
 
 
