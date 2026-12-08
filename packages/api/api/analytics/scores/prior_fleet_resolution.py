@@ -16,10 +16,12 @@ from api.analytics.fleet.serialization import (
 )
 from api.analytics.fleet.types import FleetTurnSnapshot, PersistedFleetLedger
 from api.analytics.military_score_inference.prior_fleet_walk import prior_fleet_compute_scope
-from api.analytics.military_score_inference.prior_turn_fleet_torp_overlay import (
+from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
     PriorTurnFleetTorpResolution,
-    records_for_scope,
     resolution_from_fleet_records,
+)
+from api.analytics.military_score_inference.prior_turn_fleet_torp_overlay import (
+    records_for_scope,
     resolve_prior_turn_fleet_torp_overlay,
 )
 from api.analytics.off_mode import PriorFleetRelation, off_mode_prior_relation
@@ -42,7 +44,7 @@ def _resolution_from_persisted_fleet(
         players=[persisted.ledger],
     )
     records = records_for_scope(snapshot, export_scope)
-    return resolution_from_fleet_records(records, prior_turn=prior_turn)
+    return resolution_from_fleet_records(records, catalog_turn=prior_turn)
 
 
 def _off_mode_prior_resolution(

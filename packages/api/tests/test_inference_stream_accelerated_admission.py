@@ -285,6 +285,7 @@ def test_run_inference_tier_job_uses_stream_tier_time_budget(sample_turn, monkey
         observation,
         turn,
         *,
+        prior_fleet,
         time_limit_seconds=None,
         cancel_token=None,
         on_admitted=None,
@@ -292,7 +293,7 @@ def test_run_inference_tier_job_uses_stream_tier_time_budget(sample_turn, monkey
         hang_fuse_seconds=None,
     ) -> None:
         del state, observation, turn, time_limit_seconds, cancel_token, on_admitted
-        del hang_fuse_seconds
+        del prior_fleet, hang_fuse_seconds
         captured.append(search_effort_allowance)
         run.ladder.ladder_state.ladder_complete = True
 

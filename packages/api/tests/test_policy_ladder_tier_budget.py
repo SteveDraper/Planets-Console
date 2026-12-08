@@ -287,11 +287,12 @@ def test_batch_ladder_dispatches_later_absolute_mins_after_soft_global_exhaust(
         observation,
         turn,
         *,
+        prior_fleet,
         time_limit_seconds,
         cancel_token=None,
         on_admitted=None,
     ) -> None:
-        del observation, turn, cancel_token, on_admitted
+        del observation, turn, prior_fleet, cancel_token, on_admitted
         # First dispatch backdates the shared clock so soft-global is already exhausted
         # on the next outer-loop iteration (the pre-fix batch hard-stop fingerprint).
         if state.started_at is None:

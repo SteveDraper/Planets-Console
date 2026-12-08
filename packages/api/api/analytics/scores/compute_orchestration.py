@@ -21,7 +21,7 @@ from api.analytics.military_score_inference.inference_row_runner import (
 )
 from api.analytics.military_score_inference.inference_scheduler import StepAdmission
 from api.analytics.military_score_inference.inference_stream_domain_events import RowComplete
-from api.analytics.military_score_inference.prior_turn_fleet_torp_overlay import (
+from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
     PriorTurnFleetTorpResolution,
 )
 from api.analytics.military_score_inference.row_run import RowRun
@@ -80,21 +80,6 @@ SCORES_COMPUTE_PROFILE = AnalyticComputeProfile(
     # fleet@(N-1) and turn scores into a gap-fill barrier.
     route_table_map=False,
 )
-
-
-def _apply_fleet_resolution_to_row_run(
-    run: RowRun,
-    resolution: PriorTurnFleetTorpResolution,
-) -> None:
-    session = run.session
-    session.fleet_torp_overlay = resolution.overlay
-    session.fleet_torp_input_status = resolution.input_status
-    session.prior_fleet_max_tech_by_axis = resolution.prior_fleet_max_tech_for_admission()
-    session.prior_fleet_records = resolution.records
-    ladder_state = run.ladder.ladder_state
-    ladder_state.fleet_torp_overlay = resolution.overlay
-    ladder_state.prior_fleet_max_tech_by_axis = session.prior_fleet_max_tech_by_axis
-    ladder_state.prior_fleet_records = resolution.records
 
 
 def build_scores_materialize_job_wire(
@@ -171,8 +156,9 @@ def build_scores_tier_solve_job_wire(
     admit runs outside the registry lock and the ladder is claimed again.
     After the claim, the scheduler forgets the retired runs and, on a
     hand-over, the claimed run's stream gets the moved ladder's held solutions
-    without an inference evidence announcement. The fleet resolution is
-    applied after the claim, so it lands on the ladder the step runs.
+    without an inference evidence announcement. After the claim, one assignment
+    replaces ``session.prior_fleet`` on the claimed run, which is what its tier
+    step reads. The ladder is not touched.
 
     A claim for an execution that ended while its wire was being built raises
     ``ComputeExecutionEndedError`` and changes nothing; the orchestrator
@@ -231,12 +217,12 @@ def build_scores_tier_solve_job_wire(
 
     turn = ctx.load_turn(export_scope.turn)
     if turn is None or export_scope.player_id is None:
-        fleet_resolution = PriorTurnFleetTorpResolution(
+        prior_fleet = PriorTurnFleetTorpResolution(
             overlay=None,
             input_status="pending",
         )
     else:
-        fleet_resolution = resolve_prior_fleet_for_scores(
+        prior_fleet = resolve_prior_fleet_for_scores(
             ctx,
             game_id=scope.game_id,
             perspective=scope.perspective,
@@ -246,7 +232,7 @@ def build_scores_tier_solve_job_wire(
             dependency_outputs=dependency_outputs,
             backfill_earlier_turns=backfill_earlier_turns,
         )
-    _apply_fleet_resolution_to_row_run(run, fleet_resolution)
+    run.session.prior_fleet = prior_fleet
 
     return {
         "runId": run.run_id,

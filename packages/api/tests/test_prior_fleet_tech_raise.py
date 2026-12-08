@@ -23,6 +23,9 @@ from api.analytics.military_score_inference.policy_ladder_tier_step import (
 from api.analytics.military_score_inference.prior_fleet_tech_raise import (
     resolve_prior_fleet_tech_raise_plan,
 )
+from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
+    PriorTurnFleetTorpResolution,
+)
 from api.analytics.military_score_inference.tier_policy import (
     ComponentFilter,
     InferenceCatalogFilters,
@@ -184,7 +187,6 @@ def test_ladder_skips_early_step_when_prior_fleet_tech_saturates(
     assert early.filters.hulls.raise_max_tech_from_prior_fleet is True
     state = PolicyLadderState(
         policy_steps=tuple(resolve_tier_policies()),
-        prior_fleet_max_tech_by_axis=_saturated_prior_fleet_max_tech(sample_turn),
     )
     observation = reported_row_observation(sample_turn.scores[0], sample_turn)
 
@@ -205,6 +207,11 @@ def test_ladder_skips_early_step_when_prior_fleet_tech_saturates(
         state,
         observation,
         sample_turn,
+        prior_fleet=PriorTurnFleetTorpResolution(
+            overlay=None,
+            input_status="applied",
+            max_tech_by_axis=_saturated_prior_fleet_max_tech(sample_turn),
+        ),
         time_limit_seconds=None,
     )
 
@@ -234,7 +241,6 @@ def test_ladder_does_not_skip_early_step_when_prior_fleet_pending(
     early = resolve_tier_policies()[0]
     state = PolicyLadderState(
         policy_steps=tuple(resolve_tier_policies()),
-        prior_fleet_max_tech_by_axis=None,
     )
     observation = reported_row_observation(sample_turn.scores[0], sample_turn)
     solve_calls: list[str] = []
@@ -282,6 +288,7 @@ def test_ladder_does_not_skip_early_step_when_prior_fleet_pending(
         state,
         observation,
         sample_turn,
+        prior_fleet=PriorTurnFleetTorpResolution(overlay=None, input_status="pending"),
         time_limit_seconds=None,
     )
 

@@ -47,6 +47,7 @@ from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 from tests.fixtures.military_score_inference import (
     _observation,
     legacy_fleet_torp_overlay,
+    prior_fleet_without_max_tech,
     without_player_minefields,
 )
 from tests.fixtures.military_score_inference_prior_weights import (
@@ -376,7 +377,7 @@ def test_solve_with_policy_ladder_fleet_torp_overlay_belief_set(sample_turn):
     _, final_catalog, _, attempted, _ = solve_with_policy_ladder(
         observation,
         sample_turn,
-        fleet_torp_overlay=empty_overlay,
+        prior_fleet=prior_fleet_without_max_tech(overlay=empty_overlay),
         hopeless_context=out_of_regime,
         time_limit_seconds=60.0,
     )
@@ -414,7 +415,7 @@ def test_solve_with_policy_ladder_fleet_torp_overlay_belief_set(sample_turn):
     _, _, _, belief_attempted, _ = solve_with_policy_ladder(
         observation,
         sample_turn,
-        fleet_torp_overlay=belief_overlay,
+        prior_fleet=prior_fleet_without_max_tech(overlay=belief_overlay),
         hopeless_context=out_of_regime,
         time_limit_seconds=60.0,
     )

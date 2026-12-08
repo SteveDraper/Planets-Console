@@ -4,9 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 
-from api.analytics.fleet.types import CounterpartyFleetLoader, FleetShipRecord
+from api.analytics.fleet.types import CounterpartyFleetLoader
 from api.analytics.military_score_inference.actions import ActionCatalog
-from api.analytics.military_score_inference.fleet_torp_overlay import FleetTorpOverlay
 from api.analytics.military_score_inference.hopeless_classifier import (
     HopelessRowFacts,
     hopeless_row_facts_from_session,
@@ -53,7 +52,7 @@ def new_ladder_state(
     *,
     load_counterparty_fleet: CounterpartyFleetLoader | None = None,
 ) -> PolicyLadderState:
-    """Build a fresh ladder snapshot. Session, when given, seeds every input.
+    """Build a fresh ladder snapshot. Session, when given, seeds its mask and row facts.
 
     ``load_counterparty_fleet`` is the donor-ledger loader for the incoming
     warship floor. The scores tier registry supplies it when the session has a
@@ -64,9 +63,6 @@ def new_ladder_state(
     return _assemble_ladder_state(
         session,
         resolved_mask=session.resolved_mask,
-        fleet_torp_overlay=session.fleet_torp_overlay,
-        prior_fleet_max_tech_by_axis=session.prior_fleet_max_tech_by_axis,
-        prior_fleet_records=session.prior_fleet_records,
         hopeless_context=hopeless_row_facts_from_session(session),
         load_counterparty_fleet=load_counterparty_fleet,
     )
@@ -79,19 +75,15 @@ def continue_ladder_state(
     """Build the next accelerated segment's ladder from the previous segment's.
 
     Every carried input comes from ``previous``, where ``None`` is a real value,
-    so the ladder does not depend on the session it started with. The fleet
-    torp overlay and prior fleet facts are refreshed on both the session and the
-    ladder state at every wire build, so carrying them equals reading the
-    session. The session's observation and turn feed only the overshoot plan;
-    every RowRun for one scores scope shares the same stored scoreboard turns,
-    so they cannot differ between runs.
+    so the ladder does not depend on the session it started with. The prior
+    fleet is not carried: each tier step takes it as an argument. The session's
+    observation and turn feed only the overshoot plan; every RowRun for one
+    scores scope shares the same stored scoreboard turns, so they cannot differ
+    between runs.
     """
     return _assemble_ladder_state(
         session,
         resolved_mask=previous.resolved_mask,
-        fleet_torp_overlay=previous.fleet_torp_overlay,
-        prior_fleet_max_tech_by_axis=previous.prior_fleet_max_tech_by_axis,
-        prior_fleet_records=previous.prior_fleet_records,
         hopeless_context=previous.hopeless_context,
         load_counterparty_fleet=previous.load_counterparty_fleet,
     )
@@ -101,18 +93,12 @@ def _assemble_ladder_state(
     session: InferenceRowStreamSession | None,
     *,
     resolved_mask: ResolvedHullCatalogMask | None = None,
-    fleet_torp_overlay: FleetTorpOverlay | None = None,
-    prior_fleet_max_tech_by_axis: dict[str, int] | None = None,
-    prior_fleet_records: tuple[FleetShipRecord, ...] = (),
     hopeless_context: HopelessRowFacts | None = None,
     load_counterparty_fleet: CounterpartyFleetLoader | None = None,
 ) -> PolicyLadderState:
     state = PolicyLadderState(
         policy_steps=tuple(resolve_tier_policies(None)),
         resolved_mask=resolved_mask,
-        fleet_torp_overlay=fleet_torp_overlay,
-        prior_fleet_max_tech_by_axis=prior_fleet_max_tech_by_axis,
-        prior_fleet_records=prior_fleet_records,
         hopeless_context=hopeless_context,
     )
     if session is not None:

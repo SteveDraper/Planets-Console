@@ -303,7 +303,7 @@ class TestTurnAnalytics:
         assert ensured_scopes == [
             ExportScope(game_id=628580, perspective=1, turn=110, player_id=player_id)
         ]
-        assert captured["fleet_torp_input_status"] == "pending"
+        assert captured["prior_fleet"].input_status == "pending"
 
     def test_fleet_services_resolve_the_orchestrator_at_query_time(self):
         """Fleet services see the orchestrator the resolver returns when queried, not when built."""

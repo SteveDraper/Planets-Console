@@ -6,8 +6,12 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from api.analytics.fleet.types import FleetShipRecord
 from api.analytics.military_score_inference.fleet_torp_overlay import FleetTorpOverlay
 from api.analytics.military_score_inference.models import InferenceObservation
+from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
+    PriorTurnFleetTorpResolution,
+)
 from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 from api.models.components import Beam, Engine, Hull, Torpedo
 from api.models.game import TurnInfo
@@ -26,6 +30,18 @@ def legacy_fleet_torp_overlay() -> FleetTorpOverlay:
     steps that admit torpedoes without fleet-informed beliefs.
     """
     return FleetTorpOverlay.disabled()
+
+
+def prior_fleet_without_max_tech(
+    *records: FleetShipRecord,
+    overlay: FleetTorpOverlay | None = None,
+) -> PriorTurnFleetTorpResolution:
+    """A prior fleet that gives a solve these records and overlay but no max tech.
+
+    The status is ``pending`` because an applied fleet also applies max tech, and
+    the sample catalogs are small enough that this skips the early tiers.
+    """
+    return PriorTurnFleetTorpResolution(overlay=overlay, input_status="pending", records=records)
 
 
 def _observation(

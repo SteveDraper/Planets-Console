@@ -142,9 +142,7 @@ def _outcome_after_ladder_complete(
             step_diagnostics,
             observation=observation,
             turn=turn,
-            extra_diagnostics=fleet_torp_input_status_diagnostics(
-                run.session.fleet_torp_input_status,
-            ),
+            extra_diagnostics=fleet_torp_input_status_diagnostics(run.session.prior_fleet),
             resolved_mask=state.resolved_mask,
         ),
     )
@@ -190,6 +188,7 @@ def _run_inference_tier_job_locked(
         state,
         observation,
         turn,
+        prior_fleet=session.prior_fleet,
         time_limit_seconds=None,
         search_effort_allowance=stream_row_search_effort_allowance(),
         cancel_token=session.cancel_token,

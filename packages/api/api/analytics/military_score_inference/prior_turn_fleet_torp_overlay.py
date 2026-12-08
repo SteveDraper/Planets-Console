@@ -3,52 +3,21 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
-from typing import Literal
 
 from api.analytics.export_context import AnalyticQueryContext, make_analytic_query_context
 from api.analytics.export_types import ExportScope
 from api.analytics.fleet.compute_scope import fleet_compute_scope
 from api.analytics.fleet.constants import ANALYTIC_ID as FLEET_ANALYTIC_ID
 from api.analytics.fleet.export_scope import ledgers_for_scope
-from api.analytics.fleet.max_tech import max_tech_by_axis_from_fleet_records
 from api.analytics.fleet.types import FleetShipRecord, FleetTurnSnapshot
-from api.analytics.military_score_inference.fleet_torp_overlay import (
-    FleetTorpOverlay,
-    overlay_from_fleet_records,
+from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
+    FleetTorpInputStatus,
+    PriorTurnFleetTorpResolution,
+    resolution_from_fleet_records,
 )
-from api.analytics.military_score_inference.tier_policy import resolve_fleet_inference_tuning
 from api.analytics.options import TurnAnalyticsOptions
 from api.concepts.accelerated_scoreboard import prior_chain_turn
 from api.models.game import TurnInfo
-
-FleetTorpInputStatus = Literal["not_applicable", "pending", "applied", "unavailable"]
-
-
-@dataclass(frozen=True)
-class PriorTurnFleetTorpResolution:
-    """Prior-turn fleet torp overlay plus provenance for inference diagnostics.
-
-    When ``input_status`` is ``applied``, ``max_tech_by_axis`` holds per-axis max
-    catalog techlevels observed on the prior fleet (keys ``hulls``/``engines``/
-    ``beams``/``launchers``; axes with no evidence omitted). Otherwise the mapping
-    is empty and early tech gates keep their YAML constants (#227).
-    """
-
-    overlay: FleetTorpOverlay | None
-    input_status: FleetTorpInputStatus
-    max_tech_by_axis: dict[str, int] = field(default_factory=dict)
-    records: tuple[FleetShipRecord, ...] = ()
-
-    def prior_fleet_max_tech_for_admission(self) -> dict[str, int] | None:
-        """Prior-fleet max tech for early inference gates, or ``None`` when not applied.
-
-        Callers that admit prior-fleet tech into inference must use this helper
-        rather than re-encoding the ``input_status == "applied"`` gate.
-        """
-        if self.input_status != "applied":
-            return None
-        return dict(self.max_tech_by_axis)
 
 
 def records_for_scope(
@@ -61,44 +30,17 @@ def records_for_scope(
     return records
 
 
-def resolution_from_fleet_records(
-    records: list[FleetShipRecord],
-    *,
-    prior_turn: TurnInfo,
-    input_status: FleetTorpInputStatus = "applied",
-    option_set_mass_threshold: float | None = None,
-) -> PriorTurnFleetTorpResolution:
-    threshold = (
-        resolve_fleet_inference_tuning().option_set_mass_threshold
-        if option_set_mass_threshold is None
-        else option_set_mass_threshold
-    )
-    return PriorTurnFleetTorpResolution(
-        overlay=overlay_from_fleet_records(
-            records,
-            option_set_mass_threshold=threshold,
-        ),
-        input_status=input_status,
-        max_tech_by_axis=max_tech_by_axis_from_fleet_records(
-            records,
-            prior_turn,
-            option_set_mass_threshold=threshold,
-        ),
-        records=tuple(records),
-    )
-
-
 _FLEET_TORP_INPUT_STATUSES: frozenset[str] = frozenset(
     {"not_applicable", "pending", "applied", "unavailable"}
 )
 
 
 def fleet_torp_input_status_diagnostics(
-    input_status: FleetTorpInputStatus | None,
+    prior_fleet: PriorTurnFleetTorpResolution | None,
 ) -> dict[str, object]:
-    if input_status is None:
+    if prior_fleet is None:
         return {}
-    return {"fleetTorpInputStatus": input_status}
+    return {"fleetTorpInputStatus": prior_fleet.input_status}
 
 
 def _validated_fleet_torp_input_status(raw: object | None) -> FleetTorpInputStatus | None:
@@ -244,7 +186,9 @@ def _overlay_from_snapshot(
     *,
     prior_turn: TurnInfo,
 ) -> PriorTurnFleetTorpResolution:
-    return resolution_from_fleet_records(records_for_scope(snapshot, scope), prior_turn=prior_turn)
+    return resolution_from_fleet_records(
+        records_for_scope(snapshot, scope), catalog_turn=prior_turn
+    )
 
 
 def resolve_prior_turn_fleet_torp_overlay(

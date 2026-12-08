@@ -1,0 +1,74 @@
+"""The prior fleet scores inference solves with, as one value.
+
+Imports no export context or compute code, so the solver can depend on it.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Literal
+
+from api.analytics.fleet.max_tech import max_tech_by_axis_from_fleet_records
+from api.analytics.fleet.types import FleetShipRecord
+from api.analytics.military_score_inference.fleet_torp_overlay import (
+    FleetTorpOverlay,
+    overlay_from_fleet_records,
+)
+from api.analytics.military_score_inference.tier_policy import resolve_fleet_inference_tuning
+from api.models.game import TurnInfo
+
+FleetTorpInputStatus = Literal["not_applicable", "pending", "applied", "unavailable"]
+
+
+@dataclass(frozen=True)
+class PriorTurnFleetTorpResolution:
+    """The prior fleet one solve reads: torp overlay, max tech, ship records and input status.
+
+    When ``input_status`` is ``applied``, ``max_tech_by_axis`` holds per-axis max
+    catalog techlevels observed on the prior fleet (keys ``hulls``/``engines``/
+    ``beams``/``launchers``; axes with no evidence omitted). Otherwise the mapping
+    is empty and early tech gates keep their YAML constants.
+    """
+
+    overlay: FleetTorpOverlay | None
+    input_status: FleetTorpInputStatus
+    max_tech_by_axis: dict[str, int] = field(default_factory=dict)
+    records: tuple[FleetShipRecord, ...] = ()
+
+    def prior_fleet_max_tech_for_admission(self) -> dict[str, int] | None:
+        """Prior-fleet max tech for early inference gates, or ``None`` when not applied.
+
+        Callers that admit prior-fleet tech into inference must use this helper
+        rather than re-encoding the ``input_status == "applied"`` gate.
+        """
+        if self.input_status != "applied":
+            return None
+        return dict(self.max_tech_by_axis)
+
+
+def resolution_from_fleet_records(
+    records: list[FleetShipRecord],
+    *,
+    catalog_turn: TurnInfo,
+    input_status: FleetTorpInputStatus = "applied",
+    option_set_mass_threshold: float | None = None,
+) -> PriorTurnFleetTorpResolution:
+    """Build the resolution from ``records``, reading tech levels from ``catalog_turn``."""
+    threshold = (
+        resolve_fleet_inference_tuning().option_set_mass_threshold
+        if option_set_mass_threshold is None
+        else option_set_mass_threshold
+    )
+    return PriorTurnFleetTorpResolution(
+        overlay=overlay_from_fleet_records(
+            records,
+            option_set_mass_threshold=threshold,
+        ),
+        input_status=input_status,
+        max_tech_by_axis=max_tech_by_axis_from_fleet_records(
+            records,
+            catalog_turn,
+            option_set_mass_threshold=threshold,
+        ),
+        records=tuple(records),
+    )

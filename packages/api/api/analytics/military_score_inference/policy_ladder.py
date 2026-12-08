@@ -5,13 +5,11 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from api.analytics.fleet.types import FleetShipRecord
 from api.analytics.military_score_inference.actions import (
     DEFAULT_INFERENCE_TIME_LIMIT_SECONDS,
     ActionCatalog,
 )
 from api.analytics.military_score_inference.departure_pin_persist import persistable_departure_pins
-from api.analytics.military_score_inference.fleet_torp_overlay import FleetTorpOverlay
 from api.analytics.military_score_inference.hopeless_classifier import (
     HopelessRowFacts,
     hopeless_context_for_row,
@@ -28,6 +26,9 @@ from api.analytics.military_score_inference.policy_ladder_admission import lefto
 from api.analytics.military_score_inference.policy_ladder_state import PolicyLadderState
 from api.analytics.military_score_inference.policy_ladder_tier_step import (
     run_policy_ladder_tier_step,
+)
+from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
+    PriorTurnFleetTorpResolution,
 )
 from api.analytics.military_score_inference.ship_first_overshoot import (
     SHIP_FIRST_PREFIX_STOP_REASON,
@@ -219,9 +220,7 @@ def solve_with_policy_ladder(
     cancel_token: InferenceCancelToken | None = None,
     on_admitted: Callable[[InferenceSolution], None] | None = None,
     resolved_mask: ResolvedHullCatalogMask | None = None,
-    fleet_torp_overlay: FleetTorpOverlay | None = None,
-    prior_fleet_max_tech_by_axis: dict[str, int] | None = None,
-    prior_fleet_records: tuple[FleetShipRecord, ...] = (),
+    prior_fleet: PriorTurnFleetTorpResolution | None = None,
     hopeless_context: HopelessRowFacts | None = None,
 ) -> tuple[
     InferenceResult,
@@ -245,9 +244,6 @@ def solve_with_policy_ladder(
         policy_steps=tuple(resolve_tier_policies(policy_path)),
         resolved_max_solutions=resolved_max_solutions,
         resolved_mask=resolved_mask,
-        fleet_torp_overlay=fleet_torp_overlay,
-        prior_fleet_max_tech_by_axis=prior_fleet_max_tech_by_axis,
-        prior_fleet_records=prior_fleet_records,
         hopeless_context=resolved_hopeless,
         ship_first_overshoot=resolve_ship_first_overshoot_plan(
             observation,
@@ -264,6 +260,7 @@ def solve_with_policy_ladder(
             state,
             observation,
             turn,
+            prior_fleet=prior_fleet,
             time_limit_seconds=time_limit_seconds,
             cancel_token=cancel_token,
             on_admitted=on_admitted,

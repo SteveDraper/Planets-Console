@@ -14,7 +14,7 @@ from api.analytics.military_score_inference.host_turn_targets import (
     host_turn_targets_from_accelerated_segments,
     host_turn_targets_from_wire_event,
 )
-from api.analytics.military_score_inference.prior_turn_fleet_torp_overlay import (
+from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
     FleetTorpInputStatus,
 )
 from api.analytics.military_score_inference.tier_emission_ledger import (

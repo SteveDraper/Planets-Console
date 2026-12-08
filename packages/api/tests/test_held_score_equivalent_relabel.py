@@ -292,6 +292,7 @@ def test_tier_step_relabels_before_search(sample_turn, monkeypatch) -> None:
         state,
         observation,
         sample_turn,
+        prior_fleet=None,
         time_limit_seconds=None,
         on_admitted=admitted.append,
     )

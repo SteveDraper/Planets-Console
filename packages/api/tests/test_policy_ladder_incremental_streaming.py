@@ -81,6 +81,7 @@ def test_run_policy_ladder_tier_step_calls_on_admitted_for_each_within_tier_solu
         state,
         observation,
         sample_turn,
+        prior_fleet=None,
         time_limit_seconds=None,
         on_admitted=admitted.append,
     )

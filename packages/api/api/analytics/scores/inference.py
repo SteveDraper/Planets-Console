@@ -4,12 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from api.analytics.fleet.types import FleetShipRecord
 from api.analytics.military_score_inference.analytic import (
     infer_military_score_build,
     run_inference_with_artifacts,
 )
-from api.analytics.military_score_inference.fleet_torp_overlay import FleetTorpOverlay
 from api.analytics.military_score_inference.hull_catalog_mask import ResolvedHullCatalogMask
 from api.analytics.military_score_inference.inference_admission import (
     admission_skip_api_payload,
@@ -17,8 +15,8 @@ from api.analytics.military_score_inference.inference_admission import (
     is_build_inference_available,
     resolve_inference_admission_skip,
 )
-from api.analytics.military_score_inference.prior_turn_fleet_torp_overlay import (
-    FleetTorpInputStatus,
+from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
+    PriorTurnFleetTorpResolution,
 )
 from api.models.game import TurnInfo
 
@@ -30,10 +28,7 @@ def get_scores_row_inference(
     perspective: int | None = None,
     load_scoreboard_turn: Callable[[int], TurnInfo | None] | None = None,
     resolved_mask: ResolvedHullCatalogMask | None = None,
-    fleet_torp_overlay: FleetTorpOverlay | None = None,
-    fleet_torp_input_status: FleetTorpInputStatus | None = None,
-    prior_fleet_max_tech_by_axis: dict[str, int] | None = None,
-    prior_fleet_records: tuple[FleetShipRecord, ...] = (),
+    prior_fleet: PriorTurnFleetTorpResolution | None = None,
 ) -> dict[str, object]:
     """Run military score build inference for one scoreboard row."""
     resolved_perspective = turn.player.id if perspective is None else perspective
@@ -58,9 +53,6 @@ def get_scores_row_inference(
             turn,
             load_scoreboard_turn=load_scoreboard_turn,
             resolved_mask=resolved_mask,
-            fleet_torp_overlay=fleet_torp_overlay,
-            fleet_torp_input_status=fleet_torp_input_status,
-            prior_fleet_max_tech_by_axis=prior_fleet_max_tech_by_axis,
-            prior_fleet_records=prior_fleet_records,
+            prior_fleet=prior_fleet,
         ).payload
     return {"playerId": player_id, **inference}

@@ -68,7 +68,11 @@ from api.concepts.accelerated_scoreboard_split import (
 from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 
 from tests.accelerated_segment_helpers import split_orchestration
-from tests.fixtures.military_score_inference import _observation, without_player_minefields
+from tests.fixtures.military_score_inference import (
+    _observation,
+    prior_fleet_without_max_tech,
+    without_player_minefields,
+)
 from tests.fixtures.pp_gap_transfer import (
     birds_row,
     federation_row,
@@ -399,7 +403,7 @@ def test_unpinned_warship_drop_does_not_build_catalog_or_run_sat(sample_turn, mo
     result, catalog, problem, attempted, _ = solve_with_policy_ladder(
         observation,
         turn,
-        prior_fleet_records=(_singleton_unknown_hull_warship(),),
+        prior_fleet=prior_fleet_without_max_tech(_singleton_unknown_hull_warship()),
     )
     assert result.status == STATUS_UNCHARACTERIZED_ROSTER
     assert catalog is None
@@ -417,7 +421,7 @@ def test_rst_known_exact_set_still_enters_sat(sample_turn, monkeypatch, syntheti
     result, catalog, _problem, attempted, _ = solve_with_policy_ladder(
         observation,
         without_player_minefields(sample_turn, observation.player_id),
-        prior_fleet_records=(record,),
+        prior_fleet=prior_fleet_without_max_tech(record),
     )
     assert result.status != STATUS_UNCHARACTERIZED_ROSTER
     assert catalog is not None
@@ -432,7 +436,7 @@ def test_unpinned_freighter_only_drop_still_enters_sat(sample_turn, monkeypatch)
     result, catalog, _problem, attempted, _ = solve_with_policy_ladder(
         observation,
         without_player_minefields(sample_turn, observation.player_id),
-        prior_fleet_records=(_class_only_freighter_record(),),
+        prior_fleet=prior_fleet_without_max_tech(_class_only_freighter_record()),
     )
     assert result.status != STATUS_UNCHARACTERIZED_ROSTER
     assert catalog is not None
@@ -451,7 +455,7 @@ def test_spec_only_pin_still_enters_sat(sample_turn, monkeypatch, synthetic_cata
     result, catalog, _problem, attempted, _ = solve_with_policy_ladder(
         observation,
         without_player_minefields(sample_turn, observation.player_id),
-        prior_fleet_records=records,
+        prior_fleet=prior_fleet_without_max_tech(*records),
     )
     assert result.status != STATUS_UNCHARACTERIZED_ROSTER
     assert catalog is not None
@@ -549,7 +553,7 @@ def test_class_flip_receiving_warship_still_enters_sat(sample_turn, monkeypatch)
     result, catalog, _problem, attempted, _ = solve_with_policy_ladder(
         observation,
         turn,
-        prior_fleet_records=(_class_only_freighter_record(),),
+        prior_fleet=prior_fleet_without_max_tech(_class_only_freighter_record()),
     )
     assert result.status != STATUS_UNCHARACTERIZED_ROSTER
     assert catalog is not None
@@ -638,12 +642,12 @@ def test_tier_step_refuses_before_catalog_or_sat(sample_turn, monkeypatch):
     observation, turn = _unpinned_warship_drop_observation_turn(sample_turn)
     state = PolicyLadderState(
         policy_steps=tuple(resolve_tier_policies(None)),
-        prior_fleet_records=(_singleton_unknown_hull_warship(),),
     )
     run_policy_ladder_tier_step(
         state,
         observation,
         turn,
+        prior_fleet=prior_fleet_without_max_tech(_singleton_unknown_hull_warship()),
         time_limit_seconds=1.0,
     )
     assert state.ladder_complete is True
@@ -671,12 +675,12 @@ def test_finalize_returns_stashed_refuse_without_recompute(sample_turn, monkeypa
     observation, turn = _unpinned_warship_drop_observation_turn(sample_turn)
     state = PolicyLadderState(
         policy_steps=tuple(resolve_tier_policies(None)),
-        prior_fleet_records=(_singleton_unknown_hull_warship(),),
     )
     run_policy_ladder_tier_step(
         state,
         observation,
         turn,
+        prior_fleet=prior_fleet_without_max_tech(_singleton_unknown_hull_warship()),
         time_limit_seconds=1.0,
     )
     stashed = state.refused_result
@@ -758,7 +762,7 @@ def test_stream_tier_job_surfaces_military_sat_refused_without_sat(sample_turn, 
         game_id=628580,
         perspective=1,
         turn_number=turn.settings.turn,
-        prior_fleet_records=(_singleton_unknown_hull_warship(),),
+        prior_fleet=prior_fleet_without_max_tech(_singleton_unknown_hull_warship()),
     )
     run = new_tier_row_run(session)
     run.ladder = replace(run.ladder, ladder_state=new_ladder_state(session))
@@ -808,7 +812,7 @@ def test_stream_sat_refuse_does_not_continue_accelerated_segments(sample_turn, m
         game_id=628580,
         perspective=1,
         turn_number=turn.settings.turn,
-        prior_fleet_records=(_singleton_unknown_hull_warship(),),
+        prior_fleet=prior_fleet_without_max_tech(_singleton_unknown_hull_warship()),
     )
     run = new_tier_row_run(session)
     run.ladder = replace(run.ladder, orchestration=orchestration)
@@ -849,7 +853,7 @@ def test_corpus_prebuilt_does_not_run_sat_when_refused(sample_turn, monkeypatch)
         observation,
         ActionCatalog((), (), {}),
         turn=turn,
-        prior_fleet_records=(_singleton_unknown_hull_warship(),),
+        prior_fleet=prior_fleet_without_max_tech(_singleton_unknown_hull_warship()),
     )
     assert result.status == STATUS_UNCHARACTERIZED_ROSTER
     assert result.leftover is not None

@@ -35,8 +35,10 @@ from api.analytics.military_score_inference.inference_table_stream_registry impo
     controller_for_scope,
     reset_inference_table_stream_registry_for_tests,
 )
-from api.analytics.military_score_inference.prior_turn_fleet_torp_overlay import (
+from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
     PriorTurnFleetTorpResolution,
+)
+from api.analytics.military_score_inference.prior_turn_fleet_torp_overlay import (
     resolve_prior_turn_fleet_torp_overlay,
     schedule_background_prior_turn_fleet_warm,
 )
@@ -55,6 +57,7 @@ from api_test_support.export_chain_test_fixtures import (
     turn_settings_from,
 )
 
+from tests.fixtures.military_score_inference import prior_fleet_without_max_tech
 from tests.fleet_chain_test_turns import HOST_TURN
 from tests.fleet_exports_helpers import host_turn_at
 from tests.inference_observation_helpers import reported_row_observation
@@ -683,15 +686,13 @@ def test_inference_overlay_changes_diagnostics_vs_empty_overlay(
         host_turn,
         player_id,
         load_scoreboard_turn=ctx.load_turn,
-        fleet_torp_overlay=empty_overlay,
-        fleet_torp_input_status="applied",
+        prior_fleet=prior_fleet_without_max_tech(overlay=empty_overlay),
     )
     belief_inference = get_scores_row_inference(
         host_turn,
         player_id,
         load_scoreboard_turn=ctx.load_turn,
-        fleet_torp_overlay=fleet_resolution.overlay,
-        fleet_torp_input_status="applied",
+        prior_fleet=prior_fleet_without_max_tech(overlay=fleet_resolution.overlay),
     )
 
     empty_diag = _fleet_overlay_from_diagnostics(empty_inference["diagnostics"])
@@ -743,13 +744,12 @@ def test_get_scores_row_inference_emits_applied_fleet_torp_input_status(
         host_turn,
         player_id,
         load_scoreboard_turn=ctx.load_turn,
-        fleet_torp_overlay=resolve_prior_turn_fleet_torp_overlay(
+        prior_fleet=resolve_prior_turn_fleet_torp_overlay(
             turn=host_turn,
             player_id=player_id,
             load_turn=ctx.load_turn,
             export_services=ctx.export_services,
-        ).overlay,
-        fleet_torp_input_status="applied",
+        ),
     )
     diagnostics = inference.get("diagnostics")
     assert isinstance(diagnostics, dict)
