@@ -24,10 +24,15 @@ FleetTorpInputStatus = Literal["not_applicable", "pending", "applied", "unavaila
 class PriorTurnFleetTorpResolution:
     """The prior fleet one solve reads: torp overlay, max tech, ship records and input status.
 
-    When ``input_status`` is ``applied``, ``max_tech_by_axis`` holds per-axis max
-    catalog techlevels observed on the prior fleet (keys ``hulls``/``engines``/
-    ``beams``/``launchers``; axes with no evidence omitted). Otherwise the mapping
-    is empty and early tech gates keep their YAML constants.
+    ``applied`` means the overlay and max tech come from fleet evidence: a
+    prior-turn ledger, or the ships an accelerated window's solutions built
+    (``prior_fleet_for_segment``). ``max_tech_by_axis`` then holds per-axis max
+    catalog techlevels on that fleet (keys ``hulls``/``engines``/``beams``/
+    ``launchers``; axes with no evidence omitted). Otherwise the mapping is empty
+    and early tech gates keep their YAML constants.
+
+    ``records`` are the ledger ships that departures, SAT admission and roster
+    pairing read. They need not be what the overlay was built from.
     """
 
     overlay: FleetTorpOverlay | None

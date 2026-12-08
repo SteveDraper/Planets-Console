@@ -5,6 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 
 from api.analytics.fleet.types import CounterpartyFleetLoader
+from api.analytics.military_score_inference.accelerated_segment_result import (
+    AcceleratedSegmentResult,
+)
 from api.analytics.military_score_inference.actions import ActionCatalog
 from api.analytics.military_score_inference.hopeless_classifier import (
     HopelessRowFacts,
@@ -12,7 +15,6 @@ from api.analytics.military_score_inference.hopeless_classifier import (
 )
 from api.analytics.military_score_inference.hull_catalog_mask import ResolvedHullCatalogMask
 from api.analytics.military_score_inference.inference_accelerated import (
-    AcceleratedSegmentResult,
     build_accelerated_backfill_stream_row_complete,
     build_accelerated_segment_payload,
     build_accelerated_split_stream_row_complete,

@@ -1261,6 +1261,24 @@ def test_accelerated_first_reliable_turn_creates_segment_placeholders_for_root()
         assert event.payload["segmentHostTurn"] == _known_built_turn(record)
 
 
+def _assert_root_warship_rows_hold_the_built_cruiser(warship_rows) -> None:
+    """Player 11 built the same Cobol cruiser, with no torpedoes, on host turns 1 and 2.
+
+    It ranks first only on the accelerated window's row (host turn 1). The reported
+    host turn solves with the window's launchers as evidence, which ranks Mark 4
+    torpedo loads on a cheaper cruiser above it.
+    """
+    built_cruiser = "combo_96_9_5_6_4_2"
+    option_sets_by_built_turn = {
+        _known_built_turn(record): record.build_option_sets for record in warship_rows
+    }
+    assert len(warship_rows) == 2
+    assert option_sets_by_built_turn.keys() == {1, 2}
+    for option_sets in option_sets_by_built_turn.values():
+        assert built_cruiser in {option.combo_id for option in option_sets}
+    assert option_sets_by_built_turn[1][0].combo_id == built_cruiser
+
+
 def test_accelerated_first_reliable_refines_segment_option_sets_for_root():
     turn = load_turn_fixture("628580/1/turns/3.json")
     player_id = 11
@@ -1304,15 +1322,8 @@ def test_accelerated_first_reliable_refines_segment_option_sets_for_root():
 
     ledger = ledger_for_player(snapshot, player_id)
     warship_rows = _inferred_warship_rows(ledger, shell_turn=3)
-    assert len(warship_rows) == 2
-    # Rank-1 Cobol twin for military change 2258 remains after the ladder continues
-    # past collision_hull_widen (ship-only early-stop is deferred until after high-prior
-    # aggregates; #256). Option sets may include later exacts beyond the twin pair.
-    expected_primary = "combo_96_9_5_6_4_2"
+    _assert_root_warship_rows_hold_the_built_cruiser(warship_rows)
     for record in warship_rows:
-        combo_ids = {option.combo_id for option in record.build_option_sets}
-        assert expected_primary in combo_ids
-        assert record.build_option_sets[0].combo_id == expected_primary
         inference_event = next(event for event in record.events if event.kind == "inference_update")
         assert inference_event.payload["acceleratedIngest"] is True
         assert inference_event.payload["segmentHostTurn"] == _known_built_turn(record)
@@ -1359,15 +1370,7 @@ def test_accelerated_first_reliable_refines_without_scores_diagnostics():
 
     ledger = ledger_for_player(snapshot, player_id)
     warship_rows = _inferred_warship_rows(ledger, shell_turn=3)
-    assert len(warship_rows) == 2
-    # Rank-1 Cobol twin for military change 2258 remains after the ladder continues
-    # past collision_hull_widen (ship-only early-stop is deferred until after high-prior
-    # aggregates; #256). Option sets may include later exacts beyond the twin pair.
-    expected_primary = "combo_96_9_5_6_4_2"
-    for record in warship_rows:
-        combo_ids = {option.combo_id for option in record.build_option_sets}
-        assert expected_primary in combo_ids
-        assert record.build_option_sets[0].combo_id == expected_primary
+    _assert_root_warship_rows_hold_the_built_cruiser(warship_rows)
 
 
 def test_accelerated_window_refine_when_intermediate_scoreboard_turn_missing():

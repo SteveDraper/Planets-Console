@@ -39,6 +39,10 @@ from api.analytics.military_score_inference.inference_stream_session import (
     InferenceRowStreamSession,
 )
 from api.analytics.military_score_inference.models import InferenceResult
+from api.analytics.military_score_inference.policy_ladder_state import PolicyLadderState
+from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
+    PriorTurnFleetTorpResolution,
+)
 from api.analytics.military_score_inference.row_complete_factory import row_complete_with_summary
 from api.analytics.military_score_inference.row_run import RowRun
 from api.analytics.military_score_inference.solver import STATUS_EXACT
@@ -140,6 +144,14 @@ def ladder_scope(sample_turn, player_id: int) -> ComputeScope:
     )
 
 
+def finish_one_tier(ladder_state: PolicyLadderState) -> None:
+    ladder_state.next_step_index += 1
+
+
+def finish_ladder(ladder_state: PolicyLadderState) -> None:
+    ladder_state.ladder_complete = True
+
+
 def durable_row_complete(summary: str) -> TierJobOutcome:
     return TierJobRowComplete(
         row_complete=row_complete_with_summary(
@@ -168,9 +180,9 @@ def scripted_tier_job(
             raise outcome
         ladder_state = run.ladder.ladder_state
         if isinstance(outcome, TierJobContinue):
-            ladder_state.next_step_index += 1
+            finish_one_tier(ladder_state)
         else:
-            ladder_state.ladder_complete = True
+            finish_ladder(ladder_state)
         return outcome
 
     with patch(
@@ -321,6 +333,38 @@ class ShellLadder:
             complete_running_pool_step(self.orchestrator, self.scope, error=exc)
             return
         self.complete_tier(result_wire)
+
+    def run_tier_solving_with(
+        self,
+        resolved: PriorTurnFleetTorpResolution,
+        *,
+        advance_ladder: Callable[[PolicyLadderState], None] = finish_one_tier,
+    ) -> PriorTurnFleetTorpResolution | None:
+        """Run one real tier job whose wire resolves ``resolved``; return its step's prior fleet.
+
+        The tier step solves nothing: it calls ``advance_ladder``.
+        """
+        step_prior_fleets: list[PriorTurnFleetTorpResolution | None] = []
+
+        def tier_step(state: PolicyLadderState, *_args, prior_fleet, **_kwargs) -> None:
+            step_prior_fleets.append(prior_fleet)
+            advance_ladder(state)
+
+        work = self.submitted_work[-1]
+        with (
+            patch(
+                "api.analytics.scores.compute_orchestration.resolve_prior_fleet_for_scores",
+                return_value=resolved,
+            ),
+            patch(
+                "api.analytics.military_score_inference.inference_row_runner.run_policy_ladder_tier_step",
+                tier_step,
+            ),
+        ):
+            result_wire = work.run_step(work.job_wire_for(self.scope))
+        self.complete_tier(result_wire)
+        (step_prior_fleet,) = step_prior_fleets
+        return step_prior_fleet
 
     @property
     def changed_override(self) -> frozenset[int]:
