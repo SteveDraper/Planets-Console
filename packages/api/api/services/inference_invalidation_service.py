@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from functools import partial
 
 from api.analytics.fleet.compute_orchestration import wake_fleet_scope
+from api.analytics.fleet.constants import ANALYTIC_ID as FLEET_ANALYTIC_ID
 from api.analytics.fleet.fleet_table_stream_registry import reschedule_fleet_table_player
 from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
 from api.analytics.fleet.ledger_persisted_event import FleetLedgerPersistedEvent
@@ -26,7 +27,7 @@ from api.analytics.off_mode import MarkPersist, off_mode_mark_persist
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.analytics.walk_row_reschedule import reschedule_walk_rows
 from api.analytics.walk_shell_watch import LiveWalkShell
-from api.callback_containment import FailureCollector, run_contained
+from api.callback_containment import ContainmentLabel, FailureCollector, run_contained
 from api.compute.in_flight_settle import PlayerWork
 from api.compute.orchestrator import ComputeOrchestrator
 from api.compute.scope import ComputeScope
@@ -175,18 +176,47 @@ class InferenceInvalidationService:
         fleet = self._fleet_persistence
         if fleet is None or not report.rows:
             return ()
-        stale: list[StaleLedgers] = []
-        failures.run(
-            lambda: stale.extend(ledger_deletes_for(report, self._stored_turn_facts.settings)),
+        return _delete_listed_ledgers(
+            fleet,
+            report.game_id,
+            partial(ledger_deletes_for, report, self._stored_turn_facts.settings),
+            failures,
             "Superseded rows cascade",
         )
-        targets: list[WakeTarget] = []
-        for ledgers in stale:
-            failures.run(
-                partial(_delete_stale_ledgers, fleet, report.game_id, ledgers, targets),
-                "Superseded rows cascade",
+
+    def _delete_fleet_ledgers_from(
+        self, game_id: int, perspective: int, turn: int, failures: FailureCollector
+    ) -> tuple[LiveRowWake, ...]:
+        """Delete every stored fleet ledger at ``turn`` and later; say which fleet rows lost one.
+
+        Each player's ledgers go in one hold with the bumps of its player epoch
+        and of the generations at its own stored turns
+        (``delete_player_ledgers``), so a fleet write built before the delete
+        is refused. A player with no stored ledger there gets no bump.
+
+        Returns the live fleet rows whose own ledger was listed, a row whose
+        node is still live included: its re-admit joins that node. The caller
+        re-admits the scoreboard rows itself and wakes these after them. The
+        listing and each player's delete are contained in ``failures``. Call it
+        with no lock held.
+        """
+        fleet = self._fleet_persistence
+        if fleet is None:
+            return ()
+
+        def stored_ledgers() -> tuple[StaleLedgers, ...]:
+            by_player = fleet.stored_ledger_turns_from(game_id, perspective, turn)
+            return tuple(
+                StaleLedgers(perspective=perspective, player_id=player_id, turns=turns)
+                for player_id, turns in sorted(by_player.items())
             )
-        return tuple(targets)
+
+        targets = _delete_listed_ledgers(
+            fleet, game_id, stored_ledgers, failures, "Fleet ledgers delete"
+        )
+        return tuple(
+            target for target in targets if target.row.stream.analytic_id == FLEET_ANALYTIC_ID
+        )
 
     def _post_wake(self, targets: tuple[WakeTarget, ...]) -> None:
         """Run :meth:`wake` on the orchestrator's background lane when there is a target."""
@@ -222,7 +252,12 @@ class InferenceInvalidationService:
     def invalidate_for_turn_write(
         self, plan: ScoresTurnWritePlan, failures: FailureCollector
     ) -> tuple[WakeTarget, ...]:
-        """Bump fleet epochs when the plan widened, then delete its rows and cascade them.
+        """Make everything stored turn W invalidates stale, and say which live rows to wake.
+
+        In order: the widened plan's epoch bump, the scores rows and their
+        cascade, the scores cancel, then the fleet ledgers at W and later. The
+        cancel comes before the ledger delete, so no fleet work planned after
+        the delete can close from a stale scores write of a cancelled run.
 
         Only a widened plan bumps: for every owner on boards W and W+1
         (``StoredTurnFacts.board_owner_ids``), the player epoch (which
@@ -235,10 +270,12 @@ class InferenceInvalidationService:
 
         The rows at the plan's host turns are then deleted, and
         :meth:`cascade_superseded` runs on every row that went, the rows of a
-        delete that failed partway included. Returns the cascade's wake
-        targets, for :meth:`wake_for_turn_write`. Never raises: the plan's
-        lookup failure and each step's failure go to ``failures``, and the
-        bump and the deletes each run when the other failed.
+        delete that failed partway included. :meth:`cancel_for_turn_write` and
+        :meth:`_delete_fleet_ledgers_from` follow. Returns the live rows whose
+        ledgers the cascade or that delete removed, for
+        :meth:`wake_for_turn_write`. Never raises: the plan's lookup failure
+        and each step's failure go to ``failures``, and every step runs when
+        another failed.
         """
         write = plan.write
         failures.record(plan.lookup_failure)
@@ -256,7 +293,11 @@ class InferenceInvalidationService:
             ),
             failures,
         )
-        return self.cascade_superseded(superseded, failures)
+        cascade_wake = self.cascade_superseded(superseded, failures)
+        failures.run(partial(self.cancel_for_turn_write, plan), "Turn-stored scores cancel")
+        return cascade_wake + self._delete_fleet_ledgers_from(
+            write.game_id, write.perspective, write.turn_number, failures
+        )
 
     def _bump_for_widened_turn_write(self, write: TurnWrite) -> None:
         """Bump the player epoch and the turn generation at W of each owner on boards W and W+1."""
@@ -288,16 +329,17 @@ class InferenceInvalidationService:
             cancel_inference_rows_queued(self._scope(write.game_id, write.perspective, host_turn))
 
     def wake_for_turn_write(
-        self, plan: ScoresTurnWritePlan, cascade_wake: tuple[WakeTarget, ...]
+        self, plan: ScoresTurnWritePlan, ledger_wake: tuple[WakeTarget, ...]
     ) -> None:
-        """Re-admit the open streams' rows at the plan's host turns, then wake the cascade's.
+        """Re-admit the scoreboard rows at the plan's host turns, then the rows that lost a ledger.
 
         ``force_schedule`` keeps a re-admitted row from painting a cached
         complete over its replaced node. The reschedule's own cancel finds no
         entry for a run :meth:`cancel_for_turn_write` already cancelled, so
-        for those rows it only re-admits. ``cascade_wake``, the targets
+        for those rows it only re-admits. ``ledger_wake``, the targets
         :meth:`invalidate_for_turn_write` returned, are then woken, even when a
-        re-admit raised.
+        re-admit raised. Scoreboard rows go first, so a fleet row's graft of
+        its scoreboard joins that run.
         """
         write = plan.write
         try:
@@ -307,7 +349,7 @@ class InferenceInvalidationService:
                     force_schedule=True,
                 )
         finally:
-            self.wake(cascade_wake)
+            self.wake(ledger_wake)
 
     def on_inference_evidence_updated(
         self,
@@ -692,13 +734,14 @@ class InferenceInvalidationService:
         perspective: int,
         host_turn: int,
     ) -> None:
-        """Delete the host turn's scores rows and cascade them, then invalidate and re-admit.
+        """Delete the host turn's scores rows and the fleet ledgers from it on, then re-admit.
 
         :meth:`cascade_superseded` runs on every row the delete removed, the
-        rows of a delete that failed partway included, before the fleet
-        invalidation and the re-admit. Its wake goes through
-        ``run_after_root_plans`` after the re-admit, even when that raised. A
-        failed delete or cascade is contained, and raised once the rest has run.
+        rows of a delete that failed partway included, then
+        :meth:`_delete_fleet_ledgers_from`, then the scoreboard re-admit. The
+        live rows that lost a ledger are woken through ``run_after_root_plans``
+        after the re-admit, even when that raised. A failed delete or cascade
+        is contained, and raised once the rest has run.
         """
         failures = FailureCollector()
         superseded = _superseded_by(
@@ -706,14 +749,10 @@ class InferenceInvalidationService:
             partial(self._persistence.delete_host_turn_document, game_id, perspective, host_turn),
             failures,
         )
-        cascade_wake = self.cascade_superseded(superseded, failures)
+        ledger_wake = self.cascade_superseded(
+            superseded, failures
+        ) + self._delete_fleet_ledgers_from(game_id, perspective, host_turn, failures)
         try:
-            if self._fleet_persistence is not None:
-                self._fleet_persistence.invalidate_for_turn_write(
-                    game_id,
-                    perspective,
-                    host_turn,
-                )
             scope = self._scope(game_id, perspective, host_turn)
             scheduler = self._scheduler_instance()
             # Reschedule while still paused, so no cancelled row's tier_solve is
@@ -723,8 +762,8 @@ class InferenceInvalidationService:
             finally:
                 scheduler.clear_global_pause_for_replaced_rows(scope)
         finally:
-            if cascade_wake:
-                self._current_orchestrator().run_after_root_plans(partial(self.wake, cascade_wake))
+            if ledger_wake:
+                self._current_orchestrator().run_after_root_plans(partial(self.wake, ledger_wake))
         if failures.first_error is not None:
             raise failures.first_error
 
@@ -740,11 +779,30 @@ def _superseded_by(
     return tally.report
 
 
+def _delete_listed_ledgers(
+    fleet: FleetSnapshotPersistenceService,
+    game_id: int,
+    list_ledgers: Callable[[], tuple[StaleLedgers, ...]],
+    failures: FailureCollector,
+    label: ContainmentLabel,
+) -> tuple[LiveRowWake, ...]:
+    """Delete the ledgers ``list_ledgers`` names, player by player; the live rows there.
+
+    The listing and each player's delete are contained in ``failures``.
+    """
+    stale: list[StaleLedgers] = []
+    failures.run(lambda: stale.extend(list_ledgers()), label)
+    targets: list[LiveRowWake] = []
+    for ledgers in stale:
+        failures.run(partial(_delete_stale_ledgers, fleet, game_id, ledgers, targets), label)
+    return tuple(targets)
+
+
 def _delete_stale_ledgers(
     fleet: FleetSnapshotPersistenceService,
     game_id: int,
     ledgers: StaleLedgers,
-    targets: list[WakeTarget],
+    targets: list[LiveRowWake],
 ) -> None:
     """Delete one player's stale ledgers; add its live rows there to ``targets``, then notify."""
     deleted = fleet.delete_player_ledgers(

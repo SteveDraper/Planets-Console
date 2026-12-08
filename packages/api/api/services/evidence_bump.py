@@ -305,7 +305,12 @@ def resolve_durable_scores_evidence(
 
 @dataclass(frozen=True)
 class StaleLedgers:
-    """One player's fleet ledgers on one perspective that a superseded row N made stale."""
+    """One player's fleet ledgers on one perspective to delete.
+
+    A superseded row N makes the backfill turns' stale
+    (:func:`ledger_deletes_for`); a recompute or a stored turn, every stored
+    one from its turn on.
+    """
 
     perspective: int
     player_id: int

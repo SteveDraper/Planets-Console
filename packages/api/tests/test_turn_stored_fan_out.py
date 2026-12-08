@@ -1,4 +1,4 @@
-"""``TurnStoredFanOut``: invalidate and cancel at once, then wake scores after open root plans.
+"""``TurnStoredFanOut``: invalidate at once, then wake scores after open root plans.
 
 Every invalidation runs even when one fails; the first failure is raised as
 ``TurnStoredInvalidationError`` after the wake was handed over. The wake goes
@@ -67,14 +67,11 @@ class _RecordingScores:
     def invalidate_for_turn_write(
         self, plan: ScoresTurnWritePlan, failures: FailureCollector
     ) -> tuple[WakeTarget, ...]:
-        self._record("scores delete", plan.write)
+        self._record("scores invalidate", plan.write)
         return ()
 
-    def cancel_for_turn_write(self, plan: ScoresTurnWritePlan) -> None:
-        self._record("scores cancel", plan.write)
-
     def wake_for_turn_write(
-        self, plan: ScoresTurnWritePlan, cascade_wake: tuple[WakeTarget, ...]
+        self, plan: ScoresTurnWritePlan, ledger_wake: tuple[WakeTarget, ...]
     ) -> None:
         self._record("scores wake", plan.write)
 
@@ -99,8 +96,8 @@ def _fan_out(calls: list[str], *, orchestrator=None, failing=frozenset(), failin
     return TurnStoredFanOut(
         _RecordingScores(calls, failing=failing),
         (
-            _invalidator(calls, "fleet", fails="fleet" in failing_invalidators),
-            _invalidator(calls, "homeworld", fails="homeworld" in failing_invalidators),
+            _invalidator(calls, "first", fails="first" in failing_invalidators),
+            _invalidator(calls, "second", fails="second" in failing_invalidators),
         ),
         lambda: orchestrator,
     )
@@ -111,7 +108,7 @@ def test_invalidations_run_in_order_then_the_wake():
 
     _fan_out(calls).on_turn_stored(WRITE)
 
-    assert calls == ["scores delete", "scores cancel", "fleet", "homeworld", "scores wake"]
+    assert calls == ["scores invalidate", "first", "second", "scores wake"]
 
 
 def test_the_wake_is_held_until_the_open_root_plan_block_exits():
@@ -121,7 +118,7 @@ def test_the_wake_is_held_until_the_open_root_plan_block_exits():
 
     with orchestrator.observers.root_plan_block():
         fan_out.on_turn_stored(WRITE)
-        assert calls == ["scores delete", "scores cancel", "fleet", "homeworld"]
+        assert calls == ["scores invalidate", "first", "second"]
 
     assert calls[-1] == "scores wake"
 
@@ -142,7 +139,7 @@ def test_the_orchestrator_is_resolved_at_each_turn_write_never_at_construction()
 
 
 @pytest.mark.allows_contained_callback_errors
-@pytest.mark.parametrize("failing", ["scores delete", "scores cancel", "fleet", "homeworld"])
+@pytest.mark.parametrize("failing", ["scores invalidate", "first", "second"])
 def test_a_failed_invalidation_is_raised_after_every_other_one_and_the_wake(caplog, failing):
     calls: list[str] = []
     fan_out = _fan_out(
@@ -155,7 +152,7 @@ def test_a_failed_invalidation_is_raised_after_every_other_one_and_the_wake(capl
         with pytest.raises(TurnStoredInvalidationError) as error:
             fan_out.on_turn_stored(WRITE)
 
-    assert calls == ["scores delete", "scores cancel", "fleet", "homeworld", "scores wake"]
+    assert calls == ["scores invalidate", "first", "second", "scores wake"]
     assert error.value.write == WRITE
     assert isinstance(error.value.__cause__, _InjectedFailure)
     assert str(error.value.__cause__) == failing
@@ -167,16 +164,19 @@ def test_the_first_of_several_invalidation_failures_is_the_cause(caplog):
     calls: list[str] = []
     fan_out = _fan_out(
         calls,
-        failing=frozenset({"scores cancel"}),
-        failing_invalidators=("homeworld",),
+        failing=frozenset({"scores invalidate"}),
+        failing_invalidators=("second",),
     )
 
     with caplog.at_level(logging.ERROR, logger=CONTAINMENT_LOGGER):
         with pytest.raises(TurnStoredInvalidationError) as error:
             fan_out.on_turn_stored(WRITE)
 
-    assert str(error.value.__cause__) == "scores cancel"
-    assert [str(record.exc_info[1]) for record in caplog.records] == ["scores cancel", "homeworld"]
+    assert str(error.value.__cause__) == "scores invalidate"
+    assert [str(record.exc_info[1]) for record in caplog.records] == [
+        "scores invalidate",
+        "second",
+    ]
 
 
 @pytest.mark.allows_contained_callback_errors

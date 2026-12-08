@@ -97,7 +97,6 @@ def build_service_stack(storage: StorageBackend) -> ServiceStack:
     stored_turns = StoredTurnInfoReader(storage, TurnInfoCache())
     analytic_state = build_analytic_state_services(storage, stored_turn_facts=stored_turns)
     homeworld_persistence = analytic_state.homeworld_persistence
-    fleet_persistence = analytic_state.fleet_persistence
 
     def on_game_info_refreshed(
         game_id: int,
@@ -121,11 +120,6 @@ def build_service_stack(storage: StorageBackend) -> ServiceStack:
     )
     league_teams = LeagueTeamDirectoryService(storage, games)
 
-    def invalidate_fleet_ledgers(write: TurnWrite) -> None:
-        fleet_persistence.invalidate_for_turn_write(
-            write.game_id, write.perspective, write.turn_number
-        )
-
     def invalidate_homeworld_evidence(write: TurnWrite) -> None:
         homeworld_persistence.invalidate_evidence_from_turn(
             write.game_id, write.perspective, write.turn_number
@@ -133,7 +127,7 @@ def build_service_stack(storage: StorageBackend) -> ServiceStack:
 
     turn_stored = TurnStoredFanOut(
         analytic_state.inference_invalidation,
-        (invalidate_fleet_ledgers, invalidate_homeworld_evidence),
+        (invalidate_homeworld_evidence,),
         peek_compute_orchestrator,
     )
     turns = TurnLoadService(
