@@ -237,7 +237,7 @@ class FleetPersistencePolicy:
         ctx: AnalyticQueryContext,
         scope: ComputeScope,
     ) -> dict[str, object] | None:
-        """Hydrate short-circuit completes with the durable final ledger wire."""
+        """The durable final ledger's wire, or None when the stored ledger is not final."""
         if scope.player_id == WILDCARD or not isinstance(scope.player_id, int):
             return None
         if scope.turn == WILDCARD or not isinstance(scope.turn, int):

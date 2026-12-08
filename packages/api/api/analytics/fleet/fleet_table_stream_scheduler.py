@@ -410,7 +410,7 @@ class FleetTableStreamScheduler:
                     detail=detail,
                 )
                 continue
-            if snapshot.state != "complete" or snapshot.result_wire is None:
+            if snapshot.state != "complete":
                 continue
             paint = _persisted_ledger_from_result_wire_or_storage(
                 scope,
