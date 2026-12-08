@@ -723,7 +723,7 @@ def test_reschedule_player_does_not_deadlock_when_schedule_reenters_invalidation
 
     monkeypatch.setattr(
         "api.analytics.fleet.fleet_table_stream_controller.resolve_player_stream_admission",
-        lambda *_args, **_kwargs: SchedulePlayerAdmission(),
+        lambda *_args, turn, **_kwargs: SchedulePlayerAdmission(turn=turn),
     )
 
     nest_depth = {"n": 0}

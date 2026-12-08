@@ -9,13 +9,15 @@ orchestrator submit/drain. Those paths may re-enter the controller (invalidation
 Safe choreography (see ``reschedule_one`` / ``reschedule_all`` /
 ``install_admission_dispatch`` / ``close_failed_readmit``):
 
-1. Under lock: optional refresh. A re-admit then decides, outside the lock,
-   whether connect would schedule the row, and stops when it would not.
+1. Under lock: reload the host turn. A re-admit then decides, outside the
+   lock, whether connect would schedule the row, and stops when it would not;
+   a failed reload skips that decision.
    Under lock: pop the player's scheduled row (or every row) and start one
    ``AdmissionAttempt`` per player. Connect starts its attempt
    with ``begin_connect_attempt``, only for a player no reschedule reached.
 2. Outside lock: cancel the old runs; stop if a newer attempt has started;
-   resolve admission and ``dispatch_admission`` (schedule).
+   raise a failed reload's error; resolve admission and
+   ``dispatch_admission`` (schedule).
 3. Under lock again: ``install_admission_dispatch`` installs only while the
    attempt is still the player's latest. Outside the lock, a stale attempt
    releases its own run; a current one runs its admission submit
@@ -90,12 +92,11 @@ class OnWalkStreamController(Protocol):
 
 @dataclass(frozen=True)
 class RowReschedule(Generic[AdmissionT]):
-    """How one reschedule of a player's row refreshes, cancels and resolves.
+    """How one reschedule of a player's row cancels and resolves.
 
     A controller builds one per reschedule, so hooks may share state for that
     reschedule only (for example, whether a cancel happened).
 
-    ``before_collect_cancels`` runs under ``stream_lock`` before anything else.
     ``active_run_id_for_player`` names a run to cancel when the player has no
     installed row: a run that no attempt of this controller owns and so no
     install releases, for example a background run that holds the player's scope.
@@ -104,7 +105,6 @@ class RowReschedule(Generic[AdmissionT]):
     cancel_run_id: Callable[[str], None]
     resolve_admission: Callable[[int], AdmissionT]
     active_run_id_for_player: Callable[[int], str | None] | None = None
-    before_collect_cancels: Callable[[], None] | None = None
 
 
 class AdmissionInstallMode(StrEnum):
@@ -124,12 +124,20 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
     construction and cannot be reassigned, so a lock-free liveness scan reads
     the same players the stream serves.
 
+    ``turn`` is the host turn the rows are admitted from. Every reschedule
+    replaces it with ``reload_host_turn``'s result, under ``stream_lock``, so
+    an older read never overwrites a newer one. ``reload_host_turn`` reads the
+    stored turn and fetches nothing; without one, ``turn`` stays what the
+    stream opened with.
+
     ``admission_attempts`` holds each player's latest attempt number. It is
     read and written only under ``stream_lock``.
     """
 
     stream_token: str
     player_ids: tuple[int, ...]
+    turn: TurnInfo
+    reload_host_turn: Callable[[], TurnInfo] | None = None
     scheduled_rows: dict[int, ScheduledT] = field(default_factory=dict)
     admission_attempts: dict[int, int] = field(default_factory=dict)
     pending_wire_events: list[dict[str, object]] = field(default_factory=list)
@@ -197,7 +205,7 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
     def readmit_player(self, player_id: int) -> None:
         """Reschedule the row as ``reschedule_player`` does, only when connect would schedule it.
 
-        One decision for every analytic, taken after the reschedule's refresh,
+        One decision for every analytic, taken after the host-turn reload,
         so the decision and the reschedule read the same inputs: a row connect
         would finish from what is stored keeps its run and paint, so it stays
         what a fresh connect shows. A row connect would schedule is rescheduled
@@ -335,21 +343,20 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
     ) -> bool:
         """Cancel and re-admit one player as a new attempt, contained per player.
 
-        After ``reschedule.before_collect_cancels``, ``admits`` (called
-        outside ``stream_lock``) may decline the player: then nothing is
-        cancelled or painted. The installed row's run is cancelled up front;
-        with no installed row, ``reschedule.active_run_id_for_player`` names
-        a run to cancel instead.
+        After the host-turn reload, ``admits`` (called outside
+        ``stream_lock``) may decline the player: then nothing is cancelled or
+        painted. A failed reload skips ``admits``. The installed row's run is
+        cancelled up front; with no installed row,
+        ``reschedule.active_run_id_for_player`` names a run to cancel instead.
 
-        A failure from the cancel through the submit closes the row with an
-        error instead of raising. Returns True when the row was re-admitted,
+        A failed reload, or a failure from the cancel through the submit,
+        closes the row with an error instead of raising. Returns True when the row was re-admitted,
         declined, closed, or left to a newer attempt; False only when dispatch
         reports the stream lost its scope.
         """
-        if reschedule.before_collect_cancels is not None:
-            with self.stream_lock:
-                reschedule.before_collect_cancels()
-        if admits is not None and not admits(player_id):
+        with self.stream_lock:
+            reload_error = self._refresh_host_turn_locked()
+        if reload_error is None and admits is not None and not admits(player_id):
             return True
         cancel_run_ids: list[str] = []
         with self.stream_lock:
@@ -364,6 +371,7 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
         dispatch = self._dispatch_readmit(
             attempt,
             cancel_run_ids,
+            reload_error=reload_error,
             cancel_run_id=reschedule.cancel_run_id,
             resolve_admission=reschedule.resolve_admission,
         )
@@ -379,11 +387,11 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
         *,
         cancel_run_id: Callable[[str], None],
         resolve_admission: Callable[[int], AdmissionT],
-        before_collect_cancels: Callable[[], None] | None = None,
     ) -> bool:
         """Cancel and re-admit every player, one contained attempt each.
 
-        Every row is popped and every attempt started in one hold. Each
+        The host turn is reloaded once, every row popped and every attempt
+        started in one hold. A failed reload closes every row. Each
         player's cancel and dispatch run, then each install; a failed player's
         row is closed and the others proceed. Returns True when every row was
         re-admitted, closed, or left to a newer attempt. False means dispatch
@@ -391,8 +399,7 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
         released and no row is closed, because the stream is ending.
         """
         with self.stream_lock:
-            if before_collect_cancels is not None:
-                before_collect_cancels()
+            reload_error = self._refresh_host_turn_locked()
             old_run_ids = self._scheduled_rows_by_player_locked()
             attempts = tuple(self._begin_attempt_locked(player_id) for player_id in self.player_ids)
 
@@ -402,6 +409,7 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
             dispatch = self._dispatch_readmit(
                 attempt,
                 () if old_run_id is None else (old_run_id,),
+                reload_error=reload_error,
                 cancel_run_id=cancel_run_id,
                 resolve_admission=resolve_admission,
             )
@@ -420,18 +428,35 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
             self._install_readmit(attempt, dispatch)
         return True
 
+    def _refresh_host_turn_locked(self) -> Exception | None:
+        """Reload ``turn``; return the failure, which leaves ``turn`` as it was.
+
+        The caller hands the failure to ``_dispatch_readmit``, which closes the
+        row with it. Caller holds ``stream_lock``.
+        """
+        if self.reload_host_turn is None:
+            return None
+        try:
+            self.turn = self.reload_host_turn()
+        except Exception as error:
+            return error
+        return None
+
     def _dispatch_readmit(
         self,
         attempt: AdmissionAttempt,
         cancel_run_ids: Iterable[str],
         *,
+        reload_error: Exception | None,
         cancel_run_id: Callable[[str], None],
         resolve_admission: Callable[[int], AdmissionT],
     ) -> AdmissionDispatch[ScheduledT] | None:
         """Cancel the old runs, then dispatch ``attempt`` unless a newer attempt started.
 
-        Contained: a failure closes the row. Returns None when the attempt
-        failed or was overtaken, so it registered no run.
+        Contained: a failure closes the row. ``reload_error``, the failure of
+        the reschedule's host-turn reload, is raised in place of the dispatch,
+        so nothing is admitted from a turn that could not be reloaded. Returns
+        None when the attempt failed or was overtaken, so it registered no run.
         """
         dispatch: AdmissionDispatch[ScheduledT] | None = None
 
@@ -442,6 +467,8 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
             with self.stream_lock:
                 if not self._is_latest_attempt_locked(attempt):
                     return
+            if reload_error is not None:
+                raise reload_error
             admission = resolve_admission(attempt.player_id)
             dispatch = self.dispatch_admission(attempt.player_id, admission)
 

@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Callable, Generator, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 
 import pytest
+from api.analytics.walk_row_reschedule import reschedule_walk_rows
 from api.off_lock_runner import OffLockRunner
 from api.streaming.table_stream.connect import AdmissionAttempt, AdmissionDispatch
 from api.streaming.table_stream.controller_base import (
@@ -45,6 +46,33 @@ def install_scheduled_row[ScheduledT, AdmissionT](
         attempt, AdmissionDispatch(scheduled=row), mode=AdmissionInstallMode.CONNECT
     )
     return attempt
+
+
+@dataclass(frozen=True)
+class _WalkKey:
+    player_id: int
+
+
+@dataclass(frozen=True)
+class _LiveStream:
+    controller: TableStreamControllerBase
+
+    def is_live(self) -> bool:
+        return True
+
+
+@dataclass(frozen=True)
+class _WalkRow:
+    key: _WalkKey
+    stream: _LiveStream
+
+
+def wake_rows(controller: TableStreamControllerBase, player_ids: Iterable[int]) -> None:
+    """Wake the players' rows in order, as one wake over ``controller``'s live stream does."""
+    reschedule_walk_rows(
+        _WalkRow(key=_WalkKey(player_id), stream=_LiveStream(controller))
+        for player_id in player_ids
+    )
 
 
 STREAM_END_WAIT_SECONDS = 2.0

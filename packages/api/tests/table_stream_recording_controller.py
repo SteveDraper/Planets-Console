@@ -9,8 +9,12 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from api.compute.orchestrator import ComputeOrchestrator
+from api.models.game import TurnInfo
 from api.streaming.table_stream.connect import AdmissionDispatch, AdmissionSubmit
 from api.streaming.table_stream.controller_base import RowReschedule, TableStreamControllerBase
+
+# For controllers whose test never reads the host turn; any use fails loudly.
+UNREAD_HOST_TURN: TurnInfo = None  # type: ignore[assignment]
 
 
 class RescheduleStepFailed(RuntimeError):
@@ -63,6 +67,7 @@ class RecordingController(TableStreamControllerBase[PlayerRow, Admission]):
     runs a callback at a player's step, before the step raises or completes.
     """
 
+    turn: TurnInfo = UNREAD_HOST_TURN
     registered: list[str] = field(default_factory=list)
     submitted: list[str] = field(default_factory=list)
     released: list[str] = field(default_factory=list)

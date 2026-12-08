@@ -22,7 +22,6 @@ from api.analytics.fleet.fleet_table_stream_scheduler import FleetTableStreamSch
 from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
 from api.analytics.fleet.injected_services import FleetComputeServices
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
-from api.models.game import TurnInfo
 from api.streaming.table_stream.connect import AdmissionDispatch
 from api.streaming.table_stream.controller_base import RowReschedule, TableStreamControllerBase
 from api.transport.fleet_table_stream import (
@@ -42,7 +41,6 @@ class FleetTableStreamController(
     """
 
     scope: FleetTableStreamScope
-    turn: TurnInfo
     scheduler: FleetTableStreamScheduler
     fleet_services: FleetComputeServices
     persistence: FleetSnapshotPersistenceService
@@ -62,7 +60,9 @@ class FleetTableStreamController(
     ) -> AdmissionDispatch[ScheduledFleetPlayer]:
         """Dispatch ``admission``; a scheduled one registers its run last.
 
-        Registration is the last fallible step, so a failure leaves no run.
+        The run's turn comes from ``admission``, never from ``self.turn``, which a
+        host-turn reload can replace after admission resolved. Registration is
+        the last fallible step, so a failure leaves no run.
         """
         if isinstance(admission, CachedCompletePlayerAdmission):
             return AdmissionDispatch(
@@ -73,7 +73,7 @@ class FleetTableStreamController(
             prelude = self._tagged_events(admission.events, player_id)
         registration = schedule_fleet_player_run(
             self.scheduler,
-            turn=self.turn,
+            turn=admission.turn,
             player_id=player_id,
             game_id=self.fleet_services.game_id,
             perspective=self.fleet_services.perspective,
@@ -118,13 +118,14 @@ class FleetTableStreamController(
         force_schedule: bool = False,
     ) -> PlayerStreamAdmission:
         """The player's admission as connect resolves it; connect and every re-admit call this."""
+        turn = self.turn
         return resolve_player_stream_admission(
             self.persistence,
             game_id=self.fleet_services.game_id,
             perspective=self.fleet_services.perspective,
-            turn_number=self.turn.settings.turn,
+            turn_number=turn.settings.turn,
             player_id=player_id,
-            turn=self.turn,
+            turn=turn,
             force_schedule=force_schedule,
         )
 

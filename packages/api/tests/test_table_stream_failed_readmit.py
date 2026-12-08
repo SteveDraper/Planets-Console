@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
 
 import pytest
 from api.analytics.export_turn_fill import DependencyChainFillError
@@ -31,7 +30,6 @@ from api.analytics.military_score_inference.inference_table_stream_registry impo
     reset_inference_table_stream_registry_for_tests,
 )
 from api.analytics.scores.tier_row_run_registry import get_row_run
-from api.analytics.walk_row_reschedule import reschedule_walk_rows
 from api.compute.orchestrator_background_lane import BACKGROUND_LANE_THREAD_NAME
 from api.compute.pools import reset_compute_worker_pool_for_tests
 from api.compute.runtime import get_compute_orchestrator, reset_orchestrators_for_tests
@@ -54,7 +52,7 @@ from tests.scores_row_lifecycle_test_helpers import (
     _patch_scores_dag_without_fleet_deps,
     attach_active_table_stream,
 )
-from tests.table_stream_test_helpers import end_stream_inline
+from tests.table_stream_test_helpers import end_stream_inline, wake_rows
 
 pytestmark = pytest.mark.allows_contained_callback_errors
 
@@ -249,35 +247,13 @@ def test_scores_reschedule_all_closes_only_the_failed_row(scores_controller, mon
     assert not stream_drain.is_closed(other_run_id)
 
 
-@dataclass(frozen=True)
-class _WalkKey:
-    player_id: int
-
-
-@dataclass(frozen=True)
-class _LiveStream:
-    controller: InferenceTableStreamController
-
-    def is_live(self) -> bool:
-        return True
-
-
-@dataclass(frozen=True)
-class _WalkRow:
-    key: _WalkKey
-    stream: _LiveStream
-
-
 def test_reschedule_walk_rows_continues_past_a_failing_row(scores_controller, monkeypatch):
     controller = scores_controller
     failing_player, other_player = controller.player_ids
     other_run_id = controller.scheduled_rows[other_player].session.run_id
     _fail_chain_fill(monkeypatch)
 
-    reschedule_walk_rows(
-        _WalkRow(key=_WalkKey(player_id), stream=_LiveStream(controller))
-        for player_id in (failing_player, other_player)
-    )
+    wake_rows(controller, (failing_player, other_player))
 
     _assert_scores_row_closed_with_the_error(controller, failing_player)
     assert controller.scheduled_rows[other_player].session.run_id != other_run_id
@@ -336,7 +312,7 @@ def fleet_controller(
     controller.attach()
     monkeypatch.setattr(
         "api.analytics.fleet.fleet_table_stream_controller.resolve_player_stream_admission",
-        lambda *_args, **_kwargs: SchedulePlayerAdmission(),
+        lambda *_args, turn, **_kwargs: SchedulePlayerAdmission(turn=turn),
     )
 
     def cleanup() -> None:

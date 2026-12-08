@@ -1,6 +1,7 @@
 """Tests for TurnAnalyticService."""
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -171,6 +172,31 @@ class TestTurnAnalytics:
 
         list(analytics_service.iter_fleet_table_stream(628580, 1, 111, (1,), username=""))
         assert captured["query_context"].ensure_turn is None
+
+    def test_iter_fleet_table_stream_reloads_the_stored_host_turn(
+        self,
+        analytics_service,
+        sample_turn,
+        monkeypatch,
+    ):
+        from api.analytics.fleet import fleet_table_stream_rows
+
+        captured: dict[str, object] = {}
+
+        def fake_iter(*_args, **kwargs):
+            captured.update(kwargs)
+            yield from ()
+
+        monkeypatch.setattr(fleet_table_stream_rows, "iter_fleet_table_stream_events", fake_iter)
+        stored_turns = {111: sample_turn}
+        monkeypatch.setattr(
+            analytics_service._turns, "get_turn_info", _StoredTurns(stored_turns).get_turn_info
+        )
+        list(analytics_service.iter_fleet_table_stream(628580, 1, 111, (1,)))
+        restored_turn = replace(sample_turn, ships=[])
+        stored_turns[111] = restored_turn
+
+        assert captured["reload_host_turn"]() is restored_turn
 
     def test_iter_scores_table_inference_stream_keeps_factory_ctx_ensure_turn(
         self,

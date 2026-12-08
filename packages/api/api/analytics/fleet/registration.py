@@ -1,5 +1,7 @@
 """Fleet turn analytic registration and public compute entrypoints."""
 
+from collections.abc import Callable
+
 from api.analytics.catalog import catalog_entry
 from api.analytics.compute_context import AnalyticComputeContext
 from api.analytics.export_context import AnalyticQueryContext
@@ -89,6 +91,7 @@ def iter_fleet_table_stream(
     persistence,
     query_context: AnalyticQueryContext,
     scheduler=None,
+    reload_host_turn: Callable[[], TurnInfo] | None = None,
 ):
     """Yield NDJSON wire events for fleet table materialization on one stream."""
     from api.analytics.fleet.fleet_table_stream_rows import iter_fleet_table_stream_events
@@ -102,6 +105,7 @@ def iter_fleet_table_stream(
         persistence=persistence,
         scheduler=scheduler,
         query_context=query_context,
+        reload_host_turn=reload_host_turn,
     )
 
 
