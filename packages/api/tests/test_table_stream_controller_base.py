@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import traceback
 from collections.abc import Iterable
 from dataclasses import FrozenInstanceError, dataclass
 
@@ -266,6 +267,25 @@ def test_reschedule_all_closes_every_row_when_the_reload_fails():
     assert controller.cancelled == old_run_ids
     assert controller.scheduled_rows == {}
     assert controller.submitted == []
+
+
+@pytest.mark.allows_contained_callback_errors
+def test_each_row_raises_the_failed_reload_with_only_its_own_frames(monkeypatch):
+    controller = _admitted_controller()
+    close_failed_readmit = controller.close_failed_readmit
+    traceback_depths: list[int] = []
+
+    def record_depth(attempt, error, run_id):
+        traceback_depths.append(len(traceback.extract_tb(error.__traceback__)))
+        close_failed_readmit(attempt, error, run_id)
+
+    monkeypatch.setattr(controller, "close_failed_readmit", record_depth)
+    _fail_next_reload(controller)
+
+    assert controller.reschedule_every_player() is True
+
+    assert len(traceback_depths) == len(_PLAYERS)
+    assert len(set(traceback_depths)) == 1
 
 
 @pytest.mark.allows_contained_callback_errors
