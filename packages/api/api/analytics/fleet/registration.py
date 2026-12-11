@@ -1,5 +1,7 @@
 """Fleet turn analytic registration and public compute entrypoints."""
 
+from collections.abc import Callable
+
 from api.analytics.catalog import catalog_entry
 from api.analytics.compute_context import AnalyticComputeContext
 from api.analytics.export_context import AnalyticQueryContext
@@ -85,6 +87,7 @@ def iter_fleet_table_stream(
     *,
     game_id: int,
     perspective: int,
+    reload_host_turn: Callable[[], TurnInfo],
     fleet_services,
     persistence,
     query_context: AnalyticQueryContext,
@@ -98,6 +101,7 @@ def iter_fleet_table_stream(
         player_ids,
         game_id=game_id,
         perspective=perspective,
+        reload_host_turn=reload_host_turn,
         fleet_services=fleet_services,
         persistence=persistence,
         scheduler=scheduler,

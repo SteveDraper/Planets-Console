@@ -60,6 +60,7 @@ from api.services.inference_invalidation_service import (
     InferenceInvalidationService,
     ScoresTurnWritePlan,
 )
+from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.services.turn_stored_fan_out import TurnStoredInvalidationError
 from api.streaming.table_stream import stream_drain
 
@@ -416,9 +417,9 @@ def test_a_row_whose_own_fill_stores_the_turn_its_board_depends_on_restarts_once
     planned: list[tuple[int, tuple[int, ...]]] = []
     real_wake = InferenceInvalidationService.wake_for_turn_write
 
-    def wake(self, plan: ScoresTurnWritePlan, cascade_wake: tuple[WakeTarget, ...]) -> None:
+    def wake(self, plan: ScoresTurnWritePlan, ledger_wake: tuple[WakeTarget, ...]) -> None:
         planned.append((plan.write.turn_number, plan.host_turns))
-        real_wake(self, plan, cascade_wake)
+        real_wake(self, plan, ledger_wake)
 
     monkeypatch.setattr(InferenceInvalidationService, "wake_for_turn_write", wake)
 
@@ -440,7 +441,7 @@ def test_every_invalidation_of_the_fill_precedes_the_first_re_admit(harness, mon
     record_calls(
         monkeypatch,
         FleetSnapshotPersistenceService,
-        "invalidate_for_turn_write",
+        "stored_ledger_turns_from",
         turn_of_ids_call,
         events,
     )
@@ -465,7 +466,7 @@ def test_every_invalidation_of_the_fill_precedes_the_first_re_admit(harness, mon
         (kind, turn)
         for turn in fetched
         for kind in (
-            "FleetSnapshotPersistenceService.invalidate_for_turn_write",
+            "FleetSnapshotPersistenceService.stored_ledger_turns_from",
             "HomeworldLocatorPersistenceService.invalidate_evidence_from_turn",
         )
     ]
@@ -477,10 +478,15 @@ class _InjectedFailure(RuntimeError):
     pass
 
 
+def _written_turn_of_rows_delete(args: tuple) -> int:
+    """The stored turn of a ``(game_id, perspective, host_turns)`` call: the plan's first."""
+    return args[2][0]
+
+
 _INVALIDATIONS = (
-    (InferenceInvalidationService, "invalidate_for_turn_write", turn_of_plan_call),
+    (InferenceRowPersistenceService, "delete_host_turn_documents", _written_turn_of_rows_delete),
     (InferenceInvalidationService, "cancel_for_turn_write", turn_of_plan_call),
-    (FleetSnapshotPersistenceService, "invalidate_for_turn_write", turn_of_ids_call),
+    (FleetSnapshotPersistenceService, "stored_ledger_turns_from", turn_of_ids_call),
     (HomeworldLocatorPersistenceService, "invalidate_evidence_from_turn", turn_of_ids_call),
 )
 
@@ -527,7 +533,7 @@ def test_a_failed_held_re_admit_is_contained_and_logged(harness, monkeypatch, ca
     stream_turn = harness.stream_turn
     _missing_up_to(harness, stream_turn + 2, first_missing=stream_turn - 2)
 
-    def fail(self, plan: ScoresTurnWritePlan, cascade_wake: tuple[WakeTarget, ...]) -> None:
+    def fail(self, plan: ScoresTurnWritePlan, ledger_wake: tuple[WakeTarget, ...]) -> None:
         raise _InjectedFailure(f"re-admit at {plan.write.turn_number}")
 
     monkeypatch.setattr(InferenceInvalidationService, "wake_for_turn_write", fail)

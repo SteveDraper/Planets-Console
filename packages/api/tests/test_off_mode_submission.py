@@ -81,6 +81,7 @@ def test_open_at_40_stays_the_open_when_41_has_a_live_stream(sample_turn):
 
     class _LaterStream:
         stream_token = "turn-41"
+        player_ids = (player_id,)
 
     get_fleet_table_stream_registry().attach(later_scope, _LaterStream())
     try:

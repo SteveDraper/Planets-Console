@@ -118,14 +118,14 @@ def test_an_ensure_fetches_a_satisfied_scopes_rewalk_and_its_held_re_admits_may_
     may_fetch_at_wake: list[bool] = []
     real_wake = InferenceInvalidationService.wake_for_turn_write
 
-    def wake(self, plan: ScoresTurnWritePlan, cascade_wake: tuple[WakeTarget, ...]) -> None:
+    def wake(self, plan: ScoresTurnWritePlan, ledger_wake: tuple[WakeTarget, ...]) -> None:
         try:
             dag.orchestrator.observers.require_turn_fetch_permit()
         except ChainFillDeferredError:
             may_fetch_at_wake.append(False)
         else:
             may_fetch_at_wake.append(True)
-        real_wake(self, plan, cascade_wake)
+        real_wake(self, plan, ledger_wake)
 
     monkeypatch.setattr(InferenceInvalidationService, "wake_for_turn_write", wake)
 

@@ -40,6 +40,7 @@ from api_test_support.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
 
 from tests.fleet_exports_helpers import host_turn_at
 from tests.fleet_fixtures import legacy_fleet_ledgers_document, put_non_final_snapshot
+from tests.fleet_ledger_delete_helpers import invalidate_fleet_for_turn_write
 from tests.scores_exports_helpers import scores_export_context
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
@@ -316,27 +317,6 @@ def test_leaf_materializes_turn_from_final_prior(persistence, load_turn, sample_
     assert persistence.get_snapshot(628580, 1, 111) == snapshot
 
 
-def test_invalidate_for_turn_write_drops_snapshots_at_and_after_turn(persistence):
-    for turn_number in (110, 111, 112):
-        put_non_final_snapshot(
-            persistence,
-            FleetTurnSnapshot(
-                analytic_id="fleet",
-                game_id=628580,
-                perspective=1,
-                turn=turn_number,
-                players=[FleetAcquisitionLedger(player_id=8)],
-            ),
-        )
-    assert persistence.player_invalidation_generation(628580, 1, 8) == 0
-    cleared = persistence.invalidate_for_turn_write(628580, 1, 111)
-    assert cleared == {111, 112}
-    assert persistence.player_invalidation_generation(628580, 1, 8) == 1
-    assert persistence.get_snapshot(628580, 1, 110) is not None
-    assert persistence.get_snapshot(628580, 1, 111) is None
-    assert persistence.get_snapshot(628580, 1, 112) is None
-
-
 def test_invalidate_player_ledgers_from_turn_drops_only_target_player(persistence):
     player_8 = FleetAcquisitionLedger(player_id=8)
     player_3 = FleetAcquisitionLedger(player_id=3)
@@ -429,36 +409,6 @@ def test_player_scoped_and_turn_scoped_invalidation_generations_are_independent(
     assert persistence.player_invalidation_generation(628580, 1, 8) == 3
     assert persistence.turn_invalidation_generation(628580, 1, 8, 4) == 1
     assert persistence.turn_invalidation_generation(628580, 1, 8, 5) == 1
-
-
-def test_turn_document_replace_bumps_all_player_epochs(persistence):
-    """invalidate_for_turn_write bumps every player who had ledgers at affected turns."""
-    player_8 = FleetAcquisitionLedger(player_id=8)
-    player_3 = FleetAcquisitionLedger(player_id=3)
-    for turn_number in (110, 111, 112):
-        persistence.put_ledger(
-            628580,
-            1,
-            turn_number,
-            8,
-            PersistedFleetLedger(ledger=player_8),
-        )
-        persistence.put_ledger(
-            628580,
-            1,
-            turn_number,
-            3,
-            PersistedFleetLedger(ledger=player_3),
-        )
-
-    assert persistence.player_invalidation_generation(628580, 1, 8) == 0
-    assert persistence.player_invalidation_generation(628580, 1, 3) == 0
-    cleared = persistence.invalidate_for_turn_write(628580, 1, 111)
-    assert cleared == {111, 112}
-    assert persistence.player_invalidation_generation(628580, 1, 8) == 1
-    assert persistence.player_invalidation_generation(628580, 1, 3) == 1
-    assert persistence.get_ledger(628580, 1, 110, 8) is not None
-    assert persistence.get_ledger(628580, 1, 110, 3) is not None
 
 
 def test_inference_evidence_updated_preserves_other_players_ledgers(memory_backend):
@@ -874,7 +824,7 @@ def test_gap_fill_aborts_on_concurrent_invalidation(persistence, load_turn, memo
     gap_fill_thread = threading.Thread(target=run_gap_fill)
     gap_fill_thread.start()
     sync.wait()
-    persistence.invalidate_for_turn_write(628580, 1, 111)
+    invalidate_fleet_for_turn_write(persistence, 628580, 1, 111)
     sync.wait()
     gap_fill_thread.join()
 
@@ -939,7 +889,7 @@ def test_gap_fill_does_not_persist_torn_tail_after_mid_chain_invalidation(persis
             assert persistence.get_snapshot(628580, 1, 112) is None
             hook_at_first_barrier.set()
             assert main_released_first_barrier.wait(timeout=5)
-            persistence.invalidate_for_turn_write(628580, 1, 111)
+            invalidate_fleet_for_turn_write(persistence, 628580, 1, 111)
             assert persistence.get_snapshot(628580, 1, 112) is None
             attempt_puts.append(list(current_attempt_puts))
             current_attempt_puts.clear()
@@ -1018,7 +968,7 @@ def test_gap_fill_aborts_on_mid_chain_invalidation_without_spin(persistence, loa
             persisted,
             **kwargs,
         )
-        persistence.invalidate_for_turn_write(game_id, perspective, turn_number)
+        invalidate_fleet_for_turn_write(persistence, game_id, perspective, turn_number)
 
     persistence.put_ledger = put_ledger_that_invalidates  # type: ignore[method-assign]
 
@@ -1071,7 +1021,7 @@ def test_gap_fill_succeeds_on_retry_after_invalidation_stops(persistence, load_t
         )
         if not invalidate_once["done"]:
             invalidate_once["done"] = True
-            persistence.invalidate_for_turn_write(game_id, perspective, turn_number)
+            invalidate_fleet_for_turn_write(persistence, game_id, perspective, turn_number)
 
     persistence.put_ledger = put_ledger_invalidate_once  # type: ignore[method-assign]
 

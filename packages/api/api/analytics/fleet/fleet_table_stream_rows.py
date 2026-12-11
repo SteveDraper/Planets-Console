@@ -47,13 +47,20 @@ class CachedCompletePlayerAdmission:
 
 @dataclass(frozen=True)
 class SchedulePlayerAdmission:
+    """Compute with no paint first; the run uses ``turn``, the turn admission read."""
+
+    turn: TurnInfo
     kind: Literal["schedule"] = "schedule"
 
 
 @dataclass(frozen=True)
 class RosterThenScheduleAdmission:
-    """Show a stored ledger or this turn's sightings, then keep computing."""
+    """Show a stored ledger or this turn's sightings, then keep computing.
 
+    The run uses ``turn``, the turn ``events`` were painted from.
+    """
+
+    turn: TurnInfo
     kind: Literal["roster_then_schedule"] = "roster_then_schedule"
     events: tuple[dict[str, object], ...] = ()
 
@@ -92,21 +99,23 @@ def resolve_player_stream_admission(
     snapshot. ``force_schedule`` skips the paint and recomputes.
     """
     if force_schedule:
-        return SchedulePlayerAdmission()
+        return SchedulePlayerAdmission(turn=turn)
     persisted = persistence.get_ledger(game_id, perspective, turn_number, player_id)
     if persisted is None:
         sightings = turn_load_sighting_ledger(turn, player_id, perspective=perspective)
         return RosterThenScheduleAdmission(
+            turn=turn,
             events=(
                 fleet_sightings_roster_paint_event(
                     ledger=fleet_acquisition_ledger_to_table_wire(sightings, turn=turn),
                 ),
-            )
+            ),
         )
     mark = persistence.evidence_mark(game_id, perspective, player_id)
     if fleet_ledger_is_ensure_final(persisted, turn_number=turn_number, mark=mark):
         return CachedCompletePlayerAdmission(events=wire_cached_player_events(persisted, turn=turn))
     return RosterThenScheduleAdmission(
+        turn=turn,
         events=(
             fleet_ledger_roster_paint_event(
                 ledger=fleet_acquisition_ledger_to_table_wire(persisted.ledger, turn=turn),
@@ -116,7 +125,7 @@ def resolve_player_stream_admission(
                     mark=mark,
                 ),
             ),
-        )
+        ),
     )
 
 
@@ -207,6 +216,7 @@ def iter_fleet_table_stream_events(
     *,
     game_id: int,
     perspective: int,
+    reload_host_turn: Callable[[], TurnInfo],
     fleet_services: FleetComputeServices,
     persistence: FleetSnapshotPersistenceService,
     query_context: AnalyticQueryContext,
@@ -239,6 +249,7 @@ def iter_fleet_table_stream_events(
             scope=stream_scope,
             stream_token=stream_token,
             turn=turn,
+            reload_host_turn=reload_host_turn,
             player_ids=player_ids,
             scheduler=resolved_scheduler,
             fleet_services=fleet_services,

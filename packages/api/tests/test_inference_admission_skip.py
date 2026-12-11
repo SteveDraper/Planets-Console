@@ -335,6 +335,7 @@ def test_stealth_does_not_start_stream_or_tier_solve(
         iter_scores_table_inference_events(
             stealth,
             player_ids,
+            reload_host_turn=lambda: stealth,
             game_id=GAME_ID,
             perspective=stealth.player.id,
             scheduler=scheduler,

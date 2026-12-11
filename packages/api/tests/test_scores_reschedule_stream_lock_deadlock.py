@@ -104,6 +104,7 @@ def test_reschedule_row_does_not_hold_stream_lock_across_schedule(
         scope=stream_scope,
         stream_token=stream_token,
         turn=sample_turn,
+        reload_host_turn=lambda: sample_turn,
         player_ids=(player_id,),
         scheduler=scheduler,
         game_id=stream_scope.game_id,

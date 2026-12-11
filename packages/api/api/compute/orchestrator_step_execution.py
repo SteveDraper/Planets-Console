@@ -24,6 +24,7 @@ from api.compute.orchestrator_pending import (
     PendingStep,
 )
 from api.compute.orchestrator_state import PublishedExecution
+from api.compute.persistence import satisfied_wire_for
 from api.compute.pools import PoolStepWork
 from api.compute.priority_band import (
     PRIORITY_BAND_RANK,
@@ -393,15 +394,8 @@ class OrchestratorStepExecutionMixin:
         if not registration.persistence_policy.is_satisfied(ctx, node.scope):
             return False
         self._metrics.satisfaction_short_circuits += 1
-        # Dependents and stream listeners need a non-None wire. Prefer the analytic's
-        # satisfied wire (e.g. fleet ledger); otherwise ``{}`` and readers fall back
-        # to persistence.
         if node.result_wire is None:
-            hydrated = registration.persistence_policy.satisfied_result_wire(
-                ctx,
-                node.scope,
-            )
-            node.result_wire = {} if hydrated is None else hydrated
+            node.result_wire = satisfied_wire_for(registration.persistence_policy, ctx, node.scope)
         self._complete_node(node)
         return True
 

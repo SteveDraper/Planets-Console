@@ -62,6 +62,7 @@ def test_table_stream_emits_global_pause_snapshot_on_connect(sample_turn):
     stream = iter_scores_table_inference_events(
         sample_turn,
         (),
+        reload_host_turn=lambda: sample_turn,
         game_id=628580,
         perspective=1,
     )
@@ -74,6 +75,7 @@ def test_table_stream_reconnect_preempts_active_scope(sample_turn):
     active_stream = iter_scores_table_inference_events(
         sample_turn,
         (),
+        reload_host_turn=lambda: sample_turn,
         game_id=628580,
         perspective=1,
     )
@@ -82,6 +84,7 @@ def test_table_stream_reconnect_preempts_active_scope(sample_turn):
     replacement = iter_scores_table_inference_events(
         sample_turn,
         (),
+        reload_host_turn=lambda: sample_turn,
         game_id=628580,
         perspective=1,
     )
@@ -96,6 +99,7 @@ def test_table_stream_reconnect_via_ndjson_transport(sample_turn):
     active_stream = iter_scores_table_inference_events(
         sample_turn,
         (),
+        reload_host_turn=lambda: sample_turn,
         game_id=628580,
         perspective=1,
     )
@@ -105,6 +109,7 @@ def test_table_stream_reconnect_via_ndjson_transport(sample_turn):
         yield from iter_scores_table_inference_events(
             sample_turn,
             (),
+            reload_host_turn=lambda: sample_turn,
             game_id=628580,
             perspective=1,
         )
@@ -136,6 +141,7 @@ def test_a_same_scope_reconnect_leaves_in_flight_rows_to_the_old_streams_end(
     replacement = iter_scores_table_inference_events(
         sample_turn,
         (),
+        reload_host_turn=lambda: sample_turn,
         game_id=628580,
         perspective=1,
         scheduler=scheduler,

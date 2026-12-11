@@ -169,6 +169,7 @@ def _open_fleet_stream(
             events=iter_fleet_table_stream_events(
                 sample_turn,
                 (player_id,),
+                reload_host_turn=lambda: sample_turn,
                 game_id=GAME_ID,
                 perspective=PERSPECTIVE,
                 fleet_services=services,
@@ -201,6 +202,7 @@ def _open_scores_stream(
             events=iter_scores_table_inference_events(
                 sample_turn,
                 (player_id,),
+                reload_host_turn=lambda: sample_turn,
                 game_id=GAME_ID,
                 perspective=PERSPECTIVE,
                 persistence=InferenceRowPersistenceService(MemoryAssetBackend(initial={})),

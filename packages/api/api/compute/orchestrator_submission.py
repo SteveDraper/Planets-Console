@@ -25,6 +25,7 @@ from api.compute.orchestrator_state import (
     PersistDeferral,
     ResolvedComputeRequest,
 )
+from api.compute.persistence import satisfied_wire_for
 from api.compute.registry import AnalyticComputeRegistration
 from api.compute.root_plan import IgnoredRootPlan, RootPlan
 from api.compute.running_step import RunningStepDisposition
@@ -123,6 +124,14 @@ class NewNode:
 
 
 @dataclass(frozen=True)
+class SyntheticCompleteRoot:
+    """A root its plan leaves out, registered ``complete`` without running."""
+
+    # From ``satisfied_wire_for``, so never None: a live dependent may snapshot it.
+    result_wire: object
+
+
+@dataclass(frozen=True)
 class RootRegistration:
     """Everything a fresh root will change, decided before its root plan accepts it.
 
@@ -139,8 +148,8 @@ class RootRegistration:
     replaced_terminals: tuple[ComputeNodeRun, ...]
     # Planned nodes to register.
     new_nodes: tuple[NewNode, ...]
-    # An empty plan for the root registers a synthetic ``complete`` root.
-    needs_complete_root: bool
+    # Set when the plan has no node for the root.
+    complete_root: SyntheticCompleteRoot | None
 
 
 def _joins_existing(
@@ -394,6 +403,9 @@ class OrchestratorSubmissionMixin:
         from durable storage without running: its dispatch decides
         satisfaction (``_maybe_short_circuit_satisfied``) after its
         dependencies finish.
+
+        A root the plan leaves out becomes a ``SyntheticCompleteRoot``. Its wire
+        is read here, so a read that raises refuses the submission.
         """
         bundle = self._require_bundle(request)
         root_scope = request.scope
@@ -423,12 +435,16 @@ class OrchestratorSubmissionMixin:
             )
         if existing_root is not None:
             replaced_terminals.append(existing_root)
+        complete_root = None
+        if all(new_node.planned.scope != root_scope for new_node in new_nodes):
+            policy = self._compute_registry[root_scope.analytic_id].persistence_policy
+            complete_root = SyntheticCompleteRoot(satisfied_wire_for(policy, ctx, root_scope))
         return RootRegistration(
             planned=planned_nodes,
             superseded_root=existing_root if request.force_fresh else None,
             replaced_terminals=tuple(replaced_terminals),
             new_nodes=tuple(new_nodes),
-            needs_complete_root=all(new_node.planned.scope != root_scope for new_node in new_nodes),
+            complete_root=complete_root,
         )
 
     def _apply_root_registration(
@@ -463,11 +479,12 @@ class OrchestratorSubmissionMixin:
                 bundle=bundle,
                 submission_open=submission_open,
             )
-        if registration.needs_complete_root:
+        if registration.complete_root is not None:
             self._nodes[request.scope] = ComputeNodeRun(
                 scope=request.scope,
                 dependency_scopes=(),
                 state="complete",
+                result_wire=registration.complete_root.result_wire,
                 execution_generation=self._allocate_execution_generation(),
                 bundle=bundle,
                 submission_open=submission_open,

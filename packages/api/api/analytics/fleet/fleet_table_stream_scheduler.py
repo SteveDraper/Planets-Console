@@ -30,6 +30,7 @@ from api.analytics.fleet.serialization import persisted_ledger_paint_from_result
 from api.analytics.fleet.types import PersistedFleetLedger, PersistedLedgerPaint
 from api.compute.orchestrator import ComputeOrchestrator, ComputeRequest
 from api.compute.orchestrator_observers import ScopeLifecycleSnapshot
+from api.compute.persistence import defers_to_persistence
 from api.compute.runtime import get_compute_orchestrator
 from api.compute.scope import ComputeScope
 from api.models.game import TurnInfo
@@ -410,7 +411,7 @@ class FleetTableStreamScheduler:
                     detail=detail,
                 )
                 continue
-            if snapshot.state != "complete" or snapshot.result_wire is None:
+            if snapshot.state != "complete":
                 continue
             paint = _persisted_ledger_from_result_wire_or_storage(
                 scope,
@@ -420,6 +421,10 @@ class FleetTableStreamScheduler:
             # Read after the reload so it reflects a cancel that lands during it.
             cancelled = session.cancel_token.is_cancelled()
             if paint is None:
+                if defers_to_persistence(snapshot.result_wire):
+                    # A satisfied ledger stopped being final before its wire was
+                    # read; the delete or bump that did so wakes this row.
+                    continue
                 _emit_fleet_materialization_error(
                     session,
                     cancelled=cancelled,
@@ -553,7 +558,8 @@ def _persisted_ledger_from_result_wire_or_storage(
     here. Satisfaction short-circuit may complete with ``{}``; reload from
     ``persistence`` (the run's binding's) so the stream still emits progress
     instead of a false materialization error. A stored ledger counts only when
-    it is ensure-final, so it has no gaps.
+    it is ensure-final, so it has no gaps; with none, the listener paints
+    nothing for a ``{}`` complete (:func:`defers_to_persistence`).
     """
     paint = persisted_ledger_paint_from_result_wire(result_wire)
     if paint is not None:

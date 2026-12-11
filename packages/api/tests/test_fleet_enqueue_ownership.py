@@ -4,7 +4,7 @@ lost scope schedules nothing."""
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import pytest
 from api.analytics.export_context import AnalyticQueryContext
@@ -190,18 +190,15 @@ def _lose_scope(stream: _OpenFleetStream) -> None:
     stream.scheduler.begin_scope(stream.scope)
 
 
-_SCHEDULE = SchedulePlayerAdmission()
-
-
 def _always_schedule(
     monkeypatch: pytest.MonkeyPatch,
     *,
-    admission: PlayerStreamAdmission = _SCHEDULE,
+    admission_at: Callable[[TurnInfo], PlayerStreamAdmission] = SchedulePlayerAdmission,
     before: Callable[[], None] = lambda: None,
 ) -> None:
-    def resolve(*_args: object, **_kwargs: object) -> PlayerStreamAdmission:
+    def resolve(*_args: object, turn: TurnInfo, **_kwargs: object) -> PlayerStreamAdmission:
         before()
-        return admission
+        return admission_at(turn)
 
     monkeypatch.setattr(
         "api.analytics.fleet.fleet_table_stream_controller.resolve_player_stream_admission",
@@ -217,6 +214,7 @@ def controller(stream) -> Iterator[FleetTableStreamController]:
         scope=stream.scope,
         stream_token=stream.stream_token,
         turn=stream.turn,
+        reload_host_turn=lambda: stream.turn,
         player_ids=(stream.player_id,),
         scheduler=stream.scheduler,
         fleet_services=stream.services,
@@ -231,12 +229,27 @@ def controller(stream) -> Iterator[FleetTableStreamController]:
 def test_a_lost_scope_dispatch_is_schedule_failed_with_no_wire(stream, controller):
     _lose_scope(stream)
 
-    dispatch = controller.dispatch_admission(stream.player_id, SchedulePlayerAdmission())
+    dispatch = controller.dispatch_admission(
+        stream.player_id, SchedulePlayerAdmission(turn=stream.turn)
+    )
 
     assert dispatch.schedule_failed
     assert dispatch.wire_events == ()
     assert dispatch.scheduled is None
     assert stream.scheduler._runs == {}
+
+
+@pytest.mark.parametrize("force_schedule", [False, True], ids=["painted", "forced"])
+def test_a_run_keeps_its_admissions_turn_when_the_host_turn_reloads_before_dispatch(
+    stream, controller, force_schedule
+):
+    admission = controller.resolve_player_admission(stream.player_id, force_schedule=force_schedule)
+    controller.turn = replace(stream.turn, ships=[])
+
+    dispatch = controller.dispatch_admission(stream.player_id, admission)
+
+    assert dispatch.scheduled is not None
+    assert dispatch.scheduled.session.turn is stream.turn
 
 
 def _record_submits(monkeypatch: pytest.MonkeyPatch, stream: _OpenFleetStream) -> list[str]:
@@ -346,6 +359,7 @@ def test_connect_yields_nothing_for_a_player_whose_schedule_lost_the_scope(strea
         iter_fleet_table_stream_events(
             stream.turn,
             (stream.player_id,),
+            reload_host_turn=lambda: stream.turn,
             game_id=GAME_ID,
             perspective=PERSPECTIVE,
             fleet_services=stream.services,
@@ -364,7 +378,10 @@ def test_a_readmit_whose_prelude_fails_leaves_no_run_and_closes_the_row(
     stream, controller, monkeypatch
 ):
     roster_event: dict[str, object] = {"type": "roster"}
-    _always_schedule(monkeypatch, admission=RosterThenScheduleAdmission(events=(roster_event,)))
+    _always_schedule(
+        monkeypatch,
+        admission_at=lambda turn: RosterThenScheduleAdmission(turn=turn, events=(roster_event,)),
+    )
 
     def fail_on_the_prelude(event: dict[str, object], *, player_id: int) -> dict[str, object]:
         if event is roster_event:

@@ -388,7 +388,7 @@ class ScoresPersistencePolicy:
         ctx: AnalyticQueryContext,
         scope: ComputeScope,
     ) -> None:
-        """Scores short-circuit has no cheap rowComplete wire; stream uses admission."""
+        """None: scores has no cheap rowComplete wire; the stream uses admission."""
         del ctx, scope
         return None
 

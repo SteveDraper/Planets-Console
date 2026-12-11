@@ -603,15 +603,6 @@ class FleetSnapshotPersistenceService:
         """Return whether any usable fleet ledger is stored for this turn."""
         return self.get_snapshot(game_id, perspective, turn_number) is not None
 
-    def delete_snapshot(
-        self,
-        game_id: int,
-        perspective: int,
-        turn_number: int,
-    ) -> None:
-        for player_id in self._list_player_ids(game_id, perspective, turn_number):
-            self.delete_ledger(game_id, perspective, turn_number, player_id)
-
     def backfill_earlier_turns_enabled(self, game_id: int) -> bool:
         """Read Backfill earlier turns through the storage this service holds."""
         return read_backfill_earlier_turns(self._storage, game_id)
@@ -688,31 +679,18 @@ class FleetSnapshotPersistenceService:
                 0,
             )
 
-    def invalidate_for_turn_write(
+    def stored_ledger_turns_from(
         self,
         game_id: int,
         perspective: int,
         turn_number: int,
-    ) -> set[int]:
-        """Drop fleet ledger files at turns >= turn_number for one perspective."""
-
-        cleared: set[int] = set()
-        cleared_player_ids: set[int] = set()
+    ) -> dict[int, frozenset[int]]:
+        """Each player's stored ledger turns at or after ``turn_number``, by player id."""
+        turns_by_player: dict[int, set[int]] = {}
         for stored_turn in self._iter_stored_turns_from(game_id, perspective, turn_number):
-            player_ids = self._list_player_ids(game_id, perspective, stored_turn)
-            if not player_ids:
-                continue
-            self.delete_snapshot(game_id, perspective, stored_turn)
-            cleared.add(stored_turn)
-            cleared_player_ids.update(player_ids)
-        for cleared_player_id in cleared_player_ids:
-            self.bump_player_and_turn_invalidations(
-                game_id,
-                perspective,
-                cleared_player_id,
-                cleared,
-            )
-        return cleared
+            for player_id in self._list_player_ids(game_id, perspective, stored_turn):
+                turns_by_player.setdefault(player_id, set()).add(stored_turn)
+        return {player_id: frozenset(turns) for player_id, turns in turns_by_player.items()}
 
     def invalidate_player_ledgers_from_turn(
         self,

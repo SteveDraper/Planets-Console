@@ -9,6 +9,7 @@ from api.analytics.fleet.fleet_table_player_run import (
     FleetLedgerWireProgressTracker,
     FleetPlayerStreamSession,
 )
+from api.analytics.fleet.fleet_table_stream_registry import controller_for_scope
 from api.analytics.fleet.fleet_table_stream_rows import (
     CachedCompletePlayerAdmission,
     RosterThenScheduleAdmission,
@@ -19,6 +20,7 @@ from api.analytics.fleet.fleet_table_stream_scheduler import (
     _node_complete_stream_events,
     reset_fleet_table_stream_scheduler_for_tests,
 )
+from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
 from api.analytics.fleet.military_estimate import fleet_ship_military_estimate_2x
 from api.analytics.fleet.motion_wire import fleet_ship_motion_wire
 from api.analytics.fleet.observation_ingest import turn_load_sighting_ledger
@@ -83,6 +85,32 @@ def _paint_ledger(admission) -> dict[str, object]:
     ledger = event["ledger"]
     assert isinstance(ledger, dict)
     return ledger
+
+
+def _painted_ship_ids(event: dict[str, object]) -> list[int]:
+    assert event["paint"] == "sightings"
+    return [record["fields"]["shipId"]["value"] for record in event["ledger"]["records"]]
+
+
+def _record_schedules(monkeypatch) -> list[FleetPlayerStreamSession]:
+    """Record each session a fleet row schedules; its run submits nothing."""
+    scheduled: list[FleetPlayerStreamSession] = []
+
+    def schedule(_scheduler, **kwargs):
+        session = FleetPlayerStreamSession(
+            player_id=kwargs["player_id"],
+            turn=kwargs["turn"],
+            game_id=kwargs["game_id"],
+            perspective=kwargs["perspective"],
+        )
+        scheduled.append(session)
+        return registration_submitting_nothing(session)
+
+    monkeypatch.setattr(
+        "api.analytics.fleet.fleet_table_stream_controller.schedule_fleet_player_run",
+        schedule,
+    )
+    return scheduled
 
 
 def test_generation_behind_ledger_is_painted_before_scheduling(sample_turn):
@@ -288,26 +316,12 @@ def test_stream_yields_stored_ledger_without_running_the_chain(
         player_id,
         turn_number,
     )
-    scheduled: list[int] = []
-
-    def _schedule(_scheduler, **kwargs):
-        scheduled.append(kwargs["player_id"])
-        session = FleetPlayerStreamSession(
-            player_id=kwargs["player_id"],
-            turn=kwargs["turn"],
-            game_id=kwargs["game_id"],
-            perspective=kwargs["perspective"],
-        )
-        return registration_submitting_nothing(session)
-
-    monkeypatch.setattr(
-        "api.analytics.fleet.fleet_table_stream_controller.schedule_fleet_player_run",
-        _schedule,
-    )
+    scheduled = _record_schedules(monkeypatch)
     reset_fleet_table_stream_scheduler_for_tests()
     stream = iter_fleet_table_stream_events(
         sample_turn,
         (player_id,),
+        reload_host_turn=lambda: sample_turn,
         game_id=sample_turn.game.id,
         perspective=sample_turn.player.id,
         fleet_services=services,
@@ -320,10 +334,49 @@ def test_stream_yields_stored_ledger_without_running_the_chain(
     finally:
         stream.close()
 
-    assert scheduled == [player_id]
+    assert [session.player_id for session in scheduled] == [player_id]
     assert first["type"] == "roster_paint"
     assert first["paint"] == "ledger"
     assert first["ledger"]["records"][0]["recordId"] == "stored-ship"
+
+
+def test_a_rescheduled_row_paints_and_runs_from_the_reloaded_turn(
+    sample_turn, monkeypatch, make_fleet_table_stream_scheduler
+):
+    services = _services(sample_turn)
+    living = next(ship for ship in sample_turn.ships if ship.turnkilled == 0)
+    player_id = living.ownerid
+    restored_turn = replace(sample_turn, ships=[living])
+    opened_ship_ids = [ship.id for ship in _living_ships(sample_turn, player_id)]
+    assert opened_ship_ids != [living.id]
+    scheduled = _record_schedules(monkeypatch)
+    stream = iter_fleet_table_stream_events(
+        sample_turn,
+        (player_id,),
+        game_id=sample_turn.game.id,
+        perspective=sample_turn.player.id,
+        fleet_services=services,
+        persistence=services.persistence,
+        scheduler=make_fleet_table_stream_scheduler(),
+        query_context=query_context_for_fleet_services(services, host_turn=sample_turn),
+        reload_host_turn=lambda: restored_turn,
+    )
+    try:
+        opened = next(stream)
+        controller = controller_for_scope(
+            FleetTableStreamScope(
+                sample_turn.game.id, sample_turn.player.id, sample_turn.settings.turn
+            )
+        )
+        assert controller is not None
+        assert controller.reschedule_player(player_id)
+        [repainted] = controller.drain_pending_wire_events()
+    finally:
+        stream.close()
+
+    assert _painted_ship_ids(opened) == opened_ship_ids
+    assert _painted_ship_ids(repainted) == [living.id]
+    assert scheduled[-1].turn is restored_turn
 
 
 def test_earlier_turn_progress_does_not_replace_the_turn_load_roster(sample_turn):

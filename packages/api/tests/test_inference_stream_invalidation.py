@@ -49,10 +49,10 @@ from api.streaming.table_stream.controller_base import AdmissionInstallMode
 from api_test_support.export_chain_test_fixtures import SettingsOnlyTurnFacts, fixed_turn_settings
 
 from tests.compute_pool_test_helpers import complete_running_pool_step
-from tests.scores_exports_helpers import minimal_stream_query_context
 from tests.scores_row_lifecycle_test_helpers import (
     _patch_scores_dag_without_fleet_deps,
     attach_active_table_stream,
+    open_table_stream_controller,
     schedule_player_row,
     schedule_row_admission,
     stream_scope,
@@ -308,18 +308,8 @@ def test_reschedule_completed_scores_row_submits_fresh_orchestrator_work(
 
     player_ids = tuple(row.ownerid for row in sample_turn.scores[:2])
     target_player_id = player_ids[0]
-    scope_key = stream_scope(sample_turn)
-    stream_token = scheduler.begin_scope(scope_key)
-    controller = InferenceTableStreamController(
-        scope=scope_key,
-        stream_token=stream_token,
-        turn=sample_turn,
-        player_ids=player_ids,
-        scheduler=scheduler,
-        game_id=628580,
-        perspective=1,
-        query_context=minimal_stream_query_context(sample_turn),
-    )
+    controller = open_table_stream_controller(sample_turn, scheduler, player_ids)
+    stream_token = controller.stream_token
     controller.attach()
 
     _patch_scores_dag_without_fleet_deps(monkeypatch)
@@ -448,6 +438,7 @@ def test_mask_change_integration_via_table_stream_generator_case_3(
     stream = iter_scores_table_inference_events(
         sample_turn,
         player_ids,
+        reload_host_turn=lambda: sample_turn,
         game_id=628580,
         perspective=1,
         persistence=persistence,
@@ -524,6 +515,7 @@ def test_all_cached_replay_keeps_stream_open_for_mask_invalidation_case_4_integr
     stream = iter_scores_table_inference_events(
         sample_turn,
         player_ids,
+        reload_host_turn=lambda: sample_turn,
         game_id=628580,
         perspective=1,
         persistence=persistence,
@@ -612,6 +604,7 @@ def test_all_cached_replay_keeps_stream_open_for_recompute_cases_1_and_2_integra
     stream = iter_scores_table_inference_events(
         sample_turn,
         player_ids,
+        reload_host_turn=lambda: sample_turn,
         game_id=628580,
         perspective=1,
         persistence=persistence,
@@ -670,6 +663,7 @@ def test_turn_invalidation_reschedule_skips_immediate_path_players(
     stream = iter_scores_table_inference_events(
         first_turn,
         player_ids,
+        reload_host_turn=lambda: first_turn,
         game_id=628580,
         perspective=1,
         persistence=persistence,
@@ -805,6 +799,7 @@ def test_recompute_force_schedules_immediate_path_players(
     stream = iter_scores_table_inference_events(
         first_turn,
         player_ids,
+        reload_host_turn=lambda: first_turn,
         game_id=628580,
         perspective=1,
     )
@@ -868,18 +863,8 @@ def test_reschedule_row_with_running_node_does_not_deadlock(
 
     player_ids = (sample_turn.scores[0].ownerid,)
     target_player_id = player_ids[0]
-    scope_key = stream_scope(sample_turn)
-    stream_token = scheduler.begin_scope(scope_key)
-    controller = InferenceTableStreamController(
-        scope=scope_key,
-        stream_token=stream_token,
-        turn=sample_turn,
-        player_ids=player_ids,
-        scheduler=scheduler,
-        game_id=628580,
-        perspective=1,
-        query_context=minimal_stream_query_context(sample_turn),
-    )
+    controller = open_table_stream_controller(sample_turn, scheduler, player_ids)
+    stream_token = controller.stream_token
     controller.attach()
 
     _patch_scores_dag_without_fleet_deps(monkeypatch)
@@ -954,18 +939,8 @@ def test_a_stale_connect_install_keeps_the_newer_attempts_live_row(
     request.addfinalizer(cleanup)
 
     player_id = sample_turn.scores[0].ownerid
-    scope_key = stream_scope(sample_turn)
-    stream_token = scheduler.begin_scope(scope_key)
-    controller = InferenceTableStreamController(
-        scope=scope_key,
-        stream_token=stream_token,
-        turn=sample_turn,
-        player_ids=(player_id,),
-        scheduler=scheduler,
-        game_id=628580,
-        perspective=1,
-        query_context=minimal_stream_query_context(sample_turn),
-    )
+    controller = open_table_stream_controller(sample_turn, scheduler, (player_id,))
+    stream_token = controller.stream_token
     controller.attach()
     _patch_scores_dag_without_fleet_deps(monkeypatch)
 
@@ -1098,19 +1073,10 @@ def test_reschedule_after_cancel_replaces_aborted_node_despite_cached_admission(
         turn_number=sample_turn.settings.turn,
         player_ids=(player_id,),
     )
-    scope_key = stream_scope(sample_turn)
-    stream_token = scheduler.begin_scope(scope_key)
-    controller = InferenceTableStreamController(
-        scope=scope_key,
-        stream_token=stream_token,
-        turn=sample_turn,
-        player_ids=(player_id,),
-        scheduler=scheduler,
-        game_id=628580,
-        perspective=1,
-        persistence=persistence,
-        query_context=minimal_stream_query_context(sample_turn),
+    controller = open_table_stream_controller(
+        sample_turn, scheduler, (player_id,), persistence=persistence
     )
+    stream_token = controller.stream_token
     controller.attach()
     assert isinstance(controller.resolve_row_admission(player_id), CachedCompleteRowAdmission)
     assert isinstance(

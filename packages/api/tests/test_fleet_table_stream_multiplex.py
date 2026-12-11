@@ -120,6 +120,7 @@ def test_fleet_connect_multiplexes_progress_across_players_before_complete(
         stream = iter_fleet_table_stream_events(
             sample_turn,
             player_ids,
+            reload_host_turn=lambda: sample_turn,
             game_id=628580,
             perspective=1,
             fleet_services=services,

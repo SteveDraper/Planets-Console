@@ -8,22 +8,26 @@ policy for that work:
    when stored board t+1 depends on t (its change columns are derived from
    t), or as a fail-safe when that lookup failed. Invalidate, cancel and the
    wake all use that plan, so they cannot disagree;
-2. for a plan that includes t+1, the fleet epochs a stale board t+1 fed are
-   bumped first; then the planned scores rows are deleted and the fleet
-   ledgers they fed are cascaded (deleted with their epochs bumped; a stored
-   turn N or N+1 removes the first reliable row N, whose backfill-turn
-   ledgers go), and the open streams' runs there are cancelled (lifecycle
-   CANCEL and a queued abort, which plans, submits and drains nothing);
-3. every other invalidator runs (fleet ledgers and epoch, homeworld
-   evidence), so work the wake registers sees the bumped epochs;
+2. the scores consumer invalidates: for a plan that includes t+1, the fleet
+   epochs a stale board t+1 fed are bumped first; then the planned scores
+   rows are deleted and the fleet ledgers they fed are cascaded (deleted with
+   their epochs bumped; a stored turn N or N+1 removes the first reliable row
+   N, whose backfill-turn ledgers go), the open streams' runs there are
+   cancelled (lifecycle CANCEL and a queued abort, which plans, submits and
+   drains nothing), and every fleet ledger stored at t or later is deleted
+   with its player's epochs bumped, so work the wake registers sees the
+   bumped epochs;
+3. every other invalidator runs (homeworld evidence);
 4. the scores re-admit, the only part that starts compute, runs with
    ``force_schedule`` through ``run_after_root_plans``: at once when no root
    plan is open on this thread, otherwise once the outermost one closes.
-   The cascade's wake of the deleted ledgers' live rows runs with it.
+   The live rows whose ledgers the cascade or the fleet delete removed are
+   woken with it, after the scoreboard rows.
 
 Nothing here starts work above ``t`` while the fan-out runs: the
-invalidations only delete, cancel and bump, and the only work at ``t + 1``
-(row t+1 of a widened plan) is its re-admit, held with the rest of the wake.
+invalidations only delete, cancel and bump, and the only work above ``t``
+(row t+1 of a widened plan, and the later fleet rows that lost a ledger) is
+re-admits, held with the rest of the wake.
 A turn stored while a submit fills its dependency chain therefore never plans
 inside that submit's root plans, so fetch nesting stays bounded however many
 turns are missing. When row t+1's own ensure stored t, that row is cancelled
@@ -59,10 +63,8 @@ class ScoresTurnWriteConsumer(Protocol):
         self, plan: ScoresTurnWritePlan, failures: FailureCollector
     ) -> tuple[WakeTarget, ...]: ...
 
-    def cancel_for_turn_write(self, plan: ScoresTurnWritePlan) -> None: ...
-
     def wake_for_turn_write(
-        self, plan: ScoresTurnWritePlan, cascade_wake: tuple[WakeTarget, ...]
+        self, plan: ScoresTurnWritePlan, ledger_wake: tuple[WakeTarget, ...]
     ) -> None: ...
 
 
@@ -110,16 +112,15 @@ class TurnStoredFanOut:
         """
         failures = FailureCollector()
         plan = self._scores.plan_turn_write(write)
-        cascade_wake: list[WakeTarget] = []
+        ledger_wake: list[WakeTarget] = []
         failures.run(
-            lambda: cascade_wake.extend(self._scores.invalidate_for_turn_write(plan, failures)),
-            "Turn-stored scores delete",
+            lambda: ledger_wake.extend(self._scores.invalidate_for_turn_write(plan, failures)),
+            "Turn-stored scores invalidation",
         )
-        failures.run(partial(self._scores.cancel_for_turn_write, plan), "Turn-stored scores cancel")
         for invalidator in self._invalidators:
             failures.run(partial(invalidator, write), "Turn-stored invalidator")
         in_flight_orchestrator(self._resolve_orchestrator()).run_after_root_plans(
-            partial(self._scores.wake_for_turn_write, plan, tuple(cascade_wake))
+            partial(self._scores.wake_for_turn_write, plan, tuple(ledger_wake))
         )
         if failures.first_error is not None:
             raise TurnStoredInvalidationError(write) from failures.first_error

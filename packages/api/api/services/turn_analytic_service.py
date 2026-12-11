@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from functools import partial
 from typing import TYPE_CHECKING, NamedTuple
 
 from api.analytics import TurnAnalyticsOptions
@@ -410,16 +411,13 @@ class TurnAnalyticService:
                 export_services=export_services,
             )
 
-        def reload_host_turn() -> TurnInfo:
-            return self._turns.get_turn_info(game_id, perspective, turn_number)
-
         return iter_scores_table_inference_stream(
             turn,
             player_ids,
             game_id=game_id,
             perspective=perspective,
+            reload_host_turn=partial(self._turns.get_turn_info, game_id, perspective, turn_number),
             load_scoreboard_turn=load_turn,
-            reload_host_turn=reload_host_turn,
             resolve_fleet_torp_resolution_for_player=resolve_fleet_torp_resolution_for_player,
             export_services=export_services,
             persistence=self._inference_persistence,
@@ -452,6 +450,7 @@ class TurnAnalyticService:
             player_ids,
             game_id=game_id,
             perspective=perspective,
+            reload_host_turn=partial(self._turns.get_turn_info, game_id, perspective, turn_number),
             fleet_services=fleet_services,
             persistence=self._fleet_persistence,
             scheduler=get_fleet_table_stream_scheduler(),

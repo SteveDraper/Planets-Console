@@ -706,7 +706,7 @@ PERSISTED_LEDGER_EVIDENCE_GAPS_WIRE_FIELD = "persistedLedgerEvidenceGaps"
 def persisted_ledger_paint_to_result_wire(paint: PersistedLedgerPaint) -> dict[str, object]:
     """Result-wire fields for a stored ledger and its evidence gaps.
 
-    Every fleet persist that stores a ledger, and the satisfied short-circuit,
+    Every fleet persist that stores a ledger, and the policy's satisfied wire,
     writes both fields, so an outcome listener paints the gaps without reading
     the evidence mark.
     """

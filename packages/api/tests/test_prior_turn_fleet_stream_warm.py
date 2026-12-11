@@ -192,7 +192,8 @@ def test_background_warm_submits_orchestrator_background_requests(
     )
     prior_turn = HOST_TURN - 1
     fleet_persistence = ctx.export_services["fleet"].persistence
-    fleet_persistence.delete_snapshot(ctx.game_id, ctx.perspective, prior_turn)
+    for player_id in player_ids:
+        fleet_persistence.delete_ledger(ctx.game_id, ctx.perspective, prior_turn, player_id)
 
     submitted: list[object] = []
 
@@ -217,6 +218,7 @@ def test_background_warm_submits_orchestrator_background_requests(
     assert {request.scope.player_id for request in submitted} == set(player_ids)
     assert all(request.scope.turn == prior_turn for request in submitted)
     assert all(request.scope.analytic_id == "fleet" for request in submitted)
+    assert all(request.force_fresh for request in submitted)
 
 
 def _run_ids_for_players(
@@ -378,6 +380,7 @@ def test_fleet_persist_at_prior_turn_invalidates_scores_stream_rows(
     stream = iter_scores_table_inference_events(
         host_turn,
         player_ids,
+        reload_host_turn=lambda: host_turn,
         game_id=ctx.game_id,
         perspective=ctx.perspective,
         load_scoreboard_turn=ctx.load_turn,
@@ -458,7 +461,7 @@ def test_background_warm_eventually_applies_fleet_overlay(
     prior_turn = HOST_TURN - 1
 
     fleet_persistence = ctx.export_services["fleet"].persistence
-    fleet_persistence.delete_snapshot(ctx.game_id, ctx.perspective, prior_turn)
+    fleet_persistence.delete_ledger(ctx.game_id, ctx.perspective, prior_turn, player_id)
 
     pending = resolve_prior_turn_fleet_torp_overlay(
         turn=host_turn,
@@ -514,7 +517,7 @@ def test_stream_recompute_reschedules_after_fleet_overlay_lands(
 
     fleet_persistence = ctx.export_services["fleet"].persistence
     prior_turn = HOST_TURN - 1
-    fleet_persistence.delete_snapshot(ctx.game_id, ctx.perspective, prior_turn)
+    fleet_persistence.delete_ledger(ctx.game_id, ctx.perspective, prior_turn, player_id)
 
     inference_persistence = persistence
     _wire_fleet_scores_invalidation(
@@ -546,6 +549,7 @@ def test_stream_recompute_reschedules_after_fleet_overlay_lands(
     stream = iter_scores_table_inference_events(
         host_turn,
         player_ids,
+        reload_host_turn=lambda: host_turn,
         game_id=ctx.game_id,
         perspective=ctx.perspective,
         load_scoreboard_turn=ctx.load_turn,

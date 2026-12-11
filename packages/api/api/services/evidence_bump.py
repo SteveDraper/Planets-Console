@@ -15,7 +15,8 @@ turns** setting:
   its stream's query context, which submits the replacement walk.
 
 Held admission (:class:`HeldRecompute`) settles nothing and wakes every known
-fleet turn.
+fleet turn. A stamped scores persist settles nothing and wakes only the
+player's failed live fleet rows from its host turn on (:func:`failed_fleet_rows`).
 
 The carried submission choice on an unconsumed root still classifies stamp
 versus bump (:func:`resolve_durable_scores_evidence`); it no longer chooses
@@ -34,6 +35,7 @@ from dataclasses import dataclass
 from typing import Protocol, TypeAlias
 
 from api.analytics.fleet.compute_scope import fleet_compute_scope
+from api.analytics.fleet.constants import ANALYTIC_ID as FLEET_ANALYTIC_ID
 from api.analytics.fleet_walk_analytics import FLEET_WALK_ANALYTIC_IDS
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.analytics.walk_row_reschedule import has_stopped_scope
@@ -46,6 +48,7 @@ from api.compute.in_flight_settle import (
 )
 from api.compute.orchestrator import OpenTurnRoot
 from api.compute.scope import ComputeScope
+from api.compute.scope_node_view import ScopeNodeViews
 from api.concepts.accelerated_scoreboard import (
     accelerated_backfill_scoreboard_turns,
     first_reliable_accelerated_scoreboard_turn,
@@ -121,6 +124,11 @@ def player_live_walk_rows(
         for row in player_game_live_walk_rows(game_id, player_id)
         if row.key.perspective == perspective
     )
+
+
+def is_fleet_row(row: LiveWalkShell) -> bool:
+    """Whether a live walk row is a fleet row, not a scoreboard row."""
+    return row.stream.analytic_id == FLEET_ANALYTIC_ID
 
 
 def bump_watched_turns(
@@ -231,6 +239,33 @@ class DurableRecompute(BumpRecompute):
         )
 
 
+def failed_fleet_rows(
+    rows: Iterable[LiveWalkShell],
+    scope_views: ScopeNodeViews,
+    *,
+    host_turn: int,
+) -> tuple[LiveWalkShell, ...]:
+    """The live fleet rows at ``host_turn`` and later whose own node is ``failed`` now.
+
+    A stamped scores persist leaves the mark in place, so it wakes only these:
+    a failed fleet row may have failed on a scores row this persist supplies.
+    A node aborted on purpose is ``failed`` too. Each view is read at the call,
+    so a node that fails later waits for the next persist.
+    """
+    return tuple(
+        row
+        for row in rows
+        if is_fleet_row(row)
+        and row.key.turn >= host_turn
+        and _is_failed(scope_views, row.own_scope)
+    )
+
+
+def _is_failed(scope_views: ScopeNodeViews, scope: ComputeScope) -> bool:
+    view = scope_views.peek_scope_view(scope)
+    return view is not None and view.state == "failed"
+
+
 @dataclass(frozen=True)
 class HeldRecompute(BumpRecompute):
     """Held admission: settle nothing and wake every known fleet turn of the player."""
@@ -305,7 +340,12 @@ def resolve_durable_scores_evidence(
 
 @dataclass(frozen=True)
 class StaleLedgers:
-    """One player's fleet ledgers on one perspective that a superseded row N made stale."""
+    """One player's fleet ledgers on one perspective to delete.
+
+    A superseded row N makes the backfill turns' stale
+    (:func:`ledger_deletes_for`); a recompute or a stored turn, every stored
+    one from its turn on.
+    """
 
     perspective: int
     player_id: int

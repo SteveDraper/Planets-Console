@@ -113,6 +113,7 @@ def _events_for_players(
     stream = iter_fleet_table_stream_events(
         sample_turn,
         player_ids,
+        reload_host_turn=lambda: sample_turn,
         game_id=628580,
         perspective=1,
         fleet_services=resolved_services,
@@ -169,6 +170,7 @@ def test_fleet_table_stream_early_close_releases_scope_for_reconnect(
     first = iter_fleet_table_stream_events(
         sample_turn,
         player_ids,
+        reload_host_turn=lambda: sample_turn,
         game_id=628580,
         perspective=1,
         fleet_services=services,
@@ -181,6 +183,7 @@ def test_fleet_table_stream_early_close_releases_scope_for_reconnect(
     second = iter_fleet_table_stream_events(
         sample_turn,
         player_ids,
+        reload_host_turn=lambda: sample_turn,
         game_id=628580,
         perspective=1,
         fleet_services=services,
@@ -312,6 +315,7 @@ def test_fleet_table_stream_reconnect_via_ndjson_transport(
         yield from iter_fleet_table_stream_events(
             sample_turn,
             (player_id,),
+            reload_host_turn=lambda: sample_turn,
             game_id=628580,
             perspective=1,
             fleet_services=services,

@@ -71,12 +71,10 @@ class InferenceTableStreamController(
     TableStreamControllerBase[ScheduledInferenceRow, RowStreamAdmission]
 ):
     scope: InferenceStreamScope
-    turn: TurnInfo
     scheduler: InferenceRowScheduler
     game_id: int
     perspective: int
     load_scoreboard_turn: Callable[[int], TurnInfo | None] | None = None
-    reload_host_turn: Callable[[], TurnInfo] | None = None
     resolve_fleet_torp_resolution_for_player: (
         Callable[[int], PriorTurnFleetTorpResolution] | None
     ) = None
@@ -262,14 +260,10 @@ class InferenceTableStreamController(
     def connect_admission_schedules(self, player_id: int) -> bool:
         """Whether connect's admission schedules the row against the controller's host turn.
 
-        A re-admit asks after its reschedule's host-turn reload
-        (``row_reschedule``), so the decision reads the turn it reschedules on.
+        A re-admit asks after its reschedule's host-turn reload, so the
+        decision reads the turn it reschedules on.
         """
         return isinstance(self.resolve_row_admission(player_id), ScheduleRowAdmission)
-
-    def _refresh_host_turn(self) -> None:
-        if self.reload_host_turn is not None:
-            self.turn = self.reload_host_turn()
 
     def _active_run_id_for_player(self, player_id: int) -> str | None:
         active = self.scheduler.row_run_for_player(self.scope, player_id)
@@ -278,7 +272,7 @@ class InferenceTableStreamController(
         return active.session.run_id
 
     def row_reschedule(self) -> RowReschedule[RowStreamAdmission]:
-        """Hooks that reload the host turn, cancel the row's run or its scope's, and re-admit.
+        """Hooks that cancel the row's run or its scope's, and re-admit it.
 
         The re-admit never holds ``stream_lock`` across schedule.
 
@@ -307,7 +301,6 @@ class InferenceTableStreamController(
             cancel_run_id=cancel_run_id,
             resolve_admission=lambda pid: self.resolve_row_admission(pid, force_schedule=cancelled),
             active_run_id_for_player=self._active_run_id_for_player,
-            before_collect_cancels=self._refresh_host_turn,
         )
 
     def push_admission_wire_terminal(self, session: InferenceRowStreamSession) -> bool:
@@ -404,7 +397,6 @@ class InferenceTableStreamController(
                 player_id,
                 force_schedule=force_schedule,
             ),
-            before_collect_cancels=self._refresh_host_turn,
         )
 
     def attach(self) -> None:

@@ -68,7 +68,7 @@ def _record_wakes(dag: ProductionDag, monkeypatch) -> tuple[list[_WakeRecord], t
     real_wake = InferenceInvalidationService.wake_for_turn_write
     stream_scope = dag.scope("scores", STREAM_TURN)
 
-    def wake(self, plan: ScoresTurnWritePlan, cascade_wake: tuple[WakeTarget, ...]) -> None:
+    def wake(self, plan: ScoresTurnWritePlan, ledger_wake: tuple[WakeTarget, ...]) -> None:
         node = dag.orchestrator.nodes.get(stream_scope)
         wakes.append(
             _WakeRecord(
@@ -79,7 +79,7 @@ def _record_wakes(dag: ProductionDag, monkeypatch) -> tuple[list[_WakeRecord], t
             )
         )
         try:
-            real_wake(self, plan, cascade_wake)
+            real_wake(self, plan, ledger_wake)
         finally:
             woke.set()
 
@@ -182,10 +182,10 @@ def test_a_held_readmit_whose_submit_fails_closes_its_row_with_an_error(dag, mon
     real_wake = InferenceInvalidationService.wake_for_turn_write
     real_prepare = orchestrator_submission.prepare_dependency_chain_turns
 
-    def wake(self, plan: ScoresTurnWritePlan, cascade_wake: tuple[WakeTarget, ...]) -> None:
+    def wake(self, plan: ScoresTurnWritePlan, ledger_wake: tuple[WakeTarget, ...]) -> None:
         waking.set()
         try:
-            real_wake(self, plan, cascade_wake)
+            real_wake(self, plan, ledger_wake)
         finally:
             waking.clear()
             failed_run_id = registered[-1]

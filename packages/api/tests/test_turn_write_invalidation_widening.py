@@ -207,9 +207,9 @@ def test_a_fail_safe_plan_bumps_deletes_and_raises_the_lookup_failure_after_the_
     woken: list[tuple[int, ...]] = []
     real_wake = service.invalidation.wake_for_turn_write
 
-    def wake(plan: ScoresTurnWritePlan, cascade_wake) -> None:
+    def wake(plan: ScoresTurnWritePlan, ledger_wake) -> None:
         woken.append(plan.host_turns)
-        real_wake(plan, cascade_wake)
+        real_wake(plan, ledger_wake)
 
     service.invalidation.wake_for_turn_write = wake
     fan_out = TurnStoredFanOut(service.invalidation, (), lambda: None)

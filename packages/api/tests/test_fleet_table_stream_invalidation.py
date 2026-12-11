@@ -268,6 +268,7 @@ def test_all_cached_replay_keeps_stream_open_for_evidence_invalidation_integrati
     stream = iter_fleet_table_stream_events(
         sample_turn,
         player_ids,
+        reload_host_turn=lambda: sample_turn,
         game_id=628580,
         perspective=1,
         fleet_services=services,
@@ -447,6 +448,7 @@ def test_evidence_invalidation_reschedules_player_on_open_stream_integration(
     stream = iter_fleet_table_stream_events(
         sample_turn,
         player_ids,
+        reload_host_turn=lambda: sample_turn,
         game_id=628580,
         perspective=1,
         fleet_services=services,
@@ -597,6 +599,7 @@ def test_scores_evidence_invalidation_rematerializes_orchestrator_completed_flee
     stream = iter_fleet_table_stream_events(
         sample_turn,
         player_ids,
+        reload_host_turn=lambda: sample_turn,
         game_id=628580,
         perspective=1,
         fleet_services=services,
@@ -705,6 +708,7 @@ def test_reschedule_player_does_not_deadlock_when_schedule_reenters_invalidation
         scope=scope,
         stream_token=stream_token,
         turn=sample_turn,
+        reload_host_turn=lambda: sample_turn,
         player_ids=(player_id,),
         scheduler=scheduler,
         fleet_services=fleet_services,
@@ -723,7 +727,7 @@ def test_reschedule_player_does_not_deadlock_when_schedule_reenters_invalidation
 
     monkeypatch.setattr(
         "api.analytics.fleet.fleet_table_stream_controller.resolve_player_stream_admission",
-        lambda *_args, **_kwargs: SchedulePlayerAdmission(),
+        lambda *_args, turn, **_kwargs: SchedulePlayerAdmission(turn=turn),
     )
 
     nest_depth = {"n": 0}

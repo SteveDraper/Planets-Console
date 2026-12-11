@@ -331,7 +331,10 @@ def test_delete_does_not_parse_ledgers_and_notifies_for_each_removed_file(memory
     counts.reset()
     events.clear()
     with patch("api.analytics.fleet.persistence.persisted_fleet_ledger_from_json") as parse:
-        persistence.delete_snapshot(628580, 1, 111)
+        for player_id in (3, 8):
+            deleted = persistence.delete_player_ledgers(628580, 1, player_id, (111,))
+            assert deleted.deferred_notification is not None
+            deleted.deferred_notification()
         parse.assert_not_called()
 
     assert counts.get_calls == 0
@@ -348,13 +351,16 @@ def test_delete_does_not_parse_ledgers_and_notifies_for_each_removed_file(memory
     assert persistence.get_ledger(628580, 1, 111, 8) is None
 
 
-def test_delete_snapshot_removes_all_player_ledgers(persistence, memory_backend, sample_ledger):
+def test_deleting_every_ledger_of_a_turn_leaves_no_snapshot(
+    persistence, memory_backend, sample_ledger
+):
     other_ledger = FleetAcquisitionLedger(player_id=3, player_name="other")
     persistence.put_ledger(628580, 1, 111, 8, PersistedFleetLedger(ledger=sample_ledger))
     persistence.put_ledger(628580, 1, 111, 3, PersistedFleetLedger(ledger=other_ledger))
     prefix = persistence.ledger_prefix(628580, 1, 111)
 
-    persistence.delete_snapshot(628580, 1, 111)
+    persistence.delete_ledger(628580, 1, 111, 8)
+    persistence.delete_ledger(628580, 1, 111, 3)
 
     assert persistence.list_ledger_player_ids(628580, 1, 111) == []
     assert persistence.get_snapshot(628580, 1, 111) is None
@@ -382,7 +388,7 @@ def test_delete_last_ledger_prunes_empty_dirs_on_file_backend(tmp_path, sample_l
     assert (fleet_dir / "3.json").is_file()
     assert not (fleet_dir / "8.json").exists()
 
-    persistence.delete_snapshot(628580, 1, 111)
+    persistence.delete_ledger(628580, 1, 111, 3)
 
     assert persistence.list_ledger_player_ids(628580, 1, 111) == []
     assert persistence.get_snapshot(628580, 1, 111) is None

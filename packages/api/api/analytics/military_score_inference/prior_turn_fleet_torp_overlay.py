@@ -253,6 +253,11 @@ def schedule_background_prior_turn_fleet_warm(
 ) -> None:
     """Kick off non-blocking per-player materialization of fleet@(host_turn - 1).
 
+    Every player whose prior ledger is not final is submitted ``force_fresh``: a
+    finished fleet node there is stale, since a final ledger would have been
+    written, so the warm reruns it rather than joining it. When that player's
+    prior-turn scores row is missing, the rerun solves it once.
+
     Submits with the caller ctx so login-backed ``ensure_turn`` is not dropped.
     Each player's submit runs through ``submit_deferring_turn_fetch``, so a chain
     fill that must fetch turns runs on the background lane, where a failure is
@@ -302,5 +307,6 @@ def schedule_background_prior_turn_fleet_warm(
                 ),
                 priority_band="background",
                 ctx=query_context,
+                force_fresh=True,
             )
         )

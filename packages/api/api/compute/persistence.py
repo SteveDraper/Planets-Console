@@ -77,11 +77,13 @@ class PersistencePolicy(Protocol):
         ctx: AnalyticQueryContext,
         scope: ComputeScope,
     ) -> object | None:
-        """Result wire for satisfaction short-circuit, or None for ``{}``.
+        """The durable result as a result wire, or None when there is none to give.
 
-        When durable satisfaction holds, dependents and stream listeners may need a
-        real wire (e.g. fleet ``persistedLedgerWire``). Return None only when the
-        analytic has no wire shape for a cheap complete.
+        Read through :func:`satisfied_wire_for` when a scope completes without
+        running. Dependents and stream listeners may need a real wire (e.g.
+        fleet ``persistedLedgerWire``). Return None when the analytic has no
+        wire shape for a cheap complete, or the scope has no satisfied durable
+        result.
         """
         ...
 
@@ -113,3 +115,27 @@ class PersistencePolicy(Protocol):
     def invalidation_generation(self, ctx: AnalyticQueryContext, scope: ComputeScope) -> int:
         """Return the current invalidation epoch for one compute scope."""
         ...
+
+
+def satisfied_wire_for(
+    policy: PersistencePolicy,
+    ctx: AnalyticQueryContext,
+    scope: ComputeScope,
+) -> object:
+    """The result wire ``scope`` completes with when it does not run.
+
+    The policy's wire, else ``{}``, which readers of a dependency output take as
+    "read it from persistence". Never None, so every such ``complete`` node can
+    feed a dependent.
+    """
+    wire = policy.satisfied_result_wire(ctx, scope)
+    return {} if wire is None else wire
+
+
+def defers_to_persistence(result_wire: object) -> bool:
+    """Whether ``result_wire`` is the ``{}`` that :func:`satisfied_wire_for` gives.
+
+    Such a node completed without running and without a policy wire, so its
+    readers go to persistence for the result.
+    """
+    return isinstance(result_wire, dict) and not result_wire
