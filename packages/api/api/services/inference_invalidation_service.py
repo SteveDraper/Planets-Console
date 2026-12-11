@@ -373,11 +373,11 @@ class InferenceInvalidationService:
         Existing ledger files stay readable and are not ensure-final when the
         mark moves.
 
-        A durable bump (``durable=True``: a persisted scores row or a changed
-        hull mask) follows :class:`DurableRecompute`. It settles the player's
-        fleet and scoreboard work, advances the mark and the epoch in the same
-        orchestrator lock hold, then reschedules the player's live rows at
-        ``host_turn`` and later and each live row whose own root it stopped.
+        A durable bump (``durable=True``: a changed hull mask) follows
+        :class:`DurableRecompute`. It settles the player's fleet and scoreboard
+        work, advances the mark and the epoch in the same orchestrator lock
+        hold, then reschedules the player's live rows at ``host_turn`` and
+        later and each live row whose own root it stopped.
         ``backfill_earlier_turns`` overrides the stored setting for what it
         watches.
 
@@ -410,7 +410,7 @@ class InferenceInvalidationService:
             backfill_earlier_turns=backfill_earlier_turns,
             failures=failures,
         )
-        self._current_orchestrator().run_in_background_lane(partial(self.wake, bump.wake))
+        self._post_wake(bump.wake)
         if failures.first_error is not None:
             raise failures.first_error
         return set(bump.known_turns)
