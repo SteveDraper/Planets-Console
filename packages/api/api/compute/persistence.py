@@ -130,3 +130,12 @@ def satisfied_wire_for(
     """
     wire = policy.satisfied_result_wire(ctx, scope)
     return {} if wire is None else wire
+
+
+def defers_to_persistence(result_wire: object) -> bool:
+    """Whether ``result_wire`` is the ``{}`` that :func:`satisfied_wire_for` gives.
+
+    Such a node completed without running and without a policy wire, so its
+    readers go to persistence for the result.
+    """
+    return isinstance(result_wire, dict) and not result_wire

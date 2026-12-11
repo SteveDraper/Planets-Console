@@ -84,3 +84,51 @@ def test_an_empty_complete_reloads_while_a_scope_change_drops_the_stream_state(
     while not session.event_queue.empty():
         events.append(session.event_queue.get_nowait())
     assert not any(event.get("type") == "error" for event in events), events
+
+
+def test_an_empty_complete_with_no_final_stored_ledger_paints_nothing(
+    sample_turn, make_fleet_table_stream_scheduler, monkeypatch
+) -> None:
+    """A satisfied root whose ledger stopped being final leaves the row to its wake."""
+    scheduler = make_fleet_table_stream_scheduler()
+    services = build_ephemeral_fleet_compute_services(
+        sample_turn,
+        persistence=memory_fleet_persistence(),
+        game_id=628580,
+        perspective=1,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
+    )
+    stream_scope = FleetTableStreamScope(
+        game_id=628580, perspective=1, turn_number=sample_turn.settings.turn
+    )
+    scheduled = schedule_fleet_player_run(
+        scheduler,
+        turn=sample_turn,
+        player_id=sample_turn.scores[0].ownerid,
+        game_id=628580,
+        perspective=1,
+        fleet_services=services,
+        persistence=services.persistence,
+        query_context=query_context_for_fleet_services(services, host_turn=sample_turn),
+        stream_token=scheduler.begin_scope(stream_scope),
+    )
+    assert scheduled is not None
+    session = scheduled.session
+    root_scope = scheduler._runs[session.run_id].root_scope
+    monkeypatch.setattr(services.persistence, "get_ledger", lambda *_scope: None)
+
+    scheduler._on_orchestrator_scope_outcome(
+        ScopeLifecycleSnapshot(
+            scope=root_scope,
+            state="complete",
+            execution_generation=0,
+            result_wire={},
+            error=None,
+        ),
+    )
+
+    assert not session.cancel_token.is_cancelled()
+    events = []
+    while not session.event_queue.empty():
+        events.append(session.event_queue.get_nowait())
+    assert not any(event.get("type") == "error" for event in events), events
