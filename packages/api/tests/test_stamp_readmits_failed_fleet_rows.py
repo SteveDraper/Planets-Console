@@ -2,6 +2,7 @@
 
 The node state is read when the persist stamps; the re-admit runs on the
 background lane, in the persist's one wake after the rows its cascade names.
+A bumped persist's rows join that same wake.
 """
 
 from __future__ import annotations
@@ -62,6 +63,17 @@ class _Persists:
             HOST_TURN,
             self._player_id,
             on_walk=True,
+            superseded=RowsSuperseded.empty(self._ctx.game_id),
+        )
+
+    def bump(self) -> None:
+        """An off-walk scoreboard persist with no unconsumed root, which always bumps."""
+        self.invalidation.on_scores_row_persisted(
+            self._ctx.game_id,
+            self._ctx.perspective,
+            HOST_TURN,
+            self._player_id,
+            on_walk=False,
             superseded=RowsSuperseded.empty(self._ctx.game_id),
         )
 
@@ -241,3 +253,47 @@ def test_the_cascade_wake_is_posted_when_the_stamp_raises(player_context, monkey
     persists.run_lane()
 
     assert woken == [cascade_wake]
+
+
+def test_one_wake_runs_the_cascade_rows_then_the_bump_rows_not_in_it(player_context, monkeypatch):
+    ctx, player_id = player_context
+    orchestrator = bare_orchestrator()
+    persists = _Persists(ctx, orchestrator, player_id, monkeypatch)
+    for turn in (3, HOST_TURN, 11):
+        _open_fleet_row(ctx, turn, [player_id])
+    cascade_wake = _rows_at(ctx, player_id, 3, HOST_TURN)
+    monkeypatch.setattr(persists.invalidation, "cascade_superseded", lambda *_: cascade_wake)
+    woken = _record_wakes(persists, monkeypatch)
+    mark_before = fleet_persistence(ctx).evidence_mark(ctx.game_id, ctx.perspective, player_id)
+
+    persists.bump()
+    persists.run_lane()
+
+    mark_after = fleet_persistence(ctx).evidence_mark(ctx.game_id, ctx.perspective, player_id)
+    assert mark_after != mark_before
+    assert woken == [_rows_at(ctx, player_id, 3, HOST_TURN, 11)]
+
+
+@pytest.mark.allows_contained_callback_errors
+def test_a_failed_bump_mark_write_still_posts_its_rows_in_the_one_wake(player_context, monkeypatch):
+    ctx, player_id = player_context
+    orchestrator = bare_orchestrator()
+    persists = _Persists(ctx, orchestrator, player_id, monkeypatch)
+    for turn in (3, HOST_TURN):
+        _open_fleet_row(ctx, turn, [player_id])
+    cascade_wake = _rows_at(ctx, player_id, 3)
+    monkeypatch.setattr(persists.invalidation, "cascade_superseded", lambda *_: cascade_wake)
+    woken = _record_wakes(persists, monkeypatch)
+
+    def unwritable_mark(*_args, **_kwargs):
+        raise OSError("mark unwritable")
+
+    monkeypatch.setattr(
+        fleet_persistence(ctx), "invalidate_player_ledgers_from_turn", unwritable_mark
+    )
+
+    with pytest.raises(OSError, match="mark unwritable"):
+        persists.bump()
+    persists.run_lane()
+
+    assert woken == [_rows_at(ctx, player_id, 3, HOST_TURN)]

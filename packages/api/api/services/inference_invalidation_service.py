@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from functools import partial
 
 from api.analytics.fleet.compute_orchestration import wake_fleet_scope
-from api.analytics.fleet.constants import ANALYTIC_ID as FLEET_ANALYTIC_ID
 from api.analytics.fleet.fleet_table_stream_registry import reschedule_fleet_table_player
 from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
 from api.analytics.fleet.ledger_persisted_event import FleetLedgerPersistedEvent
@@ -43,6 +42,7 @@ from api.services.evidence_bump import (
     WakeTarget,
     claim_player_open_roots,
     failed_fleet_rows,
+    is_fleet_row,
     ledger_deletes_for,
     player_game_live_walk_rows,
     player_live_walk_rows,
@@ -90,6 +90,14 @@ def mask_change_bumps(
     for perspective, turn in affected:
         earliest[perspective] = min(turn, earliest.get(perspective, turn))
     return dict(sorted(earliest.items()))
+
+
+@dataclass(frozen=True)
+class SettledBump:
+    """One settled fleet evidence bump: the ledger bump's known turns and what to wake."""
+
+    known_turns: frozenset[int]
+    wake: tuple[WakeTarget, ...]
 
 
 @dataclass(frozen=True)
@@ -215,9 +223,7 @@ class InferenceInvalidationService:
         targets = _delete_listed_ledgers(
             fleet, game_id, stored_ledgers, failures, "Fleet ledgers delete"
         )
-        return tuple(
-            target for target in targets if target.row.stream.analytic_id == FLEET_ANALYTIC_ID
-        )
+        return tuple(target for target in targets if is_fleet_row(target.row))
 
     def _post_wake(self, targets: tuple[WakeTarget, ...]) -> None:
         """Run :meth:`wake` on the orchestrator's background lane when there is a target."""
@@ -379,11 +385,73 @@ class InferenceInvalidationService:
         bumps only the in-memory epoch, settles nothing, and wakes every known
         fleet turn of the player.
 
+        The wake (each row's cancel and re-admit, whose submit may fetch
+        missing chain turns from Planets.nu) runs on the orchestrator's
+        background lane, never on this thread: a hull-mask request thread or a
+        held-admission callback. Its post is queued behind the settle's abort
+        listeners, so the listeners run first and the wake after them. A mark
+        write that raises an ``Exception`` is contained and logged; the wake
+        is still posted, then that error is raised as it was. An interrupt in
+        the mark write propagates at once, without the wake.
+
         Returns the ledger bump's known turns.
         """
         fleet = self._fleet_persistence
         if fleet is None:
             return set()
+        failures = FailureCollector()
+        bump = self._settle_and_bump(
+            fleet,
+            game_id,
+            perspective,
+            host_turn,
+            player_id,
+            durable=durable,
+            backfill_earlier_turns=backfill_earlier_turns,
+            failures=failures,
+        )
+        self._current_orchestrator().run_in_background_lane(partial(self.wake, bump.wake))
+        if failures.first_error is not None:
+            raise failures.first_error
+        return set(bump.known_turns)
+
+    def _settle_and_bump(
+        self,
+        fleet: FleetSnapshotPersistenceService,
+        game_id: int,
+        perspective: int,
+        host_turn: int,
+        player_id: int,
+        *,
+        durable: bool,
+        backfill_earlier_turns: bool | None,
+        failures: FailureCollector,
+    ) -> SettledBump:
+        """Settle, then bump the mark and the epoch in the same lock hold; what to wake.
+
+        ``durable`` and ``backfill_earlier_turns`` choose the
+        :class:`BumpRecompute` (see :meth:`on_inference_evidence_updated`).
+        The live rows that choose the settle policy are scanned first, with no
+        lock. The ledger bump runs as the settle's ``then``, so no plan can
+        register between the settle and the new mark and epoch. The rows to
+        wake come from a second scan after that publish: a row that opened
+        during the bump either planned against the new mark or had its work
+        stopped by the settle. The bump runs in the same hold even when the
+        recompute settles nothing.
+
+        Nothing is woken here. The caller posts the wake to the orchestrator's
+        background lane after this returns, so it queues behind the settle's
+        abort listeners: outside a drain, this bump's own drain runs both;
+        inside a scores persist callback, the active drain runs them after the
+        callback returns. Every re-admit plans after the publish, against the
+        bumped mark and epoch or newer ones. A wake target found by the scan
+        may be stale by the time the lane runs it; :meth:`wake` skips a live
+        row whose stream has ended since.
+
+        A mark write that raises an ``Exception`` is contained in
+        ``failures``, and the wake targets are still returned. An interrupt
+        in the mark write propagates at once.
+        """
         recompute: BumpRecompute
         if durable:
             recompute = DurableRecompute(
@@ -396,57 +464,8 @@ class InferenceInvalidationService:
             )
         else:
             recompute = HeldRecompute(game_id=game_id, perspective=perspective, player_id=player_id)
-        return self._settle_bump_and_wake(
-            fleet,
-            game_id,
-            perspective,
-            host_turn,
-            player_id,
-            durable=durable,
-            recompute=recompute,
-        )
-
-    def _settle_bump_and_wake(
-        self,
-        fleet: FleetSnapshotPersistenceService,
-        game_id: int,
-        perspective: int,
-        host_turn: int,
-        player_id: int,
-        *,
-        durable: bool,
-        recompute: BumpRecompute,
-    ) -> set[int]:
-        """Settle, then bump the mark and the epoch in the same lock hold, then post the wake.
-
-        The live rows that choose the settle policy are scanned first, with no
-        lock. The ledger bump runs as the settle's ``then``, so no plan can
-        register between the settle and the new mark and epoch. The rows to
-        wake come from a second scan after that publish: a row that opened
-        during the bump either planned against the new mark or had its work
-        stopped by the settle. The bump runs in the same hold even when
-        ``recompute`` settles nothing.
-
-        The wake (each row's cancel and re-admit, whose submit may fetch
-        missing chain turns from Planets.nu) runs on the orchestrator's
-        background lane, never on this thread: a scores persist drain, a
-        hull-mask request thread or a held-admission callback. Its post is
-        queued behind the settle's abort listeners, so the listeners run
-        first and the wake after them: outside a drain, this bump's own drain
-        runs both; inside a scores persist callback, the active drain runs
-        them after the callback returns. Every re-admit plans after the
-        publish, against the bumped mark and epoch or newer ones. A wake
-        target found by the scan may be stale by the time the lane runs it;
-        :meth:`wake` skips a live row whose stream has ended since.
-
-        A mark write that raises an ``Exception`` is contained and logged; the
-        wake of the stopped rows is still posted, then that error is raised as
-        it was. An interrupt in the mark write propagates at once, without the
-        wake.
-        """
         orchestrator = self._current_orchestrator()
         known_turns: set[int] = set()
-        bump_failures = FailureCollector()
 
         def bump_known_turns() -> None:
             known_turns.update(
@@ -459,7 +478,7 @@ class InferenceInvalidationService:
                 )
             )
 
-        bump_contained = partial(bump_failures.run, bump_known_turns, "Fleet ledger bump")
+        bump_contained = partial(failures.run, bump_known_turns, "Fleet ledger bump")
         policy = recompute.settle_policy(player_live_walk_rows(game_id, perspective, player_id))
         if policy is None:
             bump_contained()
@@ -476,15 +495,15 @@ class InferenceInvalidationService:
                 then=bump_contained,
             )
         orchestrator.drain_post_lock_callbacks()
-        targets = recompute.wake_targets(
-            known_turns=frozenset(known_turns),
-            stopped=stopped,
-            live_rows=player_live_walk_rows(game_id, perspective, player_id),
+        frozen_known_turns = frozenset(known_turns)
+        return SettledBump(
+            known_turns=frozen_known_turns,
+            wake=recompute.wake_targets(
+                known_turns=frozen_known_turns,
+                stopped=stopped,
+                live_rows=player_live_walk_rows(game_id, perspective, player_id),
+            ),
         )
-        orchestrator.run_in_background_lane(partial(self.wake, targets))
-        if bump_failures.first_error is not None:
-            raise bump_failures.first_error
-        return known_turns
 
     def wake(self, targets: tuple[WakeTarget, ...]) -> None:
         """Run each wake target, on the thread its dispatcher chose.
@@ -541,23 +560,25 @@ class InferenceInvalidationService:
         :meth:`cascade_superseded` runs first, on ``superseded`` (the stored row
         the persist overwrote), so the bump's wake plans against the cascade's
         bumped epoch and is not refused. Its failure is contained: the
-        classification and any bump still run, the cascade's wake is posted to
-        the background lane, and then the first cascade failure is raised.
+        classification and any bump still run.
 
-        One wake is posted to the lane: the cascade's rows, then the rows a
-        stamp names that the cascade did not. The cascade's rows are posted
-        even when the stamp or bump raises.
+        :meth:`_stamp_or_bump` returns what the stamp or the bump wakes, and
+        this posts one wake to the background lane: the cascade's rows, then
+        those rows that the cascade did not name. The cascade's rows are posted
+        even when the classification raises. The first contained failure, the
+        cascade's or the bump's mark write, is raised after the post.
         """
         failures = FailureCollector()
         cascade_wake = self.cascade_superseded(superseded, failures)
-        stamp_wake: tuple[LiveRowWake, ...] = ()
+        evidence_wake: tuple[WakeTarget, ...] = ()
         try:
-            stamp_wake = self._stamp_or_bump(
-                game_id, perspective, host_turn, player_id, on_walk=on_walk
+            evidence_wake = self._stamp_or_bump(
+                game_id, perspective, host_turn, player_id, on_walk=on_walk, failures=failures
             )
         finally:
             self._post_wake(
-                cascade_wake + tuple(target for target in stamp_wake if target not in cascade_wake)
+                cascade_wake
+                + tuple(target for target in evidence_wake if target not in cascade_wake)
             )
         if failures.first_error is not None:
             raise failures.first_error
@@ -570,17 +591,19 @@ class InferenceInvalidationService:
         player_id: int,
         *,
         on_walk: bool,
-    ) -> tuple[LiveRowWake, ...]:
-        """Stamp the mark and return what to wake, or bump the mark and wake.
+        failures: FailureCollector,
+    ) -> tuple[WakeTarget, ...]:
+        """Stamp or bump the mark; the live rows to wake, which the caller posts.
 
         ``off_mode_mark_persist`` classifies. A stamp leaves the mark
-        unchanged and returns the player's live fleet rows at ``host_turn``
+        unchanged and wakes the player's live fleet rows at ``host_turn``
         and later whose own node is ``failed`` (:func:`failed_fleet_rows`),
-        their node state read here, on the persisting thread; the caller posts
-        their re-admits. First persist and bump both advance the mark: an
-        absent mark becomes generation 1, and an existing mark increments.
-        Ledger files stay in place. A bump posts its own wake and returns
-        nothing.
+        their node state read here, on the persisting thread. First persist
+        and bump both advance the mark: an absent mark becomes generation 1,
+        and an existing mark increments. Ledger files stay in place. A bump
+        settles and bumps (:meth:`_settle_and_bump`) and wakes what
+        :class:`DurableRecompute` names; its mark write's failure goes to
+        ``failures``.
 
         ``on_walk`` is the producing execution's walk membership, carried on
         its persist payload, so a persist whose node ended after the write was
@@ -589,8 +612,7 @@ class InferenceInvalidationService:
         The carried submission choice on an unconsumed root at this host turn
         classifies stamp versus bump, and that root is consumed under one
         orchestrator lock. A host turn with no unconsumed root does not
-        consume. A bump then follows :class:`DurableRecompute` with the current
-        backfill record (``on_inference_evidence_updated``).
+        consume. A bump then uses the current backfill record.
         """
         orchestrator = self._current_orchestrator()
         fleet = self._fleet_persistence
@@ -637,15 +659,16 @@ class InferenceInvalidationService:
                 host_turn=host_turn,
             )
             return tuple(LiveRowWake(row=row) for row in failed_rows)
-        self.on_inference_evidence_updated(
+        return self._settle_and_bump(
+            fleet,
             game_id,
             perspective,
             host_turn,
             player_id,
             durable=True,
             backfill_earlier_turns=evidence.wake_backfill,
-        )
-        return ()
+            failures=failures,
+        ).wake
 
     def on_fleet_ledger_persisted(self, event: FleetLedgerPersistedEvent) -> None:
         """Drop one player's scores@N inference row when fleet@(N-1) is persisted.

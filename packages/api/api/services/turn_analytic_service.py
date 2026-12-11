@@ -416,8 +416,8 @@ class TurnAnalyticService:
             player_ids,
             game_id=game_id,
             perspective=perspective,
-            load_scoreboard_turn=load_turn,
             reload_host_turn=partial(self._turns.get_turn_info, game_id, perspective, turn_number),
+            load_scoreboard_turn=load_turn,
             resolve_fleet_torp_resolution_for_player=resolve_fleet_torp_resolution_for_player,
             export_services=export_services,
             persistence=self._inference_persistence,
@@ -450,11 +450,11 @@ class TurnAnalyticService:
             player_ids,
             game_id=game_id,
             perspective=perspective,
+            reload_host_turn=partial(self._turns.get_turn_info, game_id, perspective, turn_number),
             fleet_services=fleet_services,
             persistence=self._fleet_persistence,
             scheduler=get_fleet_table_stream_scheduler(),
             query_context=query_ctx,
-            reload_host_turn=partial(self._turns.get_turn_info, game_id, perspective, turn_number),
         )
 
     def shutdown_background_workers(self) -> None:

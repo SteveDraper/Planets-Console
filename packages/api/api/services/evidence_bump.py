@@ -126,6 +126,11 @@ def player_live_walk_rows(
     )
 
 
+def is_fleet_row(row: LiveWalkShell) -> bool:
+    """Whether a live walk row is a fleet row, not a scoreboard row."""
+    return row.stream.analytic_id == FLEET_ANALYTIC_ID
+
+
 def bump_watched_turns(
     *,
     backfill_enabled: bool,
@@ -250,7 +255,7 @@ def failed_fleet_rows(
     return tuple(
         row
         for row in rows
-        if row.stream.analytic_id == FLEET_ANALYTIC_ID
+        if is_fleet_row(row)
         and row.key.turn >= host_turn
         and _is_failed(scope_views, row.own_scope)
     )
