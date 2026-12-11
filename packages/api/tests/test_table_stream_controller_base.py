@@ -289,16 +289,34 @@ def test_each_row_raises_the_failed_reload_with_only_its_own_frames(monkeypatch)
 
 
 @pytest.mark.allows_contained_callback_errors
-def test_a_readmit_whose_reload_fails_closes_the_row_without_the_connect_decision(monkeypatch):
+def test_a_readmit_whose_reload_fails_closes_a_row_connect_would_schedule(monkeypatch):
     controller = _admitted_controller()
     decided: list[int] = []
-    monkeypatch.setattr(controller, "connect_admission_schedules", decided.append)
+
+    def schedules(player_id: int) -> bool:
+        decided.append(player_id)
+        return True
+
+    monkeypatch.setattr(controller, "connect_admission_schedules", schedules)
     _fail_next_reload(controller)
 
     controller.readmit_player(_FAILING_PLAYER)
 
-    assert decided == []
+    assert decided == [_FAILING_PLAYER]
     assert controller.errors() == _reload_errors([_FAILING_PLAYER])
+
+
+def test_a_readmit_whose_reload_fails_keeps_a_row_connect_would_not_schedule(monkeypatch):
+    controller = _admitted_controller()
+    installed = controller.scheduled_rows[_FAILING_PLAYER]
+    monkeypatch.setattr(controller, "connect_admission_schedules", lambda _player_id: False)
+    _fail_next_reload(controller)
+
+    controller.readmit_player(_FAILING_PLAYER)
+
+    assert controller.errors() == []
+    assert controller.cancelled == []
+    assert controller.scheduled_rows[_FAILING_PLAYER] is installed
 
 
 def test_a_failed_reload_overtaken_by_a_newer_attempt_pushes_no_error():

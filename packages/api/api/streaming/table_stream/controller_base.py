@@ -10,8 +10,9 @@ Safe choreography (see ``reschedule_one`` / ``reschedule_all`` /
 ``install_admission_dispatch`` / ``close_failed_readmit``):
 
 1. Under lock: reload the host turn. A re-admit then decides, outside the
-   lock, whether connect would schedule the row, and stops when it would not;
-   a failed reload skips that decision.
+   lock, whether connect would schedule the row, and stops when it would not.
+   After a failed reload it decides on the turn the stream already holds, so
+   a row connect would finish from storage keeps its run and paint.
    Under lock: pop the player's scheduled row (or every row) and start one
    ``AdmissionAttempt`` per player. Connect starts its attempt
    with ``begin_connect_attempt``, only for a player no reschedule reached.
@@ -34,6 +35,7 @@ the lock.
 
 from __future__ import annotations
 
+import logging
 import threading
 from collections.abc import Callable, Iterable
 from dataclasses import FrozenInstanceError, dataclass, field
@@ -49,6 +51,8 @@ from api.streaming.table_stream.connect import AdmissionAttempt, AdmissionDispat
 if TYPE_CHECKING:
     from api.analytics.export_context import AnalyticQueryContext
     from api.models.game import TurnInfo
+
+logger = logging.getLogger(__name__)
 
 ScheduledT = TypeVar("ScheduledT")
 AdmissionT = TypeVar("AdmissionT")
@@ -224,7 +228,11 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
         One decision for every analytic, taken after the host-turn reload,
         so the decision and the reschedule read the same inputs: a row connect
         would finish from what is stored keeps its run and paint, so it stays
-        what a fresh connect shows. A row connect would schedule is rescheduled
+        what a fresh connect shows. When the reload fails, the decision reads
+        the turn the stream already holds, so such a row is still kept; a row
+        connect would schedule then closes with the reload's error, since
+        nothing is admitted from a turn that could not be reloaded. A row
+        connect would schedule is otherwise rescheduled
         as any other re-admit, cancel first, so a reschedule that lands between
         the decision and this one still leaves one live run.
         """
@@ -361,18 +369,27 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
 
         After the host-turn reload, ``admits`` (called outside
         ``stream_lock``) may decline the player: then nothing is cancelled or
-        painted. A failed reload skips ``admits``. The installed row's run is
-        cancelled up front; with no installed row,
-        ``reschedule.active_run_id_for_player`` names a run to cancel instead.
+        painted. After a failed reload ``admits`` decides on the turn the
+        stream already holds, and a declined row keeps its run and paint while
+        the failure is logged. The installed row's run is cancelled up front;
+        with no installed row, ``reschedule.active_run_id_for_player`` names a
+        run to cancel instead.
 
-        A failed reload, or a failure from the cancel through the submit,
-        closes the row with an error instead of raising. Returns True when the row was re-admitted,
-        declined, closed, or left to a newer attempt; False only when dispatch
-        reports the stream lost its scope.
+        A failed reload of a row that is not declined, or a failure from the
+        cancel through the submit, closes the row with an error instead of
+        raising. Returns True when the row was re-admitted, declined, closed,
+        or left to a newer attempt; False only when dispatch reports the stream
+        lost its scope.
         """
         with self.stream_lock:
             reload_failure = self._refresh_host_turn_locked()
-        if reload_failure is None and admits is not None and not admits(player_id):
+        if admits is not None and not admits(player_id):
+            if reload_failure is not None:
+                logger.warning(
+                    "Host-turn reload failed; player %s keeps the row connect would not schedule",
+                    player_id,
+                    exc_info=reload_failure.error,
+                )
             return True
         cancel_run_ids: list[str] = []
         with self.stream_lock:
