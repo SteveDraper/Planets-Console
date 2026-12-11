@@ -378,6 +378,7 @@ def test_with_the_setting_on_a_bumped_scoreboard_only_row_schedules_instead_of_i
         scope=scope,
         stream_token=scheduler.begin_scope(scope),
         turn=host,
+        reload_host_turn=lambda: host,
         player_ids=(player_id,),
         scheduler=scheduler,
         game_id=ctx.game_id,

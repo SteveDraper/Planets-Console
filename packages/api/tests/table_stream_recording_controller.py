@@ -17,6 +17,10 @@ from api.streaming.table_stream.controller_base import RowReschedule, TableStrea
 UNREAD_HOST_TURN: TurnInfo = None  # type: ignore[assignment]
 
 
+def reload_unread_host_turn() -> TurnInfo:
+    return UNREAD_HOST_TURN
+
+
 class RescheduleStepFailed(RuntimeError):
     pass
 
@@ -68,6 +72,7 @@ class RecordingController(TableStreamControllerBase[PlayerRow, Admission]):
     """
 
     turn: TurnInfo = UNREAD_HOST_TURN
+    reload_host_turn: Callable[[], TurnInfo] = reload_unread_host_turn
     registered: list[str] = field(default_factory=list)
     submitted: list[str] = field(default_factory=list)
     released: list[str] = field(default_factory=list)

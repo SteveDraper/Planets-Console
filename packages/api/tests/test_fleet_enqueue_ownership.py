@@ -214,6 +214,7 @@ def controller(stream) -> Iterator[FleetTableStreamController]:
         scope=stream.scope,
         stream_token=stream.stream_token,
         turn=stream.turn,
+        reload_host_turn=lambda: stream.turn,
         player_ids=(stream.player_id,),
         scheduler=stream.scheduler,
         fleet_services=stream.services,
@@ -358,6 +359,7 @@ def test_connect_yields_nothing_for_a_player_whose_schedule_lost_the_scope(strea
         iter_fleet_table_stream_events(
             stream.turn,
             (stream.player_id,),
+            reload_host_turn=lambda: stream.turn,
             game_id=GAME_ID,
             perspective=PERSPECTIVE,
             fleet_services=stream.services,

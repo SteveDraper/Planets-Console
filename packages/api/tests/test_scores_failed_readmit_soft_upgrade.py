@@ -149,6 +149,7 @@ def _fail_readmit(
         scope=scope,
         stream_token=stream_token,
         turn=sample_turn,
+        reload_host_turn=lambda: sample_turn,
         player_ids=(player_id,),
         scheduler=scheduler,
         game_id=628580,

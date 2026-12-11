@@ -137,6 +137,7 @@ class TestTurnAnalytics:
         stream = scores.iter_scores_table_inference_stream(
             sample_turn,
             (8,),
+            reload_host_turn=lambda: sample_turn,
             game_id=628580,
             perspective=1,
             export_services=export_services,

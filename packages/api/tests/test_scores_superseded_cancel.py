@@ -227,6 +227,7 @@ def _supersede_cancel(
         scope=scope,
         stream_token=stream_token,
         turn=sample_turn,
+        reload_host_turn=lambda: sample_turn,
         player_ids=(player_id,),
         scheduler=scheduler,
         game_id=GAME_ID,

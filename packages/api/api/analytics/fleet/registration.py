@@ -91,7 +91,7 @@ def iter_fleet_table_stream(
     persistence,
     query_context: AnalyticQueryContext,
     scheduler=None,
-    reload_host_turn: Callable[[], TurnInfo] | None = None,
+    reload_host_turn: Callable[[], TurnInfo],
 ):
     """Yield NDJSON wire events for fleet table materialization on one stream."""
     from api.analytics.fleet.fleet_table_stream_rows import iter_fleet_table_stream_events

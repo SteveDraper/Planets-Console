@@ -353,7 +353,7 @@ def iter_scores_table_inference_events(
     game_id: int,
     perspective: int,
     load_scoreboard_turn: Callable[[int], TurnInfo | None] | None = None,
-    reload_host_turn: Callable[[], TurnInfo] | None = None,
+    reload_host_turn: Callable[[], TurnInfo],
     resolve_fleet_torp_resolution_for_player: Callable[[int], PriorTurnFleetTorpResolution]
     | None = None,
     export_services: Mapping[str, object] | None = None,

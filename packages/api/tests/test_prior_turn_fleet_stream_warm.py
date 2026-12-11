@@ -380,6 +380,7 @@ def test_fleet_persist_at_prior_turn_invalidates_scores_stream_rows(
     stream = iter_scores_table_inference_events(
         host_turn,
         player_ids,
+        reload_host_turn=lambda: host_turn,
         game_id=ctx.game_id,
         perspective=ctx.perspective,
         load_scoreboard_turn=ctx.load_turn,
@@ -548,6 +549,7 @@ def test_stream_recompute_reschedules_after_fleet_overlay_lands(
     stream = iter_scores_table_inference_events(
         host_turn,
         player_ids,
+        reload_host_turn=lambda: host_turn,
         game_id=ctx.game_id,
         perspective=ctx.perspective,
         load_scoreboard_turn=ctx.load_turn,

@@ -420,6 +420,7 @@ def test_stream_replays_persisted_row_without_scheduler_work(sample_turn, persis
     stream = iter_scores_table_inference_events(
         sample_turn,
         (player_id,),
+        reload_host_turn=lambda: sample_turn,
         game_id=628580,
         perspective=1,
         persistence=persistence,

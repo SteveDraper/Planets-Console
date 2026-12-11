@@ -23,6 +23,7 @@ from api.analytics.military_score_inference.tier_ladder_registration import (
     StreamBoundRegistration,
 )
 from api.models.game import Score, TurnInfo
+from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 
 from tests.inference_observation_helpers import reported_row_observation
 from tests.scores_exports_helpers import (
@@ -96,6 +97,32 @@ def schedule_player_row(
     return ScheduledInferenceRow(player_id=player_id, session=plan.session)
 
 
+def open_table_stream_controller(
+    sample_turn,
+    scheduler: InferenceRowScheduler,
+    player_ids: tuple[int, ...],
+    *,
+    persistence: InferenceRowPersistenceService | None = None,
+) -> InferenceTableStreamController:
+    """A controller for ``sample_turn``'s stream scope, begun on ``scheduler``; not attached.
+
+    Its host-turn reload returns ``sample_turn``.
+    """
+    scope = stream_scope(sample_turn)
+    return InferenceTableStreamController(
+        scope=scope,
+        stream_token=scheduler.begin_scope(scope),
+        turn=sample_turn,
+        reload_host_turn=lambda: sample_turn,
+        player_ids=player_ids,
+        scheduler=scheduler,
+        game_id=628580,
+        perspective=1,
+        persistence=persistence,
+        query_context=minimal_stream_query_context(sample_turn),
+    )
+
+
 def attach_active_table_stream(
     sample_turn,
     scheduler: InferenceRowScheduler,
@@ -105,25 +132,14 @@ def attach_active_table_stream(
     dict[int, ScheduledInferenceRow],
     threading.Event,
 ]:
-    scope = stream_scope(sample_turn)
-    stream_token = scheduler.begin_scope(scope)
-    controller = InferenceTableStreamController(
-        scope=scope,
-        stream_token=stream_token,
-        turn=sample_turn,
-        player_ids=player_ids,
-        scheduler=scheduler,
-        game_id=628580,
-        perspective=1,
-        query_context=minimal_stream_query_context(sample_turn),
-    )
+    controller = open_table_stream_controller(sample_turn, scheduler, player_ids)
 
     for player_id in player_ids:
         scheduled = schedule_player_row(
             scheduler,
             sample_turn,
             player_id=player_id,
-            stream_token=stream_token,
+            stream_token=controller.stream_token,
         )
         install_scheduled_row(controller, player_id, scheduled)
 

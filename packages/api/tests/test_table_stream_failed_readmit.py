@@ -303,6 +303,7 @@ def fleet_controller(
         scope=scope,
         stream_token=scheduler.begin_scope(scope),
         turn=sample_turn,
+        reload_host_turn=lambda: sample_turn,
         player_ids=tuple(row.ownerid for row in sample_turn.scores[:2]),
         scheduler=scheduler,
         fleet_services=fleet_services,

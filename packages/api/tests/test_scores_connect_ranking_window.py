@@ -88,6 +88,7 @@ def test_a_stale_connect_run_that_wins_the_claim_delivers_bound_to_the_reschedul
         scope=scope,
         stream_token=stream_token,
         turn=sample_turn,
+        reload_host_turn=lambda: sample_turn,
         player_ids=(player_id,),
         scheduler=scheduler,
         game_id=628580,

@@ -75,6 +75,7 @@ def controller(
         scope=scope,
         stream_token=scheduler.begin_scope(scope),
         turn=sample_turn,
+        reload_host_turn=lambda: sample_turn,
         player_ids=(player_id,),
         scheduler=scheduler,
         game_id=GAME_ID,

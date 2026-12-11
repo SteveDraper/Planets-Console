@@ -22,6 +22,7 @@ from tests.table_stream_recording_controller import (
     RescheduleStepFailed,
     RunSession,
     Schedule,
+    reload_unread_host_turn,
 )
 from tests.table_stream_test_helpers import install_scheduled_row, wake_rows
 
@@ -38,7 +39,10 @@ class _ScheduledRow:
 
 def test_player_ids_cannot_be_reassigned_after_construction():
     controller = TableStreamControllerBase(
-        stream_token="token", player_ids=(1, 2), turn=UNREAD_HOST_TURN
+        stream_token="token",
+        player_ids=(1, 2),
+        turn=UNREAD_HOST_TURN,
+        reload_host_turn=reload_unread_host_turn,
     )
 
     with pytest.raises(FrozenInstanceError):
@@ -49,7 +53,10 @@ def test_player_ids_cannot_be_reassigned_after_construction():
 
 def test_scheduled_run_ids_are_in_roster_order_and_keep_the_scheduled_rows():
     controller = TableStreamControllerBase(
-        stream_token="token", player_ids=(3, 1, 2), turn=UNREAD_HOST_TURN
+        stream_token="token",
+        player_ids=(3, 1, 2),
+        turn=UNREAD_HOST_TURN,
+        reload_host_turn=reload_unread_host_turn,
     )
     rows = {player_id: _ScheduledRow(_Session(f"run-{player_id}")) for player_id in (1, 3)}
     for player_id, row in rows.items():
@@ -61,7 +68,10 @@ def test_scheduled_run_ids_are_in_roster_order_and_keep_the_scheduled_rows():
 
 def test_other_controller_state_stays_assignable():
     controller = TableStreamControllerBase(
-        stream_token="token", player_ids=(1,), turn=UNREAD_HOST_TURN
+        stream_token="token",
+        player_ids=(1,),
+        turn=UNREAD_HOST_TURN,
+        reload_host_turn=reload_unread_host_turn,
     )
 
     controller.pending_wire_events = [{"type": "x"}]
@@ -216,11 +226,8 @@ _RELOAD_ERROR = "the host turn is hidden"
 def _fail_next_reload(controller: RecordingController) -> None:
     """Make the controller's next host-turn reload raise; later ones succeed."""
 
-    def succeed() -> TurnInfo:
-        return UNREAD_HOST_TURN
-
     def fail_once() -> TurnInfo:
-        controller.reload_host_turn = succeed
+        controller.reload_host_turn = reload_unread_host_turn
         raise RescheduleStepFailed(_RELOAD_ERROR)
 
     controller.reload_host_turn = fail_once

@@ -127,8 +127,7 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
     ``turn`` is the host turn the rows are admitted from. Every reschedule
     replaces it with ``reload_host_turn``'s result, under ``stream_lock``, so
     an older read never overwrites a newer one. ``reload_host_turn`` reads the
-    stored turn and fetches nothing; without one, ``turn`` stays what the
-    stream opened with.
+    stored turn and fetches nothing.
 
     ``admission_attempts`` holds each player's latest attempt number. It is
     read and written only under ``stream_lock``.
@@ -137,7 +136,7 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
     stream_token: str
     player_ids: tuple[int, ...]
     turn: TurnInfo
-    reload_host_turn: Callable[[], TurnInfo] | None = None
+    reload_host_turn: Callable[[], TurnInfo]
     scheduled_rows: dict[int, ScheduledT] = field(default_factory=dict)
     admission_attempts: dict[int, int] = field(default_factory=dict)
     pending_wire_events: list[dict[str, object]] = field(default_factory=list)
@@ -434,8 +433,6 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
         The caller hands the failure to ``_dispatch_readmit``, which closes the
         row with it. Caller holds ``stream_lock``.
         """
-        if self.reload_host_turn is None:
-            return None
         try:
             self.turn = self.reload_host_turn()
         except Exception as error:

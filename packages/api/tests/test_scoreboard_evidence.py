@@ -131,6 +131,7 @@ def _controller(sample_turn, persistence, query_context) -> InferenceTableStream
         ),
         stream_token="scoreboard-evidence",
         turn=sample_turn,
+        reload_host_turn=lambda: sample_turn,
         player_ids=(player_id,),
         scheduler=InferenceRowScheduler(worker_count=0),
         game_id=GAME_ID,

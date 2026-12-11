@@ -284,6 +284,7 @@ def test_stream_reconnect_preempts_first_connection_while_rows_compute(
     replacement = iter_scores_table_inference_events(
         sample_turn,
         (),
+        reload_host_turn=lambda: sample_turn,
         game_id=628580,
         perspective=1,
         persistence=persistence,
@@ -352,6 +353,7 @@ def test_stream_disconnect_ends_before_worker_completes(
     first_stream = iter_scores_table_inference_events(
         sample_turn,
         player_ids,
+        reload_host_turn=lambda: sample_turn,
         game_id=628580,
         perspective=1,
         persistence=persistence,
@@ -478,6 +480,7 @@ def test_persisted_row_replays_on_new_stream_without_scheduler_work(
     replay = iter_scores_table_inference_events(
         sample_turn,
         (player_id,),
+        reload_host_turn=lambda: sample_turn,
         game_id=628580,
         perspective=1,
         persistence=persistence,
@@ -519,6 +522,7 @@ def test_open_stream_receives_complete_after_persist_when_scheduled_rows_empty(
     stream = iter_scores_table_inference_events(
         sample_turn,
         (player_id,),
+        reload_host_turn=lambda: sample_turn,
         game_id=628580,
         perspective=1,
         persistence=persistence,

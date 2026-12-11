@@ -105,6 +105,7 @@ def test_scores_empty_player_ids_releases_scope_for_reconnect(
     first = iter_scores_table_inference_events(
         sample_turn,
         (),
+        reload_host_turn=lambda: sample_turn,
         game_id=628580,
         perspective=1,
         scheduler=scheduler,
@@ -118,6 +119,7 @@ def test_scores_empty_player_ids_releases_scope_for_reconnect(
     second = iter_scores_table_inference_events(
         sample_turn,
         (),
+        reload_host_turn=lambda: sample_turn,
         game_id=628580,
         perspective=1,
         scheduler=scheduler,
@@ -151,6 +153,7 @@ def test_scores_schedule_failed_releases_scope_for_reconnect(
     stream = iter_scores_table_inference_events(
         sample_turn,
         (player_id,),
+        reload_host_turn=lambda: sample_turn,
         game_id=628580,
         perspective=1,
         scheduler=scheduler,
@@ -163,6 +166,7 @@ def test_scores_schedule_failed_releases_scope_for_reconnect(
     replacement = iter_scores_table_inference_events(
         sample_turn,
         (player_id,),
+        reload_host_turn=lambda: sample_turn,
         game_id=628580,
         perspective=1,
         scheduler=scheduler,
@@ -194,6 +198,7 @@ def test_scores_lost_ownership_mid_connect_releases_scope_for_reconnect(
             preempting_stream = iter_scores_table_inference_events(
                 sample_turn,
                 (),
+                reload_host_turn=lambda: sample_turn,
                 game_id=628580,
                 perspective=1,
                 scheduler=scheduler,
@@ -210,6 +215,7 @@ def test_scores_lost_ownership_mid_connect_releases_scope_for_reconnect(
     stream = iter_scores_table_inference_events(
         sample_turn,
         player_ids,
+        reload_host_turn=lambda: sample_turn,
         game_id=628580,
         perspective=1,
         scheduler=scheduler,
@@ -225,6 +231,7 @@ def test_scores_lost_ownership_mid_connect_releases_scope_for_reconnect(
     replacement = iter_scores_table_inference_events(
         sample_turn,
         (player_ids[0],),
+        reload_host_turn=lambda: sample_turn,
         game_id=628580,
         perspective=1,
         scheduler=scheduler,
@@ -250,6 +257,7 @@ def test_fleet_empty_player_ids_releases_scope_for_reconnect(
     first = iter_fleet_table_stream_events(
         sample_turn,
         (),
+        reload_host_turn=lambda: sample_turn,
         game_id=628580,
         perspective=1,
         fleet_services=services,
@@ -265,6 +273,7 @@ def test_fleet_empty_player_ids_releases_scope_for_reconnect(
     second = iter_fleet_table_stream_events(
         sample_turn,
         (),
+        reload_host_turn=lambda: sample_turn,
         game_id=628580,
         perspective=1,
         fleet_services=services,
@@ -310,6 +319,7 @@ def test_fleet_schedule_failed_releases_scope_for_reconnect(
     stream = iter_fleet_table_stream_events(
         sample_turn,
         (player_id,),
+        reload_host_turn=lambda: sample_turn,
         game_id=628580,
         perspective=1,
         fleet_services=services,
@@ -324,6 +334,7 @@ def test_fleet_schedule_failed_releases_scope_for_reconnect(
     replacement = iter_fleet_table_stream_events(
         sample_turn,
         (),
+        reload_host_turn=lambda: sample_turn,
         game_id=628580,
         perspective=1,
         fleet_services=services,
@@ -387,6 +398,7 @@ def test_fleet_lost_ownership_mid_connect_releases_scope_for_reconnect(
             preempting_stream = iter_fleet_table_stream_events(
                 sample_turn,
                 (),
+                reload_host_turn=lambda: sample_turn,
                 game_id=628580,
                 perspective=1,
                 fleet_services=services,
@@ -405,6 +417,7 @@ def test_fleet_lost_ownership_mid_connect_releases_scope_for_reconnect(
     stream = iter_fleet_table_stream_events(
         sample_turn,
         player_ids,
+        reload_host_turn=lambda: sample_turn,
         game_id=628580,
         perspective=1,
         fleet_services=services,
@@ -423,6 +436,7 @@ def test_fleet_lost_ownership_mid_connect_releases_scope_for_reconnect(
     replacement = iter_fleet_table_stream_events(
         sample_turn,
         (),
+        reload_host_turn=lambda: sample_turn,
         game_id=628580,
         perspective=1,
         fleet_services=services,
@@ -460,6 +474,7 @@ def test_scores_policy_factory_failure_releases_scope_for_reconnect(
     replacement = iter_scores_table_inference_events(
         sample_turn,
         (),
+        reload_host_turn=lambda: sample_turn,
         game_id=628580,
         perspective=1,
         scheduler=scheduler,
@@ -503,6 +518,7 @@ def test_fleet_policy_factory_failure_releases_scope_for_reconnect(
     replacement = iter_fleet_table_stream_events(
         sample_turn,
         (),
+        reload_host_turn=lambda: sample_turn,
         game_id=628580,
         perspective=1,
         fleet_services=services,

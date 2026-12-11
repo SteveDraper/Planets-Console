@@ -220,7 +220,7 @@ def iter_fleet_table_stream_events(
     persistence: FleetSnapshotPersistenceService,
     query_context: AnalyticQueryContext,
     scheduler: FleetTableStreamScheduler | None = None,
-    reload_host_turn: Callable[[], TurnInfo] | None = None,
+    reload_host_turn: Callable[[], TurnInfo],
 ) -> Iterator[dict[str, object]]:
     """Yield tagged fleet table events for all requested players on one NDJSON stream.
 

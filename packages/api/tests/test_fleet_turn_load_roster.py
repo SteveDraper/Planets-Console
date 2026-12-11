@@ -321,6 +321,7 @@ def test_stream_yields_stored_ledger_without_running_the_chain(
     stream = iter_fleet_table_stream_events(
         sample_turn,
         (player_id,),
+        reload_host_turn=lambda: sample_turn,
         game_id=sample_turn.game.id,
         perspective=sample_turn.player.id,
         fleet_services=services,
