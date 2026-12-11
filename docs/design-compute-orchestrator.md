@@ -400,7 +400,7 @@ Scores `ENSURE_DEPENDENCIES` already declare `fleet@(host_turn - 1, same player)
 
 1. **No `ensure_fleet_export` inside workers or tier steps.**
 2. **Pending-first, then refresh** -- first `tier_solve` wire may use `fleetTorpInputStatus: pending` when `fleet@(host_turn - 1)` is not yet terminal; when that fleet node completes, fleet invalidation bumps scores epoch, drops inference row persistence, and reschedules the open-stream row so later wires read overlay from `DependencyOutputs`.
-3. **Stream open** submits orchestrator `fleet@(host_turn - 1)` per player with the `background` standing band (replaces ad-hoc warm threads). The node is stream-attached while a watched scores node depends on it.
+3. **Stream open** submits orchestrator `fleet@(host_turn - 1)` per player with the `background` standing band (replaces ad-hoc warm threads). The node is stream-attached while a watched scores node depends on it. A player whose prior ledger is final is skipped; every other player is submitted `force_fresh`, because a finished fleet node over a non-final ledger is stale (a Recompute or a stored turn deleted the ledger, or the run that wrote it could not finalize). With no fleet table open, this is what rebuilds that ledger. Each open of the scoreboard costs one fleet observation leg per such player, plus one prior-turn scores solve while that turn's row is missing, including after an aborted solve; once the row is stored, later opens solve nothing there.
 4. **Readers** of prior-turn fleet for overlay must use `has_final_ledger`, not `has_ledger` ([#200](https://github.com/SteveDraper/Planets-Console/issues/200) fixes `prior_turn_fleet_torp_overlay`).
 
 ---

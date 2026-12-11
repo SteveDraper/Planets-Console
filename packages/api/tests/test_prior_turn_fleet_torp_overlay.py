@@ -512,5 +512,6 @@ def test_background_warm_submits_orchestrator_background_requests(
     assert request.scope.analytic_id == "fleet"
     assert request.scope.turn == HOST_TURN - 1
     assert request.scope.player_id == player_id
+    assert request.force_fresh
     assert request.ctx is ctx
     assert request.ctx.ensure_turn is ensure_turn

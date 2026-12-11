@@ -1,9 +1,9 @@
 """Real fleet and scores table streams on the production DAG (``production_dag_harness``).
 
-``open_stream`` connects one for the harness player at the stream turn, read on
-its own thread. ``settle`` runs queued compute on the test thread until the
-stream has read a terminal, and ``OpenStream.settled_row`` is what its client
-then shows.
+``open_stream`` connects one for the harness player, at the stream turn unless
+told another, read on its own thread. ``settle`` runs queued compute on the test
+thread until the stream has read a terminal, and ``OpenStream.settled_row`` is
+what its client then shows.
 """
 
 from __future__ import annotations
@@ -39,10 +39,10 @@ type _TableStreamScope = InferenceStreamScope | FleetTableStreamScope
 
 @dataclass(frozen=True)
 class StreamKind:
-    """How a test opens, finds and ends one analytic's table stream at the stream turn."""
+    """How a test opens, finds and ends one analytic's table stream at a turn."""
 
-    open_events: Callable[[ProductionDag], Iterator[dict[str, object]]]
-    scope: _TableStreamScope
+    open_events: Callable[[ProductionDag, int], Iterator[dict[str, object]]]
+    scope_at: Callable[[int], _TableStreamScope]
     scheduler: Callable[[ProductionDag], TableStreamScheduler]
     controller_for_scope: Callable[[_TableStreamScope], TableStreamControllerBase | None]
     terminal_fields: tuple[str, ...]
@@ -50,19 +50,19 @@ class StreamKind:
 
 STREAM_KINDS = {
     SCORES_ANALYTIC_ID: StreamKind(
-        open_events=lambda dag: dag.game.stack.analytics.iter_scores_table_inference_stream(
-            GAME_ID, PERSPECTIVE, STREAM_TURN, (dag.player_id,), username=USERNAME
+        open_events=lambda dag, turn: dag.game.stack.analytics.iter_scores_table_inference_stream(
+            GAME_ID, PERSPECTIVE, turn, (dag.player_id,), username=USERNAME
         ),
-        scope=InferenceStreamScope(GAME_ID, PERSPECTIVE, STREAM_TURN),
+        scope_at=lambda turn: InferenceStreamScope(GAME_ID, PERSPECTIVE, turn),
         scheduler=lambda dag: dag.scores_scheduler,
         controller_for_scope=scores_controller_for_scope,
         terminal_fields=("type", "status", "summary"),
     ),
     FLEET_ANALYTIC_ID: StreamKind(
-        open_events=lambda dag: dag.game.stack.analytics.iter_fleet_table_stream(
-            GAME_ID, PERSPECTIVE, STREAM_TURN, (dag.player_id,), username=USERNAME
+        open_events=lambda dag, turn: dag.game.stack.analytics.iter_fleet_table_stream(
+            GAME_ID, PERSPECTIVE, turn, (dag.player_id,), username=USERNAME
         ),
-        scope=FleetTableStreamScope(GAME_ID, PERSPECTIVE, STREAM_TURN),
+        scope_at=lambda turn: FleetTableStreamScope(GAME_ID, PERSPECTIVE, turn),
         scheduler=lambda _dag: get_fleet_table_stream_scheduler(),
         controller_for_scope=fleet_controller_for_scope,
         terminal_fields=("type", "isFinal"),
@@ -95,6 +95,7 @@ class OpenStream:
     """A real table stream for the harness player, consumed on its own thread."""
 
     kind: StreamKind
+    scope: _TableStreamScope
     events: list[dict[str, object]] = field(default_factory=list)
     thread: threading.Thread | None = None
 
@@ -117,19 +118,19 @@ class OpenStream:
 
     def end(self, dag: ProductionDag) -> None:
         """End the stream as its client leaving would, and join its consumer."""
-        controller = self.kind.controller_for_scope(self.kind.scope)
+        controller = self.kind.controller_for_scope(self.scope)
         assert controller is not None
-        end_stream_inline(self.kind.scheduler(dag), self.kind.scope, controller.stream_token)
+        end_stream_inline(self.kind.scheduler(dag), self.scope, controller.stream_token)
         assert self.thread is not None
         self.thread.join(timeout=WAIT_SECONDS)
         assert not self.thread.is_alive(), "the stream consumer did not end with the stream"
 
 
-def open_stream(dag: ProductionDag, analytic_id: str) -> OpenStream:
+def open_stream(dag: ProductionDag, analytic_id: str, *, turn: int = STREAM_TURN) -> OpenStream:
     """Connect a stream as the SPA does; return once its controller is attached."""
     kind = STREAM_KINDS[analytic_id]
-    stream = OpenStream(kind=kind)
-    events = kind.open_events(dag)
+    stream = OpenStream(kind=kind, scope=kind.scope_at(turn))
+    events = kind.open_events(dag, turn)
 
     def consume() -> None:
         try:
@@ -140,8 +141,15 @@ def open_stream(dag: ProductionDag, analytic_id: str) -> OpenStream:
 
     stream.thread = threading.Thread(target=consume, name=f"{analytic_id}-stream", daemon=True)
     stream.thread.start()
-    wait_until(lambda: kind.controller_for_scope(kind.scope) is not None)
+    wait_until(lambda: kind.controller_for_scope(stream.scope) is not None)
     return stream
+
+
+def record_held_wakes(dag: ProductionDag, monkeypatch) -> list[object]:
+    """Record each held-solution update in place of the wake it would start."""
+    held: list[object] = []
+    monkeypatch.setattr(dag.scores_scheduler, "_on_held_solutions_updated", held.append)
+    return held
 
 
 def is_compute_idle(dag: ProductionDag) -> bool:

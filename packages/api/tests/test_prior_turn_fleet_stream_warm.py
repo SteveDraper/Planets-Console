@@ -218,6 +218,7 @@ def test_background_warm_submits_orchestrator_background_requests(
     assert {request.scope.player_id for request in submitted} == set(player_ids)
     assert all(request.scope.turn == prior_turn for request in submitted)
     assert all(request.scope.analytic_id == "fleet" for request in submitted)
+    assert all(request.force_fresh for request in submitted)
 
 
 def _run_ids_for_players(

@@ -77,6 +77,7 @@ class ProductionDag:
     orchestrator: ComputeOrchestrator
     player_id: int
     stream: ScoresStream = field(default_factory=ScoresStream)
+    executed_steps: list[tuple[ComputeScope, str]] = field(default_factory=list)
 
     @property
     def scores_scheduler(self) -> InferenceRowScheduler:
@@ -143,11 +144,8 @@ class ProductionDag:
         stream read.
         """
         controller = self.controller
-        bound_run_id = self.bound_run_id()
-        wait_until(
-            lambda: stream_drain.is_closed(bound_run_id) and not controller.pending_wire_events,
-            "the stream never read the bound run's terminal",
-        )
+        assert self.player_id in controller.scheduled_rows
+        wait_until_scheduled_rows_are_read(controller)
         end_stream_inline(self.scores_scheduler, controller.scope, controller.stream_token)
         assert self.stream.thread is not None
         self.stream.thread.join(timeout=WAIT_SECONDS)
@@ -163,6 +161,7 @@ class ProductionDag:
             if hold(picked.item.scope, picked.item.step_kind):
                 held.append(picked.item)
                 continue
+            self.executed_steps.append((picked.item.scope, picked.item.step_kind))
             self.pool._execute_item(picked)
         for item in held:
             self.pool.enqueue_for_tests(item)
@@ -196,6 +195,18 @@ def wait_until(predicate: Callable[[], bool], failure: str = "condition not met"
     while not predicate():
         assert time.monotonic() < deadline, f"{failure} within {WAIT_SECONDS}s"
         time.sleep(0.01)
+
+
+def wait_until_scheduled_rows_are_read(controller: InferenceTableStreamController) -> None:
+    """Wait until the stream has read every scheduled run's terminal and taken every event."""
+    run_ids = [row.session.run_id for row in controller.scheduled_rows.values()]
+    wait_until(
+        lambda: (
+            all(stream_drain.is_closed(run_id) for run_id in run_ids)
+            and not controller.pending_wire_events
+        ),
+        "the stream never read its scheduled runs' terminals",
+    )
 
 
 def build_production_dag(sample_turn, monkeypatch) -> Iterator[ProductionDag]:

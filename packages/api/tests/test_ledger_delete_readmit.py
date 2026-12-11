@@ -14,7 +14,7 @@ import pytest
 from api.analytics.fleet.constants import ANALYTIC_ID as FLEET_ANALYTIC_ID
 
 from tests.production_dag_harness import STREAM_TURN, ProductionDag, build_production_dag
-from tests.production_dag_streams import open_stream, settle
+from tests.production_dag_streams import open_stream, record_held_wakes, settle
 from tests.turn_stored_harness_helpers import GAME_ID, PERSPECTIVE
 
 pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
@@ -23,13 +23,6 @@ pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
 @pytest.fixture
 def dag(sample_turn, monkeypatch) -> Iterator[ProductionDag]:
     yield from build_production_dag(sample_turn, monkeypatch)
-
-
-def _record_held_wakes(dag: ProductionDag, monkeypatch) -> list[object]:
-    """Record each held-solution update in place of the wake it would start."""
-    held: list[object] = []
-    monkeypatch.setattr(dag.scores_scheduler, "_on_held_solutions_updated", held.append)
-    return held
 
 
 def _store_the_stream_turn_again(dag: ProductionDag) -> None:
@@ -50,7 +43,7 @@ def _recompute_the_stream_turn(dag: ProductionDag) -> None:
 def test_a_settled_fleet_row_runs_again_to_its_terminal(
     dag, monkeypatch, delete_ledgers: Callable[[ProductionDag], None], backfill
 ):
-    held = _record_held_wakes(dag, monkeypatch)
+    held = record_held_wakes(dag, monkeypatch)
     dag.set_backfill_earlier_turns(backfill)
     stream = open_stream(dag, FLEET_ANALYTIC_ID)
     settle(dag, stream)
@@ -75,7 +68,7 @@ def _known_ship_ids(event: dict) -> set[int]:
 
 
 def test_a_turn_stored_again_repaints_the_row_with_the_new_turns_ships(dag, monkeypatch):
-    held = _record_held_wakes(dag, monkeypatch)
+    held = record_held_wakes(dag, monkeypatch)
     stream = open_stream(dag, FLEET_ANALYTIC_ID)
     settle(dag, stream)
     start = len(stream.events)

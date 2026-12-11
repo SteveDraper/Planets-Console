@@ -118,7 +118,7 @@ def test_a_toggled_row_settles_as_a_fresh_connect_shows_it(
 
 def _uninstall_the_row_by_a_failed_reschedule(dag: ProductionDag, monkeypatch) -> None:
     """Fail one reschedule of the row, which closes it with an error and installs no run."""
-    controller = scores_controller_for_scope(STREAM_KINDS[SCORES_ANALYTIC_ID].scope)
+    controller = scores_controller_for_scope(STREAM_KINDS[SCORES_ANALYTIC_ID].scope_at(STREAM_TURN))
     assert controller is not None
     schedule = controller.schedule_player_row
 
@@ -165,7 +165,7 @@ def test_a_foreign_run_is_replaced_and_its_waiting_fleet_dependent_completes(dag
         hold=lambda scope, _step_kind: scope == scores_scope,
     )
     assert dag.orchestrator.nodes[scores_scope].state == "running"
-    controller = scores_controller_for_scope(STREAM_KINDS[SCORES_ANALYTIC_ID].scope)
+    controller = scores_controller_for_scope(STREAM_KINDS[SCORES_ANALYTIC_ID].scope_at(STREAM_TURN))
     assert controller is not None
     foreign = _session_for_player(controller.turn, player_id=dag.player_id)
     dag.scores_scheduler.enqueue_tier_ladder(foreign)
