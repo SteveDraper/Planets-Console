@@ -15,7 +15,8 @@ turns** setting:
   its stream's query context, which submits the replacement walk.
 
 Held admission (:class:`HeldRecompute`) settles nothing and wakes every known
-fleet turn.
+fleet turn. A stamped scores persist settles nothing and wakes only the
+player's failed live fleet rows from its host turn on (:func:`failed_fleet_rows`).
 
 The carried submission choice on an unconsumed root still classifies stamp
 versus bump (:func:`resolve_durable_scores_evidence`); it no longer chooses
@@ -34,6 +35,7 @@ from dataclasses import dataclass
 from typing import Protocol, TypeAlias
 
 from api.analytics.fleet.compute_scope import fleet_compute_scope
+from api.analytics.fleet.constants import ANALYTIC_ID as FLEET_ANALYTIC_ID
 from api.analytics.fleet_walk_analytics import FLEET_WALK_ANALYTIC_IDS
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.analytics.walk_row_reschedule import has_stopped_scope
@@ -46,6 +48,7 @@ from api.compute.in_flight_settle import (
 )
 from api.compute.orchestrator import OpenTurnRoot
 from api.compute.scope import ComputeScope
+from api.compute.scope_node_view import ScopeNodeViews
 from api.concepts.accelerated_scoreboard import (
     accelerated_backfill_scoreboard_turns,
     first_reliable_accelerated_scoreboard_turn,
@@ -229,6 +232,33 @@ class DurableRecompute(BumpRecompute):
             for row in live_rows
             if row.key.turn >= self.host_turn or has_stopped_scope(row, stopped)
         )
+
+
+def failed_fleet_rows(
+    rows: Iterable[LiveWalkShell],
+    scope_views: ScopeNodeViews,
+    *,
+    host_turn: int,
+) -> tuple[LiveWalkShell, ...]:
+    """The live fleet rows at ``host_turn`` and later whose own node is ``failed`` now.
+
+    A stamped scores persist leaves the mark in place, so it wakes only these:
+    a failed fleet row may have failed on a scores row this persist supplies.
+    A node aborted on purpose is ``failed`` too. Each view is read at the call,
+    so a node that fails later waits for the next persist.
+    """
+    return tuple(
+        row
+        for row in rows
+        if row.stream.analytic_id == FLEET_ANALYTIC_ID
+        and row.key.turn >= host_turn
+        and _is_failed(scope_views, row.own_scope)
+    )
+
+
+def _is_failed(scope_views: ScopeNodeViews, scope: ComputeScope) -> bool:
+    view = scope_views.peek_scope_view(scope)
+    return view is not None and view.state == "failed"
 
 
 @dataclass(frozen=True)

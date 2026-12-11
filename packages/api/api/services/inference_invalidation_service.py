@@ -42,6 +42,7 @@ from api.services.evidence_bump import (
     StaleLedgers,
     WakeTarget,
     claim_player_open_roots,
+    failed_fleet_rows,
     ledger_deletes_for,
     player_game_live_walk_rows,
     player_live_walk_rows,
@@ -542,13 +543,22 @@ class InferenceInvalidationService:
         bumped epoch and is not refused. Its failure is contained: the
         classification and any bump still run, the cascade's wake is posted to
         the background lane, and then the first cascade failure is raised.
+
+        One wake is posted to the lane: the cascade's rows, then the rows a
+        stamp names that the cascade did not. The cascade's rows are posted
+        even when the stamp or bump raises.
         """
         failures = FailureCollector()
         cascade_wake = self.cascade_superseded(superseded, failures)
+        stamp_wake: tuple[LiveRowWake, ...] = ()
         try:
-            self._stamp_or_bump(game_id, perspective, host_turn, player_id, on_walk=on_walk)
+            stamp_wake = self._stamp_or_bump(
+                game_id, perspective, host_turn, player_id, on_walk=on_walk
+            )
         finally:
-            self._post_wake(cascade_wake)
+            self._post_wake(
+                cascade_wake + tuple(target for target in stamp_wake if target not in cascade_wake)
+            )
         if failures.first_error is not None:
             raise failures.first_error
 
@@ -560,13 +570,17 @@ class InferenceInvalidationService:
         player_id: int,
         *,
         on_walk: bool,
-    ) -> None:
-        """Stamp the mark for one durable scores persist, or bump it and wake.
+    ) -> tuple[LiveRowWake, ...]:
+        """Stamp the mark and return what to wake, or bump the mark and wake.
 
         ``off_mode_mark_persist`` classifies. A stamp leaves the mark
-        unchanged. First persist and bump both advance it: an absent mark
-        becomes generation 1, and an existing mark increments. Ledger files
-        stay in place.
+        unchanged and returns the player's live fleet rows at ``host_turn``
+        and later whose own node is ``failed`` (:func:`failed_fleet_rows`),
+        their node state read here, on the persisting thread; the caller posts
+        their re-admits. First persist and bump both advance the mark: an
+        absent mark becomes generation 1, and an existing mark increments.
+        Ledger files stay in place. A bump posts its own wake and returns
+        nothing.
 
         ``on_walk`` is the producing execution's walk membership, carried on
         its persist payload, so a persist whose node ended after the write was
@@ -590,7 +604,7 @@ class InferenceInvalidationService:
                 player_id=player_id,
                 open_turn=host_turn,
             )
-            return
+            return ()
 
         mark = fleet.evidence_mark(game_id, perspective, player_id)
         roots = claim_player_open_roots(
@@ -617,7 +631,12 @@ class InferenceInvalidationService:
             host_turn=host_turn,
         )
         if mark_persist is MarkPersist.STAMP:
-            return
+            failed_rows = failed_fleet_rows(
+                player_live_walk_rows(game_id, perspective, player_id),
+                orchestrator,
+                host_turn=host_turn,
+            )
+            return tuple(LiveRowWake(row=row) for row in failed_rows)
         self.on_inference_evidence_updated(
             game_id,
             perspective,
@@ -626,6 +645,7 @@ class InferenceInvalidationService:
             durable=True,
             backfill_earlier_turns=evidence.wake_backfill,
         )
+        return ()
 
     def on_fleet_ledger_persisted(self, event: FleetLedgerPersistedEvent) -> None:
         """Drop one player's scores@N inference row when fleet@(N-1) is persisted.
