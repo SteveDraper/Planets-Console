@@ -51,17 +51,23 @@ def _known_warship_record(
         beam_count=beam_count,
         launcher_count=0,
     )
-    record = FleetShipRecord(
+    record = known_spec_warship_record(record_id, hull_id=24, beam_count=beam_count)
+    return record, military_2x
+
+
+def known_spec_warship_record(record_id: str, *, hull_id: int, beam_count: int) -> FleetShipRecord:
+    """A warship with known hull, engine 1, beam 1 and mount counts, so it has a military price."""
+    return FleetShipRecord(
         record_id=record_id,
         fields=FleetShipRecordFields(
-            hull=FleetFieldKnown(24),
+            hull=FleetFieldKnown(hull_id),
             engine=FleetFieldKnown(1),
             beams=FleetFieldKnown(1),
             launchers=FleetFieldKnown(0),
         ),
         build_option_sets=[
             FleetBuildOptionSet(
-                hull_id=24,
+                hull_id=hull_id,
                 engine_id=1,
                 beam_id=1,
                 beam_count=beam_count,
@@ -69,7 +75,6 @@ def _known_warship_record(
             )
         ],
     )
-    return record, military_2x
 
 
 def _envelope_warship_record() -> FleetShipRecord:

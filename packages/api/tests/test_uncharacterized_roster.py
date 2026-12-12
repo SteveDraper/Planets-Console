@@ -263,8 +263,36 @@ def test_idle_dock_k1_net0_emits_both_lattice_signatures(sample_turn):
     assert _departures(result.placeholders) == []
 
 
+def test_two_class_drop_with_hidden_departure_counts_only_hidden_in_signatures(
+    sample_turn, synthetic_catalog_context
+):
+    observation = _observation(
+        warship_delta=-1, freighter_delta=-1, military_delta_2x=-40, starbases_owned=1
+    )
+    product = _emit(
+        observation,
+        synthetic_catalog_context,
+        records=(_singleton_unknown_hull_warship(),),
+        settings=sample_turn.settings,
+    )
+    assert [entry.ship_class for entry in product.lattice_signatures] == [
+        "warship",
+        "freighter",
+    ]
+    for entry in product.lattice_signatures:
+        assert entry.build.count == 1
+        assert entry.departure.count == 1
+    assert [(entry.ship_class, entry.count) for entry in product.placeholder_departures] == [
+        ("warship", 1),
+        ("freighter", 1),
+    ]
+
+
 def test_gift_counterparty_on_placeholder_and_no_sat(sample_turn, synthetic_catalog_context):
-    observation = _observation(warship_delta=-1, freighter_delta=0, military_delta_2x=-40)
+    observation = replace(
+        _observation(warship_delta=-1, freighter_delta=0, military_delta_2x=-40),
+        priority_point_delta=6,
+    )
     peer = _peer_row(3, warship=1, military_2x=40)
     pairing, idle_dock = _pairing_and_idle_dock(observation, peer_rows=(peer,))
     assert pairing.matches[0].family == "gift"

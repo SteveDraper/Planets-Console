@@ -20,6 +20,9 @@ from api.analytics.military_score_inference.count_lattice import (
     record_has_known_spec,
     remainder_sets_after_alibi,
 )
+from api.analytics.military_score_inference.military_sat_admission import (
+    pairing_and_idle_dock_from_turn,
+)
 from api.analytics.military_score_inference.models import InferenceObservation
 from api.analytics.military_score_inference.public_scoreboard_pairing import (
     PublicScoreboardRow,
@@ -30,6 +33,7 @@ from api.analytics.military_score_inference.public_scoreboard_pairing import (
 from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 from api.models.ship import Ship
 
+from tests import scoreboard_691384_fixtures as game_691384
 from tests.fixtures.military_score_inference import _observation
 from tests.fixtures.pp_gap_transfer import birds_row
 from tests.fixtures.ship_transfer_families import (
@@ -213,6 +217,17 @@ def test_idle_dock_hidden_departure_is_count_lattice_signal(sample_turn):
     signal = _signal(observation, settings=sample_turn.settings)
     assert signal
     assert any(event.source == "idle_dock" and event.count == 1 for event in signal.events)
+
+
+def test_visible_freighter_drop_is_the_only_idle_dock_departure_event():
+    """691384 turn 8 Fed: +1/-1 with one idle-dock build; the freighter drop is the departure."""
+    turn = game_691384.freighter_loss_turn_691384_with_player_1_components()
+    observation = game_691384.freighter_loss_observation_691384(turn)
+    pairing, idle_dock = pairing_and_idle_dock_from_turn(observation, turn)
+    signal = count_lattice_signal(observation, pairing, idle_dock)
+    assert signal.events == (
+        CountLatticeClassEvent(ship_class="freighter", source="unmatched_drop", count=1),
+    )
 
 
 def test_visible_idle_dock_build_without_departure_is_not_count_lattice_signal(sample_turn):

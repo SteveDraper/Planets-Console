@@ -8,6 +8,7 @@ cancels in the raw count columns. Not a joint CP-SAT, not RST pairing.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Literal
 
@@ -77,14 +78,28 @@ class PublicScoreboardPairing:
     unmatched_warship_drop: int
     unmatched_freighter_drop: int
 
+    @property
+    def has_trade(self) -> bool:
+        """True when any match is a trade (class-flip or count-flat).
+
+        The raw class columns then hide an arrival, so no drop is unmatched and
+        none of the visible drops counts against the idle-dock departure excess.
+        """
+        return _has_trade(self.matches)
+
+
+def _has_trade(matches: Iterable[PairingMatch]) -> bool:
+    return any(match.family == "trade" for match in matches)
+
 
 @dataclass(frozen=True)
 class TransferBudget:
     """Idle-dock / dock-cap transfer remainder on one public scoreboard row.
 
-    ``excess_out`` with no raw count drop is PP-only (dock cap cannot see a
-    hidden departure). ``excess_in`` always includes the dock-cap floor
-    ``max(0, net - starbases)``.
+    ``excess_out`` is PP-only (dock cap cannot see a departure) and includes any
+    departures the row's class columns already show as drops; the departures they
+    do not show are ``hidden_departure_count``. ``excess_in`` always includes the
+    dock-cap floor ``max(0, net - starbases)``.
     """
 
     implied_ships_built: int | None
@@ -119,6 +134,23 @@ def transfer_budget_for_row(
         excess_in=excess_in,
         excess_out=excess_out,
     )
+
+
+def hidden_departure_count(
+    row: PublicScoreboardRow,
+    pairing: PublicScoreboardPairing,
+    budget: TransferBudget,
+) -> int:
+    """Idle-dock departures the row's class columns do not show as a drop.
+
+    The raw column drops are the departures visible inside ``excess_out``, whether
+    pairing reads them as a loss or a gift. A trade hides an arrival in the raw
+    columns, so under a trade no drop is counted as visible.
+    """
+    visible = 0
+    if not pairing.has_trade:
+        visible = max(0, -row.warship_delta) + max(0, -row.freighter_delta)
+    return max(0, budget.excess_out - visible)
 
 
 def public_scoreboard_row_from_observation(
@@ -186,7 +218,7 @@ def classify_public_scoreboard_pairing(
     )
     unmatched_warship_drop = max(0, -this_row.warship_delta - gifted_warships)
     unmatched_freighter_drop = max(0, -this_row.freighter_delta - gifted_freighters)
-    if any(match.family == "trade" for match in matches):
+    if _has_trade(matches):
         unmatched_warship_drop = 0
         unmatched_freighter_drop = 0
     return PublicScoreboardPairing(

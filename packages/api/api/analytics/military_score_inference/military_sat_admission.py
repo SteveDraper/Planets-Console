@@ -2,9 +2,11 @@
 
 Refuse military SAT when a departure pin fails on a class that can move
 military, when an unknown-class outgoing pairing leave is unpinned, or when
-a count-lattice idle-dock event has unknown class. Pin absence on a class
-that did not drop is not a fail. A pinned idle-dock class is unchanged
-unless a pin already fails. True-freighter unpin still admits SAT. Case-2
+a count-lattice idle-dock event has unknown class. That event counts only the
+hidden departures (``hidden_departure_count``), so a visible class drop that
+covers the idle-dock budget is judged by its own class and pin. Pin absence
+on a class that did not drop is not a fail. A pinned idle-dock class is
+unchanged unless a pin already fails. True-freighter unpin still admits SAT. Case-2
 emit (placeholders, leftover, lattice signatures) is
 ``uncharacterized_roster``. Persist, stream, and export carry that status.
 Contract: design-military-score-build-inference.md §3.12.
