@@ -44,7 +44,6 @@ from api.models.planet import Planet
 from api.serialization.turn import turn_info_from_json
 from api.storage.memory_asset import MemoryAssetBackend
 
-from tests.homeworld_locator_test_helpers import services_evidence_chain
 from tests.test_homeworld_location_evidence import (
     _candidate,
     _planet,
@@ -1216,8 +1215,8 @@ def test_materialize_view_refines_through_shell_turn(persistence) -> None:
 def test_stale_evidence_algorithm_version_forces_floor_rerefine(persistence) -> None:
     """Version 0 floor at baseline shell must recompute, stamp, and persist."""
     from api.analytics.homeworld_locator.evidence_ensure import (
+        current_shell_evidence_aggregate,
         ensure_homeworld_evidence_refined,
-        evidence_refined_through_shell,
     )
 
     turn_one = replace(_load_turn(), settings=replace(_load_turn().settings, turn=1))
@@ -1231,8 +1230,8 @@ def test_stale_evidence_algorithm_version_forces_floor_rerefine(persistence) -> 
             turn=1, baseline_turn=1, fleet_age_observed_generation=0, evidence_algorithm_version=0
         ),
     )
-    chain = services_evidence_chain(services, baseline_turn=1)
-    assert evidence_refined_through_shell(services, chain=chain, shell_turn=1) is False
+    chain = services.evidence_chain(1)
+    assert current_shell_evidence_aggregate(services, chain=chain, shell_turn=1) is None
     aggregate = ensure_homeworld_evidence_refined(
         services,
         shell_turn=turn_one,
@@ -1242,14 +1241,14 @@ def test_stale_evidence_algorithm_version_forces_floor_rerefine(persistence) -> 
     stored = persistence.get_evidence_aggregate(628580, 1, 1)
     assert stored is not None
     assert stored.evidence_algorithm_version == HOMEWORLD_EVIDENCE_ALGORITHM_VERSION
-    chain = services_evidence_chain(services, baseline_turn=1)
-    assert evidence_refined_through_shell(services, chain=chain, shell_turn=1) is True
+    chain = services.evidence_chain(1)
+    assert current_shell_evidence_aggregate(services, chain=chain, shell_turn=1) is not None
 
 
 def test_stale_floor_without_ensure_floor_rewrite_raises(persistence) -> None:
     """Floor algo bumps are owned by ensure_evidence_floor_algorithm_current only."""
     from api.analytics.homeworld_locator.evidence_ensure import (
-        compute_homeworld_evidence_refine_step_detailed,
+        compute_homeworld_evidence_refine_step,
     )
     from api.errors import ValidationError
 
@@ -1265,8 +1264,8 @@ def test_stale_floor_without_ensure_floor_rewrite_raises(persistence) -> None:
         ),
     )
     with pytest.raises(ValidationError, match="ensure_evidence_floor_algorithm_current"):
-        compute_homeworld_evidence_refine_step_detailed(
-            services, turn=turn_one, chain=services_evidence_chain(services, baseline_turn=1)
+        compute_homeworld_evidence_refine_step(
+            services, turn=turn_one, chain=services.evidence_chain(1)
         )
 
 
@@ -1312,7 +1311,7 @@ def test_floor_algorithm_rewrite_clears_sticky_ownership(persistence) -> None:
     assert (
         ensure_evidence_floor_algorithm_current(
             services,
-            chain=services_evidence_chain(services, baseline_turn=1),
+            chain=services.evidence_chain(1),
         )
         is True
     )
@@ -1377,7 +1376,7 @@ def test_floor_algorithm_rewrite_backfills_baseline_profile_before_od_demotion(
     assert (
         ensure_evidence_floor_algorithm_current(
             services,
-            chain=services_evidence_chain(services, baseline_turn=1),
+            chain=services.evidence_chain(1),
         )
         is True
     )
@@ -1405,7 +1404,7 @@ def test_floor_algorithm_rewrite_backfills_baseline_profile_before_od_demotion(
 def test_stale_prior_evidence_algorithm_version_raises(persistence) -> None:
     """Advancing past a stale mid-chain prior must fail closed so DAG rewalks."""
     from api.analytics.homeworld_locator.evidence_ensure import (
-        compute_homeworld_evidence_refine_step_detailed,
+        compute_homeworld_evidence_refine_step,
     )
     from api.errors import ValidationError
 
@@ -1434,8 +1433,8 @@ def test_stale_prior_evidence_algorithm_version_raises(persistence) -> None:
         ),
     )
     with pytest.raises(ValidationError, match="stale evidenceAlgorithmVersion"):
-        compute_homeworld_evidence_refine_step_detailed(
-            services, turn=turn_three, chain=services_evidence_chain(services, baseline_turn=1)
+        compute_homeworld_evidence_refine_step(
+            services, turn=turn_three, chain=services.evidence_chain(1)
         )
 
 

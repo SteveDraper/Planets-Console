@@ -14,7 +14,7 @@ HOMEWORLD_BASELINE_ALGORITHM_VERSION = 1
 
 # Bump when turn-scoped evidence refine policy changes (ownership evidence,
 # origin-distance / single-SB rules that rewrite aggregates). Checked in
-# evidence_refined_through_shell so shell ensure re-runs the chain after deploys.
+# current_shell_evidence_aggregate so shell ensure re-runs the chain after deploys.
 # Also bumped when an aggregate's fleet-age staleness metadata changes shape: the
 # rewrite resets it, so absent fields' conservative defaults are never consulted.
 # 0 on disk = pre-version / legacy aggregates.

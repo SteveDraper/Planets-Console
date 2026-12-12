@@ -361,7 +361,7 @@ def test_ensure_refine_freeze_cutoff_walks_scoreboard_turns() -> None:
         HOMEWORLD_EVIDENCE_ALGORITHM_VERSION,
     )
     from api.analytics.homeworld_locator.evidence_ensure import (
-        compute_homeworld_evidence_refine_step_detailed,
+        compute_homeworld_evidence_refine_step,
     )
     from api.analytics.homeworld_locator.fleet_age_input import read_fleet_age_input_stamp
     from api.analytics.homeworld_locator.persistence import HomeworldLocatorPersistenceService
@@ -371,7 +371,6 @@ def test_ensure_refine_freeze_cutoff_walks_scoreboard_turns() -> None:
     from api.concepts.homeworld_layout import homeworld_settings_fingerprint
     from api.storage.memory_asset import MemoryAssetBackend
 
-    from tests.homeworld_locator_test_helpers import services_evidence_chain
     from tests.test_homeworld_location_evidence import _candidate
     from tests.test_homeworld_locator_core import _services
 
@@ -412,8 +411,8 @@ def test_ensure_refine_freeze_cutoff_walks_scoreboard_turns() -> None:
         ),
     )
 
-    step = compute_homeworld_evidence_refine_step_detailed(
-        services, turn=shell, chain=services_evidence_chain(services, baseline_turn=1)
+    step = compute_homeworld_evidence_refine_step(
+        services, turn=shell, chain=services.evidence_chain(1)
     )
     assert step.computed is True
     assert step.aggregate.origin_distance_evidence_through_turn == 2

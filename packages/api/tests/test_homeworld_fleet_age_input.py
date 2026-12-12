@@ -16,9 +16,7 @@ from api.analytics.fleet.types import (
     PersistedFleetLedger,
 )
 from api.analytics.homeworld_locator.constants import ANALYTIC_ID
-from api.analytics.homeworld_locator.evidence_ensure import (
-    evidence_refined_through_shell,
-)
+from api.analytics.homeworld_locator.evidence_ensure import current_shell_evidence_aggregate
 from api.analytics.homeworld_locator.exports import EXPORT_CATALOG, ensure_homeworld_export
 from api.analytics.homeworld_locator.fleet_age_input import (
     merged_built_turns,
@@ -30,7 +28,6 @@ from api.analytics.homeworld_locator.persistence import HomeworldLocatorPersiste
 from api.analytics.turn_roster import iter_turn_players
 from api.storage.memory_asset import MemoryAssetBackend
 
-from tests.homeworld_locator_test_helpers import services_evidence_chain
 from tests.test_homeworld_evidence_refine import (
     _baseline_state,
     _candidate,
@@ -183,10 +180,13 @@ def test_stamp_mismatch_rerefines_from_that_turn_and_keeps_later_aggregate() -> 
         perspective=1,
     ).exports
     assert ensure_homeworld_export(ctx, ExportScope(game_id=628580, perspective=1, turn=4))
-    assert evidence_refined_through_shell(
-        services,
-        chain=services_evidence_chain(services, baseline_turn=1),
-        shell_turn=4,
+    assert (
+        current_shell_evidence_aggregate(
+            services,
+            chain=services.evidence_chain(1),
+            shell_turn=4,
+        )
+        is not None
     )
 
     state = persistence.get_game_state(628580)
@@ -210,17 +210,20 @@ def test_stamp_mismatch_rerefines_from_that_turn_and_keeps_later_aggregate() -> 
         wraps=fleet.persistence.get_ledger,
     ) as get_ledger:
         assert (
-            evidence_refined_through_shell(
+            current_shell_evidence_aggregate(
                 services,
-                chain=services_evidence_chain(services, baseline_turn=1),
+                chain=services.evidence_chain(1),
                 shell_turn=2,
             )
-            is False
+            is None
         )
-        assert evidence_refined_through_shell(
-            services,
-            chain=services_evidence_chain(services, baseline_turn=1),
-            shell_turn=1,
+        assert (
+            current_shell_evidence_aggregate(
+                services,
+                chain=services.evidence_chain(1),
+                shell_turn=1,
+            )
+            is not None
         )
         get_ledger.assert_not_called()
     kept = persistence.get_evidence_aggregate(628580, 1, 4)
@@ -234,19 +237,22 @@ def test_stamp_mismatch_rerefines_from_that_turn_and_keeps_later_aggregate() -> 
         perspective=1,
     ).exports
     assert ensure_homeworld_export(shell_three, ExportScope(game_id=628580, perspective=1, turn=3))
-    assert evidence_refined_through_shell(
-        services,
-        chain=services_evidence_chain(services, baseline_turn=1),
-        shell_turn=3,
+    assert (
+        current_shell_evidence_aggregate(
+            services,
+            chain=services.evidence_chain(1),
+            shell_turn=3,
+        )
+        is not None
     )
     assert persistence.get_evidence_aggregate(628580, 1, 4) == kept
     assert (
-        evidence_refined_through_shell(
+        current_shell_evidence_aggregate(
             services,
-            chain=services_evidence_chain(services, baseline_turn=1),
+            chain=services.evidence_chain(1),
             shell_turn=4,
         )
-        is False
+        is None
     )
     stored_state = persistence.get_game_state(628580)
     assert stored_state is not None

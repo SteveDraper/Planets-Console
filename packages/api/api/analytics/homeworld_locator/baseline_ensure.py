@@ -17,7 +17,6 @@ from api.analytics.homeworld_locator.constants import (
     HOMEWORLD_EVIDENCE_ALGORITHM_VERSION,
     LAYOUT_PRIOR_ALGORITHM_VERSION,
 )
-from api.analytics.homeworld_locator.evidence_chain import HomeworldEvidenceChain
 from api.analytics.homeworld_locator.evidence_ensure import (
     ensure_evidence_floor_algorithm_current,
     evidence_aggregate_at_shell_turn,
@@ -360,12 +359,7 @@ def ensure_homeworld_baseline(
         return result
     rewritten = ensure_evidence_floor_algorithm_current(
         services,
-        chain=HomeworldEvidenceChain.from_baseline(
-            services.turn_settings,
-            game_id=services.game_id,
-            perspective=services.perspective,
-            baseline_turn=result.game_state.baseline_turn,
-        ),
+        chain=services.evidence_chain(result.game_state.baseline_turn),
     )
     if not rewritten:
         return result

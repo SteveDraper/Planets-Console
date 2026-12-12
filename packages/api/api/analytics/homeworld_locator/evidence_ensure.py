@@ -44,10 +44,6 @@ from api.errors import ValidationError
 from api.models.game import TurnInfo
 
 
-def shell_turn_number(shell_turn: TurnInfo) -> int:
-    return shell_turn.settings.turn
-
-
 def evidence_aggregate_at_shell_turn(
     services: HomeworldLocatorComputeServices,
     *,
@@ -80,18 +76,18 @@ def evidence_aggregate_is_current(
     return not is_fleet_age_stale(aggregate, clock=clock, chain=chain)
 
 
-def evidence_refined_through_shell(
+def current_shell_evidence_aggregate(
     services: HomeworldLocatorComputeServices,
     *,
     chain: HomeworldEvidenceChain,
     shell_turn: int,
-) -> bool:
-    """True when the shell aggregate is current for ``chain``.
+) -> HomeworldEvidenceAggregate | None:
+    """The aggregate shown at ``shell_turn`` when it is current for ``chain``, else None.
 
     Reads the aggregate, then the change clock, so an aggregate written after
     the clock read is never judged against an older clock. This does not read
     ledger files and does not walk earlier turns. The stored aggregate stays in
-    place when this returns False.
+    place when this returns None.
     """
     cursor = max(shell_turn, chain.baseline_turn)
     aggregate = services.persistence.get_evidence_aggregate(
@@ -100,12 +96,14 @@ def evidence_refined_through_shell(
         cursor,
     )
     if aggregate is None or aggregate.turn != cursor:
-        return False
+        return None
     clock = services.persistence.get_fleet_age_change_clock(
         services.game_id,
         services.perspective,
     )
-    return evidence_aggregate_is_current(aggregate, chain=chain, clock=clock)
+    if not evidence_aggregate_is_current(aggregate, chain=chain, clock=clock):
+        return None
+    return aggregate
 
 
 def _floor_prior_for_algorithm_rewrite(
@@ -204,7 +202,7 @@ def ensure_evidence_floor_algorithm_current(
 
 @dataclass(frozen=True)
 class EvidenceRefineStepResult:
-    """Outcome of ``compute_homeworld_evidence_refine_step``."""
+    """Outcome of :func:`refine_homeworld_evidence_step`."""
 
     aggregate: HomeworldEvidenceAggregate
     """True when refine work ran (report should be recorded after optional persist)."""
@@ -215,44 +213,54 @@ class EvidenceRefineStepResult:
     step_elapsed_ms: float = 0.0
 
 
-def compute_homeworld_evidence_refine_step(
-    services: HomeworldLocatorComputeServices,
-    *,
-    turn: TurnInfo,
-    chain: HomeworldEvidenceChain,
-) -> HomeworldEvidenceAggregate:
-    """Compute one refine step for ``turn`` without persisting.
-
-    Assumes game-global state exists and the prior aggregate is already durable
-    via DAG unwind / ``ENSURE_DEPENDENCIES``. When the ensure floor skips
-    intermediate turns (accelerated start), the prior is the baseline floor.
-    Returns the floor or an already-refined shell aggregate when no advance is
-    needed. A fleet-age-stale prior is refined anyway and the result stores the
-    prior's observed generation, so it stays stale until both are refined again.
-
-    Prefer :func:`compute_homeworld_evidence_refine_step_detailed` when the
-    caller will record timing telemetry.
-    """
-    return compute_homeworld_evidence_refine_step_detailed(
-        services,
-        turn=turn,
-        chain=chain,
-    ).aggregate
-
-
-def compute_homeworld_evidence_refine_step_detailed(
+def refine_homeworld_evidence_step(
     services: HomeworldLocatorComputeServices,
     *,
     turn: TurnInfo,
     chain: HomeworldEvidenceChain,
 ) -> EvidenceRefineStepResult:
-    """Like :func:`compute_homeworld_evidence_refine_step`` with timing payload.
+    """Refine evidence at ``turn`` by one step without persisting.
 
-    Floor algorithm bumps are owned exclusively by
-    :func:`ensure_evidence_floor_algorithm_current` -- callers must run that first
-    when the floor may be stale. A floor with a stale algorithm version fails
-    closed here; a fleet-age-stale floor is returned uncomputed. ``chain`` must be
-    rooted at the game-global baseline.
+    Probes the shell aggregate once: a current one is returned uncomputed.
+    Otherwise brings the floor current, then runs
+    :func:`compute_homeworld_evidence_refine_step`. Assumes game-global state
+    exists and the prior aggregate is already durable via DAG unwind /
+    ``ENSURE_DEPENDENCIES``.
+    """
+    step_t0 = time.perf_counter()
+    current = current_shell_evidence_aggregate(
+        services,
+        chain=chain,
+        shell_turn=turn.settings.turn,
+    )
+    if current is not None:
+        return EvidenceRefineStepResult(
+            aggregate=current,
+            computed=False,
+            step_elapsed_ms=(time.perf_counter() - step_t0) * 1000.0,
+        )
+    ensure_evidence_floor_algorithm_current(services, chain=chain)
+    return compute_homeworld_evidence_refine_step(services, turn=turn, chain=chain)
+
+
+def compute_homeworld_evidence_refine_step(
+    services: HomeworldLocatorComputeServices,
+    *,
+    turn: TurnInfo,
+    chain: HomeworldEvidenceChain,
+) -> EvidenceRefineStepResult:
+    """Compute one refine step for ``turn`` with timing payload, without persisting.
+
+    Does not probe satisfaction; :func:`refine_homeworld_evidence_step` does
+    that first. Floor algorithm bumps are owned exclusively by
+    :func:`ensure_evidence_floor_algorithm_current`, which must run first. A
+    turn at or below the baseline returns the floor uncomputed: a floor with a
+    stale algorithm version fails closed, a fleet-age-stale floor is returned as
+    it is. When the ensure floor skips intermediate turns (accelerated start),
+    the prior is the baseline floor. A fleet-age-stale prior is refined anyway
+    and the result stores the prior's observed generation, so it stays stale
+    until both are refined again. ``chain`` must be rooted at the game-global
+    baseline.
     """
     step_t0 = time.perf_counter()
     state_t0 = time.perf_counter()
@@ -267,20 +275,6 @@ def compute_homeworld_evidence_refine_step_detailed(
 
     shell = turn.settings.turn
     baseline_turn = chain.baseline_turn
-
-    if evidence_refined_through_shell(services, chain=chain, shell_turn=shell):
-        aggregate = evidence_aggregate_at_shell_turn(
-            services,
-            baseline_turn=baseline_turn,
-            shell_turn=shell,
-        )
-        if aggregate is None:
-            raise ValidationError("homeworld evidence aggregate missing after satisfaction probe")
-        return EvidenceRefineStepResult(
-            aggregate=aggregate,
-            computed=False,
-            step_elapsed_ms=(time.perf_counter() - step_t0) * 1000.0,
-        )
 
     prior_turn = chain.prior(shell)
     if prior_turn is None:
@@ -404,29 +398,10 @@ def ensure_homeworld_evidence_refined(
             "homeworld evidence refine baseline_turn does not match game-global state"
         )
 
-    shell = shell_turn_number(shell_turn)
-    chain = HomeworldEvidenceChain.from_baseline(
-        services.turn_settings,
-        game_id=services.game_id,
-        perspective=services.perspective,
-        baseline_turn=game_state_baseline_turn,
-    )
-    if evidence_refined_through_shell(services, chain=chain, shell_turn=shell):
-        aggregate = evidence_aggregate_at_shell_turn(
-            services,
-            baseline_turn=game_state_baseline_turn,
-            shell_turn=shell,
-        )
-        if aggregate is None:
-            raise ValidationError("homeworld evidence aggregate missing after satisfaction probe")
-        return aggregate
-
-    ensure_evidence_floor_algorithm_current(services, chain=chain)
-
-    step = compute_homeworld_evidence_refine_step_detailed(
+    step = refine_homeworld_evidence_step(
         services,
         turn=shell_turn,
-        chain=chain,
+        chain=services.evidence_chain(game_state_baseline_turn),
     )
     persist_ms = 0.0
     if step.computed:

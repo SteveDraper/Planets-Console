@@ -10,7 +10,7 @@ from api.analytics.compute_context import make_analytic_compute_context
 from api.analytics.export_types import ExportScope
 from api.analytics.fleet.ledger_persisted_event import FleetAgeIdentityChanged
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
-from api.analytics.homeworld_locator import compute_orchestration
+from api.analytics.homeworld_locator import compute_orchestration, evidence_ensure
 from api.analytics.homeworld_locator.baseline_ensure import materialize_homeworld_candidate_view
 from api.analytics.homeworld_locator.compute_orchestration import (
     build_homeworld_refine_job_wire,
@@ -23,10 +23,12 @@ from api.analytics.homeworld_locator.constants import (
 )
 from api.analytics.homeworld_locator.evidence_chain import HomeworldEvidenceChain
 from api.analytics.homeworld_locator.evidence_ensure import (
+    compute_homeworld_evidence_refine_step,
+    current_shell_evidence_aggregate,
     ensure_evidence_floor_algorithm_current,
     ensure_homeworld_evidence_refined,
     evidence_aggregate_is_current,
-    evidence_refined_through_shell,
+    refine_homeworld_evidence_step,
 )
 from api.analytics.homeworld_locator.exports import (
     ensure_homeworld_export,
@@ -60,7 +62,6 @@ from api.storage.base import StorageBackend
 from api.storage.memory_asset import MemoryAssetBackend
 from api_test_support.export_chain_test_fixtures import turn_settings_from
 
-from tests.homeworld_locator_test_helpers import services_evidence_chain
 from tests.test_homeworld_evidence_refine import (
     _baseline_state,
     _candidate,
@@ -154,8 +155,8 @@ def _seeded(turns: dict[int, TurnInfo]):
 
 
 def _is_current(services, turn: int) -> bool:
-    chain = services_evidence_chain(services, baseline_turn=1)
-    return evidence_refined_through_shell(services, chain=chain, shell_turn=turn)
+    chain = services.evidence_chain(1)
+    return current_shell_evidence_aggregate(services, chain=chain, shell_turn=turn) is not None
 
 
 def _stored(persistence: HomeworldLocatorPersistenceService, turn: int):
@@ -553,7 +554,7 @@ def test_mid_ensure_change_on_the_prior_chain_completes_and_renders() -> None:
     turns = _turn_ladder()
     persistence, services, export_services = _seeded(turns)
     assert _ensure(export_services, turns, 3)
-    real_step = compute_orchestration.compute_homeworld_evidence_refine_step_detailed
+    real_step = evidence_ensure.compute_homeworld_evidence_refine_step
 
     def save_before_step(step_services, *, turn, chain):
         if turn.settings.turn == 4:
@@ -562,8 +563,8 @@ def test_mid_ensure_change_on_the_prior_chain_completes_and_renders() -> None:
 
     ctx = _export_ctx(export_services, turns, 4)
     with patch.object(
-        compute_orchestration,
-        "compute_homeworld_evidence_refine_step_detailed",
+        evidence_ensure,
+        "compute_homeworld_evidence_refine_step",
         save_before_step,
     ):
         view = materialize_homeworld_candidate_view(ctx, shell_turn=turns[4])
@@ -579,7 +580,7 @@ def test_mid_ensure_change_on_the_prior_chain_completes_and_renders() -> None:
 def test_floor_rewrite_reads_baseline_stamps_only_when_the_floor_is_stale() -> None:
     turns = {1: replace(_load_turn(), settings=replace(_load_turn().settings, turn=1))}
     persistence, services, export_services = _seeded(turns)
-    chain = services_evidence_chain(services, baseline_turn=1)
+    chain = services.evidence_chain(1)
     fleet = export_services["fleet"].persistence
     with patch.object(fleet, "get_ledger", wraps=fleet.get_ledger) as get_ledger:
         assert ensure_evidence_floor_algorithm_current(services, chain=chain) is False
@@ -642,7 +643,7 @@ def test_refine_step_completes_without_a_write_back_when_it_did_not_compute() ->
 
     assert refine(2).outcome == "complete"
 
-    real_rewrite = compute_orchestration.ensure_evidence_floor_algorithm_current
+    real_rewrite = evidence_ensure.ensure_evidence_floor_algorithm_current
 
     def save_after_rewrite(rewrite_services, *, chain):
         rewritten = real_rewrite(rewrite_services, chain=chain)
@@ -651,7 +652,7 @@ def test_refine_step_completes_without_a_write_back_when_it_did_not_compute() ->
 
     _record(persistence, 1)
     with patch.object(
-        compute_orchestration,
+        evidence_ensure,
         "ensure_evidence_floor_algorithm_current",
         save_after_rewrite,
     ):
@@ -662,6 +663,61 @@ def test_refine_step_completes_without_a_write_back_when_it_did_not_compute() ->
     assert homeworld_evidence_aggregate_from_json(result.payload["evidenceAggregate"]) == floor
     assert floor.fleet_age_observed_generation == 1
     assert _is_current(services, 1) is False
+
+
+@pytest.mark.parametrize(("turn", "is_computed"), [(2, False), (3, True)])
+def test_refine_step_probes_satisfaction_once_above_the_baseline(
+    turn: int, is_computed: bool
+) -> None:
+    turns = _turn_ladder()
+    persistence, services, export_services = _seeded(turns)
+    assert _ensure(export_services, turns, 2)
+
+    with patch.object(
+        evidence_ensure,
+        "current_shell_evidence_aggregate",
+        wraps=current_shell_evidence_aggregate,
+    ) as probe:
+        step = refine_homeworld_evidence_step(
+            services, turn=turns[turn], chain=services.evidence_chain(1)
+        )
+
+    assert probe.call_count == 1
+    assert step.computed is is_computed
+    if not is_computed:
+        assert step.aggregate == _stored(persistence, turn)
+
+
+def test_refine_step_at_the_baseline_returns_the_rewritten_floor() -> None:
+    turns = _turn_ladder()
+    persistence, services, _ = _seeded(turns)
+    _record(persistence, 1)
+
+    with patch.object(
+        evidence_ensure,
+        "current_shell_evidence_aggregate",
+        wraps=current_shell_evidence_aggregate,
+    ) as probe:
+        step = refine_homeworld_evidence_step(
+            services, turn=turns[1], chain=services.evidence_chain(1)
+        )
+
+    assert probe.call_count == 1
+    assert step.computed is False
+    assert step.aggregate == _stored(persistence, 1)
+    assert step.aggregate.fleet_age_observed_generation == 1
+    assert _is_current(services, 1)
+
+
+def test_refine_step_rejects_a_chain_rooted_off_the_game_global_baseline() -> None:
+    turns = _turn_ladder()
+    _, services, export_services = _seeded(turns)
+    assert _ensure(export_services, turns, 2)
+
+    with pytest.raises(ValidationError, match="chain baseline_turn does not match"):
+        compute_homeworld_evidence_refine_step(
+            services, turn=turns[3], chain=services.evidence_chain(2)
+        )
 
 
 def test_baseline_step_that_only_read_keeps_a_concurrent_baseline_write() -> None:
@@ -752,7 +808,7 @@ def test_mid_ensure_change_renders_on_the_map_path(map_stack) -> None:
     storage, analytics = map_stack
     analytics.get_turn_analytics(GAME_ID, PERSPECTIVE, 3, ANALYTIC_ID)
     persistence = HomeworldLocatorPersistenceService(storage)
-    real_step = compute_orchestration.compute_homeworld_evidence_refine_step_detailed
+    real_step = evidence_ensure.compute_homeworld_evidence_refine_step
 
     def save_before_step(step_services, *, turn, chain):
         if turn.settings.turn == 4:
@@ -760,8 +816,8 @@ def test_mid_ensure_change_renders_on_the_map_path(map_stack) -> None:
         return real_step(step_services, turn=turn, chain=chain)
 
     with patch.object(
-        compute_orchestration,
-        "compute_homeworld_evidence_refine_step_detailed",
+        evidence_ensure,
+        "compute_homeworld_evidence_refine_step",
         save_before_step,
     ):
         stale_payload = analytics.get_turn_analytics(GAME_ID, PERSPECTIVE, 4, ANALYTIC_ID)
