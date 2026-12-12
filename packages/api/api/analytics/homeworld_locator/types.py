@@ -7,7 +7,6 @@ from dataclasses import dataclass
 
 from api.analytics.homeworld_locator.constants import ATTRIBUTION_INFERRED
 from api.analytics.homeworld_locator.fleet_age_input import FleetAgeInputStamp
-from api.analytics.homeworld_locator.fleet_age_refetch import FLEET_AGE_RETAINED_CHANGES
 from api.analytics.homeworld_locator.models import (
     CONFIDENCE_POSSIBLE,
     HomeworldSingleStarbasePromotion,
@@ -63,9 +62,7 @@ class FleetAgeChangeClock:
 
     ``generation`` counts build-turn identity changes and only grows.
     ``last_change_by_turn`` holds sorted ``(turn, generation)`` pairs, one per
-    turn, naming the generation of that turn's latest change. ``changes`` is the
-    retained suffix of ``(generation, turn)`` pairs, oldest first, that the
-    refetch notice reads.
+    turn, naming the generation of that turn's latest change.
 
     An evidence aggregate stores the generation its refine read before it read
     ledger stamps (``fleet_age_observed_generation``); it is stale when a turn
@@ -74,12 +71,11 @@ class FleetAgeChangeClock:
 
     generation: int
     last_change_by_turn: tuple[tuple[int, int], ...]
-    changes: tuple[tuple[int, int], ...]
 
     @classmethod
     def empty(cls) -> FleetAgeChangeClock:
         """The clock before any identity change (also a missing document)."""
-        return cls(generation=0, last_change_by_turn=(), changes=())
+        return cls(generation=0, last_change_by_turn=())
 
     def last_change(self, turn: int) -> int | None:
         """Generation of the latest identity change at ``turn``, or None when it never changed."""
@@ -96,7 +92,6 @@ class FleetAgeChangeClock:
         return FleetAgeChangeClock(
             generation=generation,
             last_change_by_turn=tuple(sorted(by_turn.items())),
-            changes=(self.changes + ((generation, turn),))[-FLEET_AGE_RETAINED_CHANGES:],
         )
 
     def is_stale(self, observed_generation: int, turns_read: Iterable[int]) -> bool:
@@ -173,6 +168,9 @@ class HomeworldCandidateView:
     # Pin used for sector partition during materialize (pre-derive). Overlay and
     # layout-prior geometry must reuse this so ownership binds cannot rotate the ring.
     sector_pin_planet_id: int | None = None
+    fleet_age_observed_generation: int | None = None
+    """Observed generation of the shell aggregate this view was built from; None
+    when the view shows no aggregate (inactive or empty)."""
 
 
 @dataclass(frozen=True)

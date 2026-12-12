@@ -563,6 +563,7 @@ def read_homeworld_candidate_view(
         inactive_reason=None,
         origin_distance_observations=effective_origin_distance_observations(aggregate),
         sector_pin_planet_id=sector_pin_planet_id,
+        fleet_age_observed_generation=aggregate.fleet_age_observed_generation,
     )
 
 

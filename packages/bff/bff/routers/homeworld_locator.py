@@ -4,7 +4,7 @@ Included from the analytics router at prefix ``/homeworld-locator`` so paths mat
 ``/analytics/homeworld-locator/assertions`` and ``.../refresh``.
 """
 
-from api.transport.fleet_age_refetch import FleetAgeRefetchNoticeResponse
+from api.transport.fleet_age_refetch import FleetAgeRefetchCheckResponse
 from api.transport.homeworld_assertions import HomeworldAssertionRequest
 from fastapi import APIRouter, Query
 
@@ -35,23 +35,29 @@ def post_homeworld_locator_assertion(
     )
 
 
-@router.get("/fleet-age-refetch", response_model=FleetAgeRefetchNoticeResponse)
+@router.get("/fleet-age-refetch", response_model=FleetAgeRefetchCheckResponse)
 def get_homeworld_fleet_age_refetch(
     game_id: int = Query(..., alias="gameId"),
+    turn: int = Query(..., ge=1),
     perspective: int = Query(..., ge=0),
-    after_epoch: int = Query(0, alias="afterEpoch", ge=0),
-) -> FleetAgeRefetchNoticeResponse:
-    """Epoch of on-disk fleet build-turn identity changes since ``afterEpoch``.
+    fleet_age_observed_generation: int | None = Query(
+        None,
+        alias="fleetAgeObservedGeneration",
+        ge=0,
+    ),
+) -> FleetAgeRefetchCheckResponse:
+    """Whether the homeworld aggregate the map shows at ``turn`` is fleet-age stale.
 
-    Does not ensure homeworld or fleet. The locator uses this to refetch a shown
-    shell at or after ``fromTurn``.
+    ``fleetAgeObservedGeneration`` is the value the map payload carried; without
+    it ``isStale`` is false and only the clock ``generation`` is answered. Does
+    not ensure homeworld or fleet.
     """
-    body = get_core_client().fleet_age_refetch_notice(
+    return get_core_client().fleet_age_refetch_check(
         game_id,
         perspective,
-        after_epoch=after_epoch,
+        turn,
+        observed_generation=fleet_age_observed_generation,
     )
-    return FleetAgeRefetchNoticeResponse.model_validate(body)
 
 
 @router.post("/refresh")

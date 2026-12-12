@@ -31,6 +31,8 @@ export const homeworldLocatorPayloadSchema = z.object({
   inactiveReason: z.string().nullable().optional(),
   baselineDegraded: z.boolean(),
   baselineTurn: z.number().int().positive().nullable().optional(),
+  /** Fleet-age change clock generation the shown evidence aggregate observed; null without one. */
+  fleetAgeObservedGeneration: z.number().int().nonnegative().nullable().optional(),
   markers: z.array(homeworldMapMarkerSchema).optional(),
   rows: z.array(homeworldCandidateRecordSchema).optional(),
   nodes: z.array(z.unknown()).optional(),

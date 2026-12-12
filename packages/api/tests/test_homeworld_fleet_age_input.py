@@ -111,13 +111,13 @@ def test_read_includes_approximate_generation_behind_and_missing_files() -> None
     assert missing not in merged_built_turns(stamp)
 
 
-def test_unchanged_build_turn_identity_does_not_bump_epoch_or_ensure() -> None:
+def test_unchanged_build_turn_identity_does_not_move_the_clock_or_ensure() -> None:
     homeworld = HomeworldLocatorPersistenceService(MemoryAssetBackend(initial={}))
     persistence = FleetSnapshotPersistenceService(MemoryAssetBackend(initial={}))
     wire_fleet_age_identity_changed(persistence, homeworld)
     first = _ledger(1, 42, 7, final=False)
     persistence.put_ledger(9, 1, 3, 1, first)
-    assert homeworld.fleet_age_refetch_notice(9, 1, after_epoch=0).epoch == 1
+    assert homeworld.get_fleet_age_change_clock(9, 1).generation == 1
 
     edited = replace(
         first,
@@ -131,11 +131,10 @@ def test_unchanged_build_turn_identity_does_not_bump_epoch_or_ensure() -> None:
         persistence.delete_ledger(9, 1, 4, 1)
         ensure.assert_not_called()
         wake.assert_not_called()
-    assert homeworld.fleet_age_refetch_notice(9, 1, after_epoch=0).epoch == 1
-    assert homeworld.fleet_age_refetch_notice(9, 1, after_epoch=1).from_turn is None
+    assert homeworld.get_fleet_age_change_clock(9, 1).generation == 1
 
 
-def test_create_edit_and_delete_bump_epoch_without_starting_work() -> None:
+def test_create_edit_and_delete_move_the_clock_without_starting_work() -> None:
     homeworld = HomeworldLocatorPersistenceService(MemoryAssetBackend(initial={}))
     persistence = FleetSnapshotPersistenceService(MemoryAssetBackend(initial={}))
     wire_fleet_age_identity_changed(persistence, homeworld)
@@ -148,10 +147,9 @@ def test_create_edit_and_delete_bump_epoch_without_starting_work() -> None:
         persistence.delete_ledger(9, 1, 2, 1)
         ensure.assert_not_called()
         wake.assert_not_called()
-    notice = homeworld.fleet_age_refetch_notice(9, 1, after_epoch=0)
-    assert notice.epoch == 3
-    assert notice.from_turn == 2
-    assert homeworld.fleet_age_refetch_notice(9, 1, after_epoch=3).from_turn is None
+    clock = homeworld.get_fleet_age_change_clock(9, 1)
+    assert clock.generation == 3
+    assert clock.last_change_by_turn == ((2, 3),)
 
 
 def test_stamp_mismatch_rerefines_from_that_turn_and_keeps_later_aggregate() -> None:

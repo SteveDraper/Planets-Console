@@ -38,11 +38,7 @@ from api.analytics.homeworld_locator.fleet_age_observation import (
     FleetAgeObservation,
     stored_observed_generation,
 )
-from api.analytics.homeworld_locator.fleet_age_refetch import (
-    FLEET_AGE_RETAINED_CHANGES,
-    FleetAgeRefetchNotice,
-    wire_fleet_age_identity_changed,
-)
+from api.analytics.homeworld_locator.fleet_age_refetch import wire_fleet_age_identity_changed
 from api.analytics.homeworld_locator.persistence import HomeworldLocatorPersistenceService
 from api.analytics.homeworld_locator.serialization import (
     fleet_age_change_clock_from_json,
@@ -55,13 +51,11 @@ from api.analytics.homeworld_locator.types import (
     HomeworldEvidenceAggregate,
 )
 from api.analytics.turn_roster import iter_turn_players
-from api.compute.runtime import peek_compute_orchestrator
 from api.compute.scope import ComputeScope
 from api.errors import ValidationError
 from api.models.game import TurnInfo
-from api.services.stack import build_analytic_state_services, build_service_stack
+from api.services.stack import build_service_stack
 from api.services.stored_turn_info_reader import StoredTurnInfoReader
-from api.services.turn_analytic_service import TurnAnalyticService
 from api.storage.base import StorageBackend
 from api.storage.memory_asset import MemoryAssetBackend
 from api_test_support.export_chain_test_fixtures import turn_settings_from
@@ -195,7 +189,6 @@ def test_identity_change_keeps_the_latest_generation_per_turn() -> None:
 
     assert clock.generation == 3
     assert clock.last_change_by_turn == ((2, 2), (4, 3))
-    assert clock.changes == ((1, 4), (2, 2), (3, 4))
     assert clock.last_change(4) == 3
     assert clock.last_change(5) is None
     assert FleetAgeChangeClock.empty().generation == 0
@@ -274,21 +267,15 @@ def test_change_clock_codec_round_trip_and_v5_document() -> None:
     v5 = fleet_age_change_clock_from_json(
         {"generation": 255, "staleFromTurn": 2, "changes": [[254, 9], [255, 10]]}
     )
-    assert v5 == FleetAgeChangeClock(
-        generation=255,
-        last_change_by_turn=(),
-        changes=((254, 9), (255, 10)),
-    )
-    assert "staleFromTurn" not in fleet_age_change_clock_to_json(v5)
+    assert v5 == FleetAgeChangeClock(generation=255, last_change_by_turn=())
+    assert fleet_age_change_clock_to_json(v5) == {"generation": 255, "lastChangeByTurn": []}
 
     with pytest.raises(ValidationError):
-        fleet_age_change_clock_from_json({"generation": 0, "changes": []})
+        fleet_age_change_clock_from_json({"generation": 0})
     with pytest.raises(ValidationError):
-        fleet_age_change_clock_from_json(
-            {"generation": 1, "changes": [], "lastChangeByTurn": [[True, 1]]}
-        )
+        fleet_age_change_clock_from_json({"generation": 1, "lastChangeByTurn": [[True, 1]]})
     with pytest.raises(ValidationError):
-        fleet_age_change_clock_from_json({"generation": 1, "changes": [[1, 0]]})
+        fleet_age_change_clock_from_json({"generation": 1, "lastChangeByTurn": [[1, 0]]})
 
 
 def test_aggregate_codec_carries_the_observed_generation_and_decodes_v5_as_zero() -> None:
@@ -359,64 +346,11 @@ def test_service_stack_records_fleet_age_identity_on_ledger_save() -> None:
             1,
             _ledger(1, 42, 7, final=False),
         )
-        assert stack.analytics.fleet_age_refetch_notice(7, 1, after_epoch=0) == {
-            "epoch": 1,
-            "fromTurn": 4,
-        }
+        check = stack.analytics.fleet_age_refetch_check(7, 1, 4, observed_generation=None)
+        assert check.generation == 1
+        assert check.is_stale is False
     finally:
         stack.analytics.shutdown_background_workers()
-
-
-def test_refetch_notice_survives_a_new_service_and_a_client_ahead() -> None:
-    storage = MemoryAssetBackend(initial={})
-    first = HomeworldLocatorPersistenceService(storage)
-    first.record_fleet_age_identity_changed(_event(4))
-    first.record_fleet_age_identity_changed(_event(6, player_id=2))
-    second = HomeworldLocatorPersistenceService(storage)
-    assert second.fleet_age_refetch_notice(7, 1, after_epoch=0) == FleetAgeRefetchNotice(
-        epoch=2,
-        from_turn=4,
-    )
-    assert second.fleet_age_refetch_notice(7, 1, after_epoch=1) == FleetAgeRefetchNotice(
-        epoch=2,
-        from_turn=6,
-    )
-    assert second.fleet_age_refetch_notice(7, 1, after_epoch=2).from_turn is None
-    ahead = second.fleet_age_refetch_notice(7, 1, after_epoch=9)
-    assert ahead == FleetAgeRefetchNotice(epoch=2, from_turn=1)
-
-    empty = HomeworldLocatorPersistenceService(MemoryAssetBackend(initial={}))
-    assert empty.fleet_age_refetch_notice(7, 1, after_epoch=0) == FleetAgeRefetchNotice(
-        epoch=0,
-        from_turn=None,
-    )
-    assert empty.fleet_age_refetch_notice(7, 1, after_epoch=4) == FleetAgeRefetchNotice(
-        epoch=0,
-        from_turn=1,
-    )
-
-    restarted = TurnAnalyticService(
-        object(),  # type: ignore[arg-type]
-        build_analytic_state_services(storage, stored_turn_facts=StoredTurnInfoReader(storage)),
-        orchestrator=peek_compute_orchestrator,
-        planets_client_factory=lambda: None,
-    )
-    assert restarted.fleet_age_refetch_notice(7, 1, after_epoch=1) == {"epoch": 2, "fromTurn": 6}
-    assert restarted.fleet_age_refetch_notice(7, 1, after_epoch=9) == {"epoch": 2, "fromTurn": 1}
-
-
-def test_refetch_window_falls_open_when_changes_are_dropped() -> None:
-    persistence = HomeworldLocatorPersistenceService(MemoryAssetBackend(initial={}))
-    for turn in range(1, FLEET_AGE_RETAINED_CHANGES + 2):
-        persistence.record_fleet_age_identity_changed(_event(turn))
-    notice = persistence.fleet_age_refetch_notice(7, 1, after_epoch=0)
-    assert notice.epoch == FLEET_AGE_RETAINED_CHANGES + 1
-    assert notice.from_turn == 1
-    kept = persistence.fleet_age_refetch_notice(7, 1, after_epoch=FLEET_AGE_RETAINED_CHANGES)
-    assert kept == FleetAgeRefetchNotice(
-        epoch=FLEET_AGE_RETAINED_CHANGES + 1,
-        from_turn=FLEET_AGE_RETAINED_CHANGES + 1,
-    )
 
 
 # --- Satisfaction ---
@@ -831,9 +765,20 @@ def test_mid_ensure_change_renders_on_the_map_path(map_stack) -> None:
         "compute_homeworld_evidence_refine_step_detailed",
         save_before_step,
     ):
-        analytics.get_turn_analytics(GAME_ID, PERSPECTIVE, 4, ANALYTIC_ID)
+        stale_payload = analytics.get_turn_analytics(GAME_ID, PERSPECTIVE, 4, ANALYTIC_ID)
 
     assert _map_is_current(storage, 4) is False
-    analytics.get_turn_analytics(GAME_ID, PERSPECTIVE, 4, ANALYTIC_ID)
+    served = stale_payload["fleetAgeObservedGeneration"]
+    assert served == _stored(persistence, 4).fleet_age_observed_generation
+    assert analytics.fleet_age_refetch_check(
+        GAME_ID, PERSPECTIVE, 4, observed_generation=served
+    ).is_stale
+    current_payload = analytics.get_turn_analytics(GAME_ID, PERSPECTIVE, 4, ANALYTIC_ID)
     assert _map_is_current(storage, 3)
     assert _map_is_current(storage, 4)
+    assert not analytics.fleet_age_refetch_check(
+        GAME_ID,
+        PERSPECTIVE,
+        4,
+        observed_generation=current_payload["fleetAgeObservedGeneration"],
+    ).is_stale

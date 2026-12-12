@@ -69,6 +69,7 @@ def _view_to_wire(
         "inactiveReason": view.inactive_reason,
         "baselineDegraded": view.baseline_degraded,
         "baselineTurn": view.baseline_turn if view.baseline_turn > 0 else None,
+        "fleetAgeObservedGeneration": view.fleet_age_observed_generation,
         "markers": markers,
         "rows": rows,
         "regionOverlays": region_overlays if region_overlays is not None else [],

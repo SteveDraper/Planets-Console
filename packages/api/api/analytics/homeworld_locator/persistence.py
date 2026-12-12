@@ -6,10 +6,6 @@ import threading
 
 from api.analytics.fleet.ledger_persisted_event import FleetAgeIdentityChanged
 from api.analytics.homeworld_locator.constants import ANALYTIC_ID
-from api.analytics.homeworld_locator.fleet_age_refetch import (
-    FleetAgeRefetchNotice,
-    notice_for_fleet_age_changes,
-)
 from api.analytics.homeworld_locator.serialization import (
     fleet_age_change_clock_from_json,
     fleet_age_change_clock_to_json,
@@ -165,21 +161,6 @@ class HomeworldLocatorPersistenceService:
                 self.fleet_age_change_clock_key(event.game_id, event.perspective),
                 fleet_age_change_clock_to_json(clock.with_identity_change(event.turn)),
             )
-
-    def fleet_age_refetch_notice(
-        self,
-        game_id: int,
-        perspective: int,
-        *,
-        after_epoch: int,
-    ) -> FleetAgeRefetchNotice:
-        """Earliest retained identity change with a generation above ``after_epoch``."""
-        clock = self.get_fleet_age_change_clock(game_id, perspective)
-        return notice_for_fleet_age_changes(
-            clock.generation,
-            clock.changes,
-            after_epoch=after_epoch,
-        )
 
     def invalidate_inferred_game_state(self, game_id: int) -> HomeworldLocatorGameState | None:
         """Drop inferred game-global candidates; preserve asserted provenances when present."""

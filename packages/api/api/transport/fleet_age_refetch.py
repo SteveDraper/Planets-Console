@@ -1,20 +1,21 @@
-"""HTTP transport for the homeworld fleet-age refetch notice."""
+"""HTTP transport for the homeworld fleet-age refetch check."""
 
 from pydantic import BaseModel, ConfigDict, Field
 
 
-class FleetAgeRefetchNoticeResponse(BaseModel):
-    """Epoch of on-disk build-turn identity changes and the earliest changed turn."""
+class FleetAgeRefetchCheckResponse(BaseModel):
+    """Whether the homeworld aggregate a map shows is fleet-age stale."""
 
     model_config = ConfigDict(populate_by_name=True)
 
-    epoch: int = Field(description="Monotonic count of build-turn identity changes for this game.")
-    from_turn: int | None = Field(
-        default=None,
-        alias="fromTurn",
+    is_stale: bool = Field(
+        alias="isStale",
         description=(
-            "Earliest turn whose build-turn identity changed after afterEpoch. "
-            "Null when the epoch has not moved. 1 when afterEpoch is ahead of the "
-            "durable epoch or the retained window no longer holds the changes."
+            "True when a turn on the shown turn's evidence chain changed after "
+            "fleetAgeObservedGeneration. False when no generation was sent, or the "
+            "turn has no homeworld aggregate to show."
         ),
+    )
+    generation: int = Field(
+        description="Fleet-age change clock generation: count of build-turn identity changes.",
     )

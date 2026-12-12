@@ -1,62 +1,95 @@
-"""Durable fleet-age refetch notices for the homeworld locator.
+"""Chain-exact fleet-age refetch check for the homeworld locator map.
 
-Identity changes append a bounded ``(generation, turn)`` log on the homeworld
-fleet-age change clock. The poll reads that log. ``from_turn`` is the earliest
-turn changed after ``after_epoch``, null when that epoch is current, and 1
-when ``after_epoch`` is ahead of the stored generation or the retained window
-no longer holds the answer.
+The map payload carries the ``fleetAgeObservedGeneration`` of the aggregate it
+shows. ``fleet_age_refetch_check`` asks ``FleetAgeChangeClock.is_stale``, the
+rule satisfaction uses, whether that aggregate is stale along the shown turn's
+evidence chain. It reads only local documents and never ensures homeworld or
+fleet.
 
 ``wire_fleet_age_identity_changed`` installs the production callback on fleet
-persistence. The callback records the change on the durable change clock,
-including this log. It does not ensure homeworld or fleet.
+persistence. The callback records the change on the durable change clock. It
+does not ensure homeworld or fleet.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from api.analytics.fleet.ledger_persisted_event import FleetAgeIdentityChanged
+from api.analytics.homeworld_locator.evidence_chain import HomeworldEvidenceChain
+from api.concepts.homeworld_layout import homeworld_locator_inactive_reason
+from api.errors import NotFoundError
 
 if TYPE_CHECKING:
     from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
     from api.analytics.homeworld_locator.persistence import HomeworldLocatorPersistenceService
-
-FLEET_AGE_RETAINED_CHANGES = 256
+    from api.services.stored_turn_info_reader import TurnSettingsReader
 
 
 @dataclass(frozen=True)
-class FleetAgeRefetchNotice:
-    """Epoch of build-turn identity changes, and the earliest turn after ``after_epoch``."""
+class FleetAgeRefetchCheck:
+    """Whether the shown aggregate is fleet-age stale, and the clock generation read."""
 
-    epoch: int
-    from_turn: int | None
+    is_stale: bool
+    generation: int
 
 
-def notice_for_fleet_age_changes(
-    generation: int,
-    changes: Sequence[tuple[int, int]],
+def fleet_age_refetch_check(
+    persistence: HomeworldLocatorPersistenceService,
+    turn_settings: TurnSettingsReader,
     *,
-    after_epoch: int,
-) -> FleetAgeRefetchNotice:
-    """Changes with a generation above ``after_epoch``.
+    game_id: int,
+    perspective: int,
+    turn: int,
+    observed_generation: int | None,
+) -> FleetAgeRefetchCheck:
+    """Judge the aggregate shown at ``turn`` that observed ``observed_generation``.
 
-    ``from_turn`` is 1 when ``after_epoch`` is ahead of ``generation`` (a client
-    epoch this store does not have) or when the retained window does not hold
-    every change after ``after_epoch``. Returning the stored generation lets
-    the client resync instead of polling as if the epoch had not moved.
+    ``is_stale`` is False when no generation was served, the game state is
+    missing, the shown or baseline turn is not stored, or the locator is
+    inactive for the shown turn. ``generation`` is always the clock's, so a
+    caller without a served generation can wait for it to move.
     """
-    if after_epoch > generation:
-        return FleetAgeRefetchNotice(epoch=generation, from_turn=1)
-    if generation == after_epoch:
-        return FleetAgeRefetchNotice(epoch=generation, from_turn=None)
-    if not changes or changes[0][0] > after_epoch + 1:
-        return FleetAgeRefetchNotice(epoch=generation, from_turn=1)
-    turns = [turn for change_generation, turn in changes if change_generation > after_epoch]
-    if not turns:
-        return FleetAgeRefetchNotice(epoch=generation, from_turn=1)
-    return FleetAgeRefetchNotice(epoch=generation, from_turn=min(turns))
+    clock = persistence.get_fleet_age_change_clock(game_id, perspective)
+    if observed_generation is None:
+        return FleetAgeRefetchCheck(is_stale=False, generation=clock.generation)
+    chain = _shown_evidence_chain(
+        persistence,
+        turn_settings,
+        game_id=game_id,
+        perspective=perspective,
+        turn=turn,
+    )
+    return FleetAgeRefetchCheck(
+        is_stale=chain is not None and clock.is_stale(observed_generation, chain.turns_read(turn)),
+        generation=clock.generation,
+    )
+
+
+def _shown_evidence_chain(
+    persistence: HomeworldLocatorPersistenceService,
+    turn_settings: TurnSettingsReader,
+    *,
+    game_id: int,
+    perspective: int,
+    turn: int,
+) -> HomeworldEvidenceChain | None:
+    """The chain behind the map shown at ``turn``, or None when it shows no aggregate."""
+    state = persistence.get_game_state(game_id)
+    if state is None:
+        return None
+    try:
+        if homeworld_locator_inactive_reason(turn_settings(game_id, perspective, turn)) is not None:
+            return None
+        return HomeworldEvidenceChain.from_baseline(
+            turn_settings,
+            game_id=game_id,
+            perspective=perspective,
+            baseline_turn=state.baseline_turn,
+        )
+    except NotFoundError:
+        return None
 
 
 def wire_fleet_age_identity_changed(

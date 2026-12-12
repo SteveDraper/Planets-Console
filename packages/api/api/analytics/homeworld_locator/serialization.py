@@ -569,12 +569,14 @@ def fleet_age_change_clock_to_json(clock: FleetAgeChangeClock) -> dict[str, Any]
     return {
         "generation": clock.generation,
         "lastChangeByTurn": [[turn, generation] for turn, generation in clock.last_change_by_turn],
-        "changes": [[change_generation, turn] for change_generation, turn in clock.changes],
     }
 
 
 def fleet_age_change_clock_from_json(data: object) -> FleetAgeChangeClock:
-    """Decode the clock document. An absent ``lastChangeByTurn`` decodes as empty."""
+    """Decode the clock document. An absent ``lastChangeByTurn`` decodes as empty.
+
+    Keys a v5 document carried (``staleFromTurn``, ``changes``) are ignored.
+    """
     if not isinstance(data, dict):
         raise ValidationError("homeworld fleet-age document must be a JSON object")
     generation = data.get("generation")
@@ -589,10 +591,6 @@ def fleet_age_change_clock_from_json(data: object) -> FleetAgeChangeClock:
     return FleetAgeChangeClock(
         generation=generation,
         last_change_by_turn=tuple(sorted(last_change_by_turn.items())),
-        changes=_int_pairs_from_json(
-            data.get("changes"),
-            field_name="homeworld fleet-age document changes",
-        ),
     )
 
 

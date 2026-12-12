@@ -113,6 +113,21 @@ describe('homeworldBaselineDegradedMessage', () => {
 })
 
 describe('parseHomeworldLocatorPayload', () => {
+  it('keeps fleetAgeObservedGeneration and rejects a negative one', () => {
+    const payload = {
+      analyticId: HOMEWORLD_LOCATOR_ANALYTIC_ID,
+      available: true,
+      baselineDegraded: false,
+      fleetAgeObservedGeneration: 4,
+    }
+    expect(parseHomeworldLocatorPayload(payload)?.fleetAgeObservedGeneration).toBe(4)
+    expect(
+      parseHomeworldLocatorPayload({ ...payload, fleetAgeObservedGeneration: null })
+        ?.fleetAgeObservedGeneration
+    ).toBeNull()
+    expect(parseHomeworldLocatorPayload({ ...payload, fleetAgeObservedGeneration: -1 })).toBeNull()
+  })
+
   it('parses a Core map/table wire payload', () => {
     const parsed = parseHomeworldLocatorPayload({
       analyticId: 'homeworld-locator',
@@ -386,4 +401,29 @@ describe('fetchHomeworldLocatorMapDataResponse', () => {
     expect(data.regionOverlays).toHaveLength(1)
     vi.restoreAllMocks()
   })
+
+  it.each([
+    [true, 5, 5],
+    [true, undefined, null],
+    [false, 5, null],
+  ] as const)(
+    'carries the served fleet-age generation (available %s, wire %s)',
+    async (available, wireGeneration, expected) => {
+      vi.spyOn(homeworldApi, 'fetchHomeworldLocatorMap').mockResolvedValue({
+        analyticId: HOMEWORLD_LOCATOR_ANALYTIC_ID,
+        available,
+        baselineDegraded: false,
+        fleetAgeObservedGeneration: wireGeneration,
+      })
+
+      const data = await fetchHomeworldLocatorMapDataResponse({
+        gameId: '680224',
+        turn: 20,
+        perspective: 2,
+      })
+
+      expect(data.fleetAgeObservedGeneration).toBe(expected)
+      vi.restoreAllMocks()
+    }
+  )
 })
