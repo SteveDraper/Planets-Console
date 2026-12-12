@@ -28,14 +28,19 @@ jobs:
         run: make ci_checks
 
   api-tests:
-    name: api tests
+    name: api tests (${{ matrix.group }}/3)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # One job per group; keep this list in step with API_TEST_SPLITS below.
+        group: [1, 2, 3]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
       - uses: ./.github/actions/setup-python-workspace
-      - name: Run API tests
-        run: make test_api
+      - name: Run API test group
+        run: make test_api API_TEST_SPLITS=3 API_TEST_GROUP=${{ matrix.group }}
 
   python-tests:
     name: python tests (bff, server, mcp_adapter, scripts)

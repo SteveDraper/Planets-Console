@@ -13,6 +13,7 @@ dev = [
     "ruff>=0.8.0",
     "pytest-timeout>=2.4.0",
     "pytest-xdist>=3.6.0",
+    "pytest-split>=0.10.0",
 ]
 package = ["pyinstaller>=6.15.0"]
 

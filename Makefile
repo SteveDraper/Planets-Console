@@ -1,4 +1,4 @@
-.PHONY: test lint lint_frontend ci ci_full ci_checks ci_python_tests typecheck_frontend check_frontend_api_slices check_frontend_api_no_monolithic_schema test_bff test_api test_api_full test_server test_mcp_adapter test_scripts test_frontend generate generate_frontend_api inference_corpus inference_corpus_discover inference_corpus_probe bundle_console_package wrap_console_package console_package_probe release
+.PHONY: test lint lint_frontend ci ci_full ci_checks ci_python_tests store_api_test_durations typecheck_frontend check_frontend_api_slices check_frontend_api_no_monolithic_schema test_bff test_api test_api_full test_server test_mcp_adapter test_scripts test_frontend generate generate_frontend_api inference_corpus inference_corpus_discover inference_corpus_probe bundle_console_package wrap_console_package console_package_probe release
 
 # Use workspace venv (Python 3.14) and ensure dev deps (pytest, ruff) are installed.
 # `test` runs lint and unit tests (API fast suite, spread over one pytest-xdist worker per CPU;
@@ -53,9 +53,19 @@ test_bff:
 	uv sync --extra dev
 	PYTHONPATH=packages/bff:packages/api uv run python -m pytest packages/bff/tests
 
+# `make test_api API_TEST_SPLITS=3 API_TEST_GROUP=2` runs one of three groups balanced by
+# the stored durations; the PR workflow runs each group as its own job.
+API_TEST_DURATIONS = packages/api/test_durations.json
+API_TEST_SPLIT_ARGS = $(if $(API_TEST_GROUP),--splits $(API_TEST_SPLITS) --group $(API_TEST_GROUP) --splitting-algorithm least_duration --durations-path $(API_TEST_DURATIONS),)
+
 test_api:
 	uv sync --extra dev
-	PYTHONPATH=packages/api uv run python -m pytest packages/api/tests -m "not slow" -n auto --durations=15
+	PYTHONPATH=packages/api uv run python -m pytest packages/api/tests -m "not slow" -n auto $(API_TEST_SPLIT_ARGS) --durations=15
+
+# Refresh the durations the API test groups are balanced by (after adding or reshaping slow tests).
+store_api_test_durations:
+	uv sync --extra dev
+	PYTHONPATH=packages/api uv run python -m pytest packages/api/tests -m "not slow" -n auto --store-durations --durations-path $(API_TEST_DURATIONS)
 
 test_api_full:
 	uv sync --extra dev
