@@ -1,7 +1,10 @@
 """Public scoreboard pairing fingerprints for ship transfer families (#370)."""
 
 from api.analytics.military_score_inference.public_scoreboard_pairing import (
+    PairingMatch,
+    PublicScoreboardPairing,
     PublicScoreboardRow,
+    TransferFamily,
     classify_public_scoreboard_pairing,
     transfer_budget_for_row,
 )
@@ -98,6 +101,31 @@ def test_count_flat_military_swap_is_trade():
     assert len(pairing.matches) == 1
     assert pairing.matches[0].family == "trade"
     assert pairing.matches[0].counterparty_player_id == 3
+
+
+def _match(family: TransferFamily) -> PairingMatch:
+    return PairingMatch(
+        family=family,
+        counterparty_player_id=3,
+        warship_delta=0,
+        freighter_delta=0,
+        counterparty_military_delta_2x=0,
+    )
+
+
+def test_pairing_has_trade_only_when_a_match_is_a_trade():
+    with_trade = PublicScoreboardPairing(
+        matches=(_match("gift"), _match("trade")),
+        unmatched_warship_drop=0,
+        unmatched_freighter_drop=0,
+    )
+    without_trade = PublicScoreboardPairing(
+        matches=(_match("gift"), _match("acquired")),
+        unmatched_warship_drop=0,
+        unmatched_freighter_drop=0,
+    )
+    assert with_trade.has_trade
+    assert not without_trade.has_trade
 
 
 def test_matched_incoming_hull_is_acquired_ship():

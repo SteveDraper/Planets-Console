@@ -376,7 +376,7 @@ def _loss_actions(
     ):
         if unmatched > 0:
             class_upper = unmatched
-        elif net == 0 and not any(match.family == "trade" for match in pairing.matches):
+        elif net == 0 and not pairing.has_trade:
             class_upper = None
         else:
             continue

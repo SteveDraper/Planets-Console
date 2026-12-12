@@ -8,6 +8,7 @@ cancels in the raw count columns. Not a joint CP-SAT, not RST pairing.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Literal
 
@@ -76,6 +77,19 @@ class PublicScoreboardPairing:
     matches: tuple[PairingMatch, ...]
     unmatched_warship_drop: int
     unmatched_freighter_drop: int
+
+    @property
+    def has_trade(self) -> bool:
+        """True when any counterparty matched this row as a count-flat trade.
+
+        A trade explains the row's raw count-column movement, so the row has no
+        unmatched drops and its flat class columns are not free departures.
+        """
+        return _has_trade(self.matches)
+
+
+def _has_trade(matches: Iterable[PairingMatch]) -> bool:
+    return any(match.family == "trade" for match in matches)
 
 
 @dataclass(frozen=True)
@@ -186,7 +200,7 @@ def classify_public_scoreboard_pairing(
     )
     unmatched_warship_drop = max(0, -this_row.warship_delta - gifted_warships)
     unmatched_freighter_drop = max(0, -this_row.freighter_delta - gifted_freighters)
-    if any(match.family == "trade" for match in matches):
+    if _has_trade(matches):
         unmatched_warship_drop = 0
         unmatched_freighter_drop = 0
     return PublicScoreboardPairing(
