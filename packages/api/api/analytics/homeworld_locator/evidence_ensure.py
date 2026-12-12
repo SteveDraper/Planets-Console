@@ -14,6 +14,7 @@ from dataclasses import dataclass, replace
 
 from api.analytics.homeworld_locator.compute_services import HomeworldLocatorComputeServices
 from api.analytics.homeworld_locator.constants import HOMEWORLD_EVIDENCE_ALGORITHM_VERSION
+from api.analytics.homeworld_locator.evidence_chain import HomeworldEvidenceChain
 from api.analytics.homeworld_locator.evidence_refine import (
     EvidenceRefineComputeResult,
     candidate_planet_ids_from_records,
@@ -32,7 +33,6 @@ from api.analytics.homeworld_locator.location_evidence import (
     definite_candidate_planet_ids,
 )
 from api.analytics.homeworld_locator.types import FleetAgeStaleMarker, HomeworldEvidenceAggregate
-from api.concepts.accelerated_scoreboard import accelerated_ensure_floor
 from api.errors import ValidationError
 from api.models.game import TurnInfo
 
@@ -53,22 +53,6 @@ def evidence_aggregate_at_shell_turn(
         services.perspective,
         target_turn,
     )
-
-
-def prior_evidence_turn(turn: TurnInfo, *, baseline_turn: int) -> int | None:
-    """Prior aggregate turn for ``turn``, or None on the baseline floor.
-
-    Sole decision for which stored aggregate a refine step reads as prior.
-    When the previous turn is below the accelerated ensure floor, that prior
-    is the baseline aggregate.
-    """
-    shell = turn.settings.turn
-    if shell <= baseline_turn:
-        return None
-    prior = shell - 1
-    if prior < accelerated_ensure_floor(turn.settings, shell):
-        return baseline_turn
-    return prior
 
 
 def evidence_aggregate_is_current(
@@ -307,7 +291,13 @@ def compute_homeworld_evidence_refine_step_detailed(
             step_elapsed_ms=(time.perf_counter() - step_t0) * 1000.0,
         )
 
-    prior_turn = prior_evidence_turn(turn, baseline_turn=baseline_turn)
+    chain = HomeworldEvidenceChain.from_baseline(
+        services.turn_settings,
+        game_id=services.game_id,
+        perspective=services.perspective,
+        baseline_turn=baseline_turn,
+    )
+    prior_turn = chain.prior(shell)
     if prior_turn is None:
         floor = services.persistence.get_evidence_aggregate(
             services.game_id,

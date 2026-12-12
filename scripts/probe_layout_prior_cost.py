@@ -67,6 +67,7 @@ from api.errors import NotFoundError, ValidationError  # noqa: E402
 from api.models.game import TurnInfo  # noqa: E402
 from api.models.planet import Planet  # noqa: E402
 from api.services.game_service import GameService  # noqa: E402
+from api.services.stored_turn_info_reader import StoredTurnInfoReader  # noqa: E402
 
 app = typer.Typer(add_completion=False, help=__doc__)
 
@@ -350,6 +351,7 @@ def main(
         game_id=game_id,
         perspective=resolved_perspective,
         load_turn=lambda n: turn_load.get_turn_info(game_id, resolved_perspective, n),
+        turn_settings=StoredTurnInfoReader(storage).settings,
         list_stored_turns=lambda: turn_load.list_stored_turn_numbers(game_id, resolved_perspective),
         game_info=game_info,
     )

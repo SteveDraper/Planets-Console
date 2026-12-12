@@ -67,7 +67,10 @@ from api.services.stack import build_analytic_state_services
 from api.services.stored_turn_info_reader import StoredTurnInfoReader
 from api.services.turn_analytic_service import TurnAnalyticService
 from api.storage.memory_asset import MemoryAssetBackend
-from api_test_support.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
+from api_test_support.export_chain_test_fixtures import (
+    PROCESS_SCOPE_NODE_VIEWS,
+    turn_settings_from,
+)
 from api_test_support.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
 
 from tests.file_storage_helpers import open_file_storage_backend
@@ -106,6 +109,7 @@ def _services(
         game_id=game_id,
         perspective=perspective,
         load_turn=lambda n: turns.get(n),
+        turn_settings=turn_settings_from(turns.get),
         list_stored_turns=lambda: sorted(turns),
         game_info=game_info,
     )

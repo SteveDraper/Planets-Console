@@ -295,6 +295,7 @@ class TurnAnalyticService:
             load_turn=load_turn,
             list_stored_turns=list_stored_turns,
             fleet_persistence=self._fleet_persistence,
+            turn_settings=self._turn_settings,
         )
 
     def _fleet_compute_services(
