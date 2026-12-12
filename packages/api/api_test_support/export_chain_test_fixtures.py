@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import copy
+import hashlib
 import json
+import pickle
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
@@ -19,6 +22,10 @@ from api.analytics.fleet.held_solutions import (
 )
 from api.analytics.fleet.injected_services import FleetComputeServices
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
+from api.analytics.fleet.serialization import (
+    persisted_fleet_ledger_from_json,
+    persisted_fleet_ledger_to_json,
+)
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.options import TurnAnalyticsOptions
@@ -26,6 +33,7 @@ from api.analytics.scores.export_services import ScoresExportContext
 from api.analytics.scores.hull_mask_overrides import HullMaskOverrides
 from api.analytics.turn_roster import iter_turn_players
 from api.compute.runtime import peek_compute_orchestrator
+from api.compute.scope_node_view import ScopeNodeViews
 from api.concepts.accelerated_scoreboard import accelerated_ensure_floor
 from api.errors import NotFoundError
 from api.models.game import GameSettings, TurnInfo
@@ -214,16 +222,51 @@ def export_chain_query_context(
     persistence: InferenceRowPersistenceService | None = None,
     scheduler: InferenceRowScheduler | None = None,
     stored_turns: dict[int, object] | None = None,
-    seed_fleet_prerequisites_for: int | None = None,
+    seed_fleet_prerequisites_for: int | Iterable[int] | None = None,
 ):
-    """Scores + fleet query context with a full 1..T turn chain."""
+    """Scores + fleet query context with a full 1..T turn chain.
+
+    ``seed_fleet_prerequisites_for`` seeds what ``seed_fleet_unwind_through``
+    seeds for those players. The scores rows go to ``persistence``; the fleet
+    ledgers are replayed from ``seeded_fleet_chain``.
+    """
     turns = stored_turns if stored_turns is not None else turn_chain_through(sample_turn)
+    fleet_persistence = memory_fleet_persistence()
+    ctx = _export_chain_context(
+        sample_turn,
+        turns,
+        persistence=persistence,
+        scheduler=scheduler,
+        fleet_persistence=fleet_persistence,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
+    )
+    if seed_fleet_prerequisites_for is not None:
+        player_ids = _seed_player_ids(seed_fleet_prerequisites_for)
+        through_turn = sample_turn.settings.turn
+        _put_seed_scores_rows(
+            ctx,
+            _seeded_turns(ctx, through_turn=through_turn),
+            player_ids=player_ids,
+        )
+        for ledger_write in seeded_fleet_chain(sample_turn, turns, player_ids=player_ids):
+            ledger_write.replay(fleet_persistence)
+    return ctx
+
+
+def _export_chain_context(
+    sample_turn,
+    turns: dict[int, object],
+    *,
+    persistence: InferenceRowPersistenceService | None,
+    scheduler: InferenceRowScheduler | None,
+    fleet_persistence: FleetSnapshotPersistenceService,
+    scope_views: ScopeNodeViews,
+) -> AnalyticQueryContext:
     perspective_id = sample_turn.player.id
 
     def load_turn(turn_number: int):
         return turns.get(turn_number)
 
-    fleet_persistence = memory_fleet_persistence()
     scheduler_field = {} if scheduler is None else {"scheduler": scheduler}
     scores_services = scores_export_context(
         fleet_persistence=fleet_persistence,
@@ -239,10 +282,10 @@ def export_chain_query_context(
         perspective=perspective_id,
         stored_turns=turns,
         inference=FleetInferenceSupport(scores_services=scores_services),
-        scope_views=PROCESS_SCOPE_NODE_VIEWS,
+        scope_views=scope_views,
     )
 
-    ctx = make_analytic_query_context(
+    return make_analytic_query_context(
         sample_turn,
         TurnAnalyticsOptions(),
         load_turn=load_turn,
@@ -254,13 +297,107 @@ def export_chain_query_context(
         perspective=perspective_id,
         read_backfill_earlier_turns=fleet_services.persistence.backfill_earlier_turns_enabled,
     )
-    if seed_fleet_prerequisites_for is not None:
-        seed_fleet_unwind_through(
-            ctx,
-            through_turn=sample_turn.settings.turn,
-            player_id=seed_fleet_prerequisites_for,
+
+
+@dataclass(frozen=True)
+class SeededLedgerWrite:
+    """One ``put_ledger`` call of a seeded fleet chain, its ledger held as stored wire."""
+
+    game_id: int
+    perspective: int
+    turn_number: int
+    player_id: int
+    persisted_wire: dict[str, Any]
+    options: Mapping[str, Any]
+
+    def replay(self, persistence: FleetSnapshotPersistenceService) -> None:
+        """Make the same ``put_ledger`` call on ``persistence``."""
+        result = persistence.put_ledger(
+            self.game_id,
+            self.perspective,
+            self.turn_number,
+            self.player_id,
+            persisted_fleet_ledger_from_json(copy.deepcopy(self.persisted_wire)),
+            **self.options,
         )
-    return ctx
+        if result.deferred_notification is not None:
+            result.deferred_notification()
+
+
+class _RecordingFleetPersistence(FleetSnapshotPersistenceService):
+    """Fleet persistence that keeps each ``put_ledger`` call that wrote, in order."""
+
+    def __init__(self, storage: StorageBackend) -> None:
+        super().__init__(storage)
+        self.ledger_writes: list[SeededLedgerWrite] = []
+
+    def put_ledger(self, game_id, perspective, turn_number, player_id, persisted, **options):
+        persisted_wire = persisted_fleet_ledger_to_json(persisted)
+        result = super().put_ledger(
+            game_id, perspective, turn_number, player_id, persisted, **options
+        )
+        self.ledger_writes.append(
+            SeededLedgerWrite(
+                game_id=game_id,
+                perspective=perspective,
+                turn_number=turn_number,
+                player_id=player_id,
+                persisted_wire=persisted_wire,
+                options=dict(options),
+            )
+        )
+        return result
+
+
+class _NoScopeNodes:
+    """Scope node views of an orchestrator that holds no nodes."""
+
+    def peek_scope_view(self, scope):
+        del scope
+
+
+# The seeded chain for one (turn chain, players) pair, built once per process.
+_SEEDED_FLEET_CHAINS: dict[tuple[bytes, tuple[int, ...]], tuple[SeededLedgerWrite, ...]] = {}
+
+
+def seeded_fleet_chain(
+    sample_turn,
+    turns: dict[int, object],
+    *,
+    player_ids: tuple[int, ...],
+) -> tuple[SeededLedgerWrite, ...]:
+    """The fleet ledger writes ``seed_fleet_unwind_through`` makes for this turn chain.
+
+    The chain is seeded once per process in its own context: an empty scores row
+    store, a scheduler with no rows, and no orchestrator nodes. Replaying the
+    writes, in order, onto an empty fleet persistence leaves the same ledger
+    files and the same invalidation generations as seeding it directly.
+    """
+    key = (_turn_chain_digest(sample_turn, turns), player_ids)
+    seeded = _SEEDED_FLEET_CHAINS.get(key)
+    if seeded is None:
+        recording = _RecordingFleetPersistence(MemoryAssetBackend(initial={}))
+        seed_ctx = _export_chain_context(
+            sample_turn,
+            turns,
+            persistence=InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
+            scheduler=InferenceRowScheduler(defer_orchestrator_submit=True),
+            fleet_persistence=recording,
+            scope_views=_NoScopeNodes(),
+        )
+        seed_fleet_unwind_through(
+            seed_ctx,
+            through_turn=sample_turn.settings.turn,
+            player_id=player_ids,
+        )
+        seeded = tuple(recording.ledger_writes)
+        _SEEDED_FLEET_CHAINS[key] = seeded
+    return seeded
+
+
+def _turn_chain_digest(sample_turn, turns: dict[int, object]) -> bytes:
+    chain = (sample_turn, sorted(turns.items()))
+    return hashlib.sha256(pickle.dumps(chain)).digest()
 
 
 def seed_fleet_unwind_through(
@@ -278,24 +415,57 @@ def seed_fleet_unwind_through(
     accelerated ensure floor get their own pass, since a pass that starts at the
     floor does not write them.
     """
-    player_ids = (player_id,) if isinstance(player_id, int) else tuple(player_id)
+    player_ids = _seed_player_ids(player_id)
     fleet_services = ctx.export_services["fleet"]
     if not isinstance(fleet_services, FleetComputeServices):
         raise TypeError("seed_fleet_unwind_through requires FleetComputeServices on ctx")
 
-    scores_services = ctx.export_services["scores"]
-    if scores_services.persistence is None:
-        raise RuntimeError("seed_fleet_unwind_through requires scores persistence")
-
     last_seeded_turn = through_turn - 1
     if last_seeded_turn < 1:
         return
+    seeded_turns = _seeded_turns(ctx, through_turn=through_turn)
+    _put_seed_scores_rows(ctx, seeded_turns, player_ids=player_ids)
+
+    floor = accelerated_ensure_floor(seeded_turns[last_seeded_turn].settings, last_seeded_turn)
+    below_floor_turn = floor - 1
+    for gap_fill_turn in sorted({below_floor_turn, last_seeded_turn} - {0}):
+        _materialize_fleet_snapshot_chain(
+            fleet_services.persistence,
+            ctx.game_id,
+            ctx.perspective,
+            seeded_turns[gap_fill_turn],
+            load_turn=ctx.load_turn,
+            inference_materialization=fleet_services.inference_materialization,
+            scope_views=fleet_services.scope_views,
+        )
+
+
+def _seed_player_ids(player_id: int | Iterable[int]) -> tuple[int, ...]:
+    return (player_id,) if isinstance(player_id, int) else tuple(player_id)
+
+
+def _seeded_turns(
+    ctx: ExportSeedContext | AnalyticQueryContext, *, through_turn: int
+) -> dict[int, TurnInfo]:
     seeded_turns = {}
     for turn_number in range(1, through_turn):
         turn = ctx.load_turn(turn_number)
         if turn is None:
             raise RuntimeError(f"seed_fleet_unwind_through missing stored turn {turn_number}")
         seeded_turns[turn_number] = turn
+    return seeded_turns
+
+
+def _put_seed_scores_rows(
+    ctx: ExportSeedContext | AnalyticQueryContext,
+    seeded_turns: dict[int, TurnInfo],
+    *,
+    player_ids: tuple[int, ...],
+) -> None:
+    scores_services = ctx.export_services["scores"]
+    if scores_services.persistence is None:
+        raise RuntimeError("seed_fleet_unwind_through requires scores persistence")
+    for turn_number in seeded_turns:
         for row_player_id in player_ids:
             scores_services.persistence.put_row_without_notify(
                 ctx.game_id,
@@ -310,19 +480,6 @@ def seed_fleet_unwind_through(
                     solutions=[],
                 ),
             )
-
-    floor = accelerated_ensure_floor(seeded_turns[last_seeded_turn].settings, last_seeded_turn)
-    below_floor_turn = floor - 1
-    for gap_fill_turn in sorted({below_floor_turn, last_seeded_turn} - {0}):
-        _materialize_fleet_snapshot_chain(
-            fleet_services.persistence,
-            ctx.game_id,
-            ctx.perspective,
-            seeded_turns[gap_fill_turn],
-            load_turn=ctx.load_turn,
-            inference_materialization=fleet_services.inference_materialization,
-            scope_views=fleet_services.scope_views,
-        )
 
 
 def seed_storage_analytics_fixture(

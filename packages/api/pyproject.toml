@@ -17,6 +17,8 @@ dependencies = [
 dev = [
     "pytest>=8.0.0",
     "pytest-timeout>=2.4.0",
+    "pytest-xdist>=3.6.0",
+    "pytest-split>=0.10.0",
 ]
 
 [tool.setuptools.packages.find]
