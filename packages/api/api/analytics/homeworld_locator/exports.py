@@ -216,7 +216,7 @@ def materialize_homeworld_export_tree(
     shell_aggregate = ensure_homeworld_evidence_refined(
         services,
         shell_turn=turn,
-        game_state_baseline_turn=result.game_state.baseline_turn,
+        chain=services.evidence_chain(result.game_state.baseline_turn),
     )
     return {
         "meta": build_export_meta_branch(host_turn=scope.turn),

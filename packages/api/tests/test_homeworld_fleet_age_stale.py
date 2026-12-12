@@ -524,7 +524,9 @@ def test_change_between_the_clock_and_stamp_reads_leaves_the_aggregate_stale() -
         return real_read(fleet_persistence, game_id=game_id, perspective=perspective, turn=turn)
 
     with patch.object(fleet_age_observation, "read_fleet_age_input_stamp", save_during_read):
-        ensure_homeworld_evidence_refined(services, shell_turn=turns[2], game_state_baseline_turn=1)
+        ensure_homeworld_evidence_refined(
+            services, shell_turn=turns[2], chain=services.evidence_chain(1)
+        )
 
     assert _stored(persistence, 2).fleet_age_observed_generation == 0
     assert _is_current(services, 2) is False
@@ -539,7 +541,7 @@ def test_a_stale_prior_is_refined_anyway_and_stays_stale_until_rerefined() -> No
     aggregate = ensure_homeworld_evidence_refined(
         services,
         shell_turn=turns[4],
-        game_state_baseline_turn=1,
+        chain=services.evidence_chain(1),
     )
 
     assert aggregate == _stored(persistence, 4)

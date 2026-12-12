@@ -297,7 +297,7 @@ def test_single_step_refine_requires_prior_when_above_ensure_floor(persistence) 
         ensure_homeworld_evidence_refined(
             services,
             shell_turn=turn_four,
-            game_state_baseline_turn=1,
+            chain=services.evidence_chain(1),
         )
 
 
@@ -565,6 +565,7 @@ def test_export_ensure_leaves_chain_fill_to_orchestrator(persistence, monkeypatc
         assert turn is not None
         resolved = resolve_homeworld_services(ctx)
         baseline_result = ensure_homeworld_baseline(ctx, shell_turn=turn)
+        chain = resolved.evidence_chain(baseline_result.game_state.baseline_turn)
         for refine_turn_number in range(
             baseline_result.game_state.baseline_turn,
             scope.turn + 1,
@@ -574,7 +575,7 @@ def test_export_ensure_leaves_chain_fill_to_orchestrator(persistence, monkeypatc
             ensure_homeworld_evidence_refined(
                 resolved,
                 shell_turn=refine_turn,
-                game_state_baseline_turn=baseline_result.game_state.baseline_turn,
+                chain=chain,
             )
         return True
 
@@ -1235,7 +1236,7 @@ def test_stale_evidence_algorithm_version_forces_floor_rerefine(persistence) -> 
     aggregate = ensure_homeworld_evidence_refined(
         services,
         shell_turn=turn_one,
-        game_state_baseline_turn=1,
+        chain=chain,
     )
     assert aggregate.evidence_algorithm_version == HOMEWORLD_EVIDENCE_ALGORITHM_VERSION
     stored = persistence.get_evidence_aggregate(628580, 1, 1)

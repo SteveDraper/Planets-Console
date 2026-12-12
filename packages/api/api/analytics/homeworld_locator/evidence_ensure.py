@@ -388,12 +388,12 @@ def ensure_homeworld_evidence_refined(
     services: HomeworldLocatorComputeServices,
     *,
     shell_turn: TurnInfo,
-    game_state_baseline_turn: int,
+    chain: HomeworldEvidenceChain,
 ) -> HomeworldEvidenceAggregate:
     """Ensure evidence at the shell turn via a single refine step, then persist.
 
     Prior-turn gap-fill must already have run via ``ENSURE_DEPENDENCIES`` unwind.
-    ``game_state_baseline_turn`` must match the durable game-global baseline;
+    ``chain`` must be rooted at the durable game-global baseline;
     :func:`refine_homeworld_evidence_step` raises ``ValidationError`` otherwise.
     When this turn is refined, ship ages are read from each roster player's
     on-disk ledger, including an approximate or generation-behind file. A
@@ -402,7 +402,7 @@ def ensure_homeworld_evidence_refined(
     step = refine_homeworld_evidence_step(
         services,
         turn=shell_turn,
-        chain=services.evidence_chain(game_state_baseline_turn),
+        chain=chain,
     )
     persist_ms = 0.0
     if step.computed:
