@@ -259,6 +259,7 @@ def test_layout_prior_problem_from_materialized_view_retains_soft_evidence_obser
         HomeworldEvidenceAggregate(
             turn=1,
             baseline_turn=1,
+            fleet_age_observed_generation=0,
             origin_distance_observations=observations,
             evidence_algorithm_version=HOMEWORLD_EVIDENCE_ALGORITHM_VERSION,
         ),

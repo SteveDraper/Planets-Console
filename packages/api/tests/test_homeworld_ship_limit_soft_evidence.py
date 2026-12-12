@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from api.analytics.homeworld_locator.evidence_refine import refine_homeworld_evidence_aggregate
+from api.analytics.homeworld_locator.fleet_age_input import FleetAgeInputStamp
 from api.analytics.homeworld_locator.models import CONFIDENCE_POSSIBLE, OriginDistanceObservation
 from api.analytics.homeworld_locator.origin_distance_evidence_policy import (
     effective_origin_distance_observations,
@@ -129,7 +130,7 @@ def test_shared_ship_limit_ignores_non_current_turn_score_rows() -> None:
 
 def test_resolve_through_turn_sticky_on_first_limit_hit() -> None:
     turns = _scoreboard_turns(_load_turn(), through=24, first_over_limit_turn=24)
-    prior = HomeworldEvidenceAggregate(turn=23, baseline_turn=1)
+    prior = HomeworldEvidenceAggregate(turn=23, baseline_turn=1, fleet_age_observed_generation=0)
     assert (
         resolve_origin_distance_evidence_through_turn(
             prior,
@@ -145,6 +146,7 @@ def test_resolve_through_turn_keeps_frozen_cutoff_without_loading() -> None:
     frozen = HomeworldEvidenceAggregate(
         turn=59,
         baseline_turn=1,
+        fleet_age_observed_generation=0,
         origin_distance_evidence_through_turn=23,
     )
     assert (
@@ -165,7 +167,7 @@ def test_resolve_through_turn_uses_earliest_historical_crossing() -> None:
         loaded_turns.append(turn_number)
         return turns.get(turn_number)
 
-    prior = HomeworldEvidenceAggregate(turn=59, baseline_turn=1)
+    prior = HomeworldEvidenceAggregate(turn=59, baseline_turn=1, fleet_age_observed_generation=0)
     assert (
         resolve_origin_distance_evidence_through_turn(
             prior,
@@ -179,7 +181,7 @@ def test_resolve_through_turn_uses_earliest_historical_crossing() -> None:
 
 def test_resolve_through_turn_under_limit_leaves_unset() -> None:
     turns = _scoreboard_turns(_load_turn(), through=24, first_over_limit_turn=99)
-    prior = HomeworldEvidenceAggregate(turn=23, baseline_turn=1)
+    prior = HomeworldEvidenceAggregate(turn=23, baseline_turn=1, fleet_age_observed_generation=0)
     assert (
         resolve_origin_distance_evidence_through_turn(
             prior,
@@ -208,6 +210,7 @@ def test_effective_observations_honor_through_turn() -> None:
     aggregate = HomeworldEvidenceAggregate(
         turn=30,
         baseline_turn=1,
+        fleet_age_observed_generation=0,
         origin_distance_observations=(
             OriginDistanceObservation(turn=10, x=1, y=1, matched_planet_ids=(1,)),
             OriginDistanceObservation(turn=25, x=2, y=2, matched_planet_ids=(2,)),
@@ -239,6 +242,7 @@ def test_refine_stops_origin_distance_after_ship_limit() -> None:
     prior = HomeworldEvidenceAggregate(
         turn=23,
         baseline_turn=1,
+        fleet_age_observed_generation=0,
         origin_distance_observations=(
             OriginDistanceObservation(turn=10, x=0, y=0, matched_planet_ids=(10,)),
             OriginDistanceObservation(turn=30, x=9, y=9, matched_planet_ids=(10,)),
@@ -251,6 +255,8 @@ def test_refine_stops_origin_distance_after_ship_limit() -> None:
         candidate_planet_ids_set=frozenset({10}),
         planets_by_id={10: candidate},
         load_turn=_turn_loader(turns),
+        fleet_age_input_stamp=FleetAgeInputStamp(players=()),
+        fleet_age_observed_generation=0,
     )
     assert result.aggregate.origin_distance_evidence_through_turn == 23
     assert all(o.turn <= 23 for o in result.aggregate.origin_distance_observations)
@@ -280,6 +286,7 @@ def test_refine_counts_appended_observations_before_freeze() -> None:
     prior = HomeworldEvidenceAggregate(
         turn=23,
         baseline_turn=1,
+        fleet_age_observed_generation=0,
         origin_distance_observations=(
             OriginDistanceObservation(turn=10, x=0, y=0, matched_planet_ids=(10,)),
         ),
@@ -291,6 +298,8 @@ def test_refine_counts_appended_observations_before_freeze() -> None:
         candidate_planet_ids_set=frozenset({10}),
         planets_by_id={10: candidate},
         load_turn=_turn_loader(turns),
+        fleet_age_input_stamp=FleetAgeInputStamp(players=()),
+        fleet_age_observed_generation=0,
     )
     assert result.aggregate.origin_distance_evidence_through_turn is None
     assert result.counts.origin_distance_matches == 1
@@ -307,6 +316,7 @@ def test_refine_freeze_cutoff_from_earlier_historical_crossing() -> None:
     prior = HomeworldEvidenceAggregate(
         turn=59,
         baseline_turn=1,
+        fleet_age_observed_generation=0,
         origin_distance_observations=(
             OriginDistanceObservation(turn=10, x=0, y=0, matched_planet_ids=(10,)),
             OriginDistanceObservation(turn=30, x=9, y=9, matched_planet_ids=(10,)),
@@ -320,6 +330,8 @@ def test_refine_freeze_cutoff_from_earlier_historical_crossing() -> None:
         candidate_planet_ids_set=frozenset({10}),
         planets_by_id={10: candidate},
         load_turn=_turn_loader(turns),
+        fleet_age_input_stamp=FleetAgeInputStamp(players=()),
+        fleet_age_observed_generation=0,
     )
     assert result.aggregate.origin_distance_evidence_through_turn == 23
     assert all(o.turn <= 23 for o in result.aggregate.origin_distance_observations)
@@ -329,6 +341,7 @@ def test_evidence_through_turn_codec_round_trip() -> None:
     aggregate = HomeworldEvidenceAggregate(
         turn=24,
         baseline_turn=1,
+        fleet_age_observed_generation=0,
         origin_distance_evidence_through_turn=23,
         origin_distance_observations=(
             OriginDistanceObservation(turn=12, x=1, y=2, matched_planet_ids=(5, 6)),
@@ -375,7 +388,7 @@ def test_ensure_refine_freeze_cutoff_walks_scoreboard_turns() -> None:
             settings_fingerprint=homeworld_settings_fingerprint(shell.settings),
             baseline_algorithm_version=HOMEWORLD_BASELINE_ALGORITHM_VERSION,
         ),
-        HomeworldEvidenceAggregate(turn=1, baseline_turn=1),
+        HomeworldEvidenceAggregate(turn=1, baseline_turn=1, fleet_age_observed_generation=0),
     )
     persistence.put_evidence_aggregate(
         628580,
@@ -383,6 +396,7 @@ def test_ensure_refine_freeze_cutoff_walks_scoreboard_turns() -> None:
         HomeworldEvidenceAggregate(
             turn=4,
             baseline_turn=1,
+            fleet_age_observed_generation=0,
             evidence_algorithm_version=HOMEWORLD_EVIDENCE_ALGORITHM_VERSION,
             fleet_age_input_stamp=read_fleet_age_input_stamp(
                 services.fleet_persistence,

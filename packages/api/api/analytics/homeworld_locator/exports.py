@@ -21,6 +21,7 @@ from api.analytics.homeworld_locator.compute_services import resolve_homeworld_s
 from api.analytics.homeworld_locator.constants import ANALYTIC_ID
 from api.analytics.homeworld_locator.evidence_ensure import (
     ensure_homeworld_evidence_refined,
+    evidence_chain,
     evidence_refined_through_shell,
 )
 from api.analytics.homeworld_locator.evidence_refine_report import build_ensure_failure_report
@@ -36,7 +37,7 @@ from api.concepts.homeworld_layout import (
     homeworld_settings_fingerprint,
     is_homeworld_locator_available,
 )
-from api.errors import ValidationError
+from api.errors import NotFoundError, ValidationError
 
 PATH_PREFIX_SCOPE_RULES: tuple[PathPrefixScopeRule, ...] = ()
 
@@ -95,10 +96,13 @@ EXPORT_VALUE_SCHEMA: dict[str, Any] = {
 
 
 def is_homeworld_export_ensure_satisfied(ctx: AnalyticQueryContext, scope: ExportScope) -> bool:
-    """Satisfied when inactive, or when :func:`needs_baseline_recompute` is False.
+    """Satisfied when inactive, or when the baseline holds and the shell evidence is current.
 
     Shares the same baseline quality policy as SPA ensure (missing floor,
     settings fingerprint mismatch, degraded baseline after turn 1 appears).
+    The evidence chain comes from the baseline turn's settings, so a scope whose
+    own turn is not stored is still judged; unreadable baseline settings are not
+    satisfied.
     """
     services = resolve_homeworld_services(ctx)
     turn = ctx.load_turn(scope.turn)
@@ -118,11 +122,11 @@ def is_homeworld_export_ensure_satisfied(ctx: AnalyticQueryContext, scope: Expor
     state = services.persistence.get_game_state(services.game_id)
     if state is None:
         return False
-    return evidence_refined_through_shell(
-        services,
-        baseline_turn=state.baseline_turn,
-        shell_turn=scope.turn,
-    )
+    try:
+        chain = evidence_chain(services, baseline_turn=state.baseline_turn)
+    except NotFoundError:
+        return False
+    return evidence_refined_through_shell(services, chain=chain, shell_turn=scope.turn)
 
 
 def is_homeworld_export_persisted(ctx: AnalyticQueryContext, scope: ExportScope) -> bool:

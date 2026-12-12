@@ -241,7 +241,7 @@ def test_persistence_round_trip_ephemeral(persistence) -> None:
         baseline_degraded=False,
         settings_fingerprint=(1, 2, 3),
     )
-    floor = HomeworldEvidenceAggregate(turn=1, baseline_turn=1)
+    floor = HomeworldEvidenceAggregate(turn=1, baseline_turn=1, fleet_age_observed_generation=0)
     persistence.put_baseline(628580, 1, state, floor)
 
     loaded_state = persistence.get_game_state(628580)
@@ -266,7 +266,7 @@ def test_persistence_round_trip_file(tmp_path, sample_turn) -> None:
         baseline_degraded=True,
         settings_fingerprint=(),
     )
-    floor = HomeworldEvidenceAggregate(turn=1, baseline_turn=1)
+    floor = HomeworldEvidenceAggregate(turn=1, baseline_turn=1, fleet_age_observed_generation=0)
     persistence.put_baseline(628580, 1, state, floor)
 
     reloaded = HomeworldLocatorPersistenceService(open_file_storage_backend(tmp_path))
@@ -367,7 +367,9 @@ def test_invalidate_evidence_from_turn(persistence) -> None:
         persistence.put_evidence_aggregate(
             628580,
             1,
-            HomeworldEvidenceAggregate(turn=turn_number, baseline_turn=1),
+            HomeworldEvidenceAggregate(
+                turn=turn_number, baseline_turn=1, fleet_age_observed_generation=0
+            ),
         )
     cleared = persistence.invalidate_evidence_from_turn(628580, 1, 2)
     assert cleared == [2, 3]
@@ -629,7 +631,7 @@ def test_recompute_when_baseline_algorithm_version_mismatches(persistence, sampl
         628580,
         1,
         stale,
-        HomeworldEvidenceAggregate(turn=1, baseline_turn=1),
+        HomeworldEvidenceAggregate(turn=1, baseline_turn=1, fleet_age_observed_generation=0),
     )
     assert needs_baseline_recompute(services, settings_fingerprint=fingerprint) is True
     third = ensure_homeworld_baseline(ctx, shell_turn=turn_one)
@@ -1007,6 +1009,7 @@ def test_baseline_persist_recompute_clears_shell_evidence(persistence, sample_tu
         HomeworldEvidenceAggregate(
             turn=2,
             baseline_turn=2,
+            fleet_age_observed_generation=0,
         ),
     )
     assert persistence.get_evidence_aggregate(628580, 1, 2) is not None
@@ -1076,7 +1079,7 @@ def test_baseline_persist_without_recompute_keeps_shell_evidence(persistence, sa
     persistence.put_evidence_aggregate(
         628580,
         1,
-        HomeworldEvidenceAggregate(turn=111, baseline_turn=1),
+        HomeworldEvidenceAggregate(turn=111, baseline_turn=1, fleet_age_observed_generation=0),
     )
 
     ctx = make_analytic_compute_context(

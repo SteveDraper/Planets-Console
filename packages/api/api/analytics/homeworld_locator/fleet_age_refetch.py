@@ -1,14 +1,14 @@
 """Durable fleet-age refetch notices for the homeworld locator.
 
 Identity changes append a bounded ``(generation, turn)`` log on the homeworld
-fleet-age document. The poll reads that log. ``from_turn`` is the earliest
+fleet-age change clock. The poll reads that log. ``from_turn`` is the earliest
 turn changed after ``after_epoch``, null when that epoch is current, and 1
 when ``after_epoch`` is ahead of the stored generation or the retained window
 no longer holds the answer.
 
 ``wire_fleet_age_identity_changed`` installs the production callback on fleet
-persistence. The callback records the durable stale marker and this log. It
-does not ensure homeworld or fleet.
+persistence. The callback records the change on the durable change clock,
+including this log. It does not ensure homeworld or fleet.
 """
 
 from __future__ import annotations

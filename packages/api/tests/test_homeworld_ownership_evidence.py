@@ -455,7 +455,7 @@ def test_accumulate_ownership_evidence_envelope_pin_and_sightings(template_plane
             confidence_tier=CONFIDENCE_POSSIBLE,
         ),
     )
-    prior = HomeworldEvidenceAggregate(turn=9, baseline_turn=1)
+    prior = HomeworldEvidenceAggregate(turn=9, baseline_turn=1, fleet_age_observed_generation=0)
 
     sector_owner_sets, owner_possible = accumulate_ownership_evidence_for_turn(
         prior,
@@ -503,6 +503,7 @@ def test_sector_owner_sets_serialization_round_trip() -> None:
     aggregate = HomeworldEvidenceAggregate(
         turn=10,
         baseline_turn=1,
+        fleet_age_observed_generation=0,
         sector_owner_sets=((1, (member,)),),
         owner_possible_sectors=((2, (1,)),),
         evidence_algorithm_version=HOMEWORLD_EVIDENCE_ALGORITHM_VERSION,
@@ -545,6 +546,7 @@ def test_apply_unique_owner_orphan_bind_sets_perspective(template_planet) -> Non
     aggregate = HomeworldEvidenceAggregate(
         turn=10,
         baseline_turn=1,
+        fleet_age_observed_generation=0,
         sector_owner_sets=(
             (
                 1,
@@ -611,6 +613,7 @@ def test_apply_unique_owner_orphan_bind_uses_projected_uniqueness(
     aggregate = HomeworldEvidenceAggregate(
         turn=10,
         baseline_turn=1,
+        fleet_age_observed_generation=0,
         sector_owner_sets=(
             (
                 0,
@@ -676,6 +679,7 @@ def test_apply_unique_owner_orphan_bind_preserves_existing_perspective(
     aggregate = HomeworldEvidenceAggregate(
         turn=10,
         baseline_turn=1,
+        fleet_age_observed_generation=0,
         sector_owner_sets=(
             (
                 1,
@@ -746,6 +750,7 @@ def test_apply_unique_owner_orphan_bind_second_hop_from_bound_location_pin(
     aggregate = HomeworldEvidenceAggregate(
         turn=10,
         baseline_turn=1,
+        fleet_age_observed_generation=0,
         sector_owner_sets=(
             (
                 0,

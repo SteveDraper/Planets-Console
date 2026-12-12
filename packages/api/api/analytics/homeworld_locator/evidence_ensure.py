@@ -2,8 +2,10 @@
 
 Multi-turn gap-fill is owned by export/orchestrator DAG unwind
 (``ENSURE_DEPENDENCIES`` self-chain). This module advances at most one turn.
-Satisfaction is the shell aggregate plus the durable fleet-age stale marker.
-Ledger stamps are read only when a turn is refined.
+Satisfaction is the shell aggregate judged against the durable fleet-age change
+clock along its evidence chain. Ledger stamps are read only when a turn is
+refined. A fleet-age-stale input never fails a step: the result inherits the
+staleness and is refined again by a later ensure.
 """
 
 from __future__ import annotations
@@ -27,12 +29,16 @@ from api.analytics.homeworld_locator.evidence_refine_report import (
 from api.analytics.homeworld_locator.evidence_refine_timing_history import (
     record_evidence_refine_report,
 )
-from api.analytics.homeworld_locator.fleet_age_input import read_fleet_age_input_stamp
+from api.analytics.homeworld_locator.fleet_age_observation import (
+    is_fleet_age_stale,
+    read_fleet_age_observation,
+    stored_observed_generation,
+)
 from api.analytics.homeworld_locator.location_evidence import (
     baseline_profile_location_provenances,
     definite_candidate_planet_ids,
 )
-from api.analytics.homeworld_locator.types import FleetAgeStaleMarker, HomeworldEvidenceAggregate
+from api.analytics.homeworld_locator.types import FleetAgeChangeClock, HomeworldEvidenceAggregate
 from api.errors import ValidationError
 from api.models.game import TurnInfo
 
@@ -55,39 +61,55 @@ def evidence_aggregate_at_shell_turn(
     )
 
 
+def evidence_chain(
+    services: HomeworldLocatorComputeServices,
+    *,
+    baseline_turn: int,
+) -> HomeworldEvidenceChain:
+    """The perspective's evidence chain from the baseline turn's stored settings.
+
+    Raises ``NotFoundError`` when the baseline turn's settings are not stored.
+    """
+    return HomeworldEvidenceChain.from_baseline(
+        services.turn_settings,
+        game_id=services.game_id,
+        perspective=services.perspective,
+        baseline_turn=baseline_turn,
+    )
+
+
 def evidence_aggregate_is_current(
     aggregate: HomeworldEvidenceAggregate,
     *,
-    baseline_turn: int,
-    marker: FleetAgeStaleMarker | None,
+    chain: HomeworldEvidenceChain,
+    clock: FleetAgeChangeClock,
 ) -> bool:
     """True when ``aggregate`` matches the baseline and is not fleet-age stale.
 
-    The stale marker is the only fleet-age authority: a missing marker means
-    nothing is stale. This does not read ledger files.
+    The change clock is the only fleet-age authority. This does not read ledger
+    files.
     """
-    if aggregate.baseline_turn != baseline_turn:
+    if aggregate.baseline_turn != chain.baseline_turn:
         return False
     if aggregate.evidence_algorithm_version != HOMEWORLD_EVIDENCE_ALGORITHM_VERSION:
         return False
-    if marker is not None and marker.covers(aggregate.turn):
-        return False
-    return True
+    return not is_fleet_age_stale(aggregate, clock=clock, chain=chain)
 
 
 def evidence_refined_through_shell(
     services: HomeworldLocatorComputeServices,
     *,
-    baseline_turn: int,
+    chain: HomeworldEvidenceChain,
     shell_turn: int,
 ) -> bool:
-    """True when the shell aggregate is current for ``baseline_turn``.
+    """True when the shell aggregate is current for ``chain``.
 
-    The durable stale marker is the fleet-age authority. This does not read
-    ledger files and does not walk earlier turns. The stored aggregate stays
-    in place when this returns False.
+    Reads the aggregate, then the change clock, so an aggregate written after
+    the clock read is never judged against an older clock. This does not read
+    ledger files and does not walk earlier turns. The stored aggregate stays in
+    place when this returns False.
     """
-    cursor = shell_turn if shell_turn > baseline_turn else baseline_turn
+    cursor = max(shell_turn, chain.baseline_turn)
     aggregate = services.persistence.get_evidence_aggregate(
         services.game_id,
         services.perspective,
@@ -95,15 +117,11 @@ def evidence_refined_through_shell(
     )
     if aggregate is None or aggregate.turn != cursor:
         return False
-    marker = services.persistence.get_fleet_age_stale_marker(
+    clock = services.persistence.get_fleet_age_change_clock(
         services.game_id,
         services.perspective,
     )
-    return evidence_aggregate_is_current(
-        aggregate,
-        baseline_turn=baseline_turn,
-        marker=marker,
-    )
+    return evidence_aggregate_is_current(aggregate, chain=chain, clock=clock)
 
 
 def _floor_prior_for_algorithm_rewrite(
@@ -134,18 +152,18 @@ def _floor_prior_for_algorithm_rewrite(
 def ensure_evidence_floor_algorithm_current(
     services: HomeworldLocatorComputeServices,
     *,
-    baseline_turn: int,
+    chain: HomeworldEvidenceChain,
 ) -> bool:
-    """Rewrite+persist the baseline floor when its algorithm version or fleet-age marker is stale.
+    """Rewrite+persist the baseline floor when its algorithm version or fleet-age input is stale.
 
     Sole owner of floor algorithm rewrites (export DAG skips ensuring turn 1 as
     a refine node; new floors accumulate ownership inside baseline write).
     Clears sticky ownership before re-accumulate, then stamps the current
-    version and the on-disk fleet-age input. A current floor does not read
-    ledger files. A marker that covers the baseline turn reads that turn's
-    stamps once. Returns True when a rewrite was persisted.
-    Does not delete later-turn aggregates.
+    version, the on-disk fleet-age input and the clock generation read before
+    it. A current floor does not read ledger files. Returns True when a rewrite
+    was persisted. Does not delete later-turn aggregates.
     """
+    baseline_turn = chain.baseline_turn
     state = services.persistence.get_game_state(services.game_id)
     if state is None:
         raise ValidationError("homeworld game-global state missing before evidence floor rewrite")
@@ -162,11 +180,11 @@ def ensure_evidence_floor_algorithm_current(
     if floor is None:
         raise ValidationError("homeworld floor evidence aggregate missing before algorithm rewrite")
 
-    marker = services.persistence.get_fleet_age_stale_marker(
+    clock = services.persistence.get_fleet_age_change_clock(
         services.game_id,
         services.perspective,
     )
-    if evidence_aggregate_is_current(floor, baseline_turn=baseline_turn, marker=marker):
+    if evidence_aggregate_is_current(floor, chain=chain, clock=clock):
         return False
 
     turn = services.load_turn(baseline_turn)
@@ -175,17 +193,7 @@ def ensure_evidence_floor_algorithm_current(
             f"homeworld baseline turn {baseline_turn} is not stored; "
             "required to rewrite stale evidenceAlgorithmVersion or fleet-age input stamp"
         )
-    # Re-read immediately before the stamp read so generation covers those files.
-    observed = services.persistence.get_fleet_age_stale_marker(
-        services.game_id,
-        services.perspective,
-    )
-    stamp = read_fleet_age_input_stamp(
-        services.fleet_persistence,
-        game_id=services.game_id,
-        perspective=services.perspective,
-        turn=turn,
-    )
+    observation = read_fleet_age_observation(services, turn=turn)
 
     candidate_ids = candidate_planet_ids_from_records(state.candidates)
     planets_by_id = {planet.id: planet for planet in turn.planets}
@@ -199,18 +207,13 @@ def ensure_evidence_floor_algorithm_current(
         candidate_planet_ids_set=candidate_ids,
         planets_by_id=planets_by_id,
         load_turn=services.load_turn,
-        fleet_age_input_stamp=stamp,
+        fleet_age_input_stamp=observation.stamp,
+        fleet_age_observed_generation=stored_observed_generation(observation, None, chain),
     )
     services.persistence.put_evidence_aggregate(
         services.game_id,
         services.perspective,
         computed.aggregate,
-    )
-    services.persistence.advance_fleet_age_stale_marker(
-        services.game_id,
-        services.perspective,
-        refined_turn=baseline_turn,
-        observed=observed,
     )
     return True
 
@@ -223,8 +226,6 @@ class EvidenceRefineStepResult:
     """True when refine work ran (report should be recorded after optional persist)."""
     computed: bool
     compute: EvidenceRefineComputeResult | None = None
-    observed_fleet_age_stale: FleetAgeStaleMarker | None = None
-    """Marker read before this step's ledger stamp read. None when not computed."""
     load_game_state_ms: float = 0.0
     load_prior_ms: float = 0.0
     step_elapsed_ms: float = 0.0
@@ -241,7 +242,8 @@ def compute_homeworld_evidence_refine_step(
     via DAG unwind / ``ENSURE_DEPENDENCIES``. When the ensure floor skips
     intermediate turns (accelerated start), the prior is the baseline floor.
     Returns the floor or an already-refined shell aggregate when no advance is
-    needed.
+    needed. A fleet-age-stale prior is refined anyway and the result stores the
+    prior's observed generation, so it stays stale until both are refined again.
 
     Prefer :func:`compute_homeworld_evidence_refine_step_detailed` when the
     caller will record timing telemetry.
@@ -261,7 +263,8 @@ def compute_homeworld_evidence_refine_step_detailed(
 
     Floor algorithm bumps are owned exclusively by
     :func:`ensure_evidence_floor_algorithm_current` -- callers must run that first
-    when the floor may be stale. A stale floor here fails closed.
+    when the floor may be stale. A floor with a stale algorithm version fails
+    closed here; a fleet-age-stale floor is returned uncomputed.
     """
     step_t0 = time.perf_counter()
     state_t0 = time.perf_counter()
@@ -272,12 +275,9 @@ def compute_homeworld_evidence_refine_step_detailed(
 
     shell = turn.settings.turn
     baseline_turn = state.baseline_turn
+    chain = evidence_chain(services, baseline_turn=baseline_turn)
 
-    if evidence_refined_through_shell(
-        services,
-        baseline_turn=baseline_turn,
-        shell_turn=shell,
-    ):
+    if evidence_refined_through_shell(services, chain=chain, shell_turn=shell):
         aggregate = evidence_aggregate_at_shell_turn(
             services,
             baseline_turn=baseline_turn,
@@ -291,12 +291,6 @@ def compute_homeworld_evidence_refine_step_detailed(
             step_elapsed_ms=(time.perf_counter() - step_t0) * 1000.0,
         )
 
-    chain = HomeworldEvidenceChain.from_baseline(
-        services.turn_settings,
-        game_id=services.game_id,
-        perspective=services.perspective,
-        baseline_turn=baseline_turn,
-    )
     prior_turn = chain.prior(shell)
     if prior_turn is None:
         floor = services.persistence.get_evidence_aggregate(
@@ -313,23 +307,12 @@ def compute_homeworld_evidence_refine_step_detailed(
                 f"expected {HOMEWORLD_EVIDENCE_ALGORITHM_VERSION} "
                 "(call ensure_evidence_floor_algorithm_current first)"
             )
-        floor_marker = services.persistence.get_fleet_age_stale_marker(
-            services.game_id,
-            services.perspective,
-        )
-        if evidence_aggregate_is_current(
-            floor,
-            baseline_turn=baseline_turn,
-            marker=floor_marker,
-        ):
-            return EvidenceRefineStepResult(
-                aggregate=floor,
-                computed=False,
-                step_elapsed_ms=(time.perf_counter() - step_t0) * 1000.0,
-            )
-        raise ValidationError(
-            "homeworld floor evidence aggregate fleet-age input is stale "
-            "(call ensure_evidence_floor_algorithm_current first)"
+        # A floor gone fleet-age stale since its rewrite is shown as it is; the
+        # next ensure rewrites it.
+        return EvidenceRefineStepResult(
+            aggregate=floor,
+            computed=False,
+            step_elapsed_ms=(time.perf_counter() - step_t0) * 1000.0,
         )
 
     prior_t0 = time.perf_counter()
@@ -349,21 +332,9 @@ def compute_homeworld_evidence_refine_step_detailed(
             f"evidenceAlgorithmVersion {prior.evidence_algorithm_version}; "
             f"expected {HOMEWORLD_EVIDENCE_ALGORITHM_VERSION}"
         )
-    observed = services.persistence.get_fleet_age_stale_marker(
-        services.game_id,
-        services.perspective,
-    )
-    if not evidence_aggregate_is_current(prior, baseline_turn=baseline_turn, marker=observed):
-        raise ValidationError(
-            f"homeworld evidence aggregate before turn {shell} is not fleet-age current; "
-            "refine that turn before this one"
-        )
-    stamp = read_fleet_age_input_stamp(
-        services.fleet_persistence,
-        game_id=services.game_id,
-        perspective=services.perspective,
-        turn=turn,
-    )
+    # Read after the prior, so the prior's observed generation is at most this
+    # clock's unless the clock was reset.
+    observation = read_fleet_age_observation(services, turn=turn)
 
     candidate_ids = candidate_planet_ids_from_records(state.candidates)
     planets_by_id = {planet.id: planet for planet in turn.planets}
@@ -375,13 +346,13 @@ def compute_homeworld_evidence_refine_step_detailed(
         candidate_planet_ids_set=candidate_ids,
         planets_by_id=planets_by_id,
         load_turn=services.load_turn,
-        fleet_age_input_stamp=stamp,
+        fleet_age_input_stamp=observation.stamp,
+        fleet_age_observed_generation=stored_observed_generation(observation, prior, chain),
     )
     return EvidenceRefineStepResult(
         aggregate=computed.aggregate,
         computed=True,
         compute=computed,
-        observed_fleet_age_stale=observed,
         load_game_state_ms=load_game_state_ms,
         load_prior_ms=load_prior_ms,
         step_elapsed_ms=(time.perf_counter() - step_t0) * 1000.0,
@@ -440,11 +411,8 @@ def ensure_homeworld_evidence_refined(
         )
 
     shell = shell_turn_number(shell_turn)
-    if evidence_refined_through_shell(
-        services,
-        baseline_turn=game_state_baseline_turn,
-        shell_turn=shell,
-    ):
+    chain = evidence_chain(services, baseline_turn=game_state_baseline_turn)
+    if evidence_refined_through_shell(services, chain=chain, shell_turn=shell):
         aggregate = evidence_aggregate_at_shell_turn(
             services,
             baseline_turn=game_state_baseline_turn,
@@ -454,10 +422,7 @@ def ensure_homeworld_evidence_refined(
             raise ValidationError("homeworld evidence aggregate missing after satisfaction probe")
         return aggregate
 
-    ensure_evidence_floor_algorithm_current(
-        services,
-        baseline_turn=game_state_baseline_turn,
-    )
+    ensure_evidence_floor_algorithm_current(services, chain=chain)
 
     step = compute_homeworld_evidence_refine_step_detailed(
         services,
@@ -470,12 +435,6 @@ def ensure_homeworld_evidence_refined(
             services.game_id,
             services.perspective,
             step.aggregate,
-        )
-        services.persistence.advance_fleet_age_stale_marker(
-            services.game_id,
-            services.perspective,
-            refined_turn=step.aggregate.turn,
-            observed=step.observed_fleet_age_stale,
         )
         persist_ms = (time.perf_counter() - persist_t0) * 1000.0
     record_evidence_refine_step_report(services, turn=shell_turn, step=step, persist_ms=persist_ms)

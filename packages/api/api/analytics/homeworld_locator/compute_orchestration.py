@@ -14,12 +14,11 @@ from api.analytics.homeworld_locator.constants import ANALYTIC_ID
 from api.analytics.homeworld_locator.evidence_ensure import (
     compute_homeworld_evidence_refine_step_detailed,
     ensure_evidence_floor_algorithm_current,
+    evidence_chain,
     evidence_refined_through_shell,
     record_evidence_refine_step_report,
 )
 from api.analytics.homeworld_locator.serialization import (
-    fleet_age_stale_marker_from_json,
-    fleet_age_stale_marker_to_json,
     homeworld_evidence_aggregate_from_json,
     homeworld_evidence_aggregate_to_json,
     homeworld_locator_game_state_from_json,
@@ -154,6 +153,8 @@ def run_homeworld_refine(job_wire: dict[str, Any]) -> StepResult:
     """Refine one turn of homeworld location evidence; persist via PersistencePolicy.
 
     Assumes prior-turn evidence exists via ``ENSURE_DEPENDENCIES`` DAG unwind.
+    Outcome is ``persist`` only when the step computed; an aggregate it only
+    read completes without a write-back.
     """
     from api.serialization.turn import turn_info_from_json
 
@@ -180,34 +181,21 @@ def run_homeworld_refine(job_wire: dict[str, Any]) -> StepResult:
         raise ValidationError("homeworld refine requires game-global state")
 
     shell_turn = turn.settings.turn
-
-    already_durable = evidence_refined_through_shell(
-        services,
-        baseline_turn=state.baseline_turn,
-        shell_turn=shell_turn,
-    )
-    if not already_durable:
-        ensure_evidence_floor_algorithm_current(
-            services,
-            baseline_turn=state.baseline_turn,
-        )
+    chain = evidence_chain(services, baseline_turn=state.baseline_turn)
+    if not evidence_refined_through_shell(services, chain=chain, shell_turn=shell_turn):
+        ensure_evidence_floor_algorithm_current(services, chain=chain)
     step = compute_homeworld_evidence_refine_step_detailed(
         services,
         turn=turn,
     )
-    # Persist timing is owned by PersistencePolicy; record refine compute cost here.
-    if not already_durable:
-        record_evidence_refine_step_report(services, turn=turn, step=step, persist_ms=0.0)
     payload = {
         "available": True,
         "evidenceAggregate": homeworld_evidence_aggregate_to_json(step.aggregate),
     }
-    if step.observed_fleet_age_stale is not None:
-        payload["observedFleetAgeStaleMarker"] = fleet_age_stale_marker_to_json(
-            step.observed_fleet_age_stale
-        )
-    if already_durable:
+    if not step.computed:
         return StepResult(outcome="complete", payload=payload)
+    # Persist timing is owned by PersistencePolicy; record refine compute cost here.
+    record_evidence_refine_step_report(services, turn=turn, step=step, persist_ms=0.0)
     return StepResult(outcome="persist", payload=payload)
 
 
@@ -254,16 +242,6 @@ class HomeworldLocatorPersistencePolicy:
                 export_scope.game_id,
                 export_scope.perspective,
                 aggregate,
-            )
-            observed_raw = result_wire.get("observedFleetAgeStaleMarker")
-            observed = (
-                None if observed_raw is None else fleet_age_stale_marker_from_json(observed_raw)
-            )
-            services.persistence.advance_fleet_age_stale_marker(
-                export_scope.game_id,
-                export_scope.perspective,
-                refined_turn=aggregate.turn,
-                observed=observed,
             )
             return
 

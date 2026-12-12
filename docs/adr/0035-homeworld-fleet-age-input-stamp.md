@@ -14,6 +14,28 @@ The marker document also keeps a bounded log of recent `(generation, turn)` chan
 
 The approximate file is not ensure-final.
 
+## Amended (2026-12-12): per-turn change clock
+
+This replaces the stale marker and its moving frontier described above ([#790](https://github.com/SteveDraper/Planets-Console/issues/790)). On an accelerated game the evidence chain is a tree, not a line: the first reliable turn *N* reads the baseline floor, and each accelerated-window turn is its own branch off it. A single numeric frontier cannot describe staleness on a tree, so a change at a window turn left the main chain stale forever.
+
+The perspective document is now a **fleet-age change clock**: a monotonic `generation`, plus `lastChangeByTurn`, the generation of each turn's latest build-turn identity change (and, for the refetch notice, the bounded `(generation, turn)` log). A change at turn *C* increments `generation` and sets `lastChangeByTurn[C]` to it. Nothing else writes the document: refines do not advance or prune anything.
+
+Each **homeworld evidence aggregate** stores `fleetAgeObservedGeneration`, the clock generation its refine read before it read ledger stamps. The aggregate at *T* is fleet-age stale exactly when some turn on its evidence chain (*T*, its prior, ..., the baseline floor) changed after that generation, or when its observed generation is ahead of the clock (a reset with aggregates kept). The chain's topology has one home (`HomeworldEvidenceChain`), and the staleness rule has one (`FleetAgeChangeClock.is_stale`); satisfaction, the walk probe, the floor rewrite and the refine step's prior check all use them. Satisfaction still reads one aggregate and the clock, and no ledger files.
+
+A fleet-age-stale input never fails a refine step. A step whose prior is stale refines anyway and stores the prior's observed generation, so its result is stale by construction and is refined again by the next ensure. A stale floor at or below the baseline is shown as it is and rewritten on the next ensure.
+
+`HOMEWORLD_EVIDENCE_ALGORITHM_VERSION` moves to 6. The bump is a staleness-metadata reset: every stored aggregate fails the version check and is rewritten with an observed generation, so an absent `fleetAgeObservedGeneration` (decoded as 0) and an absent `lastChangeByTurn` (decoded as empty; old `staleFromTurn` is ignored) are never consulted on their own. Neither default is sound without that reset. The clock's generation must never go backwards while aggregates keep larger observed values; `scripts/clear_analytic_persistence.py` deletes the clock together with the aggregates.
+
+This also revisits the rejected option of linking each aggregate to its prior: its premise ("the marker already invalidates every turn above") does not hold on accelerated games. The observed generation is not a link to the prior; it is the aggregate's own read time.
+
+### Considered options (amendment)
+
+- A frontier set with chain-aware advance and prune. It needs storage scans under the lock and data-dependent pruning, which can lose staleness when a save lands during a frontier turn's first refine.
+- One frontier with a chain-aware range test. Passing a stale off-branch aggregate uncovers it.
+- Reuse fleet and scores' **fleet evidence generation** mark (`FleetEvidenceMark`). Its inputs and triggers differ: it reads ensure-final ledgers and moves on scoreboard evidence bumps, while the locator reads any on-disk ledger and must move on build-turn identity changes that can happen at the same fleet evidence generation. Only the chain topology (`prior_chain_turn`) is shared.
+- Fail the refine step when its prior is stale. A change landing during an ensure would fail the root, and a refetch joining the live root would share that failure.
+- Seed `lastChangeByTurn` from the v5 change log. Unnecessary given the version bump.
+
 ## Considered options
 
 - Keep the final-fleet ENSURE edge. Opening the locator would start the backfill walk.

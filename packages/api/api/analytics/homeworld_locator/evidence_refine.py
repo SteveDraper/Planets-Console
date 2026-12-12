@@ -73,13 +73,16 @@ def refine_homeworld_evidence_aggregate(
     candidate_planet_ids_set: frozenset[int],
     planets_by_id: Mapping[int, Planet],
     load_turn: Callable[[int], TurnInfo | None],
-    fleet_age_input_stamp: FleetAgeInputStamp | None = None,
+    fleet_age_input_stamp: FleetAgeInputStamp,
+    fleet_age_observed_generation: int,
 ) -> EvidenceRefineComputeResult:
     """Advance the durable evidence aggregate by one turn of observations.
 
     ``load_turn`` lets the ship-limit freeze policy read the scoreboard turns it
     needs to place the soft origin-distance cutoff at the earliest at/over-limit
     turn. It is only called when a freeze is first being decided.
+    ``fleet_age_observed_generation`` is stored as given; writers take it from
+    ``stored_observed_generation``.
     """
     total_t0 = time.perf_counter()
     turn_number = turn.settings.turn
@@ -144,16 +147,11 @@ def refine_homeworld_evidence_aggregate(
             )
         single_starbase_ms += (time.perf_counter() - sb_t0) * 1000.0
 
-    stamp = (
-        fleet_age_input_stamp
-        if fleet_age_input_stamp is not None
-        else FleetAgeInputStamp(players=())
-    )
     sector_owner_sets, owner_possible_sectors = accumulate_ownership_evidence_for_turn(
         prior,
         turn=turn,
         candidates=candidates,
-        fleet_built_turns=merged_built_turns(stamp),
+        fleet_built_turns=merged_built_turns(fleet_age_input_stamp),
         load_turn=load_turn,
     )
 
@@ -168,6 +166,7 @@ def refine_homeworld_evidence_aggregate(
     aggregate = HomeworldEvidenceAggregate(
         turn=turn_number,
         baseline_turn=prior.baseline_turn,
+        fleet_age_observed_generation=fleet_age_observed_generation,
         origin_distance_observations=observations,
         single_starbase_promotions=promotions,
         origin_distance_evidence_through_turn=through_turn,
@@ -175,7 +174,7 @@ def refine_homeworld_evidence_aggregate(
         owner_possible_sectors=owner_possible_sectors,
         location_provenances=location_provenances,
         evidence_algorithm_version=HOMEWORLD_EVIDENCE_ALGORITHM_VERSION,
-        fleet_age_input_stamp=stamp,
+        fleet_age_input_stamp=fleet_age_input_stamp,
     )
     total_ms = (time.perf_counter() - total_t0) * 1000.0
     return EvidenceRefineComputeResult(

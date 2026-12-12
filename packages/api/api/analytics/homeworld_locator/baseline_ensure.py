@@ -17,9 +17,11 @@ from api.analytics.homeworld_locator.constants import (
     HOMEWORLD_EVIDENCE_ALGORITHM_VERSION,
     LAYOUT_PRIOR_ALGORITHM_VERSION,
 )
+from api.analytics.homeworld_locator.evidence_chain import HomeworldEvidenceChain
 from api.analytics.homeworld_locator.evidence_ensure import (
     ensure_evidence_floor_algorithm_current,
     evidence_aggregate_at_shell_turn,
+    evidence_chain,
 )
 from api.analytics.homeworld_locator.evidence_refine import (
     apply_definite_keyed_candidate_culls,
@@ -28,7 +30,10 @@ from api.analytics.homeworld_locator.evidence_refine import (
 )
 from api.analytics.homeworld_locator.evidence_refine_report import build_baseline_report
 from api.analytics.homeworld_locator.evidence_refine_timing_history import record_baseline_report
-from api.analytics.homeworld_locator.fleet_age_input import read_fleet_age_input_stamp
+from api.analytics.homeworld_locator.fleet_age_observation import (
+    read_fleet_age_observation,
+    stored_observed_generation,
+)
 from api.analytics.homeworld_locator.layout_prior import (
     apply_layout_prior_most_probable,
     layout_prior_evidence_fingerprint,
@@ -89,11 +94,19 @@ def _floor_aggregate_with_baseline_ownership(
     refine node). Ownership accumulate -- including preferred-candidate ownership
     on the viewpoint definite HW -- must therefore run as part of floor write so
     overlay ``isPinned`` can unique-resolve that slot on turn 1. The floor reads
-    every roster player's on-disk ledger at the baseline turn for ship ages.
+    the fleet-age change clock, then every roster player's on-disk ledger at the
+    baseline turn for ship ages, and stores the clock generation it read.
     """
+    observation = read_fleet_age_observation(services, turn=baseline_turn_info)
+    observed_generation = stored_observed_generation(
+        observation,
+        None,
+        HomeworldEvidenceChain(settings=baseline_turn_info.settings, baseline_turn=baseline_turn),
+    )
     stub = HomeworldEvidenceAggregate(
         turn=baseline_turn,
         baseline_turn=baseline_turn,
+        fleet_age_observed_generation=observed_generation,
         location_provenances=baseline_profile_location_provenances(
             baseline_turn=baseline_turn,
             definite_planet_ids=tuple(
@@ -109,12 +122,8 @@ def _floor_aggregate_with_baseline_ownership(
         candidate_planet_ids_set=candidate_planet_ids_from_records(candidates),
         planets_by_id={planet.id: planet for planet in baseline_turn_info.planets},
         load_turn=services.load_turn,
-        fleet_age_input_stamp=read_fleet_age_input_stamp(
-            services.fleet_persistence,
-            game_id=services.game_id,
-            perspective=services.perspective,
-            turn=baseline_turn_info,
-        ),
+        fleet_age_input_stamp=observation.stamp,
+        fleet_age_observed_generation=observed_generation,
     ).aggregate
 
 
@@ -356,7 +365,7 @@ def ensure_homeworld_baseline(
         return result
     rewritten = ensure_evidence_floor_algorithm_current(
         services,
-        baseline_turn=result.game_state.baseline_turn,
+        chain=evidence_chain(services, baseline_turn=result.game_state.baseline_turn),
     )
     if not rewritten:
         return result
@@ -562,7 +571,12 @@ def materialize_homeworld_candidate_view(
     *,
     shell_turn: TurnInfo,
 ) -> HomeworldCandidateView:
-    """Ensure export/DAG evidence, then shape the map/table candidate view."""
+    """Ensure export/DAG evidence, then shape the map/table candidate view.
+
+    Renders the stored shell aggregate even when the ensure root completed
+    without satisfying the scope: a step built on a fleet-age-stale input
+    stores a stale-by-construction aggregate, which a later ensure refines.
+    """
     inactive = homeworld_locator_inactive_reason(shell_turn.settings)
     if inactive is not None:
         return empty_candidate_view(inactive_reason=inactive)
@@ -575,10 +589,5 @@ def materialize_homeworld_candidate_view(
     )
     from api.analytics.homeworld_locator.exports import ensure_homeworld_export
 
-    if not ensure_homeworld_export(ctx, scope):
-        raise ValidationError(
-            "homeworld locator evidence ensure did not satisfy shell scope "
-            f"(game {services.game_id}, perspective {services.perspective}, "
-            f"turn {scope.turn})"
-        )
+    ensure_homeworld_export(ctx, scope)
     return read_homeworld_candidate_view(ctx, shell_turn=shell_turn)
