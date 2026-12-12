@@ -1,7 +1,8 @@
 .PHONY: test lint lint_frontend ci ci_full typecheck_frontend check_frontend_api_slices check_frontend_api_no_monolithic_schema test_bff test_api test_api_full test_server test_mcp_adapter test_scripts test_frontend generate generate_frontend_api inference_corpus inference_corpus_discover inference_corpus_probe bundle_console_package wrap_console_package console_package_probe release
 
 # Use workspace venv (Python 3.14) and ensure dev deps (pytest, ruff) are installed.
-# `test` runs lint and unit tests (API fast suite; see `test_api_full` for solver/corpus integration).
+# `test` runs lint and unit tests (API fast suite, spread over one pytest-xdist worker per CPU;
+# see `test_api_full` for solver/corpus integration).
 # `ci` also runs the full frontend `tsc -b` (see `typecheck_frontend`).
 test: lint test_bff test_api test_server test_mcp_adapter test_scripts test_frontend
 
@@ -47,7 +48,7 @@ test_bff:
 
 test_api:
 	uv sync --extra dev
-	PYTHONPATH=packages/api uv run python -m pytest packages/api/tests -m "not slow" --durations=15
+	PYTHONPATH=packages/api uv run python -m pytest packages/api/tests -m "not slow" -n auto --durations=15
 
 test_api_full:
 	uv sync --extra dev
