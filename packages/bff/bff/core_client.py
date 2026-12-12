@@ -40,6 +40,7 @@ from api.transport.concept_warp_well import (
     WarpWellCellsResponse,
     WarpWellTypeParam,
 )
+from api.transport.fleet_age_refetch import FleetAgeRefetchCheckResponse
 from api.transport.game_info_update import GameInfoUpdateRequest, RefreshGameInfoParams
 from api.transport.homeworld_assertions import (
     HomeworldAssertionAction,
@@ -485,18 +486,20 @@ class CoreClient:
             )
         )
 
-    def fleet_age_refetch_notice(
+    def fleet_age_refetch_check(
         self,
         game_id: int,
         perspective: int,
+        turn_number: int,
         *,
-        after_epoch: int,
-    ) -> dict[str, int | None]:
+        observed_generation: int | None,
+    ) -> FleetAgeRefetchCheckResponse:
         return self._invoke(
-            lambda: self._analytics.fleet_age_refetch_notice(
+            lambda: self._analytics.fleet_age_refetch_check(
                 game_id,
                 perspective,
-                after_epoch=after_epoch,
+                turn_number,
+                observed_generation=observed_generation,
             )
         )
 

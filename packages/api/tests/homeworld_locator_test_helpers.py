@@ -1,4 +1,4 @@
-"""Shared planet construction for homeworld locator unit tests."""
+"""Shared turn and planet construction for homeworld locator unit tests."""
 
 from __future__ import annotations
 

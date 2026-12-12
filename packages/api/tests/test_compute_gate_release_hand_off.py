@@ -52,6 +52,7 @@ from api.compute.runtime import reset_orchestrators_for_tests
 from api.compute.wire import StepResult
 from api.config import ApiConfig, set_config
 from api.storage.memory_asset import MemoryAssetBackend
+from api_test_support.export_chain_test_fixtures import turn_settings_from
 
 from tests.compute_orchestrator_fixtures import (
     BACKGROUND_LANE_WAIT_SECONDS,
@@ -401,6 +402,7 @@ def test_a_released_homeworld_baseline_reads_stored_turns_only(
         game_id=late.game.id,
         perspective=late.player.id,
         load_turn=turns.get,
+        turn_settings=turn_settings_from(turns.get),
         list_stored_turns=lambda: sorted(turns),
     )
     # A homeworld catalog with no ensure dependencies, so the submit fills no chain turns.

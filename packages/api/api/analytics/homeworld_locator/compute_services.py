@@ -8,9 +8,11 @@ from dataclasses import dataclass
 from api.analytics.export_context import AnalyticQueryContext
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.homeworld_locator.constants import ANALYTIC_ID
+from api.analytics.homeworld_locator.evidence_chain import HomeworldEvidenceChain
 from api.analytics.homeworld_locator.persistence import HomeworldLocatorPersistenceService
 from api.errors import ValidationError
 from api.models.game import GameInfo, TurnInfo
+from api.services.stored_turn_info_reader import TurnSettingsReader
 
 
 @dataclass(frozen=True)
@@ -24,8 +26,22 @@ class HomeworldLocatorComputeServices:
     list_stored_turns: Callable[[], list[int]]
     fleet_persistence: FleetSnapshotPersistenceService
     """Fleet ledgers read for build-turn stamps. Callers share this with fleet compute services."""
+    turn_settings: TurnSettingsReader
+    """Stored turn settings; the evidence chain is built from the baseline turn's."""
     game_info: GameInfo | None = None
     """Optional roster for Player.id ↔ perspective slot mapping via GameService."""
+
+    def evidence_chain(self, baseline_turn: int) -> HomeworldEvidenceChain:
+        """This perspective's evidence chain, rooted at ``baseline_turn``.
+
+        Raises ``NotFoundError`` when the baseline turn is not stored.
+        """
+        return HomeworldEvidenceChain.from_baseline(
+            self.turn_settings,
+            game_id=self.game_id,
+            perspective=self.perspective,
+            baseline_turn=baseline_turn,
+        )
 
 
 def resolve_homeworld_services(ctx: AnalyticQueryContext) -> HomeworldLocatorComputeServices:
@@ -47,6 +63,7 @@ def build_ephemeral_homeworld_services(
     game_id: int,
     perspective: int,
     load_turn: Callable[[int], TurnInfo | None],
+    turn_settings: TurnSettingsReader,
     list_stored_turns: Callable[[], list[int]] | None = None,
     game_info: GameInfo | None = None,
 ) -> HomeworldLocatorComputeServices:
@@ -69,5 +86,6 @@ def build_ephemeral_homeworld_services(
         load_turn=load_turn,
         list_stored_turns=_list_stored,
         fleet_persistence=fleet_persistence,
+        turn_settings=turn_settings,
         game_info=game_info,
     )

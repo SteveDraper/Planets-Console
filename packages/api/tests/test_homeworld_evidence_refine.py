@@ -87,6 +87,7 @@ def _floor_aggregate() -> HomeworldEvidenceAggregate:
     return HomeworldEvidenceAggregate(
         turn=1,
         baseline_turn=1,
+        fleet_age_observed_generation=0,
         evidence_algorithm_version=HOMEWORLD_EVIDENCE_ALGORITHM_VERSION,
     )
 
@@ -296,7 +297,7 @@ def test_single_step_refine_requires_prior_when_above_ensure_floor(persistence) 
         ensure_homeworld_evidence_refined(
             services,
             shell_turn=turn_four,
-            game_state_baseline_turn=1,
+            chain=services.evidence_chain(1),
         )
 
 
@@ -564,6 +565,7 @@ def test_export_ensure_leaves_chain_fill_to_orchestrator(persistence, monkeypatc
         assert turn is not None
         resolved = resolve_homeworld_services(ctx)
         baseline_result = ensure_homeworld_baseline(ctx, shell_turn=turn)
+        chain = resolved.evidence_chain(baseline_result.game_state.baseline_turn)
         for refine_turn_number in range(
             baseline_result.game_state.baseline_turn,
             scope.turn + 1,
@@ -573,7 +575,7 @@ def test_export_ensure_leaves_chain_fill_to_orchestrator(persistence, monkeypatc
             ensure_homeworld_evidence_refined(
                 resolved,
                 shell_turn=refine_turn,
-                game_state_baseline_turn=baseline_result.game_state.baseline_turn,
+                chain=chain,
             )
         return True
 
@@ -656,6 +658,7 @@ def test_export_ensure_ignores_holes_below_an_already_refined_prior_turn(persist
         HomeworldEvidenceAggregate(
             turn=3,
             baseline_turn=1,
+            fleet_age_observed_generation=0,
             evidence_algorithm_version=HOMEWORLD_EVIDENCE_ALGORITHM_VERSION,
             fleet_age_input_stamp=read_fleet_age_input_stamp(
                 fleet_persistence,
@@ -971,6 +974,7 @@ def test_materialize_homeworld_candidates_culls_after_assert_wins(
     aggregate = HomeworldEvidenceAggregate(
         turn=5,
         baseline_turn=1,
+        fleet_age_observed_generation=0,
         location_provenances=(
             LocationProvenance(kind=PROVENANCE_BASELINE_PROFILE, turn=1, planet_id=1),
         ),
@@ -1212,8 +1216,8 @@ def test_materialize_view_refines_through_shell_turn(persistence) -> None:
 def test_stale_evidence_algorithm_version_forces_floor_rerefine(persistence) -> None:
     """Version 0 floor at baseline shell must recompute, stamp, and persist."""
     from api.analytics.homeworld_locator.evidence_ensure import (
+        current_shell_evidence_aggregate,
         ensure_homeworld_evidence_refined,
-        evidence_refined_through_shell,
     )
 
     turn_one = replace(_load_turn(), settings=replace(_load_turn().settings, turn=1))
@@ -1223,25 +1227,29 @@ def test_stale_evidence_algorithm_version_forces_floor_rerefine(persistence) -> 
         628580,
         1,
         _baseline_state(turn_one.settings, _candidate(10)),
-        HomeworldEvidenceAggregate(turn=1, baseline_turn=1, evidence_algorithm_version=0),
+        HomeworldEvidenceAggregate(
+            turn=1, baseline_turn=1, fleet_age_observed_generation=0, evidence_algorithm_version=0
+        ),
     )
-    assert evidence_refined_through_shell(services, baseline_turn=1, shell_turn=1) is False
+    chain = services.evidence_chain(1)
+    assert current_shell_evidence_aggregate(services, chain=chain, shell_turn=1) is None
     aggregate = ensure_homeworld_evidence_refined(
         services,
         shell_turn=turn_one,
-        game_state_baseline_turn=1,
+        chain=chain,
     )
     assert aggregate.evidence_algorithm_version == HOMEWORLD_EVIDENCE_ALGORITHM_VERSION
     stored = persistence.get_evidence_aggregate(628580, 1, 1)
     assert stored is not None
     assert stored.evidence_algorithm_version == HOMEWORLD_EVIDENCE_ALGORITHM_VERSION
-    assert evidence_refined_through_shell(services, baseline_turn=1, shell_turn=1) is True
+    chain = services.evidence_chain(1)
+    assert current_shell_evidence_aggregate(services, chain=chain, shell_turn=1) is not None
 
 
 def test_stale_floor_without_ensure_floor_rewrite_raises(persistence) -> None:
     """Floor algo bumps are owned by ensure_evidence_floor_algorithm_current only."""
     from api.analytics.homeworld_locator.evidence_ensure import (
-        compute_homeworld_evidence_refine_step_detailed,
+        compute_homeworld_evidence_refine_step,
     )
     from api.errors import ValidationError
 
@@ -1252,10 +1260,14 @@ def test_stale_floor_without_ensure_floor_rewrite_raises(persistence) -> None:
         628580,
         1,
         _baseline_state(turn_one.settings, _candidate(10)),
-        HomeworldEvidenceAggregate(turn=1, baseline_turn=1, evidence_algorithm_version=0),
+        HomeworldEvidenceAggregate(
+            turn=1, baseline_turn=1, fleet_age_observed_generation=0, evidence_algorithm_version=0
+        ),
     )
     with pytest.raises(ValidationError, match="ensure_evidence_floor_algorithm_current"):
-        compute_homeworld_evidence_refine_step_detailed(services, turn=turn_one)
+        compute_homeworld_evidence_refine_step(
+            services, turn=turn_one, chain=services.evidence_chain(1)
+        )
 
 
 def test_floor_algorithm_rewrite_clears_sticky_ownership(persistence) -> None:
@@ -1291,6 +1303,7 @@ def test_floor_algorithm_rewrite_clears_sticky_ownership(persistence) -> None:
         HomeworldEvidenceAggregate(
             turn=1,
             baseline_turn=1,
+            fleet_age_observed_generation=0,
             evidence_algorithm_version=0,
             sector_owner_sets=((0, (stale_member,)),),
             owner_possible_sectors=((2, (0,)),),
@@ -1299,7 +1312,7 @@ def test_floor_algorithm_rewrite_clears_sticky_ownership(persistence) -> None:
     assert (
         ensure_evidence_floor_algorithm_current(
             services,
-            baseline_turn=1,
+            chain=services.evidence_chain(1),
         )
         is True
     )
@@ -1351,6 +1364,7 @@ def test_floor_algorithm_rewrite_backfills_baseline_profile_before_od_demotion(
         HomeworldEvidenceAggregate(
             turn=1,
             baseline_turn=1,
+            fleet_age_observed_generation=0,
             evidence_algorithm_version=0,
             origin_distance_observations=(
                 OriginDistanceObservation(turn=1, x=1, y=2, matched_planet_ids=(20,)),
@@ -1363,7 +1377,7 @@ def test_floor_algorithm_rewrite_backfills_baseline_profile_before_od_demotion(
     assert (
         ensure_evidence_floor_algorithm_current(
             services,
-            baseline_turn=1,
+            chain=services.evidence_chain(1),
         )
         is True
     )
@@ -1391,7 +1405,7 @@ def test_floor_algorithm_rewrite_backfills_baseline_profile_before_od_demotion(
 def test_stale_prior_evidence_algorithm_version_raises(persistence) -> None:
     """Advancing past a stale mid-chain prior must fail closed so DAG rewalks."""
     from api.analytics.homeworld_locator.evidence_ensure import (
-        compute_homeworld_evidence_refine_step_detailed,
+        compute_homeworld_evidence_refine_step,
     )
     from api.errors import ValidationError
 
@@ -1415,11 +1429,14 @@ def test_stale_prior_evidence_algorithm_version_raises(persistence) -> None:
         HomeworldEvidenceAggregate(
             turn=2,
             baseline_turn=1,
+            fleet_age_observed_generation=0,
             evidence_algorithm_version=0,
         ),
     )
     with pytest.raises(ValidationError, match="stale evidenceAlgorithmVersion"):
-        compute_homeworld_evidence_refine_step_detailed(services, turn=turn_three)
+        compute_homeworld_evidence_refine_step(
+            services, turn=turn_three, chain=services.evidence_chain(1)
+        )
 
 
 def test_export_ensure_rewalks_stale_evidence_algorithm_chain(persistence) -> None:
@@ -1442,17 +1459,23 @@ def test_export_ensure_rewalks_stale_evidence_algorithm_chain(persistence) -> No
         628580,
         1,
         _baseline_state(turn_one.settings, _candidate(10)),
-        HomeworldEvidenceAggregate(turn=1, baseline_turn=1, evidence_algorithm_version=0),
+        HomeworldEvidenceAggregate(
+            turn=1, baseline_turn=1, fleet_age_observed_generation=0, evidence_algorithm_version=0
+        ),
     )
     persistence.put_evidence_aggregate(
         628580,
         1,
-        HomeworldEvidenceAggregate(turn=2, baseline_turn=1, evidence_algorithm_version=0),
+        HomeworldEvidenceAggregate(
+            turn=2, baseline_turn=1, fleet_age_observed_generation=0, evidence_algorithm_version=0
+        ),
     )
     persistence.put_evidence_aggregate(
         628580,
         1,
-        HomeworldEvidenceAggregate(turn=3, baseline_turn=1, evidence_algorithm_version=0),
+        HomeworldEvidenceAggregate(
+            turn=3, baseline_turn=1, fleet_age_observed_generation=0, evidence_algorithm_version=0
+        ),
     )
 
     ctx = make_analytic_compute_context(

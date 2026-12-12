@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 from api.analytics.homeworld_locator.constants import ATTRIBUTION_INFERRED
@@ -57,46 +57,49 @@ class HomeworldLocatorGameState:
 
 
 @dataclass(frozen=True)
-class FleetAgeStaleMarker:
-    """First homeworld turn that must be refined again after a fleet-age change.
+class FleetAgeChangeClock:
+    """Perspective fleet-age change clock: when each turn's build-turn identity last changed.
 
-    ``stale_from_turn`` is that turn. Every later stored aggregate stays stale
-    until refine advances the marker contiguously past it. ``generation``
-    increments on every build-turn identity change. A refine reads the
-    generation before it reads ledger stamps and advances the marker only when
-    the stored generation is still that value, so a save during refine stays
-    marked.
-    """
+    ``generation`` counts build-turn identity changes and only grows.
+    ``last_change_by_turn`` holds sorted ``(turn, generation)`` pairs, one per
+    turn, naming the generation of that turn's latest change.
 
-    stale_from_turn: int
-    generation: int
-
-    def covers(self, turn: int) -> bool:
-        """True when ``turn`` is on the stale frontier or later."""
-        return turn >= self.stale_from_turn
-
-
-@dataclass(frozen=True)
-class FleetAgeStaleDocument:
-    """Perspective fleet-age document: refine frontier plus retained identity changes.
-
-    ``generation`` counts build-turn identity changes and does not restart when
-    refine clears the frontier. ``changes`` is the retained suffix of
-    ``(generation, turn)`` pairs, oldest first. ``stale_from_turn`` is absent
-    once refine has passed every stored aggregate.
+    An evidence aggregate stores the generation its refine read before it read
+    ledger stamps (``fleet_age_observed_generation``); it is stale when a turn
+    it reads changed after that generation.
     """
 
     generation: int
-    changes: tuple[tuple[int, int], ...]
-    stale_from_turn: int | None
+    last_change_by_turn: tuple[tuple[int, int], ...]
 
-    def stale_marker(self) -> FleetAgeStaleMarker | None:
-        """Active refine frontier, or none when refine has passed it."""
-        if self.stale_from_turn is None:
-            return None
-        return FleetAgeStaleMarker(
-            stale_from_turn=self.stale_from_turn,
-            generation=self.generation,
+    @classmethod
+    def empty(cls) -> FleetAgeChangeClock:
+        """The clock before any identity change (also a missing document)."""
+        return cls(generation=0, last_change_by_turn=())
+
+    def with_identity_change(self, turn: int) -> FleetAgeChangeClock:
+        """Record one build-turn identity change at ``turn`` under the next generation."""
+        generation = self.generation + 1
+        by_turn = dict(self.last_change_by_turn)
+        by_turn[turn] = generation
+        return FleetAgeChangeClock(
+            generation=generation,
+            last_change_by_turn=tuple(sorted(by_turn.items())),
+        )
+
+    def is_stale(self, observed_generation: int, turns_read: Iterable[int]) -> bool:
+        """True when an aggregate that observed ``observed_generation`` is fleet-age stale.
+
+        Stale when any turn in ``turns_read`` changed after that generation, or
+        when the observed generation is ahead of this clock (the clock was reset
+        while aggregates were kept).
+        """
+        if observed_generation > self.generation:
+            return True
+        read = set(turns_read)
+        return any(
+            turn in read and generation > observed_generation
+            for turn, generation in self.last_change_by_turn
         )
 
 
@@ -107,6 +110,9 @@ class HomeworldEvidenceAggregate:
     turn: int
     baseline_turn: int
     """Turn that supplied the homeworld inference baseline for this chain."""
+    fleet_age_observed_generation: int
+    """Fleet-age change clock generation this aggregate's refine observed (see
+    ``FleetAgeChangeClock.is_stale``). 0 when no change had been recorded."""
 
     origin_distance_observations: tuple[OriginDistanceObservation, ...] = ()
     single_starbase_promotions: tuple[HomeworldSingleStarbasePromotion, ...] = ()
@@ -155,6 +161,9 @@ class HomeworldCandidateView:
     # Pin used for sector partition during materialize (pre-derive). Overlay and
     # layout-prior geometry must reuse this so ownership binds cannot rotate the ring.
     sector_pin_planet_id: int | None = None
+    fleet_age_observed_generation: int | None = None
+    """Observed generation of the shell aggregate this view was built from; None
+    when the view shows no aggregate (inactive or empty)."""
 
 
 @dataclass(frozen=True)
@@ -210,6 +219,7 @@ def empty_candidate_view(*, inactive_reason: str | None = None) -> HomeworldCand
 
 
 __all__ = [
+    "FleetAgeChangeClock",
     "FleetAgeInputStamp",
     "HomeworldBaselineEnsureResult",
     "HomeworldCandidateRecord",

@@ -146,6 +146,7 @@ def test_evidence_aggregate_round_trips_location_provenances() -> None:
     aggregate = HomeworldEvidenceAggregate(
         turn=3,
         baseline_turn=1,
+        fleet_age_observed_generation=0,
         location_provenances=(
             LocationProvenance(kind=PROVENANCE_BASELINE_PROFILE, turn=1, planet_id=10),
             LocationProvenance(
@@ -170,6 +171,7 @@ def test_merge_above_read_unions_asserted_and_machine_location() -> None:
     aggregate = HomeworldEvidenceAggregate(
         turn=5,
         baseline_turn=1,
+        fleet_age_observed_generation=0,
         location_provenances=(
             LocationProvenance(kind=PROVENANCE_BASELINE_PROFILE, turn=1, planet_id=10),
         ),
@@ -410,6 +412,7 @@ def test_clear_baseline_for_recompute_preserves_asserts(persistence) -> None:
         HomeworldEvidenceAggregate(
             turn=1,
             baseline_turn=1,
+            fleet_age_observed_generation=0,
             location_provenances=(
                 LocationProvenance(kind=PROVENANCE_BASELINE_PROFILE, turn=1, planet_id=10),
             ),

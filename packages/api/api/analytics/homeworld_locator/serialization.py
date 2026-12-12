@@ -24,8 +24,7 @@ from api.analytics.homeworld_locator.models import (
     SectorOwnerMember,
 )
 from api.analytics.homeworld_locator.types import (
-    FleetAgeStaleDocument,
-    FleetAgeStaleMarker,
+    FleetAgeChangeClock,
     HomeworldCandidateRecord,
     HomeworldEvidenceAggregate,
     HomeworldLocatorGameState,
@@ -546,53 +545,11 @@ def _owner_possible_sectors_from_json(
     return tuple(sorted(rows, key=lambda row: row[0]))
 
 
-def fleet_age_stale_marker_to_json(marker: FleetAgeStaleMarker) -> dict[str, int]:
-    return {
-        "staleFromTurn": marker.stale_from_turn,
-        "generation": marker.generation,
-    }
-
-
-def fleet_age_stale_marker_from_json(data: object) -> FleetAgeStaleMarker:
-    if not isinstance(data, dict):
-        raise ValidationError("homeworld fleet-age stale marker must be a JSON object")
-    stale_from = data.get("staleFromTurn")
-    generation = data.get("generation")
-    if isinstance(stale_from, bool) or not isinstance(stale_from, int) or stale_from < 1:
-        raise ValidationError("homeworld fleet-age stale marker staleFromTurn must be an int >= 1")
-    if isinstance(generation, bool) or not isinstance(generation, int) or generation < 1:
-        raise ValidationError("homeworld fleet-age stale marker generation must be an int >= 1")
-    return FleetAgeStaleMarker(stale_from_turn=stale_from, generation=generation)
-
-
-def fleet_age_stale_document_to_json(document: FleetAgeStaleDocument) -> dict[str, Any]:
-    payload: dict[str, Any] = {
-        "generation": document.generation,
-        "changes": [[change_generation, turn] for change_generation, turn in document.changes],
-    }
-    if document.stale_from_turn is not None:
-        payload["staleFromTurn"] = document.stale_from_turn
-    return payload
-
-
-def fleet_age_stale_document_from_json(data: object) -> FleetAgeStaleDocument:
-    if not isinstance(data, dict):
-        raise ValidationError("homeworld fleet-age document must be a JSON object")
-    generation = data.get("generation")
-    if isinstance(generation, bool) or not isinstance(generation, int) or generation < 1:
-        raise ValidationError("homeworld fleet-age document generation must be an int >= 1")
-    stale_raw = data.get("staleFromTurn")
-    if stale_raw is None:
-        stale_from_turn = None
-    elif isinstance(stale_raw, bool) or not isinstance(stale_raw, int) or stale_raw < 1:
-        raise ValidationError("homeworld fleet-age document staleFromTurn must be an int >= 1")
-    else:
-        stale_from_turn = stale_raw
-    changes_raw = data.get("changes")
-    if not isinstance(changes_raw, list):
-        raise ValidationError("homeworld fleet-age document changes must be an array")
-    changes: list[tuple[int, int]] = []
-    for entry in changes_raw:
+def _int_pairs_from_json(raw: object, *, field_name: str) -> tuple[tuple[int, int], ...]:
+    if not isinstance(raw, list):
+        raise ValidationError(f"{field_name} must be an array")
+    pairs: list[tuple[int, int]] = []
+    for entry in raw:
         if (
             not isinstance(entry, list)
             or len(entry) != 2
@@ -603,14 +560,37 @@ def fleet_age_stale_document_from_json(data: object) -> FleetAgeStaleDocument:
             or entry[0] < 1
             or entry[1] < 1
         ):
-            raise ValidationError(
-                "homeworld fleet-age document changes entries must be [generation, turn] ints"
-            )
-        changes.append((entry[0], entry[1]))
-    return FleetAgeStaleDocument(
+            raise ValidationError(f"{field_name} entries must be pairs of ints >= 1")
+        pairs.append((entry[0], entry[1]))
+    return tuple(pairs)
+
+
+def fleet_age_change_clock_to_json(clock: FleetAgeChangeClock) -> dict[str, Any]:
+    return {
+        "generation": clock.generation,
+        "lastChangeByTurn": [[turn, generation] for turn, generation in clock.last_change_by_turn],
+    }
+
+
+def fleet_age_change_clock_from_json(data: object) -> FleetAgeChangeClock:
+    """Decode the clock document. An absent ``lastChangeByTurn`` decodes as empty.
+
+    Keys a v5 document carried (``staleFromTurn``, ``changes``) are ignored.
+    """
+    if not isinstance(data, dict):
+        raise ValidationError("homeworld fleet-age document must be a JSON object")
+    generation = data.get("generation")
+    if isinstance(generation, bool) or not isinstance(generation, int) or generation < 1:
+        raise ValidationError("homeworld fleet-age document generation must be an int >= 1")
+    last_change_by_turn = dict(
+        _int_pairs_from_json(
+            data.get("lastChangeByTurn", []),
+            field_name="homeworld fleet-age document lastChangeByTurn",
+        )
+    )
+    return FleetAgeChangeClock(
         generation=generation,
-        changes=tuple(changes),
-        stale_from_turn=stale_from_turn,
+        last_change_by_turn=tuple(sorted(last_change_by_turn.items())),
     )
 
 
@@ -620,6 +600,7 @@ def homeworld_evidence_aggregate_to_json(
     payload: dict[str, Any] = {
         "turn": aggregate.turn,
         "baselineTurn": aggregate.baseline_turn,
+        "fleetAgeObservedGeneration": aggregate.fleet_age_observed_generation,
         "originDistanceObservations": [
             _origin_distance_observation_to_json(observation)
             for observation in aggregate.origin_distance_observations
@@ -663,6 +644,16 @@ def homeworld_evidence_aggregate_from_json(data: dict[str, Any]) -> HomeworldEvi
     baseline_turn = data.get("baselineTurn")
     if not isinstance(baseline_turn, int) or baseline_turn < 1:
         raise ValidationError("homeworld evidence aggregate baselineTurn must be an int >= 1")
+    # An absent field decodes as 0: observed before every change, so any recorded change is newer.
+    observed_generation = data.get("fleetAgeObservedGeneration", 0)
+    if (
+        isinstance(observed_generation, bool)
+        or not isinstance(observed_generation, int)
+        or observed_generation < 0
+    ):
+        raise ValidationError(
+            "homeworld evidence aggregate fleetAgeObservedGeneration must be an int >= 0"
+        )
     observations_raw = data.get("originDistanceObservations", [])
     if not isinstance(observations_raw, list):
         raise ValidationError(
@@ -734,6 +725,7 @@ def homeworld_evidence_aggregate_from_json(data: dict[str, Any]) -> HomeworldEvi
     return HomeworldEvidenceAggregate(
         turn=turn,
         baseline_turn=baseline_turn,
+        fleet_age_observed_generation=observed_generation,
         origin_distance_observations=observations,
         single_starbase_promotions=promotions,
         origin_distance_evidence_through_turn=through_turn,

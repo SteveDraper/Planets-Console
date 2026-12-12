@@ -630,6 +630,7 @@ def test_empty_nebular_sector_stand_in_does_not_block_most_probable(
         HomeworldEvidenceAggregate(
             turn=1,
             baseline_turn=1,
+            fleet_age_observed_generation=0,
             evidence_algorithm_version=HOMEWORLD_EVIDENCE_ALGORITHM_VERSION,
         ),
     )
@@ -679,6 +680,7 @@ def test_layout_prior_selection_round_trips_on_evidence_aggregate() -> None:
     aggregate = HomeworldEvidenceAggregate(
         turn=13,
         baseline_turn=1,
+        fleet_age_observed_generation=0,
         origin_distance_observations=observations,
         layout_prior_algorithm_version=LAYOUT_PRIOR_ALGORITHM_VERSION,
         layout_prior_input_fingerprint=fingerprint,
@@ -711,7 +713,7 @@ def test_layout_prior_selection_round_trips_on_evidence_aggregate() -> None:
     assert restored.layout_prior_evidence_fingerprint == evidence_fp
     assert restored.most_probable_planet_ids == (12, 34)
     assert "layoutPriorSelection" not in homeworld_evidence_aggregate_to_json(
-        HomeworldEvidenceAggregate(turn=1, baseline_turn=1)
+        HomeworldEvidenceAggregate(turn=1, baseline_turn=1, fleet_age_observed_generation=0)
     )
     # Unknown pre-selection evidenceHits key is ignored (empty observations).
     hits_only = homeworld_evidence_aggregate_from_json(
@@ -798,6 +800,7 @@ def test_layout_prior_selection_round_trips_on_evidence_aggregate() -> None:
             HomeworldEvidenceAggregate(
                 turn=13,
                 baseline_turn=1,
+                fleet_age_observed_generation=0,
                 layout_prior_algorithm_version=LAYOUT_PRIOR_ALGORITHM_VERSION,
                 layout_prior_input_fingerprint=fingerprint,
                 layout_prior_evidence_fingerprint=evidence_fp,
@@ -863,6 +866,7 @@ def test_shell_layout_prior_persisted_and_reused(
         HomeworldEvidenceAggregate(
             turn=1,
             baseline_turn=1,
+            fleet_age_observed_generation=0,
             evidence_algorithm_version=HOMEWORLD_EVIDENCE_ALGORITHM_VERSION,
         ),
     )

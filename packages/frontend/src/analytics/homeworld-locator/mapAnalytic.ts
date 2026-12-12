@@ -1,3 +1,4 @@
+import type { QueryClient } from '@tanstack/react-query'
 import type {
   HomeworldMapMarkerDisplay,
   MapDataResponse,
@@ -63,6 +64,35 @@ export function homeworldLocatorMapQueryKey(analyticScope: MapAnalyticQueryConte
   )
 }
 
+/** The homeworld map layer: the shared map shape plus what the fleet-age poll reads. */
+export type HomeworldLocatorMapDataResponse = MapDataResponse & {
+  /** Generation the shown evidence aggregate observed; null when the view shows none. */
+  fleetAgeObservedGeneration: number | null
+}
+
+/**
+ * What the homeworld map cache entry shows, as the fleet-age poll judges it.
+ * `unserved`: nothing loaded yet, or the last fetch failed (even with data retained).
+ * `noAggregate`: data shows no evidence aggregate (inactive or empty view).
+ */
+export type HomeworldLocatorMapServed =
+  | { kind: 'aggregate'; fleetAgeObservedGeneration: number }
+  | { kind: 'noAggregate' }
+  | { kind: 'unserved' }
+
+export function readHomeworldLocatorMapServed(
+  client: QueryClient,
+  analyticScope: MapAnalyticQueryContext['analyticScope']
+): HomeworldLocatorMapServed {
+  const state = client.getQueryState<HomeworldLocatorMapDataResponse>(
+    homeworldLocatorMapQueryKey(analyticScope)
+  )
+  if (state?.status !== 'success') return { kind: 'unserved' }
+  const generation = state.data?.fleetAgeObservedGeneration
+  if (generation == null) return { kind: 'noAggregate' }
+  return { kind: 'aggregate', fleetAgeObservedGeneration: generation }
+}
+
 function markersFromMapResponse(data: MapDataResponse): HomeworldMapMarker[] {
   return data.homeworldMarkers ?? []
 }
@@ -78,7 +108,7 @@ function regionOverlaysFromPayload(payload: HomeworldLocatorPayload): MapRegionO
  */
 export async function fetchHomeworldLocatorMapDataResponse(
   analyticScope: NonNullable<MapAnalyticQueryContext['analyticScope']>
-): Promise<MapDataResponse> {
+): Promise<HomeworldLocatorMapDataResponse> {
   const payload = await fetchHomeworldLocatorMap(analyticScope)
   const available = payload.available
   return {
@@ -90,6 +120,7 @@ export async function fetchHomeworldLocatorMapDataResponse(
     // Only surface degraded metadata when the analytic is active (matches table tile).
     baselineDegraded: available ? payload.baselineDegraded : false,
     baselineTurn: available ? (payload.baselineTurn ?? null) : null,
+    fleetAgeObservedGeneration: available ? (payload.fleetAgeObservedGeneration ?? null) : null,
   }
 }
 
@@ -104,7 +135,7 @@ export function homeworldLocatorMapQuerySpec(
 ): MapAnalyticQuerySpec {
   return {
     queryKey: homeworldLocatorMapQueryKey(analyticScope),
-    queryFn: async (): Promise<MapDataResponse> => {
+    queryFn: async (): Promise<HomeworldLocatorMapDataResponse> => {
       if (analyticScope == null) {
         throw new Error('Homeworld locator map query requires analytic scope')
       }

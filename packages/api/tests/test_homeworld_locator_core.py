@@ -6,6 +6,7 @@ import json
 import math
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from api.analytics.export_types import ExportScope
@@ -67,7 +68,10 @@ from api.services.stack import build_analytic_state_services
 from api.services.stored_turn_info_reader import StoredTurnInfoReader
 from api.services.turn_analytic_service import TurnAnalyticService
 from api.storage.memory_asset import MemoryAssetBackend
-from api_test_support.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
+from api_test_support.export_chain_test_fixtures import (
+    PROCESS_SCOPE_NODE_VIEWS,
+    turn_settings_from,
+)
 from api_test_support.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
 
 from tests.file_storage_helpers import open_file_storage_backend
@@ -106,6 +110,7 @@ def _services(
         game_id=game_id,
         perspective=perspective,
         load_turn=lambda n: turns.get(n),
+        turn_settings=turn_settings_from(turns.get),
         list_stored_turns=lambda: sorted(turns),
         game_info=game_info,
     )
@@ -237,7 +242,7 @@ def test_persistence_round_trip_ephemeral(persistence) -> None:
         baseline_degraded=False,
         settings_fingerprint=(1, 2, 3),
     )
-    floor = HomeworldEvidenceAggregate(turn=1, baseline_turn=1)
+    floor = HomeworldEvidenceAggregate(turn=1, baseline_turn=1, fleet_age_observed_generation=0)
     persistence.put_baseline(628580, 1, state, floor)
 
     loaded_state = persistence.get_game_state(628580)
@@ -262,7 +267,7 @@ def test_persistence_round_trip_file(tmp_path, sample_turn) -> None:
         baseline_degraded=True,
         settings_fingerprint=(),
     )
-    floor = HomeworldEvidenceAggregate(turn=1, baseline_turn=1)
+    floor = HomeworldEvidenceAggregate(turn=1, baseline_turn=1, fleet_age_observed_generation=0)
     persistence.put_baseline(628580, 1, state, floor)
 
     reloaded = HomeworldLocatorPersistenceService(open_file_storage_backend(tmp_path))
@@ -363,7 +368,9 @@ def test_invalidate_evidence_from_turn(persistence) -> None:
         persistence.put_evidence_aggregate(
             628580,
             1,
-            HomeworldEvidenceAggregate(turn=turn_number, baseline_turn=1),
+            HomeworldEvidenceAggregate(
+                turn=turn_number, baseline_turn=1, fleet_age_observed_generation=0
+            ),
         )
     cleared = persistence.invalidate_evidence_from_turn(628580, 1, 2)
     assert cleared == [2, 3]
@@ -625,7 +632,7 @@ def test_recompute_when_baseline_algorithm_version_mismatches(persistence, sampl
         628580,
         1,
         stale,
-        HomeworldEvidenceAggregate(turn=1, baseline_turn=1),
+        HomeworldEvidenceAggregate(turn=1, baseline_turn=1, fleet_age_observed_generation=0),
     )
     assert needs_baseline_recompute(services, settings_fingerprint=fingerprint) is True
     third = ensure_homeworld_baseline(ctx, shell_turn=turn_one)
@@ -958,7 +965,6 @@ def test_run_homeworld_baseline_persist_round_trip(persistence, sample_turn) -> 
     assert result.persist_then_continue is True
     assert isinstance(result.payload, dict)
     assert result.payload.get("available") is True
-    assert result.payload.get("recomputed") is True
     assert isinstance(result.payload.get("gameState"), dict)
     assert isinstance(result.payload.get("floorAggregate"), dict)
     assert "runBaselineEnsure" not in result.payload
@@ -1003,6 +1009,7 @@ def test_baseline_persist_recompute_clears_shell_evidence(persistence, sample_tu
         HomeworldEvidenceAggregate(
             turn=2,
             baseline_turn=2,
+            fleet_age_observed_generation=0,
         ),
     )
     assert persistence.get_evidence_aggregate(628580, 1, 2) is not None
@@ -1028,7 +1035,7 @@ def test_baseline_persist_recompute_clears_shell_evidence(persistence, sample_tu
         ctx=ctx,
     )
     result = run_homeworld_baseline(job_wire)
-    assert result.payload.get("recomputed") is True
+    assert result.outcome == "persist"
 
     HomeworldLocatorPersistencePolicy().persist(ctx, scope, result.payload)
 
@@ -1054,16 +1061,17 @@ def test_baseline_persist_recompute_clears_shell_evidence(persistence, sample_tu
     assert shell.turn == 2
 
 
-def test_baseline_persist_without_recompute_keeps_shell_evidence(persistence, sample_turn) -> None:
-    """Evidence-only orchestrator entry must not wipe the refine chain."""
+def test_run_homeworld_baseline_continues_without_a_payload_when_current(
+    persistence, sample_turn
+) -> None:
+    """A baseline the step only read continues into refine and writes nothing."""
     from api.analytics.compute_context import make_analytic_compute_context
     from api.analytics.homeworld_locator.compute_orchestration import (
-        HomeworldLocatorPersistencePolicy,
         build_homeworld_baseline_job_wire,
         run_homeworld_baseline,
     )
     from api.compute.scope import ComputeScope
-    from api.compute.wire import DependencyOutputs
+    from api.compute.wire import DependencyOutputs, StepResult
 
     turn_one = replace(sample_turn, settings=replace(sample_turn.settings, turn=1))
     turns = _turn_ladder(turn_one, sample_turn)
@@ -1072,7 +1080,7 @@ def test_baseline_persist_without_recompute_keeps_shell_evidence(persistence, sa
     persistence.put_evidence_aggregate(
         628580,
         1,
-        HomeworldEvidenceAggregate(turn=111, baseline_turn=1),
+        HomeworldEvidenceAggregate(turn=111, baseline_turn=1, fleet_age_observed_generation=0),
     )
 
     ctx = make_analytic_compute_context(
@@ -1093,13 +1101,16 @@ def test_baseline_persist_without_recompute_keeps_shell_evidence(persistence, sa
         dependency_outputs=DependencyOutputs(),
         ctx=ctx,
     )
-    result = run_homeworld_baseline(job_wire)
-    assert result.payload.get("recomputed") is False
+    with (
+        patch.object(persistence, "put_baseline") as put_baseline,
+        patch.object(persistence, "invalidate_evidence_from_turn") as invalidate,
+    ):
+        result = run_homeworld_baseline(job_wire)
 
-    HomeworldLocatorPersistencePolicy().persist(ctx, scope, result.payload)
-
+    assert result == StepResult(outcome="continue")
+    put_baseline.assert_not_called()
+    invalidate.assert_not_called()
     assert persistence.get_evidence_aggregate(628580, 1, 111) is not None
-    assert persistence.has_baseline_floor(628580, 1) is True
 
 
 def test_run_homeworld_baseline_inactive_completes_without_persist(

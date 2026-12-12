@@ -147,6 +147,7 @@ def _seed_minimal_state(
         HomeworldEvidenceAggregate(
             turn=turn,
             baseline_turn=turn,
+            fleet_age_observed_generation=0,
             location_provenances=(
                 LocationProvenance(
                     kind=PROVENANCE_BASELINE_PROFILE,
@@ -375,6 +376,7 @@ def test_overlays_include_asserted_sector_ownership_via_merge(persistence, sampl
         HomeworldEvidenceAggregate(
             turn=1,
             baseline_turn=1,
+            fleet_age_observed_generation=0,
             location_provenances=(
                 LocationProvenance(
                     kind=PROVENANCE_BASELINE_PROFILE,
@@ -471,6 +473,7 @@ def test_refresh_wipes_machine_state_preserves_asserts_and_rebuilds(
         HomeworldEvidenceAggregate(
             turn=1,
             baseline_turn=1,
+            fleet_age_observed_generation=0,
             location_provenances=(
                 LocationProvenance(
                     kind=PROVENANCE_BASELINE_PROFILE,

@@ -15,6 +15,7 @@ from api.analytics.fleet.injected_services import FleetComputeServices
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.homeworld_locator.compute_services import HomeworldLocatorComputeServices
 from api.analytics.homeworld_locator.constants import ANALYTIC_ID as HOMEWORLD_ANALYTIC_ID
+from api.analytics.homeworld_locator.fleet_age_refetch import fleet_age_refetch_check
 from api.analytics.homeworld_locator.persistence import HomeworldLocatorPersistenceService
 from api.analytics.registry import dispatch_turn_analytic
 from api.analytics.scores.export_services import ScoresExportContext
@@ -35,6 +36,7 @@ from api.services.stored_turn_info_reader import TurnSettingsReader
 from api.services.turn_load_service import TurnLoadService
 from api.storage.base import StorageBackend
 from api.transport.connections_options import FlareConnectionMode
+from api.transport.fleet_age_refetch import FleetAgeRefetchCheckResponse
 from api.transport.game_info_update import RefreshGameInfoParams
 from api.transport.homeworld_assertions import (
     HomeworldAssertionAction,
@@ -295,6 +297,7 @@ class TurnAnalyticService:
             load_turn=load_turn,
             list_stored_turns=list_stored_turns,
             fleet_persistence=self._fleet_persistence,
+            turn_settings=self._turn_settings,
         )
 
     def _fleet_compute_services(
@@ -646,26 +649,27 @@ class TurnAnalyticService:
             owner_slot=owner_slot,
         )
 
-    def fleet_age_refetch_notice(
+    def fleet_age_refetch_check(
         self,
         game_id: int,
         perspective: int,
+        turn_number: int,
         *,
-        after_epoch: int,
-    ) -> dict[str, int | None]:
-        """Build-turn identity changes after ``after_epoch``.
+        observed_generation: int | None,
+    ) -> FleetAgeRefetchCheckResponse:
+        """Whether the homeworld aggregate shown at ``turn_number`` is fleet-age stale.
 
-        Reads the durable homeworld fleet-age log. Does not ensure or wake fleet.
-        ``fromTurn`` is null when ``after_epoch`` equals the stored generation,
-        and 1 when ``after_epoch`` is ahead of that generation or the retained
-        window does not hold the changes.
+        Reads local documents only. Does not ensure homeworld or wake fleet.
         """
-        notice = self._homeworld_persistence.fleet_age_refetch_notice(
-            game_id,
-            perspective,
-            after_epoch=after_epoch,
+        check = fleet_age_refetch_check(
+            self._homeworld_persistence,
+            self._turn_settings,
+            game_id=game_id,
+            perspective=perspective,
+            turn=turn_number,
+            observed_generation=observed_generation,
         )
-        return {"epoch": notice.epoch, "fromTurn": notice.from_turn}
+        return FleetAgeRefetchCheckResponse(is_stale=check.is_stale, generation=check.generation)
 
     def refresh_homeworld_locator(
         self,

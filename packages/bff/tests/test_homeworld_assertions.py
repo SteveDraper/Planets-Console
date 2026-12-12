@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
+from api.transport.fleet_age_refetch import FleetAgeRefetchCheckResponse
 from bff.app import app
 from fastapi.testclient import TestClient
 
@@ -89,13 +90,34 @@ def test_bff_refresh_forwards_username_to_core() -> None:
     mock_core.refresh_homeworld_locator.assert_called_once_with(628580, 1, 111, username="captain")
 
 
-def test_fleet_age_refetch_passes_after_epoch():
+def test_fleet_age_refetch_passes_turn_and_served_generation():
     mock_core = MagicMock()
-    mock_core.fleet_age_refetch_notice.return_value = {"epoch": 4, "fromTurn": 2}
+    mock_core.fleet_age_refetch_check.return_value = FleetAgeRefetchCheckResponse(
+        is_stale=True,
+        generation=4,
+    )
     with patch("bff.routers.homeworld_locator.get_core_client", return_value=mock_core):
         response = client.get(
-            "/analytics/homeworld-locator/fleet-age-refetch?gameId=628580&perspective=1&afterEpoch=3"
+            "/analytics/homeworld-locator/fleet-age-refetch"
+            "?gameId=628580&turn=7&perspective=1&fleetAgeObservedGeneration=3"
         )
     assert response.status_code == 200
-    assert response.json() == {"epoch": 4, "fromTurn": 2}
-    mock_core.fleet_age_refetch_notice.assert_called_once_with(628580, 1, after_epoch=3)
+    assert response.json() == {"isStale": True, "generation": 4}
+    mock_core.fleet_age_refetch_check.assert_called_once_with(628580, 1, 7, observed_generation=3)
+
+
+def test_fleet_age_refetch_without_a_served_generation():
+    mock_core = MagicMock()
+    mock_core.fleet_age_refetch_check.return_value = FleetAgeRefetchCheckResponse(
+        is_stale=False,
+        generation=2,
+    )
+    with patch("bff.routers.homeworld_locator.get_core_client", return_value=mock_core):
+        response = client.get(
+            "/analytics/homeworld-locator/fleet-age-refetch?gameId=628580&turn=7&perspective=1"
+        )
+    assert response.status_code == 200
+    assert response.json() == {"isStale": False, "generation": 2}
+    mock_core.fleet_age_refetch_check.assert_called_once_with(
+        628580, 1, 7, observed_generation=None
+    )

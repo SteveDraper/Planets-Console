@@ -111,19 +111,26 @@ export async function postHomeworldLocatorRefresh(
   return parseHomeworldMutationResponse(response, endpointLabel)
 }
 
-export type FleetAgeRefetchNotice =
-  components['schemas']['FleetAgeRefetchNoticeResponse']
+export type FleetAgeRefetchCheck =
+  components['schemas']['FleetAgeRefetchCheckResponse']
 
-/** Epoch of on-disk fleet build-turn identity changes. Does not ensure. */
+/**
+ * Whether the aggregate the map shows at `scope.turn` is fleet-age stale, judged
+ * from the `fleetAgeObservedGeneration` it was served with (null: answer only the
+ * clock generation). Does not ensure.
+ */
 export async function fetchHomeworldFleetAgeRefetch(
-  scope: Pick<AnalyticShellScope, 'gameId' | 'perspective'>,
-  afterEpoch: number
-): Promise<FleetAgeRefetchNotice> {
+  scope: Pick<AnalyticShellScope, 'gameId' | 'turn' | 'perspective'>,
+  fleetAgeObservedGeneration: number | null
+): Promise<FleetAgeRefetchCheck> {
   const params = new URLSearchParams({
     gameId: scope.gameId,
+    turn: String(scope.turn),
     perspective: String(scope.perspective),
-    afterEpoch: String(afterEpoch),
   })
+  if (fleetAgeObservedGeneration != null) {
+    params.set('fleetAgeObservedGeneration', String(fleetAgeObservedGeneration))
+  }
   const path = `/bff/analytics/${encodeURIComponent(HOMEWORLD_LOCATOR_ANALYTIC_ID)}/fleet-age-refetch`
   const endpointLabel = `GET ${path}`
   const response = await bffRequest(

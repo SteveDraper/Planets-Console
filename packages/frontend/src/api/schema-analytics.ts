@@ -189,10 +189,11 @@ export interface paths {
         };
         /**
          * Get Homeworld Fleet Age Refetch
-         * @description Epoch of on-disk fleet build-turn identity changes since ``afterEpoch``.
+         * @description Whether the homeworld aggregate the map shows at ``turn`` is fleet-age stale.
          *
-         *     Does not ensure homeworld or fleet. The locator uses this to refetch a shown
-         *     shell at or after ``fromTurn``.
+         *     ``fleetAgeObservedGeneration`` is the value the map payload carried; without
+         *     it ``isStale`` is false and only the clock ``generation`` is answered. Does
+         *     not ensure homeworld or fleet.
          */
         get: operations["get_homeworld_fleet_age_refetch_analytics_homeworld_locator_fleet_age_refetch_get"];
         put?: never;
@@ -308,20 +309,20 @@ export interface components {
          */
         FlareConnectionMode: "off" | "include" | "only";
         /**
-         * FleetAgeRefetchNoticeResponse
-         * @description Epoch of on-disk build-turn identity changes and the earliest changed turn.
+         * FleetAgeRefetchCheckResponse
+         * @description Whether the homeworld aggregate a map shows is fleet-age stale.
          */
-        FleetAgeRefetchNoticeResponse: {
+        FleetAgeRefetchCheckResponse: {
             /**
-             * Epoch
-             * @description Monotonic count of build-turn identity changes for this game.
+             * Isstale
+             * @description True when a turn on the shown turn's evidence chain changed after fleetAgeObservedGeneration. False when no generation was sent, or the turn has no homeworld aggregate to show.
              */
-            epoch: number;
+            isStale: boolean;
             /**
-             * Fromturn
-             * @description Earliest turn whose build-turn identity changed after afterEpoch. Null when the epoch has not moved. 1 when afterEpoch is ahead of the durable epoch or the retained window no longer holds the changes.
+             * Generation
+             * @description Fleet-age change clock generation: count of build-turn identity changes.
              */
-            fromTurn?: number | null;
+            generation: number;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -797,8 +798,9 @@ export interface operations {
         parameters: {
             query: {
                 gameId: number;
+                turn: number;
                 perspective: number;
-                afterEpoch?: number;
+                fleetAgeObservedGeneration?: number | null;
             };
             header?: never;
             path?: never;
@@ -812,7 +814,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["FleetAgeRefetchNoticeResponse"];
+                    "application/json": components["schemas"]["FleetAgeRefetchCheckResponse"];
                 };
             };
             /** @description Validation Error */

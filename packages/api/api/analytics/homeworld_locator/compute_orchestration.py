@@ -12,14 +12,10 @@ from api.analytics.homeworld_locator.compute_services import (
 )
 from api.analytics.homeworld_locator.constants import ANALYTIC_ID
 from api.analytics.homeworld_locator.evidence_ensure import (
-    compute_homeworld_evidence_refine_step_detailed,
-    ensure_evidence_floor_algorithm_current,
-    evidence_refined_through_shell,
     record_evidence_refine_step_report,
+    refine_homeworld_evidence_step,
 )
 from api.analytics.homeworld_locator.serialization import (
-    fleet_age_stale_marker_from_json,
-    fleet_age_stale_marker_to_json,
     homeworld_evidence_aggregate_from_json,
     homeworld_evidence_aggregate_to_json,
     homeworld_locator_game_state_from_json,
@@ -83,8 +79,10 @@ def build_homeworld_baseline_job_wire(
 def run_homeworld_baseline(job_wire: dict[str, Any]) -> StepResult:
     """Compute baseline inference; durable write via PersistencePolicy.persist.
 
-    Produces ``gameState`` + ``floorAggregate`` wires, then continues into the
-    refine profile step (``persist_then_continue``) so refine is not decorative.
+    A recompute produces ``gameState`` + ``floorAggregate`` wires and persists them
+    before continuing into the refine profile step (``persist_then_continue``). A
+    baseline that is already current was only read, so the step continues into
+    refine with no payload and writes nothing.
     """
     from api.serialization.turn import turn_info_from_json
 
@@ -107,12 +105,13 @@ def run_homeworld_baseline(job_wire: dict[str, Any]) -> StepResult:
         )
 
     result = compute_homeworld_baseline(ctx, shell_turn=turn)
+    if not result.recomputed:
+        return StepResult(outcome="continue")
     return StepResult(
         outcome="persist",
         persist_then_continue=True,
         payload={
             "available": True,
-            "recomputed": result.recomputed,
             "gameState": homeworld_locator_game_state_to_json(result.game_state),
             "floorAggregate": homeworld_evidence_aggregate_to_json(result.floor_aggregate),
         },
@@ -154,6 +153,8 @@ def run_homeworld_refine(job_wire: dict[str, Any]) -> StepResult:
     """Refine one turn of homeworld location evidence; persist via PersistencePolicy.
 
     Assumes prior-turn evidence exists via ``ENSURE_DEPENDENCIES`` DAG unwind.
+    Outcome is ``persist`` only when the step computed; an aggregate it only
+    read completes without a write-back.
     """
     from api.serialization.turn import turn_info_from_json
 
@@ -179,35 +180,19 @@ def run_homeworld_refine(job_wire: dict[str, Any]) -> StepResult:
     if state is None:
         raise ValidationError("homeworld refine requires game-global state")
 
-    shell_turn = turn.settings.turn
-
-    already_durable = evidence_refined_through_shell(
-        services,
-        baseline_turn=state.baseline_turn,
-        shell_turn=shell_turn,
-    )
-    if not already_durable:
-        ensure_evidence_floor_algorithm_current(
-            services,
-            baseline_turn=state.baseline_turn,
-        )
-    step = compute_homeworld_evidence_refine_step_detailed(
+    step = refine_homeworld_evidence_step(
         services,
         turn=turn,
+        chain=services.evidence_chain(state.baseline_turn),
     )
-    # Persist timing is owned by PersistencePolicy; record refine compute cost here.
-    if not already_durable:
-        record_evidence_refine_step_report(services, turn=turn, step=step, persist_ms=0.0)
     payload = {
         "available": True,
         "evidenceAggregate": homeworld_evidence_aggregate_to_json(step.aggregate),
     }
-    if step.observed_fleet_age_stale is not None:
-        payload["observedFleetAgeStaleMarker"] = fleet_age_stale_marker_to_json(
-            step.observed_fleet_age_stale
-        )
-    if already_durable:
+    if not step.computed:
         return StepResult(outcome="complete", payload=payload)
+    # Persist timing is owned by PersistencePolicy; record refine compute cost here.
+    record_evidence_refine_step_report(services, turn=turn, step=step, persist_ms=0.0)
     return StepResult(outcome="persist", payload=payload)
 
 
@@ -255,16 +240,6 @@ class HomeworldLocatorPersistencePolicy:
                 export_scope.perspective,
                 aggregate,
             )
-            observed_raw = result_wire.get("observedFleetAgeStaleMarker")
-            observed = (
-                None if observed_raw is None else fleet_age_stale_marker_from_json(observed_raw)
-            )
-            services.persistence.advance_fleet_age_stale_marker(
-                export_scope.game_id,
-                export_scope.perspective,
-                refined_turn=aggregate.turn,
-                observed=observed,
-            )
             return
 
         game_state_wire = result_wire.get("gameState")
@@ -274,21 +249,16 @@ class HomeworldLocatorPersistencePolicy:
         if not isinstance(floor_wire, dict):
             raise TypeError("homeworld persist result wire missing floorAggregate object")
 
-        recomputed = result_wire.get("recomputed")
-        if not isinstance(recomputed, bool):
-            raise TypeError("homeworld baseline persist result wire requires recomputed bool")
-
         services = resolve_homeworld_services(ctx)
         state = homeworld_locator_game_state_from_json(game_state_wire)
         floor = homeworld_evidence_aggregate_from_json(floor_wire)
-        # Match ensure_homeworld_baseline: clear stale shell evidence only on recompute.
-        # Evidence-only gaps re-enter at baseline with recomputed=False and must keep the chain.
-        if recomputed:
-            services.persistence.invalidate_evidence_from_turn(
-                export_scope.game_id,
-                export_scope.perspective,
-                state.baseline_turn,
-            )
+        # A baseline payload is always a recompute: clear the chain it replaces,
+        # as ensure_homeworld_baseline does.
+        services.persistence.invalidate_evidence_from_turn(
+            export_scope.game_id,
+            export_scope.perspective,
+            state.baseline_turn,
+        )
         services.persistence.put_baseline(
             export_scope.game_id,
             export_scope.perspective,
