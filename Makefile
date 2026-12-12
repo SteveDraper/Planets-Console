@@ -1,4 +1,4 @@
-.PHONY: test lint lint_frontend ci ci_full typecheck_frontend check_frontend_api_slices check_frontend_api_no_monolithic_schema test_bff test_api test_api_full test_server test_mcp_adapter test_scripts test_frontend generate generate_frontend_api inference_corpus inference_corpus_discover inference_corpus_probe bundle_console_package wrap_console_package console_package_probe release
+.PHONY: test lint lint_frontend ci ci_full ci_checks ci_python_tests typecheck_frontend check_frontend_api_slices check_frontend_api_no_monolithic_schema test_bff test_api test_api_full test_server test_mcp_adapter test_scripts test_frontend generate generate_frontend_api inference_corpus inference_corpus_discover inference_corpus_probe bundle_console_package wrap_console_package console_package_probe release
 
 # Use workspace venv (Python 3.14) and ensure dev deps (pytest, ruff) are installed.
 # `test` runs lint and unit tests (API fast suite, spread over one pytest-xdist worker per CPU;
@@ -7,10 +7,17 @@
 test: lint test_bff test_api test_server test_mcp_adapter test_scripts test_frontend
 
 # Fast PR/iteration loop: lint, schema checks, typecheck, tests excluding @pytest.mark.slow API cases.
-ci: lint check_frontend_api_slices check_frontend_api_no_monolithic_schema typecheck_frontend test_bff test_api test_server test_mcp_adapter test_scripts test_frontend
+# The PR workflow (.github/workflows/test.yml) runs its groups as parallel jobs.
+ci: ci_checks test_api ci_python_tests test_frontend
 
 # Full validation including slow OR-Tools / inference-corpus integration tests (`test_api_full`).
-ci_full: lint check_frontend_api_slices check_frontend_api_no_monolithic_schema typecheck_frontend test_bff test_api_full test_server test_mcp_adapter test_scripts test_frontend
+ci_full: ci_checks test_api_full ci_python_tests test_frontend
+
+# Lint, checked-in API schema checks, and the frontend typecheck.
+ci_checks: lint check_frontend_api_slices check_frontend_api_no_monolithic_schema typecheck_frontend
+
+# Every Python package's tests except the API suite.
+ci_python_tests: test_bff test_server test_mcp_adapter test_scripts
 
 # Regenerate checked-in artefacts from source (BFF OpenAPI -> frontend TypeScript types).
 generate: generate_frontend_api
