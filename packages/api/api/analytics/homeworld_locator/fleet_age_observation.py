@@ -22,6 +22,14 @@ from api.models.game import TurnInfo
 
 
 @dataclass(frozen=True)
+class EvidencePrior:
+    """The prior aggregate a refine reads, with the chain that judges its staleness."""
+
+    aggregate: HomeworldEvidenceAggregate
+    chain: HomeworldEvidenceChain
+
+
+@dataclass(frozen=True)
 class FleetAgeObservation:
     """The change clock read before the ledger stamps of one refine turn."""
 
@@ -63,8 +71,7 @@ def is_fleet_age_stale(
 
 def stored_observed_generation(
     observation: FleetAgeObservation,
-    prior: HomeworldEvidenceAggregate | None,
-    chain: HomeworldEvidenceChain,
+    prior: EvidencePrior | None,
 ) -> int:
     """The observed generation an aggregate refined from ``prior`` stores.
 
@@ -73,6 +80,10 @@ def stored_observed_generation(
     is inside the new aggregate's, so the result is stale until both are refined
     again.
     """
-    if prior is not None and is_fleet_age_stale(prior, clock=observation.clock, chain=chain):
-        return prior.fleet_age_observed_generation
+    if prior is not None and is_fleet_age_stale(
+        prior.aggregate,
+        clock=observation.clock,
+        chain=prior.chain,
+    ):
+        return prior.aggregate.fleet_age_observed_generation
     return observation.clock.generation

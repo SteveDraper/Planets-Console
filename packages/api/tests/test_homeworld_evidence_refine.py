@@ -19,7 +19,6 @@ from api.analytics.homeworld_locator.constants import (
     HOMEWORLD_BASELINE_ALGORITHM_VERSION,
     HOMEWORLD_EVIDENCE_ALGORITHM_VERSION,
 )
-from api.analytics.homeworld_locator.evidence_ensure import evidence_chain
 from api.analytics.homeworld_locator.evidence_refine import (
     apply_definite_keyed_candidate_culls,
     cull_definite_neighborhood_candidates,
@@ -45,6 +44,7 @@ from api.models.planet import Planet
 from api.serialization.turn import turn_info_from_json
 from api.storage.memory_asset import MemoryAssetBackend
 
+from tests.homeworld_locator_test_helpers import services_evidence_chain
 from tests.test_homeworld_location_evidence import (
     _candidate,
     _planet,
@@ -1231,7 +1231,7 @@ def test_stale_evidence_algorithm_version_forces_floor_rerefine(persistence) -> 
             turn=1, baseline_turn=1, fleet_age_observed_generation=0, evidence_algorithm_version=0
         ),
     )
-    chain = evidence_chain(services, baseline_turn=1)
+    chain = services_evidence_chain(services, baseline_turn=1)
     assert evidence_refined_through_shell(services, chain=chain, shell_turn=1) is False
     aggregate = ensure_homeworld_evidence_refined(
         services,
@@ -1242,7 +1242,7 @@ def test_stale_evidence_algorithm_version_forces_floor_rerefine(persistence) -> 
     stored = persistence.get_evidence_aggregate(628580, 1, 1)
     assert stored is not None
     assert stored.evidence_algorithm_version == HOMEWORLD_EVIDENCE_ALGORITHM_VERSION
-    chain = evidence_chain(services, baseline_turn=1)
+    chain = services_evidence_chain(services, baseline_turn=1)
     assert evidence_refined_through_shell(services, chain=chain, shell_turn=1) is True
 
 
@@ -1265,7 +1265,9 @@ def test_stale_floor_without_ensure_floor_rewrite_raises(persistence) -> None:
         ),
     )
     with pytest.raises(ValidationError, match="ensure_evidence_floor_algorithm_current"):
-        compute_homeworld_evidence_refine_step_detailed(services, turn=turn_one)
+        compute_homeworld_evidence_refine_step_detailed(
+            services, turn=turn_one, chain=services_evidence_chain(services, baseline_turn=1)
+        )
 
 
 def test_floor_algorithm_rewrite_clears_sticky_ownership(persistence) -> None:
@@ -1310,7 +1312,7 @@ def test_floor_algorithm_rewrite_clears_sticky_ownership(persistence) -> None:
     assert (
         ensure_evidence_floor_algorithm_current(
             services,
-            chain=evidence_chain(services, baseline_turn=1),
+            chain=services_evidence_chain(services, baseline_turn=1),
         )
         is True
     )
@@ -1375,7 +1377,7 @@ def test_floor_algorithm_rewrite_backfills_baseline_profile_before_od_demotion(
     assert (
         ensure_evidence_floor_algorithm_current(
             services,
-            chain=evidence_chain(services, baseline_turn=1),
+            chain=services_evidence_chain(services, baseline_turn=1),
         )
         is True
     )
@@ -1432,7 +1434,9 @@ def test_stale_prior_evidence_algorithm_version_raises(persistence) -> None:
         ),
     )
     with pytest.raises(ValidationError, match="stale evidenceAlgorithmVersion"):
-        compute_homeworld_evidence_refine_step_detailed(services, turn=turn_three)
+        compute_homeworld_evidence_refine_step_detailed(
+            services, turn=turn_three, chain=services_evidence_chain(services, baseline_turn=1)
+        )
 
 
 def test_export_ensure_rewalks_stale_evidence_algorithm_chain(persistence) -> None:

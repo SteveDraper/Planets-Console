@@ -21,7 +21,6 @@ from api.analytics.homeworld_locator.evidence_chain import HomeworldEvidenceChai
 from api.analytics.homeworld_locator.evidence_ensure import (
     ensure_evidence_floor_algorithm_current,
     evidence_aggregate_at_shell_turn,
-    evidence_chain,
 )
 from api.analytics.homeworld_locator.evidence_refine import (
     apply_definite_keyed_candidate_culls,
@@ -98,11 +97,7 @@ def _floor_aggregate_with_baseline_ownership(
     baseline turn for ship ages, and stores the clock generation it read.
     """
     observation = read_fleet_age_observation(services, turn=baseline_turn_info)
-    observed_generation = stored_observed_generation(
-        observation,
-        None,
-        HomeworldEvidenceChain(settings=baseline_turn_info.settings, baseline_turn=baseline_turn),
-    )
+    observed_generation = stored_observed_generation(observation, None)
     stub = HomeworldEvidenceAggregate(
         turn=baseline_turn,
         baseline_turn=baseline_turn,
@@ -365,7 +360,12 @@ def ensure_homeworld_baseline(
         return result
     rewritten = ensure_evidence_floor_algorithm_current(
         services,
-        chain=evidence_chain(services, baseline_turn=result.game_state.baseline_turn),
+        chain=HomeworldEvidenceChain.from_baseline(
+            services.turn_settings,
+            game_id=services.game_id,
+            perspective=services.perspective,
+            baseline_turn=result.game_state.baseline_turn,
+        ),
     )
     if not rewritten:
         return result

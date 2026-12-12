@@ -30,7 +30,7 @@ function sameServed(a: HomeworldLocatorMapServed, b: HomeworldLocatorMapServed):
 
 /**
  * Whether the map entry should refetch after `check` answered for what it showed as `served`.
- * A served aggregate refetches when it is stale. A failed map entry has no aggregate to judge,
+ * A served aggregate refetches when it is stale. An unserved map entry has no aggregate to judge,
  * so it refetches only when the clock generation moved since the previous answer; a failing
  * ensure is not retried on every poll.
  */
@@ -40,7 +40,7 @@ export function mapRefetchesAfterFleetAgeCheck(input: {
   previousGeneration: number | null
 }): boolean {
   if (input.served.kind === 'aggregate') return input.check.isStale
-  if (input.served.kind === 'failed') {
+  if (input.served.kind === 'unserved') {
     return (
       input.previousGeneration != null && input.check.generation !== input.previousGeneration
     )

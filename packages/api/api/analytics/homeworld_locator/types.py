@@ -77,13 +77,6 @@ class FleetAgeChangeClock:
         """The clock before any identity change (also a missing document)."""
         return cls(generation=0, last_change_by_turn=())
 
-    def last_change(self, turn: int) -> int | None:
-        """Generation of the latest identity change at ``turn``, or None when it never changed."""
-        for changed_turn, generation in self.last_change_by_turn:
-            if changed_turn == turn:
-                return generation
-        return None
-
     def with_identity_change(self, turn: int) -> FleetAgeChangeClock:
         """Record one build-turn identity change at ``turn`` under the next generation."""
         generation = self.generation + 1

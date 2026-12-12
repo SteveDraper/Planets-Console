@@ -19,9 +19,9 @@ from api.analytics.homeworld_locator.baseline_ensure import (
 )
 from api.analytics.homeworld_locator.compute_services import resolve_homeworld_services
 from api.analytics.homeworld_locator.constants import ANALYTIC_ID
+from api.analytics.homeworld_locator.evidence_chain import HomeworldEvidenceChain
 from api.analytics.homeworld_locator.evidence_ensure import (
     ensure_homeworld_evidence_refined,
-    evidence_chain,
     evidence_refined_through_shell,
 )
 from api.analytics.homeworld_locator.evidence_refine_report import build_ensure_failure_report
@@ -123,7 +123,12 @@ def is_homeworld_export_ensure_satisfied(ctx: AnalyticQueryContext, scope: Expor
     if state is None:
         return False
     try:
-        chain = evidence_chain(services, baseline_turn=state.baseline_turn)
+        chain = HomeworldEvidenceChain.from_baseline(
+            services.turn_settings,
+            game_id=services.game_id,
+            perspective=services.perspective,
+            baseline_turn=state.baseline_turn,
+        )
     except NotFoundError:
         return False
     return evidence_refined_through_shell(services, chain=chain, shell_turn=scope.turn)

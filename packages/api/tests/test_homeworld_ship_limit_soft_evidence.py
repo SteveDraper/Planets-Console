@@ -371,6 +371,7 @@ def test_ensure_refine_freeze_cutoff_walks_scoreboard_turns() -> None:
     from api.concepts.homeworld_layout import homeworld_settings_fingerprint
     from api.storage.memory_asset import MemoryAssetBackend
 
+    from tests.homeworld_locator_test_helpers import services_evidence_chain
     from tests.test_homeworld_location_evidence import _candidate
     from tests.test_homeworld_locator_core import _services
 
@@ -411,7 +412,9 @@ def test_ensure_refine_freeze_cutoff_walks_scoreboard_turns() -> None:
         ),
     )
 
-    step = compute_homeworld_evidence_refine_step_detailed(services, turn=shell)
+    step = compute_homeworld_evidence_refine_step_detailed(
+        services, turn=shell, chain=services_evidence_chain(services, baseline_turn=1)
+    )
     assert step.computed is True
     assert step.aggregate.origin_distance_evidence_through_turn == 2
     assert all(o.turn <= 2 for o in step.aggregate.origin_distance_observations)

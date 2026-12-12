@@ -1,4 +1,4 @@
-"""Shared planet construction for homeworld locator unit tests."""
+"""Shared turn, planet and evidence-chain construction for homeworld locator unit tests."""
 
 from __future__ import annotations
 
@@ -6,6 +6,8 @@ import json
 from dataclasses import replace
 from pathlib import Path
 
+from api.analytics.homeworld_locator.compute_services import HomeworldLocatorComputeServices
+from api.analytics.homeworld_locator.evidence_chain import HomeworldEvidenceChain
 from api.models.game import TurnInfo
 from api.models.planet import Planet
 from api.serialization.turn import turn_info_from_json
@@ -20,6 +22,20 @@ def load_sample_turn() -> TurnInfo:
 
 def load_sample_template_planet() -> Planet:
     return load_sample_turn().planets[0]
+
+
+def services_evidence_chain(
+    services: HomeworldLocatorComputeServices,
+    *,
+    baseline_turn: int,
+) -> HomeworldEvidenceChain:
+    """The evidence chain of ``services``' perspective, rooted at ``baseline_turn``."""
+    return HomeworldEvidenceChain.from_baseline(
+        services.turn_settings,
+        game_id=services.game_id,
+        perspective=services.perspective,
+        baseline_turn=baseline_turn,
+    )
 
 
 def _planet(

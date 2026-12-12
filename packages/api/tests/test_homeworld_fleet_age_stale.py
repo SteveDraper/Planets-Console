@@ -26,7 +26,6 @@ from api.analytics.homeworld_locator.evidence_ensure import (
     ensure_evidence_floor_algorithm_current,
     ensure_homeworld_evidence_refined,
     evidence_aggregate_is_current,
-    evidence_chain,
     evidence_refined_through_shell,
 )
 from api.analytics.homeworld_locator.exports import (
@@ -35,6 +34,7 @@ from api.analytics.homeworld_locator.exports import (
 )
 from api.analytics.homeworld_locator.fleet_age_input import FleetAgeInputStamp
 from api.analytics.homeworld_locator.fleet_age_observation import (
+    EvidencePrior,
     FleetAgeObservation,
     stored_observed_generation,
 )
@@ -60,6 +60,7 @@ from api.storage.base import StorageBackend
 from api.storage.memory_asset import MemoryAssetBackend
 from api_test_support.export_chain_test_fixtures import turn_settings_from
 
+from tests.homeworld_locator_test_helpers import services_evidence_chain
 from tests.test_homeworld_evidence_refine import (
     _baseline_state,
     _candidate,
@@ -153,7 +154,7 @@ def _seeded(turns: dict[int, TurnInfo]):
 
 
 def _is_current(services, turn: int) -> bool:
-    chain = evidence_chain(services, baseline_turn=1)
+    chain = services_evidence_chain(services, baseline_turn=1)
     return evidence_refined_through_shell(services, chain=chain, shell_turn=turn)
 
 
@@ -189,8 +190,6 @@ def test_identity_change_keeps_the_latest_generation_per_turn() -> None:
 
     assert clock.generation == 3
     assert clock.last_change_by_turn == ((2, 2), (4, 3))
-    assert clock.last_change(4) == 3
-    assert clock.last_change(5) is None
     assert FleetAgeChangeClock.empty().generation == 0
 
 
@@ -241,11 +240,11 @@ def test_stored_observed_generation_for_current_stale_and_absent_priors() -> Non
     current_prior = replace(_stamped_aggregate(3), fleet_age_observed_generation=1)
     stale_prior = replace(_stamped_aggregate(3), fleet_age_observed_generation=0)
 
-    assert stored_observed_generation(observation, None, chain) == 2
-    assert stored_observed_generation(observation, current_prior, chain) == 2
+    assert stored_observed_generation(observation, None) == 2
+    assert stored_observed_generation(observation, EvidencePrior(current_prior, chain)) == 2
     # A prior rewritten after this refine read it is judged as read: the change
     # behind the rewrite is newer than the prior this refine used.
-    assert stored_observed_generation(observation, stale_prior, chain) == 0
+    assert stored_observed_generation(observation, EvidencePrior(stale_prior, chain)) == 0
     assert observation.clock.is_stale(0, chain.turns_read(4))
 
 
@@ -254,7 +253,7 @@ def test_clock_reset_with_a_stale_prior_keeps_the_result_stale() -> None:
     reset = FleetAgeObservation(clock=_clock(3), stamp=FleetAgeInputStamp(players=()))
     prior_from_before_reset = replace(_stamped_aggregate(3), fleet_age_observed_generation=4)
 
-    stored = stored_observed_generation(reset, prior_from_before_reset, chain)
+    stored = stored_observed_generation(reset, EvidencePrior(prior_from_before_reset, chain))
 
     assert stored == 4
     assert reset.clock.is_stale(stored, chain.turns_read(4))
@@ -556,10 +555,10 @@ def test_mid_ensure_change_on_the_prior_chain_completes_and_renders() -> None:
     assert _ensure(export_services, turns, 3)
     real_step = compute_orchestration.compute_homeworld_evidence_refine_step_detailed
 
-    def save_before_step(step_services, *, turn):
+    def save_before_step(step_services, *, turn, chain):
         if turn.settings.turn == 4:
             _record(persistence, 3)
-        return real_step(step_services, turn=turn)
+        return real_step(step_services, turn=turn, chain=chain)
 
     ctx = _export_ctx(export_services, turns, 4)
     with patch.object(
@@ -580,7 +579,7 @@ def test_mid_ensure_change_on_the_prior_chain_completes_and_renders() -> None:
 def test_floor_rewrite_reads_baseline_stamps_only_when_the_floor_is_stale() -> None:
     turns = {1: replace(_load_turn(), settings=replace(_load_turn().settings, turn=1))}
     persistence, services, export_services = _seeded(turns)
-    chain = evidence_chain(services, baseline_turn=1)
+    chain = services_evidence_chain(services, baseline_turn=1)
     fleet = export_services["fleet"].persistence
     with patch.object(fleet, "get_ledger", wraps=fleet.get_ledger) as get_ledger:
         assert ensure_evidence_floor_algorithm_current(services, chain=chain) is False
@@ -755,10 +754,10 @@ def test_mid_ensure_change_renders_on_the_map_path(map_stack) -> None:
     persistence = HomeworldLocatorPersistenceService(storage)
     real_step = compute_orchestration.compute_homeworld_evidence_refine_step_detailed
 
-    def save_before_step(step_services, *, turn):
+    def save_before_step(step_services, *, turn, chain):
         if turn.settings.turn == 4:
             _record(persistence, 3)
-        return real_step(step_services, turn=turn)
+        return real_step(step_services, turn=turn, chain=chain)
 
     with patch.object(
         compute_orchestration,

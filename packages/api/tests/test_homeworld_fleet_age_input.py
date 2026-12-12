@@ -17,7 +17,6 @@ from api.analytics.fleet.types import (
 )
 from api.analytics.homeworld_locator.constants import ANALYTIC_ID
 from api.analytics.homeworld_locator.evidence_ensure import (
-    evidence_chain,
     evidence_refined_through_shell,
 )
 from api.analytics.homeworld_locator.exports import EXPORT_CATALOG, ensure_homeworld_export
@@ -31,6 +30,7 @@ from api.analytics.homeworld_locator.persistence import HomeworldLocatorPersiste
 from api.analytics.turn_roster import iter_turn_players
 from api.storage.memory_asset import MemoryAssetBackend
 
+from tests.homeworld_locator_test_helpers import services_evidence_chain
 from tests.test_homeworld_evidence_refine import (
     _baseline_state,
     _candidate,
@@ -185,7 +185,7 @@ def test_stamp_mismatch_rerefines_from_that_turn_and_keeps_later_aggregate() -> 
     assert ensure_homeworld_export(ctx, ExportScope(game_id=628580, perspective=1, turn=4))
     assert evidence_refined_through_shell(
         services,
-        chain=evidence_chain(services, baseline_turn=1),
+        chain=services_evidence_chain(services, baseline_turn=1),
         shell_turn=4,
     )
 
@@ -212,14 +212,14 @@ def test_stamp_mismatch_rerefines_from_that_turn_and_keeps_later_aggregate() -> 
         assert (
             evidence_refined_through_shell(
                 services,
-                chain=evidence_chain(services, baseline_turn=1),
+                chain=services_evidence_chain(services, baseline_turn=1),
                 shell_turn=2,
             )
             is False
         )
         assert evidence_refined_through_shell(
             services,
-            chain=evidence_chain(services, baseline_turn=1),
+            chain=services_evidence_chain(services, baseline_turn=1),
             shell_turn=1,
         )
         get_ledger.assert_not_called()
@@ -236,14 +236,14 @@ def test_stamp_mismatch_rerefines_from_that_turn_and_keeps_later_aggregate() -> 
     assert ensure_homeworld_export(shell_three, ExportScope(game_id=628580, perspective=1, turn=3))
     assert evidence_refined_through_shell(
         services,
-        chain=evidence_chain(services, baseline_turn=1),
+        chain=services_evidence_chain(services, baseline_turn=1),
         shell_turn=3,
     )
     assert persistence.get_evidence_aggregate(628580, 1, 4) == kept
     assert (
         evidence_refined_through_shell(
             services,
-            chain=evidence_chain(services, baseline_turn=1),
+            chain=services_evidence_chain(services, baseline_turn=1),
             shell_turn=4,
         )
         is False

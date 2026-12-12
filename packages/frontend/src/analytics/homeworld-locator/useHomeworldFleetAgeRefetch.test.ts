@@ -95,17 +95,17 @@ describe('mapRefetchesAfterFleetAgeCheck', () => {
     ).toBe(false)
   })
 
-  it('refetches a failed map entry only when the clock generation moves', () => {
-    const failed = { kind: 'failed' } as const
+  it('refetches an unserved map entry only when the clock generation moves', () => {
+    const unserved = { kind: 'unserved' } as const
     const check = { isStale: false, generation: 5 }
     expect(
-      mapRefetchesAfterFleetAgeCheck({ served: failed, check, previousGeneration: null }),
+      mapRefetchesAfterFleetAgeCheck({ served: unserved, check, previousGeneration: null }),
     ).toBe(false)
     expect(
-      mapRefetchesAfterFleetAgeCheck({ served: failed, check, previousGeneration: 5 }),
+      mapRefetchesAfterFleetAgeCheck({ served: unserved, check, previousGeneration: 5 }),
     ).toBe(false)
     expect(
-      mapRefetchesAfterFleetAgeCheck({ served: failed, check, previousGeneration: 4 }),
+      mapRefetchesAfterFleetAgeCheck({ served: unserved, check, previousGeneration: 4 }),
     ).toBe(true)
   })
 })

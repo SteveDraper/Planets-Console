@@ -11,10 +11,10 @@ from api.analytics.homeworld_locator.compute_services import (
     resolve_homeworld_services,
 )
 from api.analytics.homeworld_locator.constants import ANALYTIC_ID
+from api.analytics.homeworld_locator.evidence_chain import HomeworldEvidenceChain
 from api.analytics.homeworld_locator.evidence_ensure import (
     compute_homeworld_evidence_refine_step_detailed,
     ensure_evidence_floor_algorithm_current,
-    evidence_chain,
     evidence_refined_through_shell,
     record_evidence_refine_step_report,
 )
@@ -184,12 +184,18 @@ def run_homeworld_refine(job_wire: dict[str, Any]) -> StepResult:
         raise ValidationError("homeworld refine requires game-global state")
 
     shell_turn = turn.settings.turn
-    chain = evidence_chain(services, baseline_turn=state.baseline_turn)
+    chain = HomeworldEvidenceChain.from_baseline(
+        services.turn_settings,
+        game_id=services.game_id,
+        perspective=services.perspective,
+        baseline_turn=state.baseline_turn,
+    )
     if not evidence_refined_through_shell(services, chain=chain, shell_turn=shell_turn):
         ensure_evidence_floor_algorithm_current(services, chain=chain)
     step = compute_homeworld_evidence_refine_step_detailed(
         services,
         turn=turn,
+        chain=chain,
     )
     payload = {
         "available": True,

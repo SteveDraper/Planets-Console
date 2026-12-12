@@ -72,13 +72,13 @@ export type HomeworldLocatorMapDataResponse = MapDataResponse & {
 
 /**
  * What the homeworld map cache entry shows, as the fleet-age poll judges it.
- * `failed`: the last fetch failed (even with data retained) or nothing loaded yet.
+ * `unserved`: nothing loaded yet, or the last fetch failed (even with data retained).
  * `noAggregate`: data shows no evidence aggregate (inactive or empty view).
  */
 export type HomeworldLocatorMapServed =
   | { kind: 'aggregate'; fleetAgeObservedGeneration: number }
   | { kind: 'noAggregate' }
-  | { kind: 'failed' }
+  | { kind: 'unserved' }
 
 export function readHomeworldLocatorMapServed(
   client: QueryClient,
@@ -87,7 +87,7 @@ export function readHomeworldLocatorMapServed(
   const state = client.getQueryState<HomeworldLocatorMapDataResponse>(
     homeworldLocatorMapQueryKey(analyticScope)
   )
-  if (state?.status !== 'success') return { kind: 'failed' }
+  if (state?.status !== 'success') return { kind: 'unserved' }
   const generation = state.data?.fleetAgeObservedGeneration
   if (generation == null) return { kind: 'noAggregate' }
   return { kind: 'aggregate', fleetAgeObservedGeneration: generation }

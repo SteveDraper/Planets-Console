@@ -30,6 +30,7 @@ from api.analytics.homeworld_locator.evidence_refine_timing_history import (
     record_evidence_refine_report,
 )
 from api.analytics.homeworld_locator.fleet_age_observation import (
+    EvidencePrior,
     is_fleet_age_stale,
     read_fleet_age_observation,
     stored_observed_generation,
@@ -58,23 +59,6 @@ def evidence_aggregate_at_shell_turn(
         services.game_id,
         services.perspective,
         target_turn,
-    )
-
-
-def evidence_chain(
-    services: HomeworldLocatorComputeServices,
-    *,
-    baseline_turn: int,
-) -> HomeworldEvidenceChain:
-    """The perspective's evidence chain from the baseline turn's stored settings.
-
-    Raises ``NotFoundError`` when the baseline turn's settings are not stored.
-    """
-    return HomeworldEvidenceChain.from_baseline(
-        services.turn_settings,
-        game_id=services.game_id,
-        perspective=services.perspective,
-        baseline_turn=baseline_turn,
     )
 
 
@@ -208,7 +192,7 @@ def ensure_evidence_floor_algorithm_current(
         planets_by_id=planets_by_id,
         load_turn=services.load_turn,
         fleet_age_input_stamp=observation.stamp,
-        fleet_age_observed_generation=stored_observed_generation(observation, None, chain),
+        fleet_age_observed_generation=stored_observed_generation(observation, None),
     )
     services.persistence.put_evidence_aggregate(
         services.game_id,
@@ -235,6 +219,7 @@ def compute_homeworld_evidence_refine_step(
     services: HomeworldLocatorComputeServices,
     *,
     turn: TurnInfo,
+    chain: HomeworldEvidenceChain,
 ) -> HomeworldEvidenceAggregate:
     """Compute one refine step for ``turn`` without persisting.
 
@@ -251,6 +236,7 @@ def compute_homeworld_evidence_refine_step(
     return compute_homeworld_evidence_refine_step_detailed(
         services,
         turn=turn,
+        chain=chain,
     ).aggregate
 
 
@@ -258,13 +244,15 @@ def compute_homeworld_evidence_refine_step_detailed(
     services: HomeworldLocatorComputeServices,
     *,
     turn: TurnInfo,
+    chain: HomeworldEvidenceChain,
 ) -> EvidenceRefineStepResult:
     """Like :func:`compute_homeworld_evidence_refine_step`` with timing payload.
 
     Floor algorithm bumps are owned exclusively by
     :func:`ensure_evidence_floor_algorithm_current` -- callers must run that first
     when the floor may be stale. A floor with a stale algorithm version fails
-    closed here; a fleet-age-stale floor is returned uncomputed.
+    closed here; a fleet-age-stale floor is returned uncomputed. ``chain`` must be
+    rooted at the game-global baseline.
     """
     step_t0 = time.perf_counter()
     state_t0 = time.perf_counter()
@@ -272,10 +260,13 @@ def compute_homeworld_evidence_refine_step_detailed(
     load_game_state_ms = (time.perf_counter() - state_t0) * 1000.0
     if state is None:
         raise ValidationError("homeworld game-global state missing before evidence refine")
+    if state.baseline_turn != chain.baseline_turn:
+        raise ValidationError(
+            "homeworld evidence refine chain baseline_turn does not match game-global state"
+        )
 
     shell = turn.settings.turn
-    baseline_turn = state.baseline_turn
-    chain = evidence_chain(services, baseline_turn=baseline_turn)
+    baseline_turn = chain.baseline_turn
 
     if evidence_refined_through_shell(services, chain=chain, shell_turn=shell):
         aggregate = evidence_aggregate_at_shell_turn(
@@ -347,7 +338,10 @@ def compute_homeworld_evidence_refine_step_detailed(
         planets_by_id=planets_by_id,
         load_turn=services.load_turn,
         fleet_age_input_stamp=observation.stamp,
-        fleet_age_observed_generation=stored_observed_generation(observation, prior, chain),
+        fleet_age_observed_generation=stored_observed_generation(
+            observation,
+            EvidencePrior(aggregate=prior, chain=chain),
+        ),
     )
     return EvidenceRefineStepResult(
         aggregate=computed.aggregate,
@@ -411,7 +405,12 @@ def ensure_homeworld_evidence_refined(
         )
 
     shell = shell_turn_number(shell_turn)
-    chain = evidence_chain(services, baseline_turn=game_state_baseline_turn)
+    chain = HomeworldEvidenceChain.from_baseline(
+        services.turn_settings,
+        game_id=services.game_id,
+        perspective=services.perspective,
+        baseline_turn=game_state_baseline_turn,
+    )
     if evidence_refined_through_shell(services, chain=chain, shell_turn=shell):
         aggregate = evidence_aggregate_at_shell_turn(
             services,
@@ -427,6 +426,7 @@ def ensure_homeworld_evidence_refined(
     step = compute_homeworld_evidence_refine_step_detailed(
         services,
         turn=shell_turn,
+        chain=chain,
     )
     persist_ms = 0.0
     if step.computed:
