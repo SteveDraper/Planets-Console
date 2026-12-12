@@ -1,11 +1,13 @@
 """Public scoreboard pairing fingerprints for ship transfer families (#370)."""
 
+import pytest
 from api.analytics.military_score_inference.public_scoreboard_pairing import (
     PairingMatch,
     PublicScoreboardPairing,
     PublicScoreboardRow,
     TransferFamily,
     classify_public_scoreboard_pairing,
+    hidden_departure_count,
     transfer_budget_for_row,
 )
 from api.analytics.military_score_inference.ship_transfer_families import (
@@ -31,13 +33,81 @@ def _row(
     warship: int = 0,
     freighter: int = 0,
     military_2x: int = 0,
+    starbases: int = 0,
+    priority_point_delta: int = 0,
 ) -> PublicScoreboardRow:
     return PublicScoreboardRow(
         player_id=player_id,
         warship_delta=warship,
         freighter_delta=freighter,
         military_delta_2x=military_2x,
+        starbases=starbases,
+        priority_point_delta=priority_point_delta,
     )
+
+
+def _idle_dock_row(*, warship: int, freighter: int, built: int) -> PublicScoreboardRow:
+    """Player 8 on the idle-dock PP lattice with ``built`` ships built this turn."""
+    starbases = max(built, 1)
+    return _row(
+        8,
+        warship=warship,
+        freighter=freighter,
+        military_2x=40 * warship,
+        starbases=starbases,
+        priority_point_delta=2 * (starbases - built),
+    )
+
+
+_HIDDEN_DEPARTURE_CASES = {
+    "flat row, one build": (_idle_dock_row(warship=0, freighter=0, built=1), (), 1),
+    "freighter drop covers the build": (_idle_dock_row(warship=1, freighter=-1, built=1), (), 0),
+    "two-class drop, no build": (_idle_dock_row(warship=-1, freighter=-1, built=0), (), 0),
+    "freighter drop covers one of three builds": (
+        _idle_dock_row(warship=1, freighter=-1, built=3),
+        (),
+        2,
+    ),
+    "class-flip trade hides the arrival": (
+        _idle_dock_row(warship=1, freighter=-1, built=1),
+        (_row(3, warship=-1, freighter=1, military_2x=-40),),
+        1,
+    ),
+    "warship-pinned PP-gap peer": (
+        _idle_dock_row(warship=1, freighter=-1, built=1),
+        (_row(3, warship=1, military_2x=40),),
+        0,
+    ),
+    "freighter-pinned PP-gap peer": (
+        _idle_dock_row(warship=1, freighter=-1, built=1),
+        (_row(3, freighter=1),),
+        0,
+    ),
+    "two warship gift peers": (
+        _idle_dock_row(warship=-1, freighter=-1, built=1),
+        (_row(3, warship=1, military_2x=40), _row(4, warship=1, military_2x=40)),
+        1,
+    ),
+    "flat row with a PP-gap gift": (
+        _idle_dock_row(warship=0, freighter=0, built=1),
+        (_row(3, warship=1, military_2x=40),),
+        1,
+    ),
+    "off-lattice PP": (_row(8, starbases=1, priority_point_delta=1), (), 0),
+}
+
+
+@pytest.mark.parametrize(
+    ("row", "peers", "expected"),
+    _HIDDEN_DEPARTURE_CASES.values(),
+    ids=_HIDDEN_DEPARTURE_CASES.keys(),
+)
+def test_hidden_departure_count_is_budget_departures_the_class_columns_do_not_show(
+    sample_turn, row, peers, expected
+):
+    pairing = classify_public_scoreboard_pairing(row, peers, settings=sample_turn.settings)
+    budget = transfer_budget_for_row(row, settings=sample_turn.settings, is_after_ship_limit=False)
+    assert hidden_departure_count(row, pairing, budget) == expected
 
 
 def test_unmatched_warship_drop_is_ship_loss_fingerprint():

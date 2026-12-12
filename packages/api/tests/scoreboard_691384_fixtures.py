@@ -1,11 +1,17 @@
-"""Game 691384 turns 3 and 4, trimmed, as raw documents and stored turns.
+"""Game 691384 turns 3, 4 and 8, trimmed, as raw documents and stored turns.
 
 Turn 4 omits its scoreboard change columns. Turn 3 is the first reliable turn N of
 the game's accelerated start (N = 3), so turn 4 normalizes against it. Player 4
 joined an open slot and has no turn 3 row; player 5 is the viewpoint.
 
+On turn 8 player 1 (Federation) shows warships +1, freighters -1, one starbase and
+PP +0: the idle-dock lattice implies one build, and the freighter column shows the
+one departure.
+
 The turn documents carry no component catalogs. ``3_player_2_components.json`` holds
 turn 3's beams, engines and torpedoes, and the hulls player 2 can build.
+``8_player_1_components.json`` holds turn 8's beams, engines and torpedoes, and the
+hulls player 1 can build.
 """
 
 from __future__ import annotations
@@ -13,15 +19,20 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from api.analytics.military_score_inference.models import InferenceObservation
 from api.models.game import TurnInfo
 from api.serialization.turn import turn_info_from_json
 from api.services.stored_turn_info_reader import turn_store_key
 from api.storage.base import StorageBackend
 
+from tests.inference_observation_helpers import reported_row_observation
+
 GAME_ID = 691384
 PERSPECTIVE = 5
 PRIOR_TURN = 3
 OMITTING_TURN = 4
+FREIGHTER_LOSS_TURN = 8
+FREIGHTER_LOSS_PLAYER_ID = 1
 FIXTURE_DIR = Path(__file__).resolve().parent / "fixtures" / "scoreboard_691384"
 
 
@@ -43,6 +54,22 @@ def prior_turn_691384_with_player_2_components() -> TurnInfo:
     with open(FIXTURE_DIR / "3_player_2_components.json") as handle:
         component_catalogs = json.load(handle)
     return turn_info_from_json(turn_document_691384(PRIOR_TURN) | component_catalogs)
+
+
+def freighter_loss_turn_691384_with_player_1_components() -> TurnInfo:
+    """Turn 8 with the component catalogs player 1's build inference solves with.
+
+    The document has no races, so inference enables every hull in the catalog.
+    """
+    with open(FIXTURE_DIR / "8_player_1_components.json") as handle:
+        component_catalogs = json.load(handle)
+    return turn_info_from_json(turn_document_691384(FREIGHTER_LOSS_TURN) | component_catalogs)
+
+
+def freighter_loss_observation_691384(turn: TurnInfo) -> InferenceObservation:
+    """Player 1's observation on the turn 8 document, or a copy with edited scores."""
+    score = next(score for score in turn.scores if score.ownerid == FREIGHTER_LOSS_PLAYER_ID)
+    return reported_row_observation(score, turn)
 
 
 def store_turn_691384(storage: StorageBackend, turn_number: int) -> None:

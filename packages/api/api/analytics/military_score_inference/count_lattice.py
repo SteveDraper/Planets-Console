@@ -1,6 +1,8 @@
 """Count-lattice signal and departure pin for pinned vs uncharacterized departure.
 
-Pure determination: does not admit SAT, persist, or retire fleet rows.
+Pure determination: does not admit SAT, persist, or retire fleet rows. The
+idle-dock departure event counts ``hidden_departure_count`` -- departures the
+class columns do not already show as drops.
 Contract: design-military-score-build-inference.md §3.12.
 """
 
@@ -25,6 +27,7 @@ from api.analytics.military_score_inference.models import InferenceObservation
 from api.analytics.military_score_inference.public_scoreboard_pairing import (
     PublicScoreboardPairing,
     TransferBudget,
+    hidden_departure_count,
     public_scoreboard_row_from_observation,
     unique_incoming_class,
 )
@@ -119,13 +122,15 @@ def count_lattice_signal(
         if match.family == "trade" and match.warship_delta == 0 and match.freighter_delta == 0:
             events.append(CountLatticeClassEvent(ship_class=None, source="pairing", count=1))
     if idle_dock is not None:
-        pinned_class = unique_incoming_class(public_scoreboard_row_from_observation(observation))
-        if idle_dock.excess_out > 0:
+        row = public_scoreboard_row_from_observation(observation)
+        pinned_class = unique_incoming_class(row)
+        hidden_departures = hidden_departure_count(row, pairing, idle_dock)
+        if hidden_departures > 0:
             events.append(
                 CountLatticeClassEvent(
                     ship_class=pinned_class,
                     source="idle_dock",
-                    count=idle_dock.excess_out,
+                    count=hidden_departures,
                 )
             )
         if idle_dock.excess_in > 0:

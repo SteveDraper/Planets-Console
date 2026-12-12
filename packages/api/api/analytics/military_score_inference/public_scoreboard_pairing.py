@@ -96,9 +96,10 @@ def _has_trade(matches: Iterable[PairingMatch]) -> bool:
 class TransferBudget:
     """Idle-dock / dock-cap transfer remainder on one public scoreboard row.
 
-    ``excess_out`` with no raw count drop is PP-only (dock cap cannot see a
-    hidden departure). ``excess_in`` always includes the dock-cap floor
-    ``max(0, net - starbases)``.
+    ``excess_out`` is PP-only (dock cap cannot see a departure) and includes any
+    departures the row's class columns already show as drops; the departures they
+    do not show are ``hidden_departure_count``. ``excess_in`` always includes the
+    dock-cap floor ``max(0, net - starbases)``.
     """
 
     implied_ships_built: int | None
@@ -133,6 +134,23 @@ def transfer_budget_for_row(
         excess_in=excess_in,
         excess_out=excess_out,
     )
+
+
+def hidden_departure_count(
+    row: PublicScoreboardRow,
+    pairing: PublicScoreboardPairing,
+    budget: TransferBudget,
+) -> int:
+    """Idle-dock departures the row's class columns do not show as a drop.
+
+    The raw column drops are the departures visible inside ``excess_out``, whether
+    pairing reads them as a loss or a gift. A trade hides an arrival in the raw
+    columns, so under a trade no drop is counted as visible.
+    """
+    visible = 0
+    if not pairing.has_trade:
+        visible = max(0, -row.warship_delta) + max(0, -row.freighter_delta)
+    return max(0, budget.excess_out - visible)
 
 
 def public_scoreboard_row_from_observation(
