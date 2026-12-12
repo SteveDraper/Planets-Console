@@ -1071,7 +1071,7 @@ Count-constrained placeholder (`count` = unexplained **positive** warship units)
 _Avoid_: mystery hull, generic warship, generic military ship, generic warship combo, treating it as a solution, assigning mine leftover to the ships, negative placeholder for departures, placeholders beside a non-empty ship-first list
 
 **Placeholder departure**:
-A `placeholders[]` row that closes an unexplained **negative** warship or freighter count when there is a **count-lattice signal** but no **departure pin**. Optional pairing counterparty when **public scoreboard pairing** named one. Sibling of **unknown military ship** / post-unsat **generic freighter combo**, which stay +count only. Not ingested as **fleet inferred acquisition**s. Not a SAT action, not a signed hull `-1`, not a per-unit military envelope that can copy into the ledger.
+A `placeholders[]` row that closes an unexplained **negative** warship or freighter count when there is a **count-lattice signal** but no **departure pin**. Optional pairing counterparty when **public scoreboard pairing** named one. Per class there is at most one counterparty-free departure, counting the unmatched drop plus any hidden idle-dock departures pinned to that class. Sibling of **unknown military ship** / post-unsat **generic freighter combo**, which stay +count only. Not ingested as **fleet inferred acquisition**s. Not a SAT action, not a signed hull `-1`, not a per-unit military envelope that can copy into the ledger.
 _Avoid_: negative unknown military ship, signed hull `-1`, inverted ship-build combo, treating a drop as `exact`, exploding −count into new fleet rows
 
 **Unknown-loss leftover**:
@@ -1079,7 +1079,7 @@ Tagged unexplained military on an inference row when a **placeholder departure**
 _Avoid_: display envelope on the placeholder, treating the bound as **mine-score residual**, interval decrease-candidate, silent point-number display of a bound
 
 **Lattice signature**:
-One count/PP lattice explanation (class-tagged hidden build + **placeholder departure**) emitted without military SAT when idle-dock class is unpinned. Both warship and freighter pairs are alternatives on a sibling collection of `solutions[]`. Not an **inference explanation signature**, not streamed as `solution` events, not ranked by fake `objectiveValue`.
+One count/PP lattice explanation (class-tagged hidden build + **placeholder departure**) emitted without military SAT when idle-dock class is unpinned and the row has hidden idle-dock departures. The departure count is the hidden departure count (idle-dock `excess_out` minus the row's visible class drops), not all of `excess_out`. Both warship and freighter pairs are alternatives on a sibling collection of `solutions[]`. Not an **inference explanation signature**, not streamed as `solution` events, not ranked by fake `objectiveValue`.
 _Avoid_: stuffing placeholders into `solutions[]`, SAT-ranked objectiveValue, XOR-only one class row as a ranked solution
 
 **Inference search tier**:

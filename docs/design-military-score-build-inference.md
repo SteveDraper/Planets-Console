@@ -321,10 +321,10 @@ Fog-of-war departures are usually a class count plus a military delta, not a hul
 
 **Case 2 (unpinned military-moving class).** Status **uncharacterized roster**. `solutions[]` empty. No `tier_solve` military catalog. Do not start **mine-residual sticky prior**. Close the count / PP lattice by emit:
 
-- **Placeholder departure** on `placeholders[]`: class warship|freighter, `count` = drop magnitude, optional pairing counterparty. Sign lives in the type, not hull `-1`.
+- **Placeholder departure** on `placeholders[]`: class warship|freighter, optional pairing counterparty. A gift departure carries its counterparty and the gift's drop. Each class then has at most one counterparty-free departure, with `count` = the class's unmatched drop plus the hidden idle-dock departures (`hidden_departure_count`) when the idle-dock class is pinned to that class. Sign lives in the type, not hull `-1`.
 - Hidden **builds** reuse +count **unknown military ship** / **generic freighter combo**.
 - No per-unit military envelope on the departure placeholder (would become a next-turn decrease candidate).
-- **Lattice signature**s (sibling of `solutions[]`): when idle-dock class is unpinned, emit **both** warship and freighter pairs (build + departure) as alternatives. Not SAT-ranked, not `solution` stream events, not fake `objectiveValue`.
+- **Lattice signature**s (sibling of `solutions[]`): when idle-dock class is unpinned and the row has hidden idle-dock departures (`hidden_departure_count > 0`), emit **both** warship and freighter pairs (build + departure) as alternatives. Build count is the idle-dock implied builds; departure count is the hidden departure count, not all of `excess_out`. Not SAT-ranked, not `solution` stream events, not fake `objectiveValue`.
 - Leftover is **unknown-loss leftover** (below).
 
 **Unknown-loss leftover (persist, stream, export, chrome).** Sum type, not a display envelope on the placeholder:
