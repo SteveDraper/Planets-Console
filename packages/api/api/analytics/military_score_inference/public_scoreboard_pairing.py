@@ -80,10 +80,10 @@ class PublicScoreboardPairing:
 
     @property
     def has_trade(self) -> bool:
-        """True when any counterparty matched this row as a count-flat trade.
+        """True when any match is a trade (class-flip or count-flat).
 
-        A trade explains the row's raw count-column movement, so the row has no
-        unmatched drops and its flat class columns are not free departures.
+        The raw class columns then hide an arrival, so no drop is unmatched and
+        none of the visible drops counts against the idle-dock departure excess.
         """
         return _has_trade(self.matches)
 

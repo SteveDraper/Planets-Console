@@ -10,13 +10,15 @@ from __future__ import annotations
 from dataclasses import replace
 
 from api.analytics.fleet.types import (
-    FleetBuildOptionSet,
     FleetFieldKnown,
     FleetShipRecord,
     FleetShipRecordFields,
 )
 from api.analytics.military_score_inference.actions import build_action_catalog_from_turn
-from api.analytics.military_score_inference.count_lattice import DeparturePin
+from api.analytics.military_score_inference.count_lattice import (
+    CountLatticeClassEvent,
+    DeparturePin,
+)
 from api.analytics.military_score_inference.military_sat_admission import (
     MilitarySatAdmission,
     military_sat_admission_from_turn,
@@ -38,6 +40,7 @@ from api.models.game import TurnInfo
 
 from tests import scoreboard_691384_fixtures as game_691384
 from tests.fixtures.military_score_inference import prior_fleet_without_max_tech
+from tests.fixtures.ship_transfer_families import known_spec_warship_record
 
 FED_PLAYER_ID = game_691384.FREIGHTER_LOSS_PLAYER_ID
 PEER_PLAYER_ID = 2
@@ -86,24 +89,7 @@ def _hull_only_record(record_id: str, hull_id: int) -> FleetShipRecord:
 
 def _known_spec_nebula(record_id: str) -> FleetShipRecord:
     """A Nebula with known mounts and mount counts, so its departure has a military price."""
-    return FleetShipRecord(
-        record_id=record_id,
-        fields=FleetShipRecordFields(
-            hull=FleetFieldKnown(NEBULA_HULL_ID),
-            engine=FleetFieldKnown(1),
-            beams=FleetFieldKnown(1),
-            launchers=FleetFieldKnown(0),
-        ),
-        build_option_sets=[
-            FleetBuildOptionSet(
-                hull_id=NEBULA_HULL_ID,
-                engine_id=1,
-                beam_id=1,
-                beam_count=4,
-                launcher_count=0,
-            )
-        ],
-    )
+    return known_spec_warship_record(record_id, hull_id=NEBULA_HULL_ID, beam_count=4)
 
 
 def _freighter() -> FleetShipRecord:
@@ -166,7 +152,17 @@ def test_class_flip_trade_peer_still_refuses_on_unknown_class_idle_dock():
     turn = _with_peer(
         _turn(), shipchange=-1, freighterchange=1, militarychange=-FED_WARSHIP_MILITARY_1X
     )
-    admission = _admission(turn, (_freighter(),))
+    observation = game_691384.freighter_loss_observation_691384(turn)
+    admission, pairing, _idle_dock = military_sat_admission_from_turn(
+        observation, turn, (_freighter(),)
+    )
+    assert any(
+        match.family == "trade" and match.counterparty_player_id == PEER_PLAYER_ID
+        for match in pairing.matches
+    )
+    assert CountLatticeClassEvent(ship_class=None, source="idle_dock", count=1) in (
+        admission.signal.events
+    )
     assert admission.admitted is False
     assert admission.refused_class is None
 

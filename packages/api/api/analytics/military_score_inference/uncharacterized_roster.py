@@ -88,10 +88,12 @@ def emit_uncharacterized_roster(
     """Close the count / PP lattice without a military SAT catalog."""
     this_row = public_scoreboard_row_from_observation(observation)
     idle_class = unique_incoming_class(this_row)
-    hidden = 0 if idle_dock is None else hidden_departure_count(this_row, pairing, idle_dock)
+    hidden_departures = (
+        0 if idle_dock is None else hidden_departure_count(this_row, pairing, idle_dock)
+    )
     signatures = _lattice_signatures(
         idle_dock,
-        hidden_departure_count=hidden,
+        hidden_departures=hidden_departures,
         idle_class=idle_class,
         pairing=pairing,
         hulls_by_id=hulls_by_id,
@@ -127,7 +129,7 @@ def emit_uncharacterized_roster(
     return UncharacterizedRosterProduct(
         placeholders=tuple(hidden_builds),
         placeholder_departures=_placeholder_departures(
-            pairing, hidden_departure_count=hidden, idle_class=idle_class
+            pairing, hidden_departures=hidden_departures, idle_class=idle_class
         ),
         leftover=leftover,
         lattice_signatures=signatures,
@@ -182,7 +184,7 @@ def uncharacterized_roster_result_from_pairing(
 def _placeholder_departures(
     pairing: PublicScoreboardPairing,
     *,
-    hidden_departure_count: int,
+    hidden_departures: int,
     idle_class: FleetShipClass | None,
 ) -> tuple[PlaceholderDeparture, ...]:
     """Gift departures with their counterparty, then one counterparty-free entry per class.
@@ -217,7 +219,7 @@ def _placeholder_departures(
         ("freighter", pairing.unmatched_freighter_drop),
     )
     for ship_class, unmatched_drop in unmatched_drops:
-        count = unmatched_drop + (hidden_departure_count if idle_class == ship_class else 0)
+        count = unmatched_drop + (hidden_departures if idle_class == ship_class else 0)
         if count > 0:
             departures.append(PlaceholderDeparture(ship_class=ship_class, count=count))
     return tuple(departures)
@@ -226,7 +228,7 @@ def _placeholder_departures(
 def _lattice_signatures(
     idle_dock: TransferBudget | None,
     *,
-    hidden_departure_count: int,
+    hidden_departures: int,
     idle_class: FleetShipClass | None,
     pairing: PublicScoreboardPairing,
     hulls_by_id: dict[int, Hull],
@@ -238,7 +240,7 @@ def _lattice_signatures(
     if idle_dock is None or idle_class is not None:
         return ()
     build_count = idle_dock.implied_ships_built or 0
-    if build_count <= 0 or hidden_departure_count <= 0:
+    if build_count <= 0 or hidden_departures <= 0:
         return ()
     counterparty = _unknown_class_gift_counterparty(pairing)
     envelope = warship_construction_envelope_2x(
@@ -254,7 +256,7 @@ def _lattice_signatures(
             build=_unknown_military_build(build_count, envelope),
             departure=PlaceholderDeparture(
                 ship_class="warship",
-                count=hidden_departure_count,
+                count=hidden_departures,
                 counterparty_player_id=counterparty,
             ),
         ),
@@ -263,7 +265,7 @@ def _lattice_signatures(
             build=_generic_freighter_build(build_count),
             departure=PlaceholderDeparture(
                 ship_class="freighter",
-                count=hidden_departure_count,
+                count=hidden_departures,
                 counterparty_player_id=counterparty,
             ),
         ),
