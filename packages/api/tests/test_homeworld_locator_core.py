@@ -6,6 +6,7 @@ import json
 import math
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from api.analytics.export_types import ExportScope
@@ -964,7 +965,6 @@ def test_run_homeworld_baseline_persist_round_trip(persistence, sample_turn) -> 
     assert result.persist_then_continue is True
     assert isinstance(result.payload, dict)
     assert result.payload.get("available") is True
-    assert result.payload.get("recomputed") is True
     assert isinstance(result.payload.get("gameState"), dict)
     assert isinstance(result.payload.get("floorAggregate"), dict)
     assert "runBaselineEnsure" not in result.payload
@@ -1035,7 +1035,7 @@ def test_baseline_persist_recompute_clears_shell_evidence(persistence, sample_tu
         ctx=ctx,
     )
     result = run_homeworld_baseline(job_wire)
-    assert result.payload.get("recomputed") is True
+    assert result.outcome == "persist"
 
     HomeworldLocatorPersistencePolicy().persist(ctx, scope, result.payload)
 
@@ -1061,16 +1061,17 @@ def test_baseline_persist_recompute_clears_shell_evidence(persistence, sample_tu
     assert shell.turn == 2
 
 
-def test_baseline_persist_without_recompute_keeps_shell_evidence(persistence, sample_turn) -> None:
-    """Evidence-only orchestrator entry must not wipe the refine chain."""
+def test_run_homeworld_baseline_continues_without_a_payload_when_current(
+    persistence, sample_turn
+) -> None:
+    """A baseline the step only read continues into refine and writes nothing."""
     from api.analytics.compute_context import make_analytic_compute_context
     from api.analytics.homeworld_locator.compute_orchestration import (
-        HomeworldLocatorPersistencePolicy,
         build_homeworld_baseline_job_wire,
         run_homeworld_baseline,
     )
     from api.compute.scope import ComputeScope
-    from api.compute.wire import DependencyOutputs
+    from api.compute.wire import DependencyOutputs, StepResult
 
     turn_one = replace(sample_turn, settings=replace(sample_turn.settings, turn=1))
     turns = _turn_ladder(turn_one, sample_turn)
@@ -1100,13 +1101,16 @@ def test_baseline_persist_without_recompute_keeps_shell_evidence(persistence, sa
         dependency_outputs=DependencyOutputs(),
         ctx=ctx,
     )
-    result = run_homeworld_baseline(job_wire)
-    assert result.payload.get("recomputed") is False
+    with (
+        patch.object(persistence, "put_baseline") as put_baseline,
+        patch.object(persistence, "invalidate_evidence_from_turn") as invalidate,
+    ):
+        result = run_homeworld_baseline(job_wire)
 
-    HomeworldLocatorPersistencePolicy().persist(ctx, scope, result.payload)
-
+    assert result == StepResult(outcome="continue")
+    put_baseline.assert_not_called()
+    invalidate.assert_not_called()
     assert persistence.get_evidence_aggregate(628580, 1, 111) is not None
-    assert persistence.has_baseline_floor(628580, 1) is True
 
 
 def test_run_homeworld_baseline_inactive_completes_without_persist(

@@ -731,6 +731,34 @@ def test_refine_step_completes_without_a_write_back_when_it_did_not_compute() ->
     assert _is_current(services, 1) is False
 
 
+def test_baseline_step_that_only_read_keeps_a_concurrent_baseline_write() -> None:
+    turns = _turn_ladder()
+    persistence, _, export_services = _seeded(turns)
+    assert _ensure(export_services, turns, 2)
+    state = persistence.get_game_state(GAME_ID)
+    assert state is not None
+    concurrent_state = replace(state, candidates=(*state.candidates, _candidate(11)))
+    concurrent_floor = replace(_stored(persistence, 1), origin_distance_evidence_through_turn=1)
+    real_baseline = compute_orchestration.compute_homeworld_baseline
+
+    def write_after_baseline_read(ctx, *, shell_turn):
+        result = real_baseline(ctx, shell_turn=shell_turn)
+        assert result.recomputed is False
+        persistence.put_baseline(GAME_ID, PERSPECTIVE, concurrent_state, concurrent_floor)
+        return result
+
+    with patch.object(
+        compute_orchestration,
+        "compute_homeworld_baseline",
+        write_after_baseline_read,
+    ):
+        assert _ensure(export_services, turns, 3)
+
+    assert persistence.get_game_state(GAME_ID) == concurrent_state
+    assert _stored(persistence, 1) == concurrent_floor
+    assert _stored(persistence, 3).turn == 3
+
+
 def test_layout_prior_write_back_keeps_the_observed_generation() -> None:
     turns = _turn_ladder()
     persistence, services, export_services = _seeded(turns)
