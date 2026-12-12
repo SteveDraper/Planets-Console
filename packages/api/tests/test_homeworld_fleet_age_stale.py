@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from dataclasses import replace
 from unittest.mock import patch
 
@@ -718,6 +719,38 @@ def test_refine_step_rejects_a_chain_rooted_off_the_game_global_baseline() -> No
         compute_homeworld_evidence_refine_step(
             services, turn=turns[3], chain=services.evidence_chain(2)
         )
+
+
+def test_refine_step_rejects_a_satisfied_aggregate_rooted_off_the_game_global_baseline() -> None:
+    turns = _turn_ladder()
+    persistence, services, export_services = _seeded(turns)
+    assert _ensure(export_services, turns, 2)
+    state = persistence.get_game_state(GAME_ID)
+    assert state is not None
+    persistence.put_game_state(GAME_ID, replace(state, baseline_turn=2))
+
+    with pytest.raises(ValidationError, match="chain baseline_turn does not match"):
+        refine_homeworld_evidence_step(services, turn=turns[2], chain=services.evidence_chain(1))
+
+
+@pytest.mark.parametrize(("turn", "is_computed"), [(2, False), (3, True)])
+def test_refine_step_elapsed_covers_the_satisfaction_probe(turn: int, is_computed: bool) -> None:
+    turns = _turn_ladder()
+    _, services, export_services = _seeded(turns)
+    assert _ensure(export_services, turns, 2)
+    probe_seconds = 0.05
+
+    def slow_probe(*args, **kwargs):
+        time.sleep(probe_seconds)
+        return current_shell_evidence_aggregate(*args, **kwargs)
+
+    with patch.object(evidence_ensure, "current_shell_evidence_aggregate", slow_probe):
+        step = refine_homeworld_evidence_step(
+            services, turn=turns[turn], chain=services.evidence_chain(1)
+        )
+
+    assert step.computed is is_computed
+    assert step.step_elapsed_ms >= probe_seconds * 1000.0
 
 
 def test_baseline_step_that_only_read_keeps_a_concurrent_baseline_write() -> None:

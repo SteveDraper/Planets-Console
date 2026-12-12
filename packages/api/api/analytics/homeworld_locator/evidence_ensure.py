@@ -39,9 +39,33 @@ from api.analytics.homeworld_locator.location_evidence import (
     baseline_profile_location_provenances,
     definite_candidate_planet_ids,
 )
-from api.analytics.homeworld_locator.types import FleetAgeChangeClock, HomeworldEvidenceAggregate
+from api.analytics.homeworld_locator.types import (
+    FleetAgeChangeClock,
+    HomeworldEvidenceAggregate,
+    HomeworldLocatorGameState,
+)
 from api.errors import ValidationError
 from api.models.game import TurnInfo
+
+
+def _game_state_rooting_chain(
+    services: HomeworldLocatorComputeServices,
+    *,
+    chain: HomeworldEvidenceChain,
+    purpose: str,
+) -> HomeworldLocatorGameState:
+    """The game-global state, which must exist and be the baseline ``chain`` is rooted at.
+
+    Raises ``ValidationError`` naming ``purpose`` otherwise.
+    """
+    state = services.persistence.get_game_state(services.game_id)
+    if state is None:
+        raise ValidationError(f"homeworld game-global state missing before {purpose}")
+    if state.baseline_turn != chain.baseline_turn:
+        raise ValidationError(
+            f"homeworld {purpose} chain baseline_turn does not match game-global state"
+        )
+    return state
 
 
 def evidence_aggregate_at_shell_turn(
@@ -146,13 +170,7 @@ def ensure_evidence_floor_algorithm_current(
     was persisted. Does not delete later-turn aggregates.
     """
     baseline_turn = chain.baseline_turn
-    state = services.persistence.get_game_state(services.game_id)
-    if state is None:
-        raise ValidationError("homeworld game-global state missing before evidence floor rewrite")
-    if state.baseline_turn != baseline_turn:
-        raise ValidationError(
-            "homeworld evidence floor rewrite baseline_turn does not match game-global state"
-        )
+    state = _game_state_rooting_chain(services, chain=chain, purpose="evidence floor rewrite")
 
     floor = services.persistence.get_evidence_aggregate(
         services.game_id,
@@ -211,6 +229,7 @@ class EvidenceRefineStepResult:
     load_game_state_ms: float = 0.0
     load_prior_ms: float = 0.0
     step_elapsed_ms: float = 0.0
+    """Wall time of the whole step: satisfaction probe, floor rewrite and compute."""
 
 
 def refine_homeworld_evidence_step(
@@ -223,8 +242,10 @@ def refine_homeworld_evidence_step(
 
     Probes the shell aggregate once: a current one is returned uncomputed.
     Otherwise brings the floor current, then runs
-    :func:`compute_homeworld_evidence_refine_step`. Assumes game-global state
-    exists and the prior aggregate is already durable via DAG unwind /
+    :func:`compute_homeworld_evidence_refine_step`. ``chain`` must be rooted
+    at the game-global baseline on either path; the game-global state is read
+    after the probe so a satisfied return is checked against it too. Assumes
+    the prior aggregate is already durable via DAG unwind /
     ``ENSURE_DEPENDENCIES``.
     """
     step_t0 = time.perf_counter()
@@ -234,13 +255,12 @@ def refine_homeworld_evidence_step(
         shell_turn=turn.settings.turn,
     )
     if current is not None:
-        return EvidenceRefineStepResult(
-            aggregate=current,
-            computed=False,
-            step_elapsed_ms=(time.perf_counter() - step_t0) * 1000.0,
-        )
-    ensure_evidence_floor_algorithm_current(services, chain=chain)
-    return compute_homeworld_evidence_refine_step(services, turn=turn, chain=chain)
+        _game_state_rooting_chain(services, chain=chain, purpose="evidence refine")
+        step = EvidenceRefineStepResult(aggregate=current, computed=False)
+    else:
+        ensure_evidence_floor_algorithm_current(services, chain=chain)
+        step = compute_homeworld_evidence_refine_step(services, turn=turn, chain=chain)
+    return replace(step, step_elapsed_ms=(time.perf_counter() - step_t0) * 1000.0)
 
 
 def compute_homeworld_evidence_refine_step(
@@ -260,18 +280,11 @@ def compute_homeworld_evidence_refine_step(
     the prior is the baseline floor. A fleet-age-stale prior is refined anyway
     and the result stores the prior's observed generation, so it stays stale
     until both are refined again. ``chain`` must be rooted at the game-global
-    baseline.
+    baseline. ``step_elapsed_ms`` is left to the ladder that times the whole step.
     """
-    step_t0 = time.perf_counter()
     state_t0 = time.perf_counter()
-    state = services.persistence.get_game_state(services.game_id)
+    state = _game_state_rooting_chain(services, chain=chain, purpose="evidence refine")
     load_game_state_ms = (time.perf_counter() - state_t0) * 1000.0
-    if state is None:
-        raise ValidationError("homeworld game-global state missing before evidence refine")
-    if state.baseline_turn != chain.baseline_turn:
-        raise ValidationError(
-            "homeworld evidence refine chain baseline_turn does not match game-global state"
-        )
 
     shell = turn.settings.turn
     baseline_turn = chain.baseline_turn
@@ -294,11 +307,7 @@ def compute_homeworld_evidence_refine_step(
             )
         # A floor gone fleet-age stale since its rewrite is shown as it is; the
         # next ensure rewrites it.
-        return EvidenceRefineStepResult(
-            aggregate=floor,
-            computed=False,
-            step_elapsed_ms=(time.perf_counter() - step_t0) * 1000.0,
-        )
+        return EvidenceRefineStepResult(aggregate=floor, computed=False)
 
     prior_t0 = time.perf_counter()
     prior = services.persistence.get_evidence_aggregate(
@@ -343,7 +352,6 @@ def compute_homeworld_evidence_refine_step(
         compute=computed,
         load_game_state_ms=load_game_state_ms,
         load_prior_ms=load_prior_ms,
-        step_elapsed_ms=(time.perf_counter() - step_t0) * 1000.0,
     )
 
 
@@ -385,19 +393,12 @@ def ensure_homeworld_evidence_refined(
     """Ensure evidence at the shell turn via a single refine step, then persist.
 
     Prior-turn gap-fill must already have run via ``ENSURE_DEPENDENCIES`` unwind.
-    ``game_state_baseline_turn`` must match the durable game-global baseline.
+    ``game_state_baseline_turn`` must match the durable game-global baseline;
+    :func:`refine_homeworld_evidence_step` raises ``ValidationError`` otherwise.
     When this turn is refined, ship ages are read from each roster player's
     on-disk ledger, including an approximate or generation-behind file. A
     missing file contributes no ages. A satisfied turn does not read ledgers.
     """
-    state = services.persistence.get_game_state(services.game_id)
-    if state is None:
-        raise ValidationError("homeworld game-global state missing before evidence refine")
-    if state.baseline_turn != game_state_baseline_turn:
-        raise ValidationError(
-            "homeworld evidence refine baseline_turn does not match game-global state"
-        )
-
     step = refine_homeworld_evidence_step(
         services,
         turn=shell_turn,
