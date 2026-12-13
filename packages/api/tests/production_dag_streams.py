@@ -105,16 +105,24 @@ class OpenStream:
     events: list[dict[str, object]] = field(default_factory=list)
     thread: threading.Thread | None = None
 
+    def has_ended(self) -> bool:
+        """Whether the consumer has read the stream to its end."""
+        return self.thread is not None and not self.thread.is_alive()
+
     def has_terminal_after(self, start: int) -> bool:
         return any(event.get("type") in _TERMINAL_TYPES for event in self.events[start:])
 
     def settled_row(self, start: int = 0) -> SettledRow:
         """The row as the client holds it after the events read since ``start``.
 
-        After a ``settle`` past an earlier terminal, read it once ``end`` has
-        joined the consumer: the stream may hand over the scheduled run's
-        terminal just after ``is_settled`` holds (``are_scheduled_rows_read``).
+        A read past an earlier terminal (``start > 0``) refuses while the
+        consumer is still reading: the stream may hand over the scheduled run's
+        terminal just after ``is_settled`` holds (``are_scheduled_rows_read``),
+        so only a stream that has ended (``end``) shows its settled row.
         """
+        assert start == 0 or self.has_ended(), (
+            "read a row settled past an earlier terminal only after end() joined the consumer"
+        )
         events = self.events[start:]
         terminal = next(event for event in reversed(events) if event.get("type") in _TERMINAL_TYPES)
         evidence_gaps = next(
