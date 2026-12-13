@@ -62,10 +62,10 @@ def test_a_stamped_scoreboard_persist_recovers_the_failed_fleet_row(dag, monkeyp
     scores = open_stream(dag, SCORES_ANALYTIC_ID)
     settle(dag, scores)
     settle(dag, fleet, start)
+    fleet.end(dag)
+    scores.end(dag)
 
     assert _evidence_generation(dag) == generation
     assert fleet.settled_row(start).terminal == {"type": "complete", "isFinal": True}
     assert dag.fleet.has_final_ledger(GAME_ID, PERSPECTIVE, STREAM_TURN, dag.player_id)
     assert held == []
-    fleet.end(dag)
-    scores.end(dag)

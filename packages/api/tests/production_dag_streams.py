@@ -109,7 +109,12 @@ class OpenStream:
         return any(event.get("type") in _TERMINAL_TYPES for event in self.events[start:])
 
     def settled_row(self, start: int = 0) -> SettledRow:
-        """The row as the client holds it after the events read since ``start``."""
+        """The row as the client holds it after the events read since ``start``.
+
+        After a ``settle`` past an earlier terminal, read it once ``end`` has
+        joined the consumer: the stream may hand over the scheduled run's
+        terminal just after ``is_settled`` holds (``are_scheduled_rows_read``).
+        """
         events = self.events[start:]
         terminal = next(event for event in reversed(events) if event.get("type") in _TERMINAL_TYPES)
         evidence_gaps = next(
@@ -178,20 +183,29 @@ def run_until(
         time.sleep(0.01)
 
 
+def is_compute_settled(dag: ProductionDag) -> bool:
+    """Whether compute is idle with the background lane drained.
+
+    A lane item may submit more work, so idle is read again after the drain.
+    """
+    return (
+        is_compute_idle(dag)
+        and dag.orchestrator.drain_background_lane(timeout=WAIT_SECONDS)
+        and is_compute_idle(dag)
+    )
+
+
 def is_settled(dag: ProductionDag, stream: OpenStream, start: int = 0) -> bool:
     """Whether the stream's work has settled since ``start``, as far as this thread can see.
 
-    The stream has read a terminal since ``start``; compute is idle with the
-    background lane drained (a lane item may submit more, so idle is read
-    again after it); and the stream has read the terminal of each row's
-    scheduled run, so a terminal of an earlier run cannot pass for it.
+    The stream has read a terminal since ``start``; compute is settled
+    (``is_compute_settled``); and the stream has read the terminal of each
+    row's scheduled run, so a terminal of an earlier run cannot pass for it.
     """
     controller = stream.kind.controller_for_scope(stream.scope)
     return (
         stream.has_terminal_after(start)
-        and is_compute_idle(dag)
-        and dag.orchestrator.drain_background_lane(timeout=WAIT_SECONDS)
-        and is_compute_idle(dag)
+        and is_compute_settled(dag)
         and controller is not None
         and are_scheduled_rows_read(controller)
     )

@@ -53,13 +53,13 @@ def test_a_settled_fleet_row_runs_again_to_its_terminal(
     delete_ledgers(dag)
     assert dag.fleet.peek_ledger(GAME_ID, PERSPECTIVE, STREAM_TURN, dag.player_id) is None
     settle(dag, stream, start)
+    stream.end(dag)
 
     assert stream.settled_row(start) == settled
     assert settled.terminal == {"type": "complete", "isFinal": backfill}
     assert dag.fleet.peek_ledger(GAME_ID, PERSPECTIVE, STREAM_TURN, dag.player_id) is not None
     assert dag.fleet.has_final_ledger(GAME_ID, PERSPECTIVE, STREAM_TURN, dag.player_id) is backfill
     assert held == []
-    stream.end(dag)
 
 
 def _known_ship_ids(event: dict) -> set[int]:
@@ -83,10 +83,10 @@ def test_a_turn_stored_again_repaints_the_row_with_the_new_turns_ships(dag, monk
 
     _store_the_stream_turn_again(dag)
     settle(dag, stream, start)
+    stream.end(dag)
 
     repaint = next(event for event in stream.events[start:] if event["type"] == "roster_paint")
     ledger_paint = [event for event in stream.events[start:] if event["type"] == "ledger_updated"]
     assert new_ship.id in _known_ship_ids(repaint)
     assert new_ship.id in _known_ship_ids(ledger_paint[-1])
     assert held == []
-    stream.end(dag)

@@ -102,7 +102,6 @@ def test_a_toggled_row_settles_as_a_fresh_connect_shows_it(
     start = _turn_backfill_on_and_settle(dag, stream)
 
     stored = _stored_result(dag, analytic_id)
-    # Ending the stream joins its consumer, so it holds the re-admitted run's terminal.
     stream.end(dag)
     toggled = stream.settled_row(start)
     fresh = _fresh_connect_row(dag, analytic_id)

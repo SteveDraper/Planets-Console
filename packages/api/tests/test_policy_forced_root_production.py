@@ -29,7 +29,7 @@ from api.compute.export_ensure import admit_export_scope_at_background
 from api.compute.scope import ComputeScope
 
 from tests.production_dag_harness import STREAM_TURN, ProductionDag, build_production_dag
-from tests.production_dag_streams import is_compute_idle, run_until
+from tests.production_dag_streams import is_compute_settled, run_until
 from tests.scores_exports_helpers import schedule_connect_row
 from tests.turn_stored_harness_helpers import GAME_ID, PERSPECTIVE
 
@@ -43,15 +43,15 @@ def dag(sample_turn, monkeypatch) -> Iterator[ProductionDag]:
     yield from build_production_dag(sample_turn, monkeypatch)
 
 
-def _run_until_idle(dag: ProductionDag) -> None:
-    run_until(dag, lambda: is_compute_idle(dag))
+def _run_until_settled(dag: ProductionDag) -> None:
+    run_until(dag, lambda: is_compute_settled(dag))
 
 
 def _finalize_prior_fleet_on_the_walk(dag: ProductionDag) -> None:
     """Make the prior turn's fleet chain final on the walk, which stores the player's mark."""
     with dag.orchestrator.permit_turn_fetch():
         dag.orchestrator.submit(dag.request(FLEET_ANALYTIC_ID, PRIOR_TURN))
-    _run_until_idle(dag)
+    _run_until_settled(dag)
     assert dag.is_mark_stored()
     dag.executed_steps.clear()
 
@@ -112,7 +112,7 @@ def test_an_mcp_admit_runs_the_scores_root_its_background_run_holds(dag):
     _assert_walk_passes_and_policy_fails(dag, dag.game.query_context(STREAM_TURN), scope)
 
     _admit_scores(dag)
-    _run_until_idle(dag)
+    _run_until_settled(dag)
 
     node = dag.orchestrator.nodes[scope]
     assert dag.executed_steps == [(scope, "tier_solve")]
@@ -135,7 +135,7 @@ def test_a_forced_scores_root_runs_after_its_unsatisfied_prior_fleet(dag):
     _admit_scores(dag)
 
     assert dag.orchestrator.nodes[scope].dependency_scopes == (prior_fleet,)
-    _run_until_idle(dag)
+    _run_until_settled(dag)
     ran = [step_scope for step_scope, _step_kind in dag.executed_steps]
     assert ran.index(scope) > max(
         index for index, step_scope in enumerate(ran) if step_scope == prior_fleet
@@ -181,7 +181,7 @@ def test_a_forced_root_writes_an_ephemeral_admission_skip_row(dag):
 
     with dag.orchestrator.permit_turn_fetch():
         dag.orchestrator.submit(ComputeRequest(ctx=ctx, scope=scope))
-    _run_until_idle(dag)
+    _run_until_settled(dag)
 
     row = dag.scores_rows.get_row(GAME_ID, PERSPECTIVE, STREAM_TURN, skipped_player)
     assert row is not None
@@ -213,7 +213,7 @@ def test_an_mcp_admit_during_connect_is_joined_by_the_streams_accept(dag, monkey
     )
 
     dag.open_stream()
-    _run_until_idle(dag)
+    _run_until_settled(dag)
     run_id = dag.bound_run_id()
     dag.end_stream_once_its_row_is_read()
 
