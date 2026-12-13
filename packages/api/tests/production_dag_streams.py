@@ -2,8 +2,8 @@
 
 ``open_stream`` connects one for the harness player, at the stream turn unless
 told another, read on its own thread. ``settle`` runs queued compute on the test
-thread until the stream has read a terminal, and ``OpenStream.settled_row`` is
-what its client then shows.
+thread until the stream's work has settled (``is_settled``), and
+``OpenStream.settled_row`` is what its client then shows.
 """
 
 from __future__ import annotations
@@ -28,7 +28,13 @@ from api.compute.scope import ComputeScope
 from api.streaming.table_stream.controller_base import TableStreamControllerBase
 from api.streaming.table_stream.stream_scheduler import TableStreamScheduler
 
-from tests.production_dag_harness import STREAM_TURN, WAIT_SECONDS, ProductionDag, wait_until
+from tests.production_dag_harness import (
+    STREAM_TURN,
+    WAIT_SECONDS,
+    ProductionDag,
+    are_scheduled_rows_read,
+    wait_until,
+)
 from tests.table_stream_test_helpers import end_stream_inline
 from tests.turn_stored_harness_helpers import GAME_ID, PERSPECTIVE, USERNAME
 
@@ -172,6 +178,25 @@ def run_until(
         time.sleep(0.01)
 
 
+def is_settled(dag: ProductionDag, stream: OpenStream, start: int = 0) -> bool:
+    """Whether the stream's work has settled since ``start``, as far as this thread can see.
+
+    The stream has read a terminal since ``start``; compute is idle with the
+    background lane drained (a lane item may submit more, so idle is read
+    again after it); and the stream has read the terminal of each row's
+    scheduled run, so a terminal of an earlier run cannot pass for it.
+    """
+    controller = stream.kind.controller_for_scope(stream.scope)
+    return (
+        stream.has_terminal_after(start)
+        and is_compute_idle(dag)
+        and dag.orchestrator.drain_background_lane(timeout=WAIT_SECONDS)
+        and is_compute_idle(dag)
+        and controller is not None
+        and are_scheduled_rows_read(controller)
+    )
+
+
 def settle(dag: ProductionDag, stream: OpenStream, start: int = 0) -> None:
-    """Run until compute is idle and the stream has read a terminal since ``start``."""
-    run_until(dag, lambda: is_compute_idle(dag) and stream.has_terminal_after(start))
+    """Run queued compute until the stream's work has settled since ``start`` (``is_settled``)."""
+    run_until(dag, lambda: is_settled(dag, stream, start))

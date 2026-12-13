@@ -148,7 +148,7 @@
     "tests/storage/test_file_json_jobs.py::test_open_probe_file_backend_is_storage_protocol": 0.001330625033006072,
     "tests/storage/test_file_json_jobs.py::test_synthetic_large_fleet_document_meets_683364_size_floors": 0.18210958311101422,
     "tests/storage/test_file_json_jobs.py::test_time_file_json_jobs_tiny_mix_counts": 0.0018858739640563726,
-    "tests/storage/test_file_json_jobs.py::test_time_large_document_jobs_reports_gil_serial_get_and_loads": 0.034184249001555145,
+    "tests/storage/test_file_json_jobs.py::test_time_large_document_jobs_reports_each_operations_throughput_ratio": 0.034184249001555145,
     "tests/storage/test_storage_migrations.py::test_default_format_opens_an_unversioned_directory": 0.001749291957821697,
     "tests/storage/test_storage_migrations.py::test_directory_newer_than_current_is_not_rewritten[file]": 0.0014578750124201179,
     "tests/storage/test_storage_migrations.py::test_directory_newer_than_current_is_not_rewritten[memory]": 0.0009655830799601972,
