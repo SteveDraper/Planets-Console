@@ -25,7 +25,6 @@ from api.compute.orchestrator_state import (
     PersistDeferral,
     ResolvedComputeRequest,
 )
-from api.compute.persistence import satisfied_wire_for
 from api.compute.registry import AnalyticComputeRegistration
 from api.compute.root_plan import IgnoredRootPlan, RootPlan
 from api.compute.running_step import RunningStepDisposition
@@ -136,14 +135,6 @@ class NewNode:
 
 
 @dataclass(frozen=True)
-class SyntheticCompleteRoot:
-    """A root its plan leaves out, registered ``complete`` without running."""
-
-    # From ``satisfied_wire_for``, so never None: a live dependent may snapshot it.
-    result_wire: object
-
-
-@dataclass(frozen=True)
 class RootRegistration:
     """Everything a fresh root will change, decided before its root plan accepts it.
 
@@ -158,10 +149,8 @@ class RootRegistration:
     # Every terminal node to replace: the existing root (superseded or an
     # ensure's hollow root), and every terminal node at a planned dependency scope.
     replaced_terminals: tuple[ComputeNodeRun, ...]
-    # Planned nodes to register.
+    # Nodes to register; includes the root, with no edges, when ``planned`` has none.
     new_nodes: tuple[NewNode, ...]
-    # Set when the plan has no node for the root.
-    complete_root: SyntheticCompleteRoot | None
 
 
 def _joins_existing(
@@ -423,17 +412,19 @@ class OrchestratorSubmissionMixin:
         satisfaction (``_maybe_short_circuit_satisfied``) after its
         dependencies finish.
 
-        A root the plan leaves out becomes a ``SyntheticCompleteRoot``. Its wire
-        is read here, so a read that raises refuses the submission.
+        A root the plan leaves out is registered with no dependency edges at
+        the request's step, but is not offered to the root plan; its dispatch
+        decides it like any node's, short-circuiting it when satisfied.
         """
         request = prepared.request
         bundle = self._require_bundle(request)
         root_scope = request.scope
+        root_export_scope = compute_scope_to_export_scope(root_scope)
         ctx = bundle.query_context
         planned_nodes = plan_compute_dag(
             ctx,
             root_scope.analytic_id,
-            compute_scope_to_export_scope(root_scope),
+            root_export_scope,
             compute_registry=self._compute_registry,
             force_root=prepared.force_root,
             backfill_earlier_turns=request.submission_open.backfill_earlier_turns,
@@ -441,7 +432,10 @@ class OrchestratorSubmissionMixin:
         warm_planned_scope_turns(ctx, planned_nodes)
         replaced_terminals: list[ComputeNodeRun] = []
         new_nodes: list[NewNode] = []
-        for planned in planned_nodes:
+        registered = planned_nodes
+        if all(planned.scope != root_scope for planned in planned_nodes):
+            registered += (PlannedComputeNode(root_scope, root_export_scope, dependency_scopes=()),)
+        for planned in registered:
             registration = self._compute_registry[planned.scope.analytic_id]
             is_root = planned.scope == root_scope
             existing = None if is_root else self._nodes.get(planned.scope)
@@ -455,16 +449,11 @@ class OrchestratorSubmissionMixin:
             )
         if existing_root is not None:
             replaced_terminals.append(existing_root)
-        complete_root = None
-        if all(new_node.planned.scope != root_scope for new_node in new_nodes):
-            policy = self._compute_registry[root_scope.analytic_id].persistence_policy
-            complete_root = SyntheticCompleteRoot(satisfied_wire_for(policy, ctx, root_scope))
         return RootRegistration(
             planned=planned_nodes,
             superseded_root=existing_root if request.force_fresh else None,
             replaced_terminals=tuple(replaced_terminals),
             new_nodes=tuple(new_nodes),
-            complete_root=complete_root,
         )
 
     def _apply_root_registration(
@@ -476,8 +465,8 @@ class OrchestratorSubmissionMixin:
 
         Emits ``force_fresh_replace`` for a superseded root, then schedules the
         dispatch pass, so the replace precedes the replacing execution's events.
-        Then replaces terminals, registers the new nodes, refreshes readiness
-        across the DAG and raises the root's standing band.
+        Then replaces terminals, registers the new nodes, the root among them,
+        refreshes readiness across the DAG and raises the root's standing band.
         """
         if registration.superseded_root is not None:
             self._emit_force_fresh_lifecycle(
@@ -495,16 +484,6 @@ class OrchestratorSubmissionMixin:
                 scope=new_node.planned.scope,
                 dependency_scopes=new_node.planned.dependency_scopes,
                 profile_step_index=new_node.profile_step_index,
-                execution_generation=self._allocate_execution_generation(),
-                bundle=bundle,
-                submission_open=submission_open,
-            )
-        if registration.complete_root is not None:
-            self._nodes[request.scope] = ComputeNodeRun(
-                scope=request.scope,
-                dependency_scopes=(),
-                state="complete",
-                result_wire=registration.complete_root.result_wire,
                 execution_generation=self._allocate_execution_generation(),
                 bundle=bundle,
                 submission_open=submission_open,

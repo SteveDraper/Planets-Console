@@ -39,7 +39,8 @@ class OrchestratorEnsureMixin:
         """Bring ``request.scope`` to terminal quality on the orchestration plane.
 
         If durable satisfaction already holds, returns a terminal handle without
-        blocking on pool work (submit may still short-circuit to ``complete``).
+        blocking on pool work (a fresh root, planned or not, completes through
+        dispatch's satisfaction short-circuit).
         Otherwise submits with the caller's ``force_fresh`` (default ``False`` per
         F1) and waits until the scope is terminal or ``timeout``.
 

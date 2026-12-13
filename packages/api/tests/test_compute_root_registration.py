@@ -1,11 +1,11 @@
 """Which nodes a fresh root replaces and registers, and the result wire each one carries.
 
 A planned dependency scope that already holds a terminal node, ``complete``
-or ``failed``, gets a fresh node. Satisfaction is decided at dispatch: a
-fresh node whose durable result holds completes from the policy's
-``satisfied_result_wire`` without running. A root with an empty plan registers
-a synthetic ``complete`` node carrying that same wire. So a dependent always
-snapshots a real dependency output.
+or ``failed``, gets a fresh node. A root its plan leaves out is registered as
+an ordinary node with no dependency edges. Satisfaction is decided at
+dispatch, for roots and dependencies alike: a fresh node whose durable result
+holds completes from the policy's ``satisfied_result_wire`` without running.
+So a dependent always snapshots a real dependency output.
 """
 
 from __future__ import annotations
@@ -16,7 +16,13 @@ from dataclasses import dataclass, field, replace
 import pytest
 from api.analytics.export_dependency_walk import is_export_scope_ensure_satisfied
 from api.analytics.export_turn_fill import prepare_dependency_chain_turns
-from api.compute import ComputeOrchestrator, ComputeRequest, build_compute_registry
+from api.compute import (
+    AnalyticComputeProfile,
+    ComputeOrchestrator,
+    ComputeRequest,
+    ComputeStepSpec,
+    build_compute_registry,
+)
 from api.compute.errors import ComputeScopeAbortedError
 from api.compute.submission_open import SubmissionOpen
 
@@ -82,8 +88,8 @@ def test_a_late_force_fresh_root_feeds_its_durable_wire_to_a_waiting_dependent(s
     """A satisfied scope resubmitted under a live dependent still feeds that dependent.
 
     The dependent was planned on the first execution and has not dispatched.
-    The ``force_fresh`` root plans nothing, so its synthetic ``complete`` node
-    replaces that execution and is what the dependent snapshots.
+    The ``force_fresh`` root plans nothing, so its planless node replaces that
+    execution, completes at dispatch, and is what the dependent snapshots.
     """
     export_scope, shared, dependent = _scopes(sample_turn)
     policy = SatisfiedAtPolicy(satisfied_wire=SATISFIED_WIRE)
@@ -100,7 +106,7 @@ def test_a_late_force_fresh_root_feeds_its_durable_wire_to_a_waiting_dependent(s
     policy.satisfied_scopes.add(shared)
 
     orchestrator.submit(ComputeRequest(ctx=ctx, scope=shared, force_fresh=True))
-    assert orchestrator.metrics.satisfaction_short_circuits == 0
+    assert orchestrator.metrics.satisfaction_short_circuits == 1
     assert orchestrator.nodes[shared].execution_generation != first.execution_generation
     release_dependent()
     orchestrator.run_until_idle()
@@ -116,29 +122,99 @@ def test_a_late_force_fresh_root_feeds_its_durable_wire_to_a_waiting_dependent(s
     [(SATISFIED_WIRE, SATISFIED_WIRE), (None, {})],
     ids=["policy-wire", "policy-has-none"],
 )
-def test_a_synthetic_complete_root_carries_a_result_wire(sample_turn, policy_wire, expected_wire):
-    export_scope, shared, _dependent = _scopes(sample_turn)
-    orchestrator, _outputs = _orchestrator(SatisfiedAtPolicy(shared, satisfied_wire=policy_wire))
-    ctx = _ctx(sample_turn)
-    FIXTURE_EXPORT_STATE.mark_persisted(SHARED_ID, export_scope)
+def test_a_satisfied_planless_root_completes_at_dispatch_and_releases_its_dependent(
+    sample_turn, policy_wire, expected_wire
+):
+    """A root its plan leaves out is registered ``ready`` and short-circuited at dispatch.
 
-    handle = orchestrator.submit(ComputeRequest(ctx=ctx, scope=shared))
+    The ``force_fresh`` root replaces the dependency a live dependent has not
+    read yet, so that dependent waits on it. A dispatch gate (as diagnostics
+    single-step uses) holds the root ``ready``; once it lifts, the root
+    completes with the policy's wire, publishes one ``complete`` outcome and
+    releases the dependent. No evidence mark is stored anywhere.
+    """
+    export_scope, shared, dependent = _scopes(sample_turn)
+    policy = SatisfiedAtPolicy(satisfied_wire=policy_wire)
+    orchestrator, recorded_dependency_outputs = _orchestrator(policy)
+    ctx = _ctx(sample_turn)
+    held_scopes = {shared, dependent}
+    release_gate = orchestrator.observers.register_dispatch_gate(
+        lambda node: node.scope not in held_scopes
+    )
+    held_scopes.remove(shared)
+    orchestrator.submit(ComputeRequest(ctx=ctx, scope=dependent))
+    held_scopes.add(shared)
+    FIXTURE_EXPORT_STATE.mark_persisted(SHARED_ID, export_scope)
+    policy.satisfied_scopes.add(shared)
+    outcomes: list = []
+    orchestrator.observers.register_scope_outcome_listener(outcomes.append)
+
+    handle = orchestrator.submit(ComputeRequest(ctx=ctx, scope=shared, force_fresh=True))
+
+    assert handle.state == "ready"
+    assert orchestrator.nodes[shared].dependency_scopes == ()
+    assert orchestrator.nodes[dependent].state == "waiting_deps"
+    held_scopes.remove(shared)
+    orchestrator.dispatch_ready_work()
+    orchestrator.observers.drain_post_lock_callbacks()
 
     assert handle.state == "complete"
     assert handle.result_wire == expected_wire
-    assert orchestrator.metrics.satisfaction_short_circuits == 0
+    assert orchestrator.metrics.satisfaction_short_circuits == 1
+    assert [(outcome.scope, outcome.state, outcome.result_wire) for outcome in outcomes] == [
+        (shared, "complete", expected_wire)
+    ]
+    assert orchestrator.nodes[dependent].state == "ready"
+    release_gate()
+    orchestrator.run_until_idle()
+    assert orchestrator.nodes[dependent].state == "complete"
+    assert [outputs.get(shared) for outputs in recorded_dependency_outputs] == [expected_wire]
 
 
-def test_a_synthetic_complete_dependency_is_replaced_and_feeds_the_current_durable_wire(
+def test_a_step_kind_submit_for_a_catalogless_registration_runs_that_step(sample_turn):
+    """A registration with no walkable catalog plans nothing; its root still enters at its step."""
+    analytic_id = "catalogless-two-step"
+    ran_steps: list[str] = []
+    registration = replace(
+        inline_compute_registration(analytic_id),
+        compute_profile=AnalyticComputeProfile(
+            steps=(
+                ComputeStepSpec(step_kind="materialize", backend="inline"),
+                ComputeStepSpec(step_kind="tier_solve", backend="inline"),
+            ),
+        ),
+        build_step_job_wires=(
+            ("materialize", lambda scope, **_kwargs: {"step": "materialize"}),
+            ("tier_solve", lambda scope, **_kwargs: {"step": "tier_solve"}),
+        ),
+        run_steps=(
+            ("materialize", lambda job: ran_steps.append(job["step"]) or {"result": "m"}),
+            ("tier_solve", lambda job: ran_steps.append(job["step"]) or {"result": "t"}),
+        ),
+    )
+    orchestrator = ComputeOrchestrator(compute_registry=build_compute_registry((registration,)))
+    scope = make_compute_scope(analytic_id, make_export_scope(sample_turn))
+
+    handle = orchestrator.submit(
+        ComputeRequest(ctx=_ctx(sample_turn), scope=scope, step_kind="tier_solve")
+    )
+    orchestrator.run_until_idle()
+
+    assert handle.state == "complete"
+    assert handle.result_wire == {"result": "t"}
+    assert ran_steps == ["tier_solve"]
+
+
+def test_a_planless_root_later_planned_as_a_dependency_feeds_the_current_durable_wire(
     sample_turn,
 ):
-    """A synthetic root later planned as a dependency completes from disk again.
+    """A planless root later planned as a dependency completes from disk again.
 
-    A root whose export is already ensured plans nothing and registers a
-    synthetic ``complete`` node with the wire stored at that time. Once the
-    walk finds that export gone, a dependent plans the scope again. The policy
-    reads satisfied with a newer result (a durable write landed after the
-    walk), so the fresh node short-circuits with that wire instead of running.
+    A root whose export is already ensured plans nothing and completes at
+    dispatch with the wire stored at that time. Once the walk finds that
+    export gone, a dependent plans the scope again. The policy reads satisfied
+    with a newer result (a durable write landed after the walk), so the fresh
+    node short-circuits with that wire instead of running.
     """
     export_scope, shared, dependent = _scopes(sample_turn)
     earlier_wire = {"result": "from an earlier durable write"}
@@ -147,9 +223,9 @@ def test_a_synthetic_complete_dependency_is_replaced_and_feeds_the_current_durab
     ctx = _ctx(sample_turn)
     FIXTURE_EXPORT_STATE.mark_persisted(SHARED_ID, export_scope)
     orchestrator.submit(ComputeRequest(ctx=ctx, scope=shared))
-    synthetic = orchestrator.nodes[shared]
-    assert synthetic.state == "complete"
-    assert synthetic.result_wire == earlier_wire
+    planless = orchestrator.nodes[shared]
+    assert planless.state == "complete"
+    assert planless.result_wire == earlier_wire
     policy.satisfied_wire = SATISFIED_WIRE
     short_circuits_before = orchestrator.metrics.satisfaction_short_circuits
     FIXTURE_EXPORT_STATE.persisted.discard((SHARED_ID, export_scope))
@@ -157,7 +233,7 @@ def test_a_synthetic_complete_dependency_is_replaced_and_feeds_the_current_durab
     orchestrator.submit(ComputeRequest(ctx=ctx, scope=dependent))
 
     rebuilt = orchestrator.nodes[shared]
-    assert rebuilt.execution_generation != synthetic.execution_generation
+    assert rebuilt.execution_generation != planless.execution_generation
     assert rebuilt.state == "complete"
     assert rebuilt.result_wire == SATISFIED_WIRE
     assert orchestrator.metrics.satisfaction_short_circuits == short_circuits_before + 1
