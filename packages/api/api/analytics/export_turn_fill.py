@@ -3,9 +3,11 @@
 Self-chained analytics (``EnsureDependency`` on themselves at ``turn_delta=-1``)
 need contiguous stored turns from the ensure floor through the shell turn. This
 helper is the shared fill policy when the dependency walk reports a hole.
-``force_root`` must match the subsequent ``plan_compute_dag`` walk so an entry
-step still fills prior-turn holes when the cheap walk would treat the root as
-satisfied. Orchestrator ``submit`` / ``ensure_scopes`` call
+``force_root`` must match the subsequent ``plan_compute_dag`` walk, so a root
+whose walk is forced (it names an entry step, or its persistence policy is not
+satisfied) still fills prior-turn holes when the cheap walk would treat it as
+satisfied. The orchestrator chooses that value once per prepare and hands the
+same one to the fill and the plan. Orchestrator ``submit`` / ``ensure_scopes`` call
 :func:`prepare_dependency_chain_turns` **before** acquiring the orchestrator
 lock so loadturn I/O never runs under that lock. ``plan_compute_dag`` only
 walks already-stored turns.
@@ -197,11 +199,11 @@ def prepare_dependency_chain_turns(
     """Fill missing turns on the ensure chain, or raise ``DependencyChainFillError``.
 
     No-op when the dependency walk can already complete. Pass ``force_root`` to
-    match ``plan_compute_dag`` so a satisfied root still inspects ``-1`` edges
-    (scores RowRun / entry ``step_kind``). Login-backed ``ctx.ensure_turn``
-    fetches holes from Planets.nu into storage. Callers that plan a compute DAG
-    must invoke this **before** ``plan_compute_dag`` and **outside** the
-    orchestrator lock.
+    match ``plan_compute_dag`` so a walk-satisfied root still inspects ``-1`` edges
+    (entry ``step_kind``, or a root its persistence policy finds unsatisfied).
+    Login-backed ``ctx.ensure_turn`` fetches holes from Planets.nu into storage.
+    Callers that plan a compute DAG must invoke this **before**
+    ``plan_compute_dag`` and **outside** the orchestrator lock.
 
     This is the only place compute decides whether a submit must fetch: nothing
     checks ahead of it. ``before_fetch`` runs once before the first fetch

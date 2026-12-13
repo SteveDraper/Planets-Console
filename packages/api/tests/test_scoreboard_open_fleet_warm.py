@@ -11,23 +11,17 @@ from collections.abc import Iterator
 
 import pytest
 from api.analytics.fleet.constants import ANALYTIC_ID as FLEET_ANALYTIC_ID
-from api.analytics.military_score_inference.inference_table_stream_registry import (
-    controller_for_scope,
-)
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute.errors import ComputeScopeAbortedError
 
 from tests.production_dag_harness import (
     STREAM_TURN,
-    WAIT_SECONDS,
     ProductionDag,
     build_production_dag,
-    wait_until_scheduled_rows_are_read,
 )
 from tests.production_dag_streams import (
     OpenStream,
     SettledRow,
-    is_compute_idle,
     open_stream,
     record_held_wakes,
     run_until,
@@ -51,18 +45,7 @@ def dag(sample_turn, monkeypatch) -> Iterator[ProductionDag]:
 
 def _leave_once_settled(dag: ProductionDag, stream: OpenStream) -> SettledRow:
     """Run the warm, and any re-admit it posts to the lane, to the end; then end the stream."""
-    run_until(
-        dag,
-        lambda: (
-            is_compute_idle(dag)
-            and stream.has_terminal_after(0)
-            and dag.orchestrator.drain_background_lane(timeout=WAIT_SECONDS)
-            and is_compute_idle(dag)
-        ),
-    )
-    controller = controller_for_scope(stream.scope)
-    assert controller is not None
-    wait_until_scheduled_rows_are_read(controller)
+    settle(dag, stream)
     stream.end(dag)
     return stream.settled_row()
 

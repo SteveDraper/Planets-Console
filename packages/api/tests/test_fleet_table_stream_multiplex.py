@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import queue
 import threading
 import time
 from collections.abc import Callable
 
 import pytest
+from api.analytics.export_turn_fill import prepare_dependency_chain_turns
+from api.analytics.fleet.chain import ensure_fleet_baseline_for_player
 from api.analytics.fleet.fleet_table_player_run import FleetPlayerStreamSession
 from api.analytics.fleet.fleet_table_stream_registry import (
     controller_for_scope,
@@ -18,9 +21,12 @@ from api.analytics.fleet.fleet_table_stream_scheduler import (
     reset_fleet_table_stream_scheduler_for_tests,
 )
 from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
+from api.analytics.fleet.types import FleetMaterializationProvenance, PersistedFleetLedger
 from api.compute.orchestrator import ComputeHandle, ComputeNodeRun, ComputeRequest
+from api.compute.orchestrator_background_lane import BACKGROUND_LANE_THREAD_NAME
 from api.compute.orchestrator_observers import OrchestratorObservers
 from api.compute.submission_open import SubmissionOpen
+from api.streaming.table_stream import stream_drain
 from api.transport.fleet_table_stream import (
     fleet_complete_event,
     fleet_ledger_updated_event,
@@ -199,3 +205,142 @@ def test_fleet_connect_multiplexes_progress_across_players_before_complete(
     end_stream_inline(scheduler, controller.scope, controller.stream_token)
     thread.join(timeout=2.0)
     assert stream_closed.is_set()
+
+
+def _unread_event_types(session: FleetPlayerStreamSession) -> list[object]:
+    """The types of the events left on a run's queue, which no stream read."""
+    unread: list[object] = []
+    while True:
+        try:
+            unread.append(session.event_queue.get_nowait().get("type"))
+        except queue.Empty:
+            return unread
+
+
+def _write_final_ledger(services, sample_turn, player_id: int) -> None:
+    services.persistence.put_ledger(
+        628580,
+        1,
+        sample_turn.settings.turn,
+        player_id,
+        PersistedFleetLedger(
+            ledger=ensure_fleet_baseline_for_player(628580, 1, sample_turn, player_id),
+            provenance=FleetMaterializationProvenance(
+                turn_evidence_at_n=True,
+                prior_ledger_at_n_minus_1=True,
+            ),
+        ),
+    )
+
+
+@pytest.mark.parametrize("is_first_submit_deferred", [False, True], ids=["inline", "lane-retry"])
+def test_a_row_whose_ledger_becomes_final_before_its_accept_gets_one_terminal(
+    sample_turn,
+    monkeypatch,
+    make_fleet_table_stream_scheduler,
+    is_first_submit_deferred,
+):
+    """The ledger is written final between the row's admission and its accept.
+
+    The accept's submit finds the root satisfied and plans nothing for it, so
+    the root is registered as an ordinary node and completes at dispatch,
+    publishing its outcome. The row paints one terminal, and the
+    ``work_accepted`` queued after it is never delivered: the terminal closed
+    the run's drain, and the event is still on the run's queue once the
+    stream has ended. When the first submit defers its chain fill, the lane
+    run completes the row the same way.
+    """
+    from api.analytics.fleet import fleet_table_stream_scheduler as scheduler_module
+    from api.compute.runtime import reset_orchestrators_for_tests
+
+    reset_orchestrators_for_tests()
+    reset_fleet_table_stream_registry_for_tests()
+    reset_fleet_table_stream_scheduler_for_tests()
+    scheduler = make_fleet_table_stream_scheduler()
+    services = build_ephemeral_fleet_compute_services(
+        sample_turn,
+        persistence=memory_fleet_persistence(),
+        game_id=628580,
+        perspective=1,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
+    )
+    player_id = sample_turn.scores[0].ownerid
+    submit_accepted_player_run = FleetTableStreamScheduler._submit_accepted_player_run
+    accepted_sessions: list[FleetPlayerStreamSession] = []
+    is_accepted = threading.Event()
+
+    def write_final_then_submit(self, run) -> None:
+        _write_final_ledger(services, sample_turn, player_id)
+        submit_accepted_player_run(self, run)
+        accepted_sessions.append(run.session)
+        is_accepted.set()
+
+    monkeypatch.setattr(
+        scheduler_module.FleetTableStreamScheduler,
+        "_submit_accepted_player_run",
+        write_final_then_submit,
+    )
+    fill_threads: list[str] = []
+
+    def fill_that_must_fetch_first(*args, **kwargs) -> None:
+        """A chain fill that needs a fetch: it defers off the lane, and runs on it."""
+        kwargs["before_fetch"]()
+        fill_threads.append(threading.current_thread().name)
+        prepare_dependency_chain_turns(*args, **kwargs)
+
+    if is_first_submit_deferred:
+        monkeypatch.setattr(
+            "api.compute.orchestrator_submission.prepare_dependency_chain_turns",
+            fill_that_must_fetch_first,
+        )
+
+    events: list[dict[str, object]] = []
+    first_terminal = threading.Event()
+    stream_closed = threading.Event()
+    stream = iter_fleet_table_stream_events(
+        sample_turn,
+        (player_id,),
+        reload_host_turn=lambda: sample_turn,
+        game_id=628580,
+        perspective=1,
+        fleet_services=services,
+        persistence=services.persistence,
+        scheduler=scheduler,
+        query_context=query_context_for_fleet_services(services, host_turn=sample_turn),
+    )
+
+    def _collect() -> None:
+        try:
+            for event in stream:
+                events.append(event)
+                if event.get("type") in ("complete", "error"):
+                    first_terminal.set()
+        finally:
+            stream_closed.set()
+
+    thread = threading.Thread(target=_collect, daemon=True)
+    thread.start()
+    try:
+        assert first_terminal.wait(timeout=5.0), events
+        # The accept has queued its work_accepted behind the terminal and woken the stream.
+        assert is_accepted.wait(timeout=5.0), events
+        (session,) = accepted_sessions
+        assert stream_drain.is_closed(session.run_id)
+    finally:
+        controller = controller_for_scope(
+            FleetTableStreamScope(
+                game_id=628580, perspective=1, turn_number=sample_turn.settings.turn
+            )
+        )
+        if controller is not None:
+            end_stream_inline(scheduler, controller.scope, controller.stream_token)
+        thread.join(timeout=2.0)
+    assert stream_closed.is_set()
+
+    row_events = [event for event in events if event.get("playerId") == player_id]
+    terminals = [event for event in row_events if event.get("type") in ("complete", "error")]
+    assert [terminal["type"] for terminal in terminals] == ["complete"], row_events
+    assert row_events[-1] is terminals[0], row_events
+    assert _unread_event_types(session) == ["work_accepted"]
+    if is_first_submit_deferred:
+        assert fill_threads == [BACKGROUND_LANE_THREAD_NAME]

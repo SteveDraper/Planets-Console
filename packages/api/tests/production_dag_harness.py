@@ -41,6 +41,7 @@ from api.serialization.backfill_earlier_turns import (
 )
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.streaming.table_stream import stream_drain
+from api.streaming.table_stream.controller_base import TableStreamControllerBase
 
 from tests.scores_exports_helpers import inference_target_player_id
 from tests.table_stream_test_helpers import end_stream_inline
@@ -197,14 +198,23 @@ def wait_until(predicate: Callable[[], bool], failure: str = "condition not met"
         time.sleep(0.01)
 
 
-def wait_until_scheduled_rows_are_read(controller: InferenceTableStreamController) -> None:
+def are_scheduled_rows_read(controller: TableStreamControllerBase) -> bool:
+    """Whether the stream has read every scheduled run's terminal and taken every pending event.
+
+    The stream closes a run's drain as it takes the run's terminal, before it
+    yields it, so the consumer may not have the terminal yet; ending the stream
+    and joining its consumer delivers it.
+    """
+    return (
+        all(stream_drain.is_closed(run_id) for run_id in controller.scheduled_run_ids())
+        and not controller.pending_wire_events
+    )
+
+
+def wait_until_scheduled_rows_are_read(controller: TableStreamControllerBase) -> None:
     """Wait until the stream has read every scheduled run's terminal and taken every event."""
-    run_ids = [row.session.run_id for row in controller.scheduled_rows.values()]
     wait_until(
-        lambda: (
-            all(stream_drain.is_closed(run_id) for run_id in run_ids)
-            and not controller.pending_wire_events
-        ),
+        lambda: are_scheduled_rows_read(controller),
         "the stream never read its scheduled runs' terminals",
     )
 

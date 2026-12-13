@@ -32,7 +32,7 @@ from tests.production_dag_streams import (
     STREAM_KINDS,
     OpenStream,
     SettledRow,
-    is_compute_idle,
+    is_settled,
     open_stream,
     run_until,
     settle,
@@ -57,11 +57,7 @@ def _turn_backfill_on_and_settle(dag: ProductionDag, stream: OpenStream) -> int:
     )
     run_until(
         dag,
-        lambda: (
-            all(future.done() for future in readmits)
-            and is_compute_idle(dag)
-            and stream.has_terminal_after(start)
-        ),
+        lambda: all(future.done() for future in readmits) and is_settled(dag, stream, start),
     )
     return start
 
@@ -105,9 +101,9 @@ def test_a_toggled_row_settles_as_a_fresh_connect_shows_it(
 
     start = _turn_backfill_on_and_settle(dag, stream)
 
-    toggled = stream.settled_row(start)
     stored = _stored_result(dag, analytic_id)
     stream.end(dag)
+    toggled = stream.settled_row(start)
     fresh = _fresh_connect_row(dag, analytic_id)
     assert toggled == fresh
     assert toggled.evidence_gaps == []
@@ -186,7 +182,7 @@ def test_a_foreign_run_is_replaced_and_its_waiting_fleet_dependent_completes(dag
     assert ensured["states"] == ["complete"]
     assert dag.fleet.has_final_ledger(GAME_ID, PERSPECTIVE, STREAM_TURN, dag.player_id)
     assert dag.player_id in controller.scheduled_rows
+    stream.end(dag)
     toggled = stream.settled_row(start)
     assert toggled.terminal["type"] == "complete"
     assert toggled.evidence_gaps == []
-    stream.end(dag)

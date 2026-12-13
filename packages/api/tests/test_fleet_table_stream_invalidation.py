@@ -500,6 +500,7 @@ def test_scores_evidence_invalidation_rematerializes_orchestrator_completed_flee
     monkeypatch,
     memory_backend,
     make_fleet_table_stream_scheduler,
+    hold_background_lane,
 ):
     """Scores evidence update must rematerialize a fleet node already complete on the DAG.
 
@@ -644,6 +645,10 @@ def test_scores_evidence_invalidation_rematerializes_orchestrator_completed_flee
     )
     assert binding.orchestrator.nodes[fleet_scope].state == "complete"
 
+    # The invalidation posts its reschedule to this lane; holding it keeps the
+    # rematerialization from finishing before the bumped ledger is checked.
+    assert binding.orchestrator is peek_compute_orchestrator()
+    release_lane = hold_background_lane(binding.orchestrator)
     invalidation.on_inference_evidence_updated(
         628580,
         1,
@@ -653,6 +658,7 @@ def test_scores_evidence_invalidation_rematerializes_orchestrator_completed_flee
     )
     assert fleet_persistence.get_ledger(628580, 1, turn_number, player_id) is not None
     assert not fleet_persistence.has_final_ledger(628580, 1, turn_number, player_id)
+    release_lane.set()
 
     # Rematerialize must replace the stale complete DAG node (force_fresh), not attach.
     _wait_until(

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 from api.analytics.exports.empty import empty_export_catalog_for
 from api.analytics.registration import TurnAnalyticRegistration
@@ -15,12 +17,15 @@ from api.compute import (
     build_compute_registry,
     plan_compute_dag,
 )
+from api.compute.orchestrator_submission import resolve_submission_open
+from api.compute.root_plan import IgnoredRootPlan
 from api.compute.submission_open import SubmissionOpen
 from api.compute.wire import StepResult
 
 from tests.compute_orchestrator_fixtures import (
     ROW_SCOPE_KEY,
     RecordingPersistencePolicy,
+    SatisfiedAtPolicy,
     StubPersistencePolicy,
     catalog_entry,
     inline_compute_registration,
@@ -2595,11 +2600,37 @@ def test_ensure_scopes_prepares_dependency_chain_before_dag_plan(monkeypatch, sa
     assert order.index("fill") < order.index("plan")
 
 
-def test_submit_passes_force_root_matching_entry_step(monkeypatch, sample_turn):
-    seen: list[bool] = []
+class _ReadCountingPolicy(SatisfiedAtPolicy):
+    """A ``SatisfiedAtPolicy`` that counts its ``is_satisfied`` reads."""
+
+    def __init__(self, *satisfied_scopes: ComputeScope) -> None:
+        super().__init__(*satisfied_scopes)
+        self.reads = 0
+
+    def is_satisfied(self, ctx, scope) -> bool:
+        self.reads += 1
+        return super().is_satisfied(ctx, scope)
+
+
+@pytest.mark.parametrize(
+    ("step_kind", "is_policy_satisfied", "expected_force_root", "expected_reads"),
+    [
+        ("materialize", False, True, 0),
+        (None, True, False, 1),
+        (None, False, True, 1),
+    ],
+    ids=["entry-step-forces-without-a-read", "satisfied-policy", "unsatisfied-policy"],
+)
+def test_the_root_policy_chooses_force_root(
+    monkeypatch, sample_turn, step_kind, is_policy_satisfied, expected_force_root, expected_reads
+):
+    """The fill gets the root's force: an entry step, else the policy's one read."""
+    scope = make_compute_scope(ROOT_ID, make_export_scope(sample_turn))
+    policy = _ReadCountingPolicy(*((scope,) if is_policy_satisfied else ()))
+    seen: list[tuple[bool, int]] = []
 
     def fake_prepare(*_args, **kwargs) -> None:
-        seen.append(kwargs.get("force_root", False))
+        seen.append((kwargs["force_root"], policy.reads))
 
     monkeypatch.setattr(
         "api.compute.orchestrator_submission.prepare_dependency_chain_turns",
@@ -2609,12 +2640,26 @@ def test_submit_passes_force_root_matching_entry_step(monkeypatch, sample_turn):
         sample_turn,
         registry=DIAMOND_FIXTURE_EXPORT_REGISTRY,
     )
-    registry = _diamond_compute_registry()
+    registry = build_compute_registry(
+        (
+            replace(inline_compute_registration(ROOT_ID), persistence_policy=policy),
+            inline_compute_registration(BRANCH_B_ID),
+            inline_compute_registration(BRANCH_C_ID),
+            inline_compute_registration(SHARED_ID),
+        )
+    )
+    ComputeOrchestrator(compute_registry=registry).submit(
+        ComputeRequest(ctx=ctx, scope=scope, step_kind=step_kind),
+    )
+    assert seen == [(expected_force_root, expected_reads)]
+
+
+def test_a_root_request_with_no_bundle_is_not_forced(sample_turn):
     scope = make_compute_scope(ROOT_ID, make_export_scope(sample_turn))
-    ComputeOrchestrator(compute_registry=registry).submit(
-        ComputeRequest(ctx=ctx, scope=scope, step_kind="materialize"),
-    )
-    ComputeOrchestrator(compute_registry=registry).submit(
-        ComputeRequest(ctx=ctx, scope=scope),
-    )
-    assert seen == [True, False]
+    submission_open = SubmissionOpen(open_turn=sample_turn.settings.turn)
+    request = resolve_submission_open(ComputeRequest(scope=scope, submission_open=submission_open))
+    orchestrator = ComputeOrchestrator(compute_registry=_diamond_compute_registry())
+
+    prepared = orchestrator._prepare_root_planned_request(request, IgnoredRootPlan(submission_open))
+
+    assert prepared.force_root is False

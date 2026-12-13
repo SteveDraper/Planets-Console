@@ -8,7 +8,10 @@ import time
 from collections.abc import Callable
 
 from api.streaming.table_stream import stream_drain
-from api.streaming.table_stream.multiplex import iter_multiplexed_stream_events
+from api.streaming.table_stream.multiplex import (
+    drain_available_multiplex_events,
+    iter_multiplexed_stream_events,
+)
 from api.streaming.table_stream.row_stream_resolution import (
     RowStreamDelivery,
     RowStreamResolutionState,
@@ -280,6 +283,130 @@ def test_pending_terminal_without_run_id_closes_no_row():
 
         assert [event.get("type") for event in seen] == ["complete", "progress"]
         assert not stream_drain.is_closed("run-a")
+    finally:
+        reset_stream_resolution_registry_for_tests()
+
+
+def _expand_complete_then_extra(row: _Row, event: dict[str, object]):
+    """Expand one raw event into a terminal followed by a trailing wire event."""
+    yield event
+    yield {"type": "work_accepted"}
+
+
+def test_drain_available_stops_reading_a_row_after_its_queued_terminal():
+    """A queued complete ends the row: the work_accepted queued after it stays unread."""
+    reset_stream_resolution_registry_for_tests()
+    try:
+        session = _Session("run-a")
+        session.event_queue.put({"type": "complete", "summary": "done"})
+        session.event_queue.put({"type": "work_accepted"})
+        rows = (_Row(25, session),)
+
+        seen = list(
+            drain_available_multiplex_events(
+                rows,
+                tag_player_id=True,
+                event_to_wire_events=lambda row, event: iter((event,)),
+                tag_event=lambda event, player_id: {**event, "playerId": player_id},
+            )
+        )
+
+        assert [event.get("type") for event in seen] == ["complete"]
+        assert seen[0]["playerId"] == 25
+        assert stream_drain.is_closed("run-a")
+        assert session.event_queue.qsize() == 1
+    finally:
+        reset_stream_resolution_registry_for_tests()
+
+
+def test_drain_available_yields_nothing_after_a_terminal_mid_expansion():
+    """A raw event expanding to [complete, x] delivers only the complete."""
+    reset_stream_resolution_registry_for_tests()
+    try:
+        session = _Session("run-a")
+        session.event_queue.put({"type": "complete", "summary": "done"})
+        rows = (_Row(25, session),)
+
+        seen = list(
+            drain_available_multiplex_events(
+                rows,
+                tag_player_id=False,
+                event_to_wire_events=_expand_complete_then_extra,
+            )
+        )
+
+        assert [event.get("type") for event in seen] == ["complete"]
+        assert stream_drain.is_closed("run-a")
+    finally:
+        reset_stream_resolution_registry_for_tests()
+
+
+def test_blocking_multiplex_yields_nothing_after_a_terminal_mid_expansion():
+    """The blocking loop delivers only the complete from a [complete, x] expansion."""
+    reset_stream_resolution_registry_for_tests()
+    try:
+        session = _Session("run-a")
+        session.event_queue.put({"type": "complete", "summary": "done"})
+        session.event_queue.put({"type": "work_accepted"})
+        rows = (_Row(25, session),)
+
+        seen = list(
+            iter_multiplexed_stream_events(
+                rows,
+                tag_player_id=False,
+                event_to_wire_events=_expand_complete_then_extra,
+                multiplex_wait_seconds=0.02,
+            )
+        )
+
+        assert [event.get("type") for event in seen] == ["complete"]
+        assert stream_drain.is_closed("run-a")
+        assert session.event_queue.qsize() == 1
+    finally:
+        reset_stream_resolution_registry_for_tests()
+
+
+def test_blocking_multiplex_reads_nothing_from_a_row_drained_to_its_terminal():
+    """After drain_available delivers a row's terminal, the blocking loop yields nothing."""
+    reset_stream_resolution_registry_for_tests()
+    try:
+        session = _Session("run-a")
+        session.event_queue.put({"type": "complete", "summary": "done"})
+        session.event_queue.put({"type": "work_accepted"})
+        rows = (_Row(25, session),)
+        drained = list(
+            drain_available_multiplex_events(
+                rows,
+                tag_player_id=False,
+                event_to_wire_events=lambda row, event: iter((event,)),
+            )
+        )
+
+        seen = list(
+            iter_multiplexed_stream_events(
+                rows,
+                tag_player_id=False,
+                event_to_wire_events=lambda row, event: iter((event,)),
+                multiplex_wait_seconds=0.02,
+            )
+        )
+
+        assert [event.get("type") for event in drained] == ["complete"]
+        assert seen == []
+        assert session.event_queue.qsize() == 1
+    finally:
+        reset_stream_resolution_registry_for_tests()
+
+
+def test_durable_complete_drain_close_is_not_reopened_as_soft():
+    """A durably completed row stays drain-closed: soft reopen refuses it."""
+    reset_stream_resolution_registry_for_tests()
+    try:
+        transition_stream_resolution("run-a", RowStreamResolutionTrigger.DURABLE_COMPLETE)
+        stream_drain.close("run-a")
+
+        assert stream_drain.reopen_if_soft("run-a") is False
+        assert stream_drain.is_closed("run-a")
     finally:
         reset_stream_resolution_registry_for_tests()
 
