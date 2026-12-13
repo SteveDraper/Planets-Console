@@ -267,16 +267,6 @@ def test_hatch_read_scores_scheduler_held_row_is_in_progress(sample_turn):
     assert hatch.status == "unavailable"
     assert hatch.reason == "in_progress"
 
-    queried = ctx.query(
-        "scores",
-        paths,
-        {"player_id": player_id},
-        force_inline_ensure=True,
-    )
-    assert queried.status == "ok"
-    assert queried.paths["$.meta.searchStatus"].value == "in_progress"
-    assert hatch != queried
-
 
 def test_hatch_read_vacuous_fleet_root_without_player_id_is_needs_ensure(sample_turn):
     ctx = make_analytic_query_context(

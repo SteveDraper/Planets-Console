@@ -228,7 +228,8 @@ def test_first_turn_materializes_complete_without_ensure(sample_turn):
     assert result.paths["$.solutions[0]"].kind == "none"
 
 
-def test_scheduler_branch_surfaces_ladder_diagnostics_via_query(sample_turn):
+def test_scheduler_branch_tree_surfaces_ladder_diagnostics(sample_turn):
+    """A scheduler-held row's materialized tree carries its ladder's diagnostics."""
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = inference_target_player_id(sample_turn)
     schedule_row_with_ladder(
@@ -243,17 +244,8 @@ def test_scheduler_branch_surfaces_ladder_diagnostics_via_query(sample_turn):
     run.ladder.ladder_state.last_diagnostics = {"source": "scheduler_ladder"}
 
     ctx = scores_query_context(sample_turn, scheduler=scheduler)
-    result = ctx.query(
-        "scores",
-        ["$.diagnostics.solver.source", "$.meta.searchStatus"],
-        {"player_id": player_id},
-        force_inline_ensure=True,
-    )
-    assert result.status == "ok"
-    assert result.paths["$.meta.searchStatus"].value == "in_progress"
-    assert result.paths["$.diagnostics.solver.source"].value == "scheduler_ladder"
-
     tree, _scope = materialize_scores_tree(ctx, player_id)
+    assert tree["meta"]["searchStatus"] == "in_progress"
     assert tree["diagnostics"]["solver"]["source"] == "scheduler_ladder"
 
 

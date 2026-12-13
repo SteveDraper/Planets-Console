@@ -46,12 +46,14 @@ class OrchestratorEnsureMixin:
         When durable satisfaction fails but a terminal node remains (hollow after
         wipe / invalidate), ensure submits with ``TerminalRootReuse.REPLACE_TERMINAL``,
         so ``force_fresh=False`` plans fresh work that replaces it instead of
-        attaching to a stale ``complete`` or re-raising a stale failure.
-        ``_decide_root_registration`` also replaces every terminal node on a
-        planned dependency scope; its fresh node's dispatch decides
-        satisfaction. Explicit
-        ``force_fresh=True`` remains the wipe / reschedule wake path; ensure does
-        not silently set it.
+        attaching to a stale ``complete`` or re-raising a stale failure. That
+        root's walk is forced without reading satisfaction again, so it is
+        planned with its dependency edges. A satisfied scope goes through the
+        same prepare as ``submit``, whose own policy read chooses whether
+        its walk is forced. ``_decide_root_registration`` also replaces
+        every terminal node on a planned dependency scope; its fresh node's
+        dispatch decides satisfaction. Explicit ``force_fresh=True`` remains
+        the wipe / reschedule wake path; ensure does not silently set it.
 
         Defaults match grill locks: cold ensure → ``interactive_ensure`` priority.
         Pool workers and leaf ``run_step`` must never call this.
@@ -68,7 +70,10 @@ class OrchestratorEnsureMixin:
         """Bring many scopes to terminal quality, submitting all before waiting.
 
         Same per-request semantics as :meth:`ensure_scope` (satisfaction
-        short-circuit, terminal replacement). The returned tuple is aligned to
+        short-circuit, terminal replacement). The satisfaction read here only
+        chooses between reusing a terminal root (``CACHE_HIT``) and
+        replacing it (``REPLACE_TERMINAL``); an unsatisfied root is then
+        forced with no second read. The returned tuple is aligned to
         ``requests``: ``handles[i]`` is the terminal handle for ``requests[i]``.
         Batch table/map callers fan out to N player scopes and must not wait on
         the first before submitting the rest -- that would serialize cross-player
@@ -80,7 +85,8 @@ class OrchestratorEnsureMixin:
         closes. The satisfied scopes' submits run before it, outside it.
 
         Every prepare, satisfied or not, runs under a turn-fetch permit
-        (``_prepare_permitting_fetch``), so this thread fetches the chain
+        (``_prepare_permitting_fetch`` for a satisfied scope, the forced
+        ``_fill_root_chain`` for an unsatisfied one), so this thread fetches the chain
         turns it waits on; a satisfied scope's chain can still need a fill
         when Backfill re-walks it. Work held until a block exits runs outside
         the permit, so its fetches defer to the lane.
@@ -132,23 +138,26 @@ class OrchestratorEnsureMixin:
     ) -> dict[int, ComputeHandle]:
         """Open every root plan, then register every root in one lock hold.
 
-        Returns each root's handle by its request index. Each registered root
-        schedules its own dispatch pass; the caller drains them after the root
-        plans close, even when one raises.
+        Each root was found unsatisfied before the split, so its walk is
+        forced with no second satisfaction read, and its chain is filled under
+        a turn-fetch permit. Returns each root's handle by its request index.
+        Each registered root schedules its own dispatch pass; the caller
+        drains them after the root plans close, even when one raises.
         """
         with ExitStack() as root_plans:
             opened_unsatisfied = [
                 (index, resolved, root_plans.enter_context(self._open_root_plan(resolved)))
                 for index, resolved in resolved_unsatisfied
             ]
-            planned_unsatisfied = [
-                (index, self._prepare_permitting_fetch(resolved, root_plan), root_plan)
-                for index, resolved, root_plan in opened_unsatisfied
-            ]
+            with self._observers.permit_turn_fetch():
+                prepared_unsatisfied = [
+                    (index, self._fill_root_chain(resolved, root_plan, force_root=True), root_plan)
+                    for index, resolved, root_plan in opened_unsatisfied
+                ]
             with self._condition:
                 return {
                     index: self._submit_locked(
-                        planned_request, root_plan, TerminalRootReuse.REPLACE_TERMINAL
+                        prepared, root_plan, TerminalRootReuse.REPLACE_TERMINAL
                     )
-                    for index, planned_request, root_plan in planned_unsatisfied
+                    for index, prepared, root_plan in prepared_unsatisfied
                 }

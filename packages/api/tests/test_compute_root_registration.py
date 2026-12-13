@@ -10,14 +10,19 @@ snapshots a real dependency output.
 
 from __future__ import annotations
 
-from dataclasses import replace
+from contextlib import nullcontext
+from dataclasses import dataclass, field, replace
 
 import pytest
+from api.analytics.export_dependency_walk import is_export_scope_ensure_satisfied
+from api.analytics.export_turn_fill import prepare_dependency_chain_turns
 from api.compute import ComputeOrchestrator, ComputeRequest, build_compute_registry
 from api.compute.errors import ComputeScopeAbortedError
+from api.compute.submission_open import SubmissionOpen
 
 from tests.compute_orchestrator_fixtures import (
     SatisfiedAtPolicy,
+    StubPersistencePolicy,
     inline_compute_registration,
     make_compute_scope,
     make_export_scope,
@@ -200,3 +205,81 @@ def test_a_satisfied_failed_dependency_is_replaced_and_its_dependent_completes(
     assert rebuilt.state == "complete"
     assert orchestrator.nodes[dependent].state == "complete"
     assert [outputs.get(shared) for outputs in recorded_dependency_outputs] == [SATISFIED_WIRE]
+
+
+@dataclass
+class _RecordingRootPlan:
+    """A root plan that keeps the submission's open and records each plan it is offered."""
+
+    submission_open: SubmissionOpen
+    accepted: list = field(default_factory=list)
+
+    def accept_plan(self, planned) -> None:
+        self.accepted.append(planned)
+
+
+def _submit_root(orchestrator, request):
+    return orchestrator.submit(request)
+
+
+def _ensure_root(orchestrator, request):
+    return orchestrator.ensure_scope(request)
+
+
+@pytest.mark.parametrize("submit_root", [_submit_root, _ensure_root], ids=["submit", "ensure"])
+def test_a_walk_satisfied_root_its_policy_fails_is_planned_with_its_edges_and_runs(
+    monkeypatch, sample_turn, submit_root
+):
+    """The root's policy, not the walk, decides that its walk is forced.
+
+    The root's export reads as ensured, so an unforced walk would plan
+    nothing. Its persistence policy is unsatisfied, so the fill and the plan
+    are both forced: the root is planned with its dependency edge, offered to
+    its root plan, and runs after that dependency.
+    """
+    export_scope, shared, root = _scopes(sample_turn)
+    root_plans: list[_RecordingRootPlan] = []
+
+    def open_recording_root_plan(_scope, submission_open, _ctx):
+        root_plan = _RecordingRootPlan(submission_open)
+        root_plans.append(root_plan)
+        return nullcontext(root_plan)
+
+    fill_forces: list[bool] = []
+
+    def recording_fill(*args, **kwargs) -> None:
+        fill_forces.append(kwargs["force_root"])
+        prepare_dependency_chain_turns(*args, **kwargs)
+
+    monkeypatch.setattr(
+        "api.compute.orchestrator_submission.prepare_dependency_chain_turns", recording_fill
+    )
+    root_registration = replace(
+        inline_compute_registration(BRANCH_B_ID),
+        persistence_policy=StubPersistencePolicy(),
+        open_root_plan=open_recording_root_plan,
+    )
+    shared_registration = replace(
+        inline_compute_registration(SHARED_ID), persistence_policy=SatisfiedAtPolicy()
+    )
+    orchestrator = ComputeOrchestrator(
+        compute_registry=build_compute_registry((shared_registration, root_registration))
+    )
+    ctx = _ctx(sample_turn)
+    FIXTURE_EXPORT_STATE.mark_persisted(BRANCH_B_ID, export_scope)
+    assert is_export_scope_ensure_satisfied(
+        ctx, BRANCH_B_ID, export_scope, DIAMOND_FIXTURE_EXPORT_REGISTRY[BRANCH_B_ID]
+    )
+
+    handle = submit_root(orchestrator, ComputeRequest(ctx=ctx, scope=root))
+    orchestrator.run_until_idle()
+
+    assert fill_forces == [True]
+    [root_plan] = root_plans
+    [accepted] = root_plan.accepted
+    planned_root = next(planned for planned in accepted if planned.scope == root)
+    assert planned_root.dependency_scopes == (shared,)
+    assert handle.state == "complete"
+    assert handle.result_wire == {"result": BRANCH_B_ID}
+    assert orchestrator.nodes[shared].state == "complete"
+    assert orchestrator.metrics.satisfaction_short_circuits == 0
