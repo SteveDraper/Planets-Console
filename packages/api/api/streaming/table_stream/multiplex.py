@@ -1,11 +1,16 @@
-"""Generic round-robin multiplex drain for per-row table-stream event queues."""
+"""Generic round-robin multiplex drain for per-row table-stream event queues.
+
+Both loops read a row through :func:`_yield_row_event`, so nothing is delivered
+for a run after its queued terminal: the terminal closes the drain and ends the
+row, and any items left on its queue stay unread.
+"""
 
 from __future__ import annotations
 
 import queue
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
 from typing import Protocol, TypeVar
 
 from api.streaming.table_stream import stream_drain
@@ -73,6 +78,35 @@ def yield_pending_wire(
             )
 
 
+def _yield_row_event(
+    row: ScheduledStreamRow[EventT],
+    raw_event: EventT,
+    *,
+    tag_player_id: bool,
+    event_to_wire_events: Callable[
+        [ScheduledStreamRow[EventT], EventT],
+        Iterator[dict[str, object]],
+    ],
+    tag_event: Callable[[dict[str, object], int], dict[str, object]] | None,
+    terminal_types: frozenset[str],
+) -> Generator[dict[str, object], None, bool]:
+    """Yield the wire events of one queued raw event; return True on the row's terminal.
+
+    A terminal closes the row's drain, is yielded, and ends the expansion: no
+    later wire event from the same raw event is yielded, and the caller must
+    read nothing more from the row's queue.
+    """
+    for event in event_to_wire_events(row, raw_event):
+        if tag_player_id and tag_event is not None:
+            event = tag_event(event, row.player_id)
+        if event.get("type") in terminal_types:
+            stream_drain.close(row.session.run_id)
+            yield event
+            return True
+        yield event
+    return False
+
+
 def drain_available_multiplex_events(
     rows: tuple[ScheduledStreamRow[EventT], ...],
     *,
@@ -84,7 +118,11 @@ def drain_available_multiplex_events(
     tag_event: Callable[[dict[str, object], int], dict[str, object]] | None = None,
     terminal_types: frozenset[str] = frozenset({"complete", "error"}),
 ) -> Iterator[dict[str, object]]:
-    """Yield any events already queued without blocking."""
+    """Yield any events already queued without blocking.
+
+    A row's queued terminal is the last event delivered for its run: reading
+    that row stops there, and anything queued after it stays unread.
+    """
     for row in rows:
         if stream_drain.is_closed(row.session.run_id):
             continue
@@ -93,12 +131,16 @@ def drain_available_multiplex_events(
                 raw_event = row.session.event_queue.get_nowait()
             except queue.Empty:
                 break
-            for event in event_to_wire_events(row, raw_event):
-                if tag_player_id and tag_event is not None:
-                    event = tag_event(event, row.player_id)
-                if event.get("type") in terminal_types:
-                    stream_drain.close(row.session.run_id)
-                yield event
+            is_terminal = yield from _yield_row_event(
+                row,
+                raw_event,
+                tag_player_id=tag_player_id,
+                event_to_wire_events=event_to_wire_events,
+                tag_event=tag_event,
+                terminal_types=terminal_types,
+            )
+            if is_terminal:
+                break
 
 
 def iter_multiplexed_stream_events(
@@ -122,6 +164,10 @@ def iter_multiplexed_stream_events(
     When ``is_stream_active`` is provided, keep waiting (including on ``wake_event``)
     while the table stream remains active so in-place row reschedule can enqueue work
     after every row has already reached a terminal event.
+
+    A row's queued terminal is the last event delivered for its run: it closes
+    the drain and drops the run from pending, and anything queued after it stays
+    unread.
     """
 
     def active_rows() -> tuple[ScheduledStreamRow[EventT], ...]:
@@ -217,15 +263,13 @@ def iter_multiplexed_stream_events(
                 wake_event.clear()
                 pending_run_ids = refresh_pending_run_ids()
             continue
-        for event in event_to_wire_events(row, raw_event):
-            if event.get("type") in terminal_types:
-                # Must mirror drain_available_multiplex_events: discard alone is not
-                # enough. With is_stream_active, refresh_pending_run_ids rebuilds from
-                # multiplex_closed; omitting close leaves rows pending forever
-                # (serverStreams linger, idle CPU -- manual hang fingerprint).
-                pending_run_ids.discard(row.session.run_id)
-                stream_drain.close(row.session.run_id)
-            if tag_player_id and tag_event is not None:
-                yield tag_event(event, row.player_id)
-            else:
-                yield event
+        is_terminal = yield from _yield_row_event(
+            row,
+            raw_event,
+            tag_player_id=tag_player_id,
+            event_to_wire_events=event_to_wire_events,
+            tag_event=tag_event,
+            terminal_types=terminal_types,
+        )
+        if is_terminal:
+            pending_run_ids.discard(row.session.run_id)
