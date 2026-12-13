@@ -142,7 +142,7 @@ class OpenStream:
         end_stream_inline(self.kind.scheduler(dag), self.scope, controller.stream_token)
         assert self.thread is not None
         self.thread.join(timeout=WAIT_SECONDS)
-        assert not self.thread.is_alive(), "the stream consumer did not end with the stream"
+        assert self.has_ended(), "the stream consumer did not end with the stream"
 
 
 def open_stream(dag: ProductionDag, analytic_id: str, *, turn: int = STREAM_TURN) -> OpenStream:
@@ -181,26 +181,36 @@ def run_until(
     *,
     hold: Callable[[ComputeScope, str], bool] = lambda *_: False,
 ) -> None:
-    """Run queued steps but the held ones on this thread until ``predicate`` holds."""
+    """Run queued steps but the held ones on this thread until ``predicate`` holds.
+
+    Polls under one ``WAIT_SECONDS`` deadline; a timeout says whether the
+    background lane still had work pending.
+    """
     deadline = time.monotonic() + WAIT_SECONDS
     while True:
         dag.run_recorded(hold=hold)
         if predicate():
             return
-        assert time.monotonic() < deadline, f"not settled within {WAIT_SECONDS}s"
+        assert time.monotonic() < deadline, (
+            f"not settled within {WAIT_SECONDS}s (background lane "
+            f"{'idle' if is_background_lane_idle(dag) else 'still has work pending'})"
+        )
         time.sleep(0.01)
 
 
-def is_compute_settled(dag: ProductionDag) -> bool:
-    """Whether compute is idle with the background lane drained.
+def is_background_lane_idle(dag: ProductionDag) -> bool:
+    """Whether no background lane item is pending, read without waiting."""
+    return dag.orchestrator.drain_background_lane(timeout=0)
 
-    A lane item may submit more work, so idle is read again after the drain.
+
+def is_compute_settled(dag: ProductionDag) -> bool:
+    """Whether compute is idle with no background lane item pending.
+
+    Reads without waiting, so ``run_until``'s loop does the waiting. A lane
+    item may submit more work before it stops counting as pending, so idle is
+    read again after the lane.
     """
-    return (
-        is_compute_idle(dag)
-        and dag.orchestrator.drain_background_lane(timeout=WAIT_SECONDS)
-        and is_compute_idle(dag)
-    )
+    return is_compute_idle(dag) and is_background_lane_idle(dag) and is_compute_idle(dag)
 
 
 def is_settled(dag: ProductionDag, stream: OpenStream, start: int = 0) -> bool:

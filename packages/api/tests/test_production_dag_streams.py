@@ -15,9 +15,14 @@ _COMPLETE = {"type": "complete", "isFinal": True, "evidenceGaps": []}
 
 
 @pytest.fixture
-def open_consumer() -> Iterator[OpenStream]:
+def leave() -> threading.Event:
+    """Set to end ``open_consumer``'s consumer, as its stream ending would."""
+    return threading.Event()
+
+
+@pytest.fixture
+def open_consumer(leave: threading.Event) -> Iterator[OpenStream]:
     """A fleet stream whose consumer is still reading, with two terminals read."""
-    leave = threading.Event()
     consumer = threading.Thread(target=leave.wait, daemon=True)
     consumer.start()
     kind = STREAM_KINDS[FLEET_ANALYTIC_ID]
@@ -40,9 +45,9 @@ def test_an_open_stream_refuses_a_row_settled_past_an_earlier_terminal(open_cons
         open_consumer.settled_row(1)
 
 
-def test_an_ended_stream_shows_a_row_settled_past_an_earlier_terminal(open_consumer):
-    open_consumer.thread = threading.Thread(target=lambda: None)
-    open_consumer.thread.start()
+def test_an_ended_stream_shows_a_row_settled_past_an_earlier_terminal(open_consumer, leave):
+    leave.set()
+    assert open_consumer.thread is not None
     open_consumer.thread.join()
 
     assert open_consumer.settled_row(1).label is None

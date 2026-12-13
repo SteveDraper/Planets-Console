@@ -327,7 +327,7 @@ class OrchestratorSubmissionMixin:
         *,
         force_root: bool,
     ) -> PreparedRoot:
-        """Return ``request`` carrying ``root_plan``'s open, with its chain turns filled.
+        """Fill ``request``'s chain turns; return it as a ``PreparedRoot`` with the plan's open.
 
         Runs while ``root_plan`` is open and outside the orchestrator lock. A
         fill that must fetch on a thread that may not raises
