@@ -387,7 +387,7 @@ def _put_row_n_and_pre_n_ledgers(storage: MemoryAssetBackend) -> FleetSnapshotPe
 
 
 @pytest.mark.parametrize("player_id", [None, 8], ids=["all-players", "one-player"])
-def test_clearing_row_n_with_scores_only_deletes_pre_n_fleet_ledgers(
+def test_clearing_row_n_with_scores_only_deletes_pre_n_and_later_fleet_ledgers(
     storage: MemoryAssetBackend, player_id: int | None
 ) -> None:
     fleet = _put_row_n_and_pre_n_ledgers(storage)
@@ -400,17 +400,16 @@ def test_clearing_row_n_with_scores_only_deletes_pre_n_fleet_ledgers(
         analytic_ids=frozenset({"scores"}),
     )
 
-    stale_keys = [fleet.ledger_key(628580, 11, turn, 8) for turn in (2, 3, 4)]
+    stale_keys = [fleet.ledger_key(628580, 11, turn, 8) for turn in (2, 3, 4, 5)]
     assert [key for key in result.deleted_player_entries if "/fleet/" in key] == stale_keys
-    for turn in (2, 3, 4):
+    for turn in (2, 3, 4, 5):
         assert fleet.get_ledger(628580, 11, turn, 8) is None
-    assert fleet.get_ledger(628580, 11, 5, 8) is not None
     assert fleet.get_ledger(628580, 11, 3, 9) is not None
     assert InferenceRowPersistenceService(storage).player_row_keys(628580, 11, 8) == {}
 
 
 @pytest.mark.parametrize("player_id", [None, 8], ids=["all-players", "one-player"])
-def test_dry_run_lists_pre_n_fleet_ledgers_without_deleting(
+def test_dry_run_lists_stale_fleet_ledgers_without_deleting(
     storage: MemoryAssetBackend, player_id: int | None
 ) -> None:
     fleet = _put_row_n_and_pre_n_ledgers(storage)
@@ -424,12 +423,43 @@ def test_dry_run_lists_pre_n_fleet_ledgers_without_deleting(
         dry_run=True,
     )
 
-    stale_keys = [fleet.ledger_key(628580, 11, turn, 8) for turn in (2, 3, 4)]
+    stale_keys = [fleet.ledger_key(628580, 11, turn, 8) for turn in (2, 3, 4, 5)]
     assert [key for key in result.deleted_player_entries if "/fleet/" in key] == stale_keys
     for turn in (2, 3, 4, 5):
         assert fleet.get_ledger(628580, 11, turn, 8) is not None
     scores = InferenceRowPersistenceService(storage)
     assert sorted(scores.player_row_keys(628580, 11, 8)) == [3, 5]
+
+
+@pytest.mark.parametrize("dry_run", [False, True], ids=["clear", "dry-run"])
+def test_clearing_scores_only_deletes_the_players_ledgers_from_its_earliest_cleared_turn(
+    storage: MemoryAssetBackend, dry_run: bool
+) -> None:
+    _put_stored_turn(storage, game_id=628580, perspective=11, turn=6, accelerated_turns=0)
+    for turn in (3, 6):
+        _put_scores_row(storage, game_id=628580, perspective=11, turn=turn, player_id=8)
+    for turn in range(1, 8):
+        for player_id in (8, 9):
+            _put_fleet_ledger(
+                storage, game_id=628580, perspective=11, turn=turn, player_id=player_id
+            )
+    fleet = FleetSnapshotPersistenceService(storage)
+
+    result = clear_analytic_persistence(
+        storage,
+        game_id=628580,
+        perspective=11,
+        player_id=8,
+        analytic_ids=frozenset({"scores"}),
+        dry_run=dry_run,
+    )
+
+    stale_keys = [fleet.ledger_key(628580, 11, turn, 8) for turn in range(3, 8)]
+    assert [key for key in result.deleted_player_entries if "/fleet/" in key] == stale_keys
+    for turn in range(1, 8):
+        assert fleet.get_ledger(628580, 11, turn, 9) is not None
+        is_cleared = not dry_run and turn >= 3
+        assert (fleet.get_ledger(628580, 11, turn, 8) is None) == is_cleared
 
 
 class _InjectedStorageFailure(Exception):
@@ -441,7 +471,7 @@ class _InjectedStorageFailure(Exception):
     [(None, RowsSupersededPartially), (8, _InjectedStorageFailure)],
     ids=["all-players", "one-player"],
 )
-def test_clear_failing_after_row_n_still_deletes_pre_n_fleet_ledgers(
+def test_clear_failing_after_row_n_still_deletes_stale_fleet_ledgers(
     storage: MemoryAssetBackend,
     monkeypatch: pytest.MonkeyPatch,
     player_id: int | None,
@@ -469,7 +499,6 @@ def test_clear_failing_after_row_n_still_deletes_pre_n_fleet_ledgers(
         )
 
     assert scores.player_row_keys(628580, 11, 8) == {}
-    for turn in (2, 3, 4):
+    for turn in (2, 3, 4, 5):
         assert fleet.get_ledger(628580, 11, turn, 8) is None
-    assert fleet.get_ledger(628580, 11, 5, 8) is not None
     assert fleet.get_ledger(628580, 11, 3, 9) is not None

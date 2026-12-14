@@ -48,9 +48,12 @@ perspective and player selectors are `*`. Turn **RST / TurnInfo** data is never
 removed.
 
 Clearing scores rows without fleet (e.g. `--analytics scores`) also deletes the
-fleet ledgers those rows made stale: in an accelerated-start game, clearing a
-player's first reliable row N deletes that player's fleet ledgers at the
-backfill turns 2..N-1 on that perspective. `--dry-run` lists them as entries.
+fleet ledgers those rows made stale, on that perspective: each cleared player's
+ledgers from its earliest cleared host turn on (a player's ledger refines from
+its own rows), and, in an accelerated-start game, clearing a player's first
+reliable row N also deletes that player's ledgers at the backfill turns 2..N-1.
+Without this a Backfill walk would stop at those still-final ledgers and never
+recompute the cleared earlier rows. `--dry-run` lists them as entries.
 The script reads each perspective's stored turn settings for this, so it fails
 if a cleared row sits on a turn that is not stored.
 

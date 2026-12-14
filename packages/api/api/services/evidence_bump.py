@@ -26,11 +26,17 @@ The pre-N cascade is the other way scores evidence reaches fleet ledgers: in
 an accelerated game a fleet ledger at a backfill turn closes from the stored
 first reliable row N, so superseding row N makes it stale without moving the
 mark. :func:`ledger_deletes_for` names those ledgers.
+
+A player's fleet ledger at turn T also refines from that player's own scores
+rows at T and earlier, so removing a player's rows from host turn H makes that
+player's stored ledgers at H and later stale (:func:`ledger_deletes_from_earliest_row`).
+:func:`ledger_deletes_for_cleared_rows` names both kinds for a process that
+removes rows outside the services.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Protocol, TypeAlias
 
@@ -380,3 +386,55 @@ def ledger_deletes_for(
             if first_reliable_turn in host_turns
         )
     return tuple(stale)
+
+
+StoredLedgerTurnsFrom: TypeAlias = Callable[[int, int, int], Mapping[int, frozenset[int]]]
+"""Each player's stored fleet ledger turns at or after a turn: (game, perspective, turn)."""
+
+
+def ledger_deletes_from_earliest_row(
+    report: RowsSuperseded,
+    stored_ledger_turns_from: StoredLedgerTurnsFrom,
+) -> tuple[StaleLedgers, ...]:
+    """Each reported player's stored fleet ledgers from its earliest reported host turn on.
+
+    A player's ledger at turn T refines from that player's own scores rows at T
+    and earlier, so it is stale once any of them is gone. Other players' ledgers
+    are untouched. Perspectives and players ascend; a player with no stored
+    ledger there is absent.
+    """
+    stale: list[StaleLedgers] = []
+    for perspective, by_player in sorted(report.rows.items()):
+        for player_id, host_turns in sorted(by_player.items()):
+            stored = stored_ledger_turns_from(report.game_id, perspective, min(host_turns))
+            turns = stored.get(player_id, frozenset())
+            if turns:
+                stale.append(
+                    StaleLedgers(perspective=perspective, player_id=player_id, turns=turns)
+                )
+    return tuple(stale)
+
+
+def ledger_deletes_for_cleared_rows(
+    report: RowsSuperseded,
+    settings_for: TurnSettingsReader,
+    stored_ledger_turns_from: StoredLedgerTurnsFrom,
+) -> tuple[StaleLedgers, ...]:
+    """Every fleet ledger that removing ``report``'s rows makes stale, one entry per player.
+
+    The union of the pre-N cascade (:func:`ledger_deletes_for`) and the
+    later-turn rule (:func:`ledger_deletes_from_earliest_row`), by perspective
+    then player. The pre-N cascade can name a backfill turn with no stored
+    ledger; the deleter skips those.
+    """
+    turns_by_player: dict[tuple[int, int], frozenset[int]] = {}
+    for stale in (
+        *ledger_deletes_for(report, settings_for),
+        *ledger_deletes_from_earliest_row(report, stored_ledger_turns_from),
+    ):
+        key = (stale.perspective, stale.player_id)
+        turns_by_player[key] = turns_by_player.get(key, frozenset()) | stale.turns
+    return tuple(
+        StaleLedgers(perspective=perspective, player_id=player_id, turns=turns)
+        for (perspective, player_id), turns in sorted(turns_by_player.items())
+    )
