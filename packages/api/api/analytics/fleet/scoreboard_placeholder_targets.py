@@ -4,12 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from api.concepts.accelerated_scoreboard import (
-    HOMEBASE_STARTING_FREIGHTER_ENGINE_ID,
-    HOMEBASE_STARTING_FREIGHTER_HULL_ID,
-    AppearanceTurns,
-    is_first_reliable_scoreboard_turn,
-)
+from api.concepts.accelerated_scoreboard import AppearanceTurns
 from api.concepts.accelerated_scoreboard_split import (
     accelerated_inference_segments,
     segment_first_appearance,
@@ -33,19 +28,6 @@ class ScoreboardPlaceholderTarget:
     first_appearance: AppearanceTurns
     warship_delta: int
     freighter_delta: int
-
-
-def homeworld_starting_freighter_hull_id() -> int:
-    return HOMEBASE_STARTING_FREIGHTER_HULL_ID
-
-
-def homeworld_starting_freighter_engine_id() -> int:
-    return HOMEBASE_STARTING_FREIGHTER_ENGINE_ID
-
-
-def is_first_reliable_accelerated_shell_turn(shell_turn: int, turn: TurnInfo) -> bool:
-    """Return whether this shell turn is the first reliable accelerated scoreboard row."""
-    return is_first_reliable_scoreboard_turn(shell_turn, turn.settings)
 
 
 def scoreboard_placeholder_targets(
