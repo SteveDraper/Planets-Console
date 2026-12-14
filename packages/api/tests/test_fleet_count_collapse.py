@@ -18,7 +18,9 @@ from api.analytics.fleet.types import (
     FleetBuildOptionSet,
     FleetEvidenceEvent,
     FleetFieldBounded,
+    FleetFieldConstraint,
     FleetFieldKnown,
+    FleetFieldOptions,
     FleetFieldUnknown,
     FleetShipRecord,
     FleetShipRecordFields,
@@ -90,7 +92,7 @@ def _absorbable_row(
     turn: int,
     ship_class: str,
     ship_id: FleetFieldBounded | FleetFieldUnknown = FleetFieldBounded(operator="lte", value=109),
-    built_turn: FleetFieldKnown | FleetFieldUnknown = FleetFieldUnknown(),
+    built_turn: FleetFieldConstraint = FleetFieldUnknown(),
     build_option_sets: list[FleetBuildOptionSet] | None = None,
 ) -> FleetShipRecord:
     return FleetShipRecord(
@@ -525,3 +527,59 @@ def test_apply_id_bounds_then_observations_runs_collapse_after_match():
     assert absorbable.disposition == "merged"
     assert absorbable.fields.ship_id == FleetFieldKnown(1)
     assert survivor.disposition == "active"
+
+
+def test_soft_inheritance_copies_options_built_turn():
+    turn_number = 5
+    turn = single_ship_turn(turn_number=turn_number, ship_id=99, owner_id=PLAYER_ID, x=0, y=0)
+    turn = _turn_with_player_score(
+        turn,
+        owner_id=PLAYER_ID,
+        turn_number=turn_number,
+        capitalships=1,
+        freighters=0,
+    )
+    absorbable = _absorbable_row(
+        "window",
+        turn=turn_number,
+        ship_class="warship",
+        built_turn=FleetFieldOptions(values=(2, 3, 4)),
+    )
+    survivor = _survivor_row("survivor", 40)
+    ledger = _ledger_with_records(turn, [absorbable, survivor])
+
+    apply_fleet_count_collapse(ledger, turn)
+
+    assert absorbable.disposition == "merged"
+    assert survivor.fields.built_turn == FleetFieldOptions(values=(2, 3, 4))
+
+
+def test_equal_tightness_absorbables_order_options_by_latest_built_turn():
+    turn_number = 5
+    turn = single_ship_turn(turn_number=turn_number, ship_id=99, owner_id=PLAYER_ID, x=0, y=0)
+    turn = _turn_with_player_score(
+        turn,
+        owner_id=PLAYER_ID,
+        turn_number=turn_number,
+        capitalships=1,
+        freighters=0,
+    )
+    known_four = _absorbable_row(
+        "known-four",
+        turn=turn_number,
+        ship_class="warship",
+        built_turn=FleetFieldKnown(4),
+    )
+    window = _absorbable_row(
+        "window",
+        turn=turn_number,
+        ship_class="warship",
+        built_turn=FleetFieldOptions(values=(2, 3)),
+    )
+    survivor = _survivor_row("survivor", 40)
+    ledger = _ledger_with_records(turn, [known_four, window, survivor])
+
+    apply_fleet_count_collapse(ledger, turn)
+
+    assert window.disposition == "merged"
+    assert known_four.disposition == "active"

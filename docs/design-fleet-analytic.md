@@ -120,7 +120,7 @@ When a sighting of ship id `S` arrives (owner = ledger player), process sighting
    - id constraint **allows** `S` (e.g. `lte maxId`; not a different known id)
    - no prior direct observation (`sighting` / `position_update`) -- unlinked acquisitions only
    - at least one **match-eligible** **fleet build option set** (see match kinds below). Empty `buildOptionSets` are not eligible.
-3. **Select** among the pool by match-kind preference, then maximize the matching set's **inference solution rank weight** (`solutionRankWeight`). Per row, use the best eligible set (kind first, then weight). Ties within a kind: earliest known `builtTurn`, then stable ledger order. FIFO is a tie-break only -- not the primary rule.
+3. **Select** among the pool by match-kind preference, then maximize the matching set's **inference solution rank weight** (`solutionRankWeight`). Per row, use the best eligible set (kind first, then weight). Ties within a kind: earliest `builtTurn` upper bound (the known turn, or the latest turn of an `options` value -- the turn by which the ship certainly existed), then stable ledger order. FIFO is a tie-break only -- not the primary rule.
 
 **Match kinds** (higher preference first):
 
@@ -198,14 +198,14 @@ When observation-inference match (#120) leaves more **active** rows in a ship cl
 
 | Step | Rule |
 |------|------|
-| Absorbable order | Most-constrained id first (`eq` / singleton before tighter numeric bounds before looser bounds before fully unknown); ties: earlier known `builtTurn`, then ledger order |
+| Absorbable order | Most-constrained id first (`eq` / singleton before tighter numeric bounds before looser bounds before fully unknown); ties: earlier `builtTurn` upper bound (known turn, or latest `options` turn), then ledger order |
 | Survivor pick | Among free compatible survivors: **lowest known `shipId`** |
 
 **On absorption:**
 
 1. Set absorbed row `shipId` to **known**(survivor id); set disposition to **`merged`**.
 2. Append **`count_collapse`** **fleet evidence event** on **both** rows (peer record id, known `shipId`, `constraintTightness`, `tieBreak`, `candidateSetSize`, `remainingSurplus`). Never delete prior events.
-3. **Soft inherit** onto survivor only when empty/unknown there: `builtTurn`, **fleet build option set**s, and `displayDefaultOptionSetIndex`. Do not copy other field axes, duplicate prior events, or weaken observation locks.
+3. **Soft inherit** onto survivor only when empty/unknown there: `builtTurn` (any non-unknown value, `known` or `options`), **fleet build option set**s, and `displayDefaultOptionSetIndex`. Do not copy other field axes, duplicate prior events, or weaken observation locks.
 
 **Ordering vs #120:** collapse runs only on residual over-count after observation match; it does not replace or weaken #120 eligibility (empty `buildOptionSets` stay ineligible for sighting match).
 
@@ -551,7 +551,7 @@ F0.2 registration uses a single `api/analytics/fleet.py` module (same pattern as
 | Snapshot chain | T-1 -> T; turn-1 baseline; invalidation on turn replace |
 | Observation ingest | Sighting creates/updates row; id bounds |
 | Inference ingest | Placeholder rows from delta; option sets from top-K; exact-set pin retirement (#490); placeholder departures are not inferred acquisitions |
-| Reconciliation | Exact known id vs id-bound + lock-compatible option sets; max rank weight then builtTurn; event append immutability; bounds before observation; count collapse (#259) |
+| Reconciliation | Exact known id vs id-bound + lock-compatible option sets; max rank weight then `builtTurn` upper bound; event append immutability; bounds before observation; count collapse (#259) |
 | Discrepancy | Player flag without disposition change; alibi excludes possibly-lost |
 | Exports | Ensure deps; materialize shape; scores edge registration |
 | BFF | Table wire golden fixtures; stream events |
