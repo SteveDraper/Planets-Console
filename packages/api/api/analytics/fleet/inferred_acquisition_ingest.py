@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from api.analytics.fleet.field_constraints import known_built_turn_value
+from api.analytics.fleet.field_constraints import built_turn_constraint, known_built_turn_value
 from api.analytics.fleet.scoreboard_placeholder_targets import (
     ScoreboardPlaceholderTarget,
     scoreboard_placeholder_targets,
@@ -56,7 +57,7 @@ class BuildPlaceholderAcquisition:
     """A ship a scoreboard build delta reports, held as a placeholder until observed."""
 
     ship_class: FleetShipClass
-    segment_scoreboard_turn: int | None
+    segment_scoreboard_turn: int
 
 
 ScoreboardAcquisition = StartingInventoryAcquisition | BuildPlaceholderAcquisition
@@ -273,114 +274,77 @@ def _ensure_placeholder_target_rows(
     target: ScoreboardPlaceholderTarget,
     shell_turn: int,
 ) -> None:
-    _ensure_placeholder_rows(
-        ledger,
-        shell_turn=shell_turn,
-        built_turn=target.host_turn,
-        ship_class="warship",
-        expected_count=max(0, target.warship_delta),
-        warship_delta=target.warship_delta,
-        freighter_delta=0,
+    builds_by_class: tuple[tuple[FleetShipClass, int], ...] = (
+        ("warship", target.warship_delta),
+        ("freighter", target.freighter_delta),
     )
-    _ensure_placeholder_rows(
-        ledger,
-        shell_turn=shell_turn,
-        built_turn=target.host_turn,
-        ship_class="freighter",
-        expected_count=max(0, target.freighter_delta),
-        warship_delta=0,
-        freighter_delta=target.freighter_delta,
-    )
-
-
-def _ensure_placeholder_rows(
-    ledger: FleetAcquisitionLedger,
-    *,
-    shell_turn: int,
-    built_turn: int,
-    ship_class: FleetShipClass,
-    expected_count: int,
-    warship_delta: int,
-    freighter_delta: int,
-) -> None:
-    if expected_count <= 0:
-        return
-    existing = _placeholder_rows_for_built_turn(
-        ledger,
-        shell_turn=shell_turn,
-        built_turn=built_turn,
-        ship_class=ship_class,
-    )
-    for _ in range(expected_count - len(existing)):
-        record = FleetShipRecord(
-            record_id=str(uuid.uuid4()),
-            fields=FleetShipRecordFields(
-                built_turn=FleetFieldKnown(built_turn),
-            ),
+    for ship_class, build_count in builds_by_class:
+        existing = placeholder_rows_for_segment(
+            ledger,
+            shell_turn,
+            segment_scoreboard_turn=target.segment_scoreboard_turn,
+            ship_class=ship_class,
         )
-        append_fleet_evidence_event(
-            record,
-            _scoreboard_delta_event(
-                turn=shell_turn,
-                ship_class=ship_class,
-                warship_delta=warship_delta,
-                freighter_delta=freighter_delta,
-                segment_host_turn=built_turn if built_turn < shell_turn else None,
-            ),
-        )
-        ledger.records.append(record)
+        for _ in range(build_count - len(existing)):
+            record = FleetShipRecord(
+                record_id=str(uuid.uuid4()),
+                fields=FleetShipRecordFields(
+                    built_turn=built_turn_constraint(target.first_appearance),
+                ),
+            )
+            append_fleet_evidence_event(
+                record,
+                _scoreboard_delta_event(
+                    turn=shell_turn,
+                    ship_class=ship_class,
+                    build_count=build_count,
+                    segment_scoreboard_turn=target.segment_scoreboard_turn,
+                ),
+            )
+            ledger.records.append(record)
 
 
-def ledger_has_placeholders_for_turn(
+def placeholder_segment_scoreboard_turns(
     ledger: FleetAcquisitionLedger,
     shell_turn: int,
-) -> bool:
-    """Whether any active row is a build placeholder from this shell turn's scoreboard."""
-    return any(
-        isinstance(_active_acquisition(record, shell_turn), BuildPlaceholderAcquisition)
-        for record in ledger.records
+) -> tuple[int, ...]:
+    """Sorted segment scoreboard turns of this shell turn's active build placeholders."""
+    return tuple(
+        sorted(
+            {
+                acquisition.segment_scoreboard_turn
+                for _, acquisition in _active_build_placeholders(ledger, shell_turn)
+            }
+        )
     )
 
 
-def placeholder_rows_for_turn(
+def placeholder_rows_for_segment(
     ledger: FleetAcquisitionLedger,
     shell_turn: int,
     *,
+    segment_scoreboard_turn: int,
     ship_class: FleetShipClass,
 ) -> list[FleetShipRecord]:
-    """Active build placeholder rows of one class from this shell turn's scoreboard."""
-    rows: list[FleetShipRecord] = []
-    for record in ledger.records:
-        acquisition = _active_acquisition(record, shell_turn)
-        if (
-            isinstance(acquisition, BuildPlaceholderAcquisition)
-            and acquisition.ship_class == ship_class
-        ):
-            rows.append(record)
-    return rows
-
-
-def _active_acquisition(
-    record: FleetShipRecord,
-    shell_turn: int,
-) -> ScoreboardAcquisition | None:
-    if record.disposition != "active":
-        return None
-    return scoreboard_acquisition(record, shell_turn)
-
-
-def _placeholder_rows_for_built_turn(
-    ledger: FleetAcquisitionLedger,
-    *,
-    shell_turn: int,
-    built_turn: int,
-    ship_class: FleetShipClass,
-) -> list[FleetShipRecord]:
+    """Active build placeholder rows of one class from one segment on this shell turn."""
     return [
         record
-        for record in placeholder_rows_for_turn(ledger, shell_turn, ship_class=ship_class)
-        if known_built_turn_value(record) == built_turn
+        for record, acquisition in _active_build_placeholders(ledger, shell_turn)
+        if acquisition.segment_scoreboard_turn == segment_scoreboard_turn
+        and acquisition.ship_class == ship_class
     ]
+
+
+def _active_build_placeholders(
+    ledger: FleetAcquisitionLedger,
+    shell_turn: int,
+) -> Iterator[tuple[FleetShipRecord, BuildPlaceholderAcquisition]]:
+    for record in ledger.records:
+        if record.disposition != "active":
+            continue
+        acquisition = scoreboard_acquisition(record, shell_turn)
+        if isinstance(acquisition, BuildPlaceholderAcquisition):
+            yield record, acquisition
 
 
 def scoreboard_acquisition(
@@ -412,7 +376,7 @@ def _acquisition_from_payload(payload: dict[str, object]) -> ScoreboardAcquisiti
         return None
     return BuildPlaceholderAcquisition(
         ship_class=_payload_ship_class(payload),
-        segment_scoreboard_turn=_payload_int(payload, "segmentScoreboardTurn"),
+        segment_scoreboard_turn=_required_payload_int(payload, "segmentScoreboardTurn"),
     )
 
 
@@ -437,26 +401,30 @@ def _payload_int(payload: dict[str, object], key: str) -> int | None:
     return value
 
 
+def _required_payload_int(payload: dict[str, object], key: str) -> int:
+    value = _payload_int(payload, key)
+    if value is None:
+        raise MalformedScoreboardAcquisitionError(f"scoreboard_delta build payload has no {key}")
+    return value
+
+
 def _scoreboard_delta_event(
     *,
     turn: int,
     ship_class: FleetShipClass,
-    warship_delta: int,
-    freighter_delta: int,
-    segment_host_turn: int | None = None,
+    build_count: int,
+    segment_scoreboard_turn: int,
 ) -> FleetEvidenceEvent:
-    payload: dict[str, object] = {
-        "shipClass": ship_class,
-        "warshipDelta": warship_delta,
-        "freighterDelta": freighter_delta,
-    }
-    if segment_host_turn is not None:
-        payload["segmentHostTurn"] = segment_host_turn
-        payload["acceleratedIngest"] = True
+    """A build placeholder's acquisition: its class's build count on its segment."""
     return FleetEvidenceEvent(
         event_id=str(uuid.uuid4()),
         kind="scoreboard_delta",
         turn=turn,
         source=SCOREBOARD_SOURCE,
-        payload=payload,
+        payload={
+            "shipClass": ship_class,
+            "warshipDelta": build_count if ship_class == "warship" else 0,
+            "freighterDelta": build_count if ship_class == "freighter" else 0,
+            "segmentScoreboardTurn": segment_scoreboard_turn,
+        },
     )

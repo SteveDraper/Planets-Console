@@ -56,7 +56,7 @@ One **fleet ship record** = one acquired ship tracked across turns until retired
 | `recordId` | Stable uuid within ledger (not host ship id) |
 | `shipId` | Host ship id when known or bounded |
 | `hull`, `engine`, `beams`, `launchers` | Component ids / labels; may be unknown or option-set-driven |
-| `builtTurn` | Host turn of scoreboard `+N` acquisition or first inference |
+| `builtTurn` | **First appearance turn**: the turn the ship first appears (`ship.turn`). Observed rows hold `known(ship.turn)`. Scoreboard placeholders hold the turns their segment's builds can first appear: `known` for one turn, `options` for the accelerated window's `2..N-1` |
 | `lastSeen` | Turn, `x/y`, optional planet id |
 | `disposition` | **Fleet ship disposition**: `active`, `lost`, `traded`, `unknown`, `merged` |
 | `qualifiers` | **Fleet possibly lost**, **fleet alibi** (row-level; not disposition) |
@@ -109,7 +109,7 @@ Display default: highest **inference solution rank weight** option set. Row expa
 
 ### 4.2 Inferred row placeholders
 
-When scoreboard shows `+2 warship` and inference is `in_progress` with 0 solutions: create **two** inferred rows with unknown specs. Refine as solutions stream in. Fleet refinement queries **scores** at the scoreboard turn for each placeholder `builtTurn` and applies top-level **`$.solutions`** only (no reads of **`$.diagnostics`**). On the first reliable accelerated shell turn, `builtTurn < shellTurn` placeholders resolve from backfill rows (`scores@(builtTurn + 1)`); same-turn placeholders use `scores@shellTurn`. When `scores@(builtTurn + 1)` is **not stored** (common while accelerated start is still open), refine loads the matching **`hostTurnTargets`** entry from the first reliable row (`scores@N`) instead. Placeholder metadata (targets, homeworld baselines, accelerated-shell gating) is consumed via `api.analytics.scores.placeholder_targets`.
+When scoreboard shows `+2 warship` and inference is `in_progress` with 0 solutions: create **two** inferred rows with unknown specs. Refine as solutions stream in. Each placeholder's `scoreboard_delta` event carries its **segment scoreboard turn** (`segmentScoreboardTurn`): the scoreboard turn that reports its builds, which is also the **scores** scope holding their inference. That is the placeholder's identity (with the shell turn and ship class); `builtTurn` is not. Fleet refinement queries **scores** at each placeholder's segment scoreboard turn and applies top-level **`$.solutions`** only (no reads of **`$.diagnostics`**). Ordinary placeholders use `scores@shellTurn`. On the first reliable accelerated shell turn `N`, reported host-turn placeholders use `scores@N` and accelerated-window placeholders use the backfill row `scores@(N-1)`. When `scores@(N-1)` is **not stored** (common while accelerated start is still open), refine loads the matching **`hostTurnTargets`** entry from the first reliable row (`scores@N`) instead. Turn 1 and the unreliable accelerated turns `1..N-1` make no placeholders, nor does an accelerated window with no turn to hold its builds (`N = 2`). Placeholder metadata (targets, homeworld baselines, accelerated-shell gating) is consumed via `api.analytics.scores.placeholder_targets`.
 
 ### 4.3 Observation-inference merge
 
@@ -148,13 +148,13 @@ Sequential host ship id allocation: if turn `N-1` had `X` ships globally and tur
 
 **Ordering invariant:** when a max ship-id bound is computable for the shell turn (scoreboard totals present), apply id bounds to scoreboard and homeworld inferred acquisitions **before** observation matching on that turn. Unconstrained `shipId` on those rows while a bound was computable is invalid -- not a legitimate observation-merge path. Scores refine also runs before observation so option sets exist for arbitration (orchestrator: refine in persist, then observe).
 
-On the first reliable accelerated row (`turn == acceleratedturns`), apply **built-turn-aware** bounds when tightening inferred rows on that shell turn:
+Bounds depend on the acquisition the row's `scoreboard_delta` event records, keyed for build placeholders by the **segment scoreboard turn**:
 
 | Row kind | Id bound source |
 |----------|-----------------|
 | Homeworld starting inventory | Global ship count after each player receives starting ships (`players * (baseline freighters + baseline warships)`) |
-| Inferred row with `builtTurn < shellTurn - 1` (accelerated window host turn) | Global ship total at end of host turn `N-2` (prior totals from row `N` before reported host-turn deltas) |
-| Inferred row with `builtTurn == shellTurn - 1` (reported host turn on row `N`) | Current shell-turn bound (`total - net + builds` on row `N`) |
+| Placeholder whose segment scoreboard turn is an accelerated backfill turn (`2..N-1`; the window segment on row `N`) | Global ship total at end of host turn `N-2` (prior totals from row `N` before reported host-turn deltas). Window placeholders exist only on shell `N`, the one turn this total is computed for |
+| Placeholder whose segment scoreboard turn is `N` (reported host turn on row `N`) | Current shell-turn bound (`total - net + builds` on row `N`) |
 | Normal scoreboard-delta rows | Current shell-turn bound |
 
 The current shell-turn bound is summed per scoreboard row: prior total plus builds, read through `scoreboard_row_changes` in `concepts/scoreboard_deltas.py`. A row whose changes are not known (`ScoreChangeSource.UNKNOWN`: no usable prior row; `JOINED`: a late joiner's first row) contributes its current total instead, which takes prior plus builds as current with no losses that turn -- the same approximation the formula makes for known rows. A late joiner's current total is its starting ships. On the first reliable accelerated row (turn `N`) the change columns are always known, so the synthetic prior bound raises if one is not.

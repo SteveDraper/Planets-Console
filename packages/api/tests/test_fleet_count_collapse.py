@@ -46,6 +46,7 @@ def _scoreboard_delta_event(*, turn: int, ship_class: str) -> FleetEvidenceEvent
             "shipClass": ship_class,
             "warshipDelta": 1 if ship_class == "warship" else 0,
             "freighterDelta": 1 if ship_class == "freighter" else 0,
+            "segmentScoreboardTurn": turn,
         },
     )
 
@@ -504,7 +505,7 @@ def test_observation_match_preferred_over_count_collapse():
 def test_apply_id_bounds_then_observations_runs_collapse_after_match():
     turn_number = 2
     turn = single_ship_turn(turn_number=turn_number, ship_id=99, owner_id=PLAYER_ID, x=0, y=0)
-    turn = replace(turn, ships=[])
+    turn = replace(turn, ships=[], settings=replace(turn.settings, acceleratedturns=0))
     turn = _turn_with_player_score(
         turn,
         owner_id=PLAYER_ID,

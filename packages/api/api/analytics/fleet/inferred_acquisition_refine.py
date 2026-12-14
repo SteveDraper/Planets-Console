@@ -8,15 +8,11 @@ from collections.abc import Mapping
 from api.analytics.fleet.display_default_option_set import (
     display_default_option_set_index,
 )
-from api.analytics.fleet.field_constraints import (
-    known_built_turn_value,
-    record_has_direct_observation,
-)
+from api.analytics.fleet.field_constraints import record_has_direct_observation
 from api.analytics.fleet.held_solutions import FleetInferenceMaterialization
 from api.analytics.fleet.inferred_acquisition_ingest import (
-    _placeholder_rows_for_built_turn,
-    ledger_has_placeholders_for_turn,
-    placeholder_rows_for_turn,
+    placeholder_rows_for_segment,
+    placeholder_segment_scoreboard_turns,
 )
 from api.analytics.fleet.observation_ingest import observation_established_full_fit
 from api.analytics.fleet.observation_option_locks import (
@@ -106,58 +102,46 @@ def refine_player_inferred_acquisitions_from_scores(
         turn_number=turn_number,
         pins=held.departure_pins,
     )
-    if not ledger_has_placeholders_for_turn(ledger, turn_number):
-        return
-    for built_turn in _distinct_placeholder_built_turns(ledger, turn_number):
-        held = inference.held_inference_for_placeholder(
-            game_id=game_id,
-            perspective=perspective,
-            shell_turn=turn_number,
-            built_turn=built_turn,
-            player_id=ledger.player_id,
-            turn=turn,
-            load_turn=load_turn,
+    for segment_scoreboard_turn in placeholder_segment_scoreboard_turns(ledger, turn_number):
+        segment_held = (
+            held
+            if segment_scoreboard_turn == turn_number
+            else inference.held_inference_for_scoreboard_turn(
+                game_id=game_id,
+                perspective=perspective,
+                scoreboard_turn=segment_scoreboard_turn,
+                player_id=ledger.player_id,
+                turn=turn,
+                load_turn=load_turn,
+            )
         )
-        if not held.solutions and not held.placeholders:
+        if not segment_held.solutions and not segment_held.placeholders:
             continue
-        _refine_player_placeholders_for_built_turn(
+        _refine_player_placeholders_for_segment(
             ledger,
             shell_turn=turn_number,
-            built_turn=built_turn,
-            solutions=list(held.solutions),
-            persist_placeholders=list(held.placeholders),
-            search_status=held.search_status,
+            segment_scoreboard_turn=segment_scoreboard_turn,
+            solutions=list(segment_held.solutions),
+            persist_placeholders=list(segment_held.placeholders),
+            search_status=segment_held.search_status,
         )
 
 
-def _distinct_placeholder_built_turns(
-    ledger: FleetAcquisitionLedger,
-    shell_turn: int,
-) -> tuple[int, ...]:
-    built_turns: set[int] = set()
-    for ship_class in ("warship", "freighter"):
-        for record in placeholder_rows_for_turn(ledger, shell_turn, ship_class=ship_class):
-            built_turn = known_built_turn_value(record)
-            if built_turn is not None:
-                built_turns.add(built_turn)
-    return tuple(sorted(built_turns))
-
-
-def _refine_player_placeholders_for_built_turn(
+def _refine_player_placeholders_for_segment(
     ledger: FleetAcquisitionLedger,
     *,
     shell_turn: int,
-    built_turn: int,
+    segment_scoreboard_turn: int,
     solutions: list[dict[str, object]],
     persist_placeholders: list[dict[str, object]],
     search_status: str,
 ) -> None:
     ranked_ship_builds = [_ranked_ship_builds_from_wire(solution) for solution in solutions]
     for ship_class in ("warship", "freighter"):
-        rows = _placeholder_rows_for_built_turn(
+        rows = placeholder_rows_for_segment(
             ledger,
-            shell_turn=shell_turn,
-            built_turn=built_turn,
+            shell_turn,
+            segment_scoreboard_turn=segment_scoreboard_turn,
             ship_class=ship_class,
         )
         if ranked_ship_builds:
@@ -177,7 +161,6 @@ def _refine_player_placeholders_for_built_turn(
             option_sets_by_row,
             shell_turn=shell_turn,
             search_status=search_status,
-            built_turn=built_turn,
         )
 
 
@@ -270,7 +253,6 @@ def _assign_option_sets_to_placeholders(
     *,
     shell_turn: int,
     search_status: str,
-    built_turn: int,
 ) -> None:
     for record, option_sets in zip(placeholders, option_sets_by_row, strict=True):
         # Full-information observation already locked a confirmed fit; do not
@@ -303,7 +285,6 @@ def _assign_option_sets_to_placeholders(
                 turn=shell_turn,
                 search_status=search_status,
                 option_set_count=len(option_sets),
-                built_turn=built_turn,
             ),
         )
 
@@ -332,19 +313,14 @@ def _inference_update_event(
     turn: int,
     search_status: str,
     option_set_count: int,
-    built_turn: int,
 ) -> FleetEvidenceEvent:
-    payload: dict[str, object] = {
-        "searchStatus": search_status,
-        "optionSetCount": option_set_count,
-    }
-    if built_turn < turn:
-        payload["segmentHostTurn"] = built_turn
-        payload["acceleratedIngest"] = True
     return FleetEvidenceEvent(
         event_id=str(uuid.uuid4()),
         kind="inference_update",
         turn=turn,
         source=INFERENCE_SOURCE,
-        payload=payload,
+        payload={
+            "searchStatus": search_status,
+            "optionSetCount": option_set_count,
+        },
     )

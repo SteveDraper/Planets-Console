@@ -30,17 +30,7 @@ def _record_with_payload(payload: dict[str, object], *, turn: int = _SHELL_TURN)
     )
 
 
-def test_build_delta_decodes_as_a_build_placeholder():
-    record = _record_with_payload(
-        {"shipClass": "freighter", "warshipDelta": 0, "freighterDelta": 2}
-    )
-
-    assert scoreboard_acquisition(record, _SHELL_TURN) == BuildPlaceholderAcquisition(
-        ship_class="freighter", segment_scoreboard_turn=None
-    )
-
-
-def test_build_delta_carries_its_segment_scoreboard_turn():
+def test_build_delta_decodes_as_a_build_placeholder_of_its_segment():
     record = _record_with_payload(
         {
             "shipClass": "warship",
@@ -81,7 +71,12 @@ def test_delta_without_a_build_is_no_acquisition(payload):
 
 def test_event_on_another_shell_turn_is_no_acquisition():
     record = _record_with_payload(
-        {"shipClass": "warship", "warshipDelta": 1, "freighterDelta": 0},
+        {
+            "shipClass": "warship",
+            "warshipDelta": 1,
+            "freighterDelta": 0,
+            "segmentScoreboardTurn": _SHELL_TURN,
+        },
         turn=_SHELL_TURN - 1,
     )
 
@@ -96,6 +91,7 @@ def test_event_on_another_shell_turn_is_no_acquisition():
         {"warshipDelta": 1, "freighterDelta": 0},
         {"shipClass": "starbase", "warshipDelta": 1, "freighterDelta": 0},
         {"shipClass": "warship", "warshipDelta": 1, "segmentScoreboardTurn": "3"},
+        {"shipClass": "warship", "warshipDelta": 1, "freighterDelta": 0},
         {"shipClass": "carrier", "homeworldStartingInventory": True},
     ],
 )

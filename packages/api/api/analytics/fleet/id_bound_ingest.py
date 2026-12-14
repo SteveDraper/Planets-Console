@@ -5,7 +5,6 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING
 
-from api.analytics.fleet.field_constraints import known_built_turn_value
 from api.analytics.fleet.inferred_acquisition_ingest import (
     BuildPlaceholderAcquisition,
     StartingInventoryAcquisition,
@@ -50,7 +49,7 @@ def tighten_inferred_ship_id_bounds(
     """Apply host-turn-appropriate id bounds to inferred rows on this shell turn."""
     from api.analytics.fleet.scoreboard_counts import (
         global_homeworld_starting_ship_id_bound,
-        max_ship_id_bound_for_inferred_record,
+        max_ship_id_bound_for_build_placeholder,
     )
 
     for record in ledger.records:
@@ -61,11 +60,9 @@ def tighten_inferred_ship_id_bounds(
         match scoreboard_acquisition(record, shell_turn):
             case StartingInventoryAcquisition():
                 max_bound = global_homeworld_starting_ship_id_bound(turn) or None
-            case BuildPlaceholderAcquisition():
-                max_bound = max_ship_id_bound_for_inferred_record(
-                    turn,
-                    shell_turn=shell_turn,
-                    built_turn=known_built_turn_value(record),
+            case BuildPlaceholderAcquisition(segment_scoreboard_turn=segment_scoreboard_turn):
+                max_bound = max_ship_id_bound_for_build_placeholder(
+                    turn, segment_scoreboard_turn=segment_scoreboard_turn
                 )
             case None:
                 continue

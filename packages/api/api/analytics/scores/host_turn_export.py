@@ -31,13 +31,6 @@ from api.serialization.inference_row_persistence import PersistedInferenceRow
 SearchStatus = Literal["not_started", "in_progress", "paused", "stopped", "complete"]
 
 
-def scores_scoreboard_turn_for_placeholder_refine(*, built_turn: int, shell_turn: int) -> int:
-    """Map fleet placeholder built_turn to the scoreboard turn that holds its inference."""
-    if built_turn < shell_turn:
-        return built_turn + 1
-    return built_turn
-
-
 def host_turn_targets_from_persisted_row(
     row: PersistedInferenceRow,
 ) -> tuple[HostTurnFunctionalTarget, ...]:

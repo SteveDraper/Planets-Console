@@ -11,4 +11,4 @@ FLEET_EVIDENCE_MARK_SEGMENT = "fleet-evidence"
 # fleet count collapse / merged disposition, exact-set pin retirement, scoreboard
 # change columns normalized at decode).
 # Missing or stale versions on read are deleted and re-materialized on next access.
-FLEET_MATERIALIZATION_VERSION = 11
+FLEET_MATERIALIZATION_VERSION = 12

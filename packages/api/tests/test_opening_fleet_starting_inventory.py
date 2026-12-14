@@ -155,8 +155,8 @@ def test_opening_reveal_rows_decode_as_the_acquisitions_their_writers_record(sam
     )
     assert acquisitions == sorted(
         [
-            BuildPlaceholderAcquisition(ship_class="freighter", segment_scoreboard_turn=None),
-            BuildPlaceholderAcquisition(ship_class="warship", segment_scoreboard_turn=None),
+            BuildPlaceholderAcquisition(ship_class="freighter", segment_scoreboard_turn=2),
+            BuildPlaceholderAcquisition(ship_class="warship", segment_scoreboard_turn=2),
             StartingInventoryAcquisition("freighter"),
         ],
         key=repr,

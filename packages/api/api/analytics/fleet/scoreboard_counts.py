@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from api.analytics.fleet.scoreboard_ship_totals import compute_max_ship_id_bound
 from api.analytics.turn_roster import iter_turn_players
-from api.concepts.accelerated_scoreboard import homeworld_starting_inventory_counts
+from api.concepts.accelerated_scoreboard import (
+    homeworld_starting_inventory_counts,
+    is_accelerated_backfill_scoreboard_turn,
+)
 from api.concepts.accelerated_scoreboard_split import (
     first_reliable_row_changes,
     synthetic_scoreboard_before_reported_deltas,
@@ -43,22 +46,17 @@ def global_homeworld_starting_ship_id_bound(turn: TurnInfo) -> int:
     return per_player * len(list(iter_turn_players(turn)))
 
 
-def max_ship_id_bound_for_inferred_record(
+def max_ship_id_bound_for_build_placeholder(
     turn: TurnInfo,
     *,
-    shell_turn: int,
-    built_turn: int | None,
+    segment_scoreboard_turn: int,
 ) -> int | None:
-    """Resolve the id upper bound for one scoreboard build placeholder on this shell turn."""
-    from api.analytics.fleet.scoreboard_placeholder_targets import (
-        is_first_reliable_accelerated_shell_turn,
-    )
+    """Id upper bound for a build placeholder this shell turn's scoreboard reports.
 
-    if (
-        is_first_reliable_accelerated_shell_turn(shell_turn, turn)
-        and built_turn is not None
-        and built_turn < shell_turn - 1
-    ):
+    The accelerated window's builds (a backfill scoreboard turn) exist by host turn
+    N-1, so they take the synthetic-prior total. Window placeholders are made only on
+    the first reliable shell N, the one turn that total is computed for.
+    """
+    if is_accelerated_backfill_scoreboard_turn(segment_scoreboard_turn, turn.settings):
         return global_ship_count_at_synthetic_prior(turn)
-
     return compute_max_ship_id_bound(turn)

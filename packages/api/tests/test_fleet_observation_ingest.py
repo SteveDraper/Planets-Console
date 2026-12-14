@@ -188,7 +188,11 @@ def test_id_bound_tightens_for_unmatched_rows_when_counts_known():
         shipchange=0,
         freighterchange=0,
     )
-    current_turn = replace(current_turn, scores=[score])
+    current_turn = replace(
+        current_turn,
+        scores=[score],
+        settings=replace(current_turn.settings, acceleratedturns=0),
+    )
     snapshot = ensure_fleet_baseline(628580, 1, current_turn)
     snapshot.players[0].records.append(
         FleetShipRecord(
@@ -200,7 +204,12 @@ def test_id_bound_tightens_for_unmatched_rows_when_counts_known():
                     kind="scoreboard_delta",
                     turn=2,
                     source="scoreboard",
-                    payload={"shipClass": "warship", "warshipDelta": 1, "freighterDelta": 0},
+                    payload={
+                        "shipClass": "warship",
+                        "warshipDelta": 1,
+                        "freighterDelta": 0,
+                        "segmentScoreboardTurn": 2,
+                    },
                 )
             ],
         )
@@ -272,7 +281,11 @@ def test_id_bounds_applied_before_observation_match():
         shipchange=1,
         freighterchange=0,
     )
-    current_turn = replace(current_turn, scores=[score])
+    current_turn = replace(
+        current_turn,
+        scores=[score],
+        settings=replace(current_turn.settings, acceleratedturns=0),
+    )
     snapshot = ensure_fleet_baseline(628580, 1, current_turn)
     snapshot.players[0].records.append(
         FleetShipRecord(
@@ -291,7 +304,12 @@ def test_id_bounds_applied_before_observation_match():
                     kind="scoreboard_delta",
                     turn=2,
                     source="scoreboard",
-                    payload={"shipClass": "warship", "warshipDelta": 1, "freighterDelta": 0},
+                    payload={
+                        "shipClass": "warship",
+                        "warshipDelta": 1,
+                        "freighterDelta": 0,
+                        "segmentScoreboardTurn": 2,
+                    },
                 )
             ],
         )
