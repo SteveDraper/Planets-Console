@@ -99,6 +99,15 @@ def _apply_parent_child_swap(
     result.add(child_id)
 
 
+def enabled_replacement_swaps(settings: GameSettings) -> list[tuple[int, int]]:
+    """Return every (parent, child) standard replacement whose setting is on."""
+    return [
+        (parent_id, child_id)
+        for field, parent_id, child_id in STANDARD_HULL_REPLACEMENT_SWAPS
+        if getattr(settings, field, False)
+    ]
+
+
 def swaps_for_enabled_settings(
     *,
     settings: GameSettings,
@@ -108,14 +117,11 @@ def swaps_for_enabled_settings(
 
     Child presence in the race hull list is enforced by ``_apply_parent_child_swap``.
     """
-    swaps: list[tuple[int, int]] = []
-    for field, parent_id, child_id in STANDARD_HULL_REPLACEMENT_SWAPS:
-        if not getattr(settings, field, False):
-            continue
-        if parent_id not in base_hull_ids:
-            continue
-        swaps.append((parent_id, child_id))
-    return swaps
+    return [
+        (parent_id, child_id)
+        for parent_id, child_id in enabled_replacement_swaps(settings)
+        if parent_id in base_hull_ids
+    ]
 
 
 def additions_for_enabled_settings(*, settings: GameSettings, race_id: int) -> frozenset[int]:

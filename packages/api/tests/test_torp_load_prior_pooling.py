@@ -38,6 +38,7 @@ def test_all_torp_types_share_pooled_bucket_weights(sample_turn):
         _observation(),
         replace(sample_turn.settings, endturn=100, shiplimit=200),
         buildable_hull_ids=frozenset({24}),
+        hulls_by_id={},
         eligible_engine_ids=frozenset({1}),
         eligible_beam_ids=frozenset({1}),
         eligible_torp_ids=frozenset({1, 6, 9}),

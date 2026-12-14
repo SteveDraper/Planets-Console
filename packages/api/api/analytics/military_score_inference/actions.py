@@ -210,6 +210,7 @@ def build_action_catalog_from_turn(
             turn.settings,
             race_id=player.raceid,
             buildable_hull_ids=catalog_context.buildable_hull_ids,
+            hulls_by_id=catalog_context.hulls_by_id,
             generic_freighter_hull_ids=generic_freighter_hull_ids,
             eligible_engine_ids=catalog_context.eligible_engine_ids,
             eligible_beam_ids=catalog_context.eligible_beam_ids,

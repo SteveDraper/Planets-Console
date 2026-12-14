@@ -66,6 +66,24 @@ def resolve_inference_hull_category(
     return "utility"
 
 
+def possible_inference_hull_categories(hull: Hull) -> frozenset[InferenceHullCategory]:
+    """Categories a build of this hull can resolve to across its legal weapon fills.
+
+    Category rules depend on fill only through empty versus armed, so the empty and
+    fully armed fills cover every outcome.
+    """
+    return frozenset(
+        {
+            resolve_inference_hull_category(hull),
+            resolve_inference_hull_category(
+                hull,
+                beam_count=hull.beams,
+                launcher_count=hull.launchers,
+            ),
+        }
+    )
+
+
 def slot_fill_pattern(
     hull: Hull,
     *,
