@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from dataclasses import KW_ONLY, dataclass, field
 from typing import TYPE_CHECKING, Literal, get_args
 
@@ -57,6 +58,11 @@ class ComputeRequest:
     # the orchestrator's own dependency submits; the submit is refused unless
     # that execution is still live when the plan would be registered.
     requester: ExecutionRef | None = None
+    # A submission that would replace a completed node at its scope joins it
+    # instead when this accepts the node's result wire, as a cache hit, even
+    # when force_fresh. Called under the orchestrator lock, so it must only
+    # read the wire and take no lock.
+    reuses_completed_result: Callable[[object | None], bool] | None = None
 
     def __post_init__(self) -> None:
         if self.priority_band not in _REQUEST_BANDS:

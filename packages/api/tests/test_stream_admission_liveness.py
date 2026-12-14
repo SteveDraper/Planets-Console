@@ -62,7 +62,7 @@ def _record_tier_submits(
     """Record each tier submit; with ``must_fetch``, one whose fill may not fetch defers first."""
     submitted: list[ComputeScope] = []
 
-    def submit(binding, root_scope: ComputeScope) -> None:
+    def submit(binding, root_scope: ComputeScope, *, run_id: str) -> None:
         if must_fetch:
             binding.orchestrator.observers.require_turn_fetch_permit()
         submitted.append(root_scope)
