@@ -11,7 +11,7 @@ from api.analytics.military_score_inference.component_eligibility import (
     buildable_hull_ids_for_player,
 )
 from api.analytics.military_score_inference.hull_catalog_mask import (
-    BIRD_ENLIGHTEN_HULL_ID,
+    STANDARD_HULL_ADDITIONS,
     standard_settings_adjusted_basehulls,
 )
 from api.analytics.military_score_inference.inference_turn_lookup import (
@@ -160,8 +160,9 @@ def classify_gt_gap(
             parent = hulls_by_id.get(hull.parentid)
             parent_label = f"{hull.parentid} ({parent.name})" if parent else str(hull.parentid)
             return f"campaign_or_replacement_variant (parent {parent_label})"
-        if hull_id == BIRD_ENLIGHTEN_HULL_ID:
-            return "birdshaveenlighten hull"
+        for field, _race_id, addition_hull_id in STANDARD_HULL_ADDITIONS:
+            if hull_id == addition_hull_id:
+                return f"{field} hull"
         return "in race.hulls only (not basehulls)"
     if hull_id not in race_hulls:
         return "not in race roster"

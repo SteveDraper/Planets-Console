@@ -1,6 +1,7 @@
 """Tests for inference hull catalog master catalogs and per-player masks."""
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -8,6 +9,7 @@ from api.analytics.export_types import ExportScope
 from api.analytics.fleet.fleet_table_stream_registry import get_fleet_table_stream_registry
 from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
 from api.analytics.military_score_inference.hull_catalog_mask import (
+    additions_for_enabled_settings,
     default_enabled_hull_ids_for_player,
     master_hull_ids_for_race,
     resolve_hull_catalog_mask,
@@ -90,6 +92,41 @@ def test_standard_settings_rebel_keeps_falcon_and_swaps_only_sage():
     assert 90 not in adjusted
     assert 88 in adjusted
     assert 1088 not in adjusted
+
+
+EMPIRE_BASEHULLS_CSV = "14,15,16,17,18,68,69,70,71,72,73,74,75,76,77,104,105"
+EMPIRE_HULLS_CSV = EMPIRE_BASEHULLS_CSV + ",97,122,123,1068,1071,1073,1074,1076,2071,2076"
+
+
+def _empire_adjusted_basehulls(*, empirehasaggregator: bool, catalog_ids: frozenset[int]):
+    turn = _load_standard_fixture_turn()
+    settings = replace(turn.settings, empirehasaggregator=empirehasaggregator)
+    return standard_settings_adjusted_basehulls(
+        race_id=8,
+        race_basehulls_csv=EMPIRE_BASEHULLS_CSV,
+        race_hulls_csv=EMPIRE_HULLS_CSV,
+        catalog_ids=catalog_ids,
+        settings=settings,
+    )
+
+
+def test_empire_has_aggregator_adds_the_aggregator_to_empire_basehulls():
+    catalog_ids = frozenset(range(1, 3000))
+    assert 123 in _empire_adjusted_basehulls(empirehasaggregator=True, catalog_ids=catalog_ids)
+    assert 123 not in _empire_adjusted_basehulls(empirehasaggregator=False, catalog_ids=catalog_ids)
+
+
+def test_empire_aggregator_addition_needs_the_hull_in_the_turn_catalog():
+    catalog_ids = frozenset(range(1, 3000)) - {123}
+    assert 123 not in _empire_adjusted_basehulls(empirehasaggregator=True, catalog_ids=catalog_ids)
+
+
+def test_setting_additions_apply_only_to_their_race():
+    turn = _load_standard_fixture_turn()
+    settings = replace(turn.settings, empirehasaggregator=True, birdshaveenlighten=True)
+    assert additions_for_enabled_settings(settings=settings, race_id=8) == {123}
+    assert additions_for_enabled_settings(settings=settings, race_id=3) == {106}
+    assert additions_for_enabled_settings(settings=settings, race_id=5) == frozenset()
 
 
 def test_master_hull_ids_intersects_turn_catalog(sample_turn):

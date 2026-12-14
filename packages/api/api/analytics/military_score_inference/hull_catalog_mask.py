@@ -10,9 +10,11 @@ from api.analytics.military_score_inference.inference_turn_lookup import (
     player_by_id,
     race_by_id_or_none,
 )
+from api.concepts.races import BIRD_MEN_RACE_ID, EVIL_EMPIRE_RACE_ID
 from api.models.game import GameSettings, TurnInfo
 
 BIRD_ENLIGHTEN_HULL_ID = 106
+EMPIRE_AGGREGATOR_HULL_ID = 123
 
 # Fixed standard-settings replacements. Each flag maps to exactly one
 # (parent_out, child_in) pair -- not every campaign child of a base hull.
@@ -29,6 +31,13 @@ STANDARD_HULL_REPLACEMENT_SWAPS: tuple[tuple[str, int, int], ...] = (
     ("quietusplusreplacesquietus", 58, 1058),  # Quietus -> Quietus+
     ("cybernautlightreplacescybernaut", 83, 2083),  # Cybernaut -> Light Baseship
     ("ironslavescoutreplacesironslave", 85, 2085),  # Iron Slave -> Scout
+)
+
+# Standard-settings additions: when the flag is on, the race may build the hull
+# on top of its basehulls (it sits in race.hulls only).
+STANDARD_HULL_ADDITIONS: tuple[tuple[str, int, int], ...] = (
+    ("birdshaveenlighten", BIRD_MEN_RACE_ID, BIRD_ENLIGHTEN_HULL_ID),
+    ("empirehasaggregator", EVIL_EMPIRE_RACE_ID, EMPIRE_AGGREGATOR_HULL_ID),
 )
 
 
@@ -109,6 +118,18 @@ def swaps_for_enabled_settings(
     return swaps
 
 
+def additions_for_enabled_settings(*, settings: GameSettings, race_id: int) -> frozenset[int]:
+    """Hull ids that enabled standard settings add for the race.
+
+    Presence in the race hull list is enforced by the caller.
+    """
+    return frozenset(
+        hull_id
+        for field, addition_race_id, hull_id in STANDARD_HULL_ADDITIONS
+        if addition_race_id == race_id and getattr(settings, field, False)
+    )
+
+
 def standard_settings_adjusted_basehulls(
     *,
     race_id: int,
@@ -132,8 +153,7 @@ def standard_settings_adjusted_basehulls(
             race_hull_ids=race_hull_ids,
         )
 
-    if settings.birdshaveenlighten and race_id == 3 and BIRD_ENLIGHTEN_HULL_ID in race_hull_ids:
-        result.add(BIRD_ENLIGHTEN_HULL_ID)
+    result |= additions_for_enabled_settings(settings=settings, race_id=race_id) & race_hull_ids
 
     return frozenset(result)
 

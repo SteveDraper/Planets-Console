@@ -6,6 +6,7 @@ analytics or accelerated-start helpers. Game-wide homeworld defaults stay elsewh
 
 from api.models.game import GameSettings
 
+BIRD_MEN_RACE_ID = 3
 EVIL_EMPIRE_RACE_ID = 8
 HORWASP_RACE_ID = 12
 SOLAR_FEDERATION_RACE_ID = 1
