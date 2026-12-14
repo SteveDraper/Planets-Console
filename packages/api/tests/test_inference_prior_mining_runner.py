@@ -186,6 +186,7 @@ def test_run_prior_miner_flushes_accumulation_when_pattern_loop_aborts(tmp_path:
                 beam_count=8,
                 launcher_count=6,
                 hull_category="battleship",
+                fitting_category="battleship",
                 ship_limit_band="before_ship_limit",
                 race_id=1,
                 hull_beam_slots=8,

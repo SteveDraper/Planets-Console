@@ -2,7 +2,12 @@
 
 from dataclasses import replace
 
-from api.analytics.military_score_inference.hull_category import resolve_inference_hull_category
+from api.analytics.military_score_inference.hull_catalog_mask import EMPIRE_AGGREGATOR_HULL_ID
+from api.analytics.military_score_inference.hull_category import (
+    possible_inference_hull_categories,
+    resolve_fitting_hull_category,
+    resolve_inference_hull_category,
+)
 
 from tests.fixtures.military_score_inference_prior_weights import (
     battleship_hull,
@@ -34,3 +39,21 @@ def test_resolve_inference_hull_category_priority():
     assert resolve_inference_hull_category(beam_ship_hull(), beam_count=2, launcher_count=0) == (
         "beam_ship"
     )
+
+
+def test_the_aggregator_is_built_as_a_carrier_and_fitted_as_a_battleship():
+    aggregator = replace(
+        beam_ship_hull(), id=EMPIRE_AGGREGATOR_HULL_ID, beams=6, launchers=0, fighterbays=2
+    )
+
+    assert resolve_inference_hull_category(aggregator, beam_count=6) == "carrier"
+    assert possible_inference_hull_categories(aggregator) == frozenset({"carrier"})
+    assert resolve_fitting_hull_category(aggregator, beam_count=6) == "battleship"
+    assert resolve_fitting_hull_category(aggregator) == "battleship"
+
+
+def test_a_hull_without_an_override_is_fitted_in_its_build_category():
+    for beam_count in (0, 2):
+        assert resolve_fitting_hull_category(
+            beam_ship_hull(), beam_count=beam_count
+        ) == resolve_inference_hull_category(beam_ship_hull(), beam_count=beam_count)

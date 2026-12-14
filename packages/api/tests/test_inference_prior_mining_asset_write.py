@@ -53,6 +53,7 @@ def test_merge_and_write_bootstraps_missing_category_file(tmp_path: Path):
             beam_count=2,
             launcher_count=0,
             hull_category="beam_ship",
+            fitting_category="beam_ship",
             ship_limit_band="before_ship_limit",
             race_id=2,
             hull_beam_slots=2,

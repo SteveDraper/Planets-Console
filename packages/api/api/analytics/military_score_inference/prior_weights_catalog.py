@@ -7,6 +7,7 @@ from typing import TypeAlias
 
 from api.analytics.military_score_inference.hull_category import (
     InferenceHullCategory,
+    resolve_fitting_hull_category,
     resolve_inference_hull_category,
     slot_fill_pattern,
 )
@@ -158,38 +159,43 @@ class PriorWeightsCatalog:
         beam_count: int,
         launcher_count: int,
     ) -> int:
-        hull_category = resolve_inference_hull_category(
+        build_category = resolve_inference_hull_category(
             hull,
             beam_count=beam_count,
             launcher_count=launcher_count,
         )
-        category_tables = self._component_tables[hull_category]
+        fitting_category = resolve_fitting_hull_category(
+            hull,
+            beam_count=beam_count,
+            launcher_count=launcher_count,
+        )
+        category_tables = self._component_tables[fitting_category]
         fill = slot_fill_pattern(hull, beam_count=beam_count, launcher_count=launcher_count)
 
-        composed_weight = self.category_marginal_log_weight(hull_category)
-        composed_weight += self.hull_marginal_log_weight(hull.id, hull_category=hull_category)
+        composed_weight = self.category_marginal_log_weight(build_category)
+        composed_weight += self.hull_marginal_log_weight(hull.id, hull_category=build_category)
         composed_weight += _required_log_weight(
             category_tables.engines,
             engine.id,
-            field_name=f"{hull_category}.engines",
+            field_name=f"{fitting_category}.engines",
         )
         if beam is not None and beam_count > 0:
             composed_weight += _required_log_weight(
                 category_tables.beams,
                 beam.id,
-                field_name=f"{hull_category}.beams",
+                field_name=f"{fitting_category}.beams",
             )
         if torpedo is not None and launcher_count > 0:
             composed_weight += _required_log_weight(
                 category_tables.torpedoes,
                 torpedo.id,
-                field_name=f"{hull_category}.torpedoes",
+                field_name=f"{fitting_category}.torpedoes",
             )
         if category_tables.slot_fill:
             composed_weight += self._slot_fill_log_weight(
                 category_tables.slot_fill,
                 fill,
-                field_name=f"{hull_category}.slotFill",
+                field_name=f"{fitting_category}.slotFill",
             )
 
         return self._resolved_combo_log_weight(
