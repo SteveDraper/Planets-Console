@@ -1260,7 +1260,7 @@ Static YAML under `assets/analytics/scores/` holding un-normalized count tables 
 _Avoid_: normalized probabilities in the asset, hardcoded weights in Python, single monolithic asset for all game types
 
 **Inference hull category**:
-A role label derived from hull characteristics and build configuration (not a hand-maintained hull-id table) that keys **inference conditional component prior** cells. Assignment uses priority predicates with sparse hull-id overrides (`concepts/` or equivalent). v1 categories:
+A role label derived from hull characteristics and build configuration (not a hand-maintained hull-id table) that keys a build's hull prior (category share and hull-within-category weight), and its **inference conditional component prior** cells unless the hull has a different **fitting category**. Assignment uses priority predicates (`concepts/` or equivalent). v1 categories:
 
 | Category | Predicate (summary) |
 |----------|----------------------|
@@ -1276,8 +1276,12 @@ A role label derived from hull characteristics and build configuration (not a ha
 `techlevel` is not a category axis in v1. Shared resolver lives in Core (alongside hull classification helpers), not in the prior YAML.
 _Avoid_: hull class (unqualified), ship type preset, freighter (unqualified -- use **true freighter** or **weaponless hull**)
 
+**Fitting category**:
+The inference hull category whose **inference conditional component prior** a build takes. Equal to the build's **inference hull category** except for sparse hull-id overrides of hulls fitted unlike their slots suggest (the Aggregator is built among carriers but fitted like a battleship, since its interdiction field strength rises with warp speed). An override never moves the hull's build prior.
+_Avoid_: category override (unqualified)
+
 **Inference conditional component prior**:
-Un-normalized count distribution over engine, beam, torpedo type, and slot-fill pattern conditioned on `(inference hull category, inference ship-limit band)`, composed additively in log space into each **ship build combo**'s rank-weight contribution at catalog-build time. Race-agnostic in v1 (pooled across races).
+Un-normalized count distribution over engine, beam, torpedo type, and slot-fill pattern conditioned on `(fitting category, inference ship-limit band)`, composed additively in log space into each **ship build combo**'s rank-weight contribution at catalog-build time. Race-agnostic in v1 (pooled across races).
 _Avoid_: combo prior, factored weight table
 
 **Inference aggregate prior**:

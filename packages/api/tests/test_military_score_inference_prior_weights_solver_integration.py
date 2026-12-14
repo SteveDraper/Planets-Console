@@ -73,6 +73,7 @@ def test_top_k_prefers_higher_prior_feasible_combo(sample_turn, synthetic_catalo
         sample_turn.settings,
         race_id=sample_turn.player.raceid,
         buildable_hull_ids=synthetic_catalog_context["buildable_hull_ids"],
+        hulls_by_id=synthetic_catalog_context["hulls_by_id"],
         eligible_engine_ids=synthetic_catalog_context["eligible_engine_ids"],
         eligible_beam_ids=synthetic_catalog_context["eligible_beam_ids"],
         eligible_torp_ids=synthetic_catalog_context["eligible_torp_ids"],

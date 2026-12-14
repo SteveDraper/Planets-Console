@@ -8,7 +8,8 @@ game-global per-player hull catalog masks. Use ``*`` for ``--perspective`` or
 Optionally restrict to one or more analytic ids via ``--analytics`` (default: all).
 
 Clearing scores rows without fleet also deletes the fleet ledgers those rows made
-stale: in an accelerated-start game, clearing a player's first reliable row N
+stale: each cleared player's ledgers from its earliest cleared host turn on, and,
+in an accelerated-start game, clearing a player's first reliable row N also
 deletes that player's ledgers at the backfill turns 2..N-1.
 
 Examples::
@@ -49,7 +50,7 @@ from api.analytics.persistence_paths import (  # noqa: E402
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID  # noqa: E402
 from api.config import get_config  # noqa: E402
 from api.errors import NotFoundError  # noqa: E402
-from api.services.evidence_bump import ledger_deletes_for  # noqa: E402
+from api.services.evidence_bump import ledger_deletes_for_cleared_rows  # noqa: E402
 from api.services.inference_row_persistence_service import (  # noqa: E402
     InferenceRowPersistenceService,
 )
@@ -352,13 +353,17 @@ def _clear_stale_fleet_ledgers(
     dry_run: bool,
     result: ClearAnalyticPersistenceResult,
 ) -> None:
-    """Delete the fleet ledgers ``superseded``'s rows made stale (:func:`ledger_deletes_for`).
+    """Delete the fleet ledgers ``superseded``'s rows made stale.
+
+    :func:`ledger_deletes_for_cleared_rows` names them.
 
     The delete moves no epoch: this process holds no in-memory fleet state.
     A dry run reports the stale ledgers that are present.
     """
     game_id = superseded.game_id
-    for stale in ledger_deletes_for(superseded, settings_for):
+    for stale in ledger_deletes_for_cleared_rows(
+        superseded, settings_for, fleet.stored_ledger_turns_from
+    ):
         if dry_run:
             turns = frozenset(
                 turn_number
@@ -651,7 +656,8 @@ def main(
         help=(
             "Analytic id(s) to clear (repeatable or comma-separated). Default: all analytics. "
             "Clearing scores without fleet also deletes the fleet ledgers the cleared rows "
-            "made stale (an accelerated game's backfill-turn ledgers when row N is cleared)."
+            "made stale (each cleared player's ledgers from its earliest cleared turn on, and an "
+            "accelerated game's backfill-turn ledgers when row N is cleared)."
         ),
     ),
     storage_root: Path = typer.Option(

@@ -10,6 +10,7 @@ from api.analytics.military_score_inference.aggregate_action_registry import (
     SHIP_TORPS_LOADED_ANY_PRIOR_KEY,
 )
 from api.analytics.military_score_inference.hull_category import (
+    resolve_fitting_hull_category,
     resolve_inference_hull_category,
 )
 from api.analytics.military_score_inference.inference_corpus_complexity import (
@@ -45,6 +46,7 @@ class ShipBuildObservation:
     beam_count: int
     launcher_count: int
     hull_category: str
+    fitting_category: str
     ship_limit_band: ShipLimitBand
     race_id: int
     hull_beam_slots: int
@@ -144,6 +146,11 @@ def _extract_validated_ship_builds(
                 beam_count=validated_ship.beams,
                 launcher_count=validated_ship.torps,
                 hull_category=resolve_inference_hull_category(
+                    hull,
+                    beam_count=validated_ship.beams,
+                    launcher_count=validated_ship.torps,
+                ),
+                fitting_category=resolve_fitting_hull_category(
                     hull,
                     beam_count=validated_ship.beams,
                     launcher_count=validated_ship.torps,

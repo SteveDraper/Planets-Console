@@ -69,7 +69,7 @@ class PriorMiningAccumulation:
         self.hull_counts[band]["global"][category][observation.hull_id] += 1
         self.hull_counts[band][race_key][category][observation.hull_id] += 1
 
-        category_tables = self.component_counts[band][category]
+        category_tables = self.component_counts[band][observation.fitting_category]
         engines = category_tables.setdefault("engines", defaultdict(float))
         beams = category_tables.setdefault("beams", defaultdict(float))
         torpedoes = category_tables.setdefault("torpedoes", defaultdict(float))

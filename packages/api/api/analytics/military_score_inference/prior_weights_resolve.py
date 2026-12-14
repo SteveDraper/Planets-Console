@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 
 from api.analytics.military_score_inference.aggregate_action_registry import (
@@ -11,9 +12,14 @@ from api.analytics.military_score_inference.aggregate_action_registry import (
     is_torp_load_action_id,
     iter_aggregate_action_slots,
 )
+from api.analytics.military_score_inference.hull_catalog_mask import (
+    additions_for_enabled_settings,
+    enabled_replacement_swaps,
+)
 from api.analytics.military_score_inference.hull_category import (
     INFERENCE_HULL_CATEGORIES,
     InferenceHullCategory,
+    possible_inference_hull_categories,
 )
 from api.analytics.military_score_inference.models import (
     InferenceObservation,
@@ -53,6 +59,7 @@ from api.concepts.game_category import GameCategory
 from api.concepts.inference_probability_scale import (
     INFERENCE_PROBABILITY_WEIGHT_SCALE,
 )
+from api.models.components import Hull
 from api.models.game import GameSettings
 
 _GENERIC_FREIGHTER_HULL_PRIOR_KEY = "generic_freighter"
@@ -91,6 +98,66 @@ def _merged_category_hull_counts(
     if race_id is not None:
         merged_counts.update(band_tables.get(str(race_id), {}).get(category, {}))
     return merged_counts
+
+
+def _with_setting_introduced_hull_counts(
+    counts_by_category: Mapping[InferenceHullCategory, IntCountTableInput],
+    *,
+    settings: GameSettings,
+    race_id: int | None,
+    buildable_hull_ids: frozenset[int],
+    hulls_by_id: Mapping[int, Hull],
+) -> dict[InferenceHullCategory, IntCountTableInput]:
+    """Give hulls that a standard setting introduces a stand-in for their missing mined count.
+
+    Priors are mined from games that may not have had the setting on. A replacement
+    child takes its parent's count. An added hull takes the mean count of the race's
+    observed buildable hulls in its build categories.
+    """
+    counts_by_category = {
+        category: _with_replacement_child_counts(
+            counts, settings=settings, buildable_hull_ids=buildable_hull_ids
+        )
+        for category, counts in counts_by_category.items()
+    }
+    if race_id is None:
+        return counts_by_category
+    mined_counts_by_category = {
+        category: dict(counts) for category, counts in counts_by_category.items()
+    }
+    for hull_id in sorted(additions_for_enabled_settings(settings=settings, race_id=race_id)):
+        hull = hulls_by_id.get(hull_id)
+        if hull is None or hull_id not in buildable_hull_ids:
+            continue
+        build_categories = possible_inference_hull_categories(hull)
+        peer_counts = [
+            count
+            for category in build_categories
+            for peer_id, count in mined_counts_by_category.get(category, {}).items()
+            if isinstance(peer_id, int) and peer_id != hull_id and peer_id in buildable_hull_ids
+        ]
+        if not peer_counts:
+            continue
+        stand_in_count = sum(peer_counts) / len(peer_counts)
+        for category in build_categories:
+            counts = counts_by_category.setdefault(category, {})
+            if hull_id not in counts:
+                counts[hull_id] = stand_in_count
+    return counts_by_category
+
+
+def _with_replacement_child_counts(
+    counts: IntCountTableInput,
+    *,
+    settings: GameSettings,
+    buildable_hull_ids: frozenset[int],
+) -> IntCountTableInput:
+    """A buildable replacement child with no mined count takes its parent's."""
+    counts = dict(counts)
+    for parent_id, child_id in enabled_replacement_swaps(settings):
+        if child_id in buildable_hull_ids and child_id not in counts and parent_id in counts:
+            counts[child_id] = counts[parent_id]
+    return counts
 
 
 def _category_build_totals(
@@ -182,20 +249,29 @@ def _resolve_hull_log_weights_by_category(
     asset: PriorWeightsAsset,
     *,
     band: ShipLimitBand,
+    settings: GameSettings,
     race_id: int | None,
     buildable_hull_ids: frozenset[int],
+    hulls_by_id: Mapping[int, Hull],
     generic_freighter_hull_ids: frozenset[int],
     scale: int,
 ) -> tuple[dict[InferenceHullCategory, dict[int, int]], int | None]:
     hull_log_weights_by_category: dict[InferenceHullCategory, dict[int, int]] = {}
     generic_freighter_log_weight: int | None = None
+    counts_by_category = _with_setting_introduced_hull_counts(
+        {
+            category: _merged_category_hull_counts(
+                asset, band=band, race_id=race_id, category=category
+            )
+            for category in INFERENCE_HULL_CATEGORIES
+        },
+        settings=settings,
+        race_id=race_id,
+        buildable_hull_ids=buildable_hull_ids,
+        hulls_by_id=hulls_by_id,
+    )
     for category in INFERENCE_HULL_CATEGORIES:
-        merged_counts = _merged_category_hull_counts(
-            asset,
-            band=band,
-            race_id=race_id,
-            category=category,
-        )
+        merged_counts = counts_by_category[category]
         category_weights, category_freighter_weight = _resolve_single_category_hull_log_weights(
             merged_counts,
             band=band,
@@ -432,6 +508,7 @@ def resolve_prior_weights_catalog(
     *,
     race_id: int | None = None,
     buildable_hull_ids: frozenset[int],
+    hulls_by_id: Mapping[int, Hull],
     generic_freighter_hull_ids: frozenset[int] = frozenset(),
     eligible_engine_ids: frozenset[int],
     eligible_beam_ids: frozenset[int],
@@ -458,8 +535,10 @@ def resolve_prior_weights_catalog(
         _resolve_hull_log_weights_by_category(
             asset,
             band=band,
+            settings=settings,
             race_id=race_id,
             buildable_hull_ids=buildable_hull_ids,
+            hulls_by_id=hulls_by_id,
             generic_freighter_hull_ids=generic_freighter_hull_ids,
             scale=scale,
         )

@@ -269,6 +269,7 @@ def _build_catalog_for_step(
         turn.settings,
         race_id=player.raceid,
         buildable_hull_ids=catalog_context.buildable_hull_ids,
+        hulls_by_id=catalog_context.hulls_by_id,
         generic_freighter_hull_ids=frozenset(
             hull_id
             for hull_id in catalog_context.buildable_hull_ids

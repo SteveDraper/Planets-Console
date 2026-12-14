@@ -310,6 +310,7 @@ def test_build_action_catalog_from_turn_applies_prior_weights(sample_turn):
         sample_turn.settings,
         race_id=player.raceid,
         buildable_hull_ids=context.buildable_hull_ids,
+        hulls_by_id=context.hulls_by_id,
         eligible_engine_ids=context.eligible_engine_ids,
         eligible_beam_ids=context.eligible_beam_ids,
         eligible_torp_ids=context.eligible_torp_ids,

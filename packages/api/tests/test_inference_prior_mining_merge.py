@@ -47,6 +47,7 @@ def test_merge_accumulation_adds_counts_and_contributing_game_ids(tmp_path: Path
             beam_count=8,
             launcher_count=6,
             hull_category="battleship",
+            fitting_category="battleship",
             ship_limit_band="before_ship_limit",
             race_id=1,
             hull_beam_slots=8,
@@ -75,6 +76,35 @@ def test_merge_accumulation_adds_counts_and_contributing_game_ids(tmp_path: Path
     )
     reloaded = load_prior_weights_asset(output_path)
     assert 999001 in reloaded.contributing_game_ids
+
+
+def test_a_build_counts_its_hull_by_inference_category_and_components_by_fitting_category():
+    accumulation = PriorMiningAccumulation()
+    accumulation.add_ship_build(
+        ShipBuildObservation(
+            hull_id=123,
+            engine_id=9,
+            beam_id=3,
+            torpedo_id=0,
+            beam_count=6,
+            launcher_count=0,
+            hull_category="carrier",
+            fitting_category="battleship",
+            ship_limit_band="before_ship_limit",
+            race_id=8,
+            hull_beam_slots=6,
+            hull_launcher_slots=0,
+        ),
+    )
+
+    hull_counts = accumulation.hull_counts["before_ship_limit"]
+    assert hull_counts["global"]["carrier"][123] == 1
+    assert hull_counts["8"]["carrier"][123] == 1
+    assert 123 not in hull_counts["global"]["battleship"]
+    components = accumulation.component_counts["before_ship_limit"]
+    assert components["battleship"]["engines"][9] == 1
+    assert components["battleship"]["beams"][3] == 1
+    assert "engines" not in components["carrier"]
 
 
 def test_merge_accumulation_appends_rejected_game_ids_to_provenance(tmp_path: Path):
@@ -132,6 +162,7 @@ def test_merge_accumulation_into_report_merges_ship_and_histogram_sections():
             beam_count=8,
             launcher_count=6,
             hull_category="battleship",
+            fitting_category="battleship",
             ship_limit_band="before_ship_limit",
             race_id=1,
             hull_beam_slots=8,

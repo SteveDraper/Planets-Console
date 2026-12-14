@@ -94,7 +94,7 @@ The solver still exposes one generic `combo_freighter` row for true freighter bu
 
 ### 5.2 Component conditional
 
-Given **inference hull category**, counts over:
+Given the build's **fitting category**, counts over:
 
 - `engine_id`
 - `beam_id` (when beams fitted)
@@ -121,6 +121,7 @@ Deterministic priority predicates + sparse hull-id overrides. Shared Core resolv
 - **true freighter** vs **weaponless hull:** former has no military slots; latter has slots but empty build (Fed refit relevance; scoreboard freighter count).
 - **Battleship mass threshold:** single integer constant in Core, tuned against anchor hulls in the standard roster.
 - Category assignment for mining and catalog build uses fitted spec from the validated build order where **weaponless hull** applies.
+- **Fitting category:** the inference hull category keys the build prior (category share and hull-within-category weight). A sparse hull-id override (`FITTING_CATEGORY_OVERRIDES`) can give a hull a different **fitting category**, which keys only its component conditional (§5.2). The Aggregator is built among carriers but fitted like a battleship, because its interdiction field strength rises with warp speed. Mining files hull counts by inference hull category and component counts by fitting category.
 
 Glossary: `CONTEXT.md` -- **Inference hull category**.
 
