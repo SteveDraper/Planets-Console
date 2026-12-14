@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from api.analytics.fleet.field_constraints import known_built_turn_value
@@ -28,6 +29,7 @@ from api.concepts.accelerated_scoreboard import (
     homeworld_seed_counts,
 )
 from api.concepts.scoreboard_rows import iter_current_turn_scores
+from api.errors import CoreAPIError
 from api.models.game import TurnInfo
 from api.models.player import Score
 
@@ -36,6 +38,28 @@ if TYPE_CHECKING:
     from api.analytics.fleet.held_solutions import FleetInferenceMaterialization
 
 SCOREBOARD_SOURCE = "scoreboard"
+
+
+class MalformedScoreboardAcquisitionError(CoreAPIError):
+    """A ``scoreboard_delta`` event payload does not match what its writer stores."""
+
+
+@dataclass(frozen=True)
+class StartingInventoryAcquisition:
+    """A homeworld starting ship seeded on a scoreboard seed turn."""
+
+    ship_class: FleetShipClass
+
+
+@dataclass(frozen=True)
+class BuildPlaceholderAcquisition:
+    """A ship a scoreboard build delta reports, held as a placeholder until observed."""
+
+    ship_class: FleetShipClass
+    segment_scoreboard_turn: int | None
+
+
+ScoreboardAcquisition = StartingInventoryAcquisition | BuildPlaceholderAcquisition
 
 
 def ingest_turn_inferred_acquisitions(
@@ -177,17 +201,13 @@ def _fills_starting_inventory_slot(
 
     A seed tagged on this shell turn counts. When ``count_starter_sighting`` is
     set, an active built-turn-1 starting-freighter hull also fills the freighter
-    slot. ``HomeworldSeedCounts`` sets that flag on the opening reveal only.
+    slot. ``HomeworldSeedCounts`` sets that flag on the non-accelerated opening
+    reveal and on a late joiner's first row (``JOINED``).
     """
     if record.disposition != "active":
         return False
-    for event in record.events:
-        if event.kind != "scoreboard_delta" or event.turn != shell_turn:
-            continue
-        if not is_homeworld_starting_inventory_event(event):
-            continue
-        if event.payload.get("shipClass") == ship_class:
-            return True
+    if scoreboard_acquisition(record, shell_turn) == StartingInventoryAcquisition(ship_class):
+        return True
     return (
         count_starter_sighting
         and ship_class == "freighter"
@@ -226,11 +246,6 @@ def _starting_inventory_fields_and_option_sets(
         FleetShipRecordFields(built_turn=FleetFieldKnown(1)),
         [],
     )
-
-
-def is_homeworld_starting_inventory_event(event: FleetEvidenceEvent) -> bool:
-    """Return whether this evidence event seeds homeworld starting inventory."""
-    return event.payload.get("homeworldStartingInventory") is True
 
 
 def _homeworld_starting_inventory_event(
@@ -316,32 +331,42 @@ def _ensure_placeholder_rows(
         ledger.records.append(record)
 
 
-def _ledger_has_placeholders_for_turn(
+def ledger_has_placeholders_for_turn(
     ledger: FleetAcquisitionLedger,
-    turn_number: int,
+    shell_turn: int,
 ) -> bool:
-    return bool(
-        _placeholder_rows_for_turn(ledger, turn_number, ship_class="warship")
-        or _placeholder_rows_for_turn(ledger, turn_number, ship_class="freighter")
+    """Whether any active row is a build placeholder from this shell turn's scoreboard."""
+    return any(
+        isinstance(_active_acquisition(record, shell_turn), BuildPlaceholderAcquisition)
+        for record in ledger.records
     )
 
 
-def _placeholder_rows_for_turn(
+def placeholder_rows_for_turn(
     ledger: FleetAcquisitionLedger,
-    turn_number: int,
+    shell_turn: int,
     *,
     ship_class: FleetShipClass,
 ) -> list[FleetShipRecord]:
+    """Active build placeholder rows of one class from this shell turn's scoreboard."""
     rows: list[FleetShipRecord] = []
     for record in ledger.records:
-        if record.disposition != "active":
-            continue
-        event = _scoreboard_acquisition_event(record, turn_number)
-        if event is None:
-            continue
-        if event.payload.get("shipClass") == ship_class:
+        acquisition = _active_acquisition(record, shell_turn)
+        if (
+            isinstance(acquisition, BuildPlaceholderAcquisition)
+            and acquisition.ship_class == ship_class
+        ):
             rows.append(record)
     return rows
+
+
+def _active_acquisition(
+    record: FleetShipRecord,
+    shell_turn: int,
+) -> ScoreboardAcquisition | None:
+    if record.disposition != "active":
+        return None
+    return scoreboard_acquisition(record, shell_turn)
 
 
 def _placeholder_rows_for_built_turn(
@@ -353,27 +378,63 @@ def _placeholder_rows_for_built_turn(
 ) -> list[FleetShipRecord]:
     return [
         record
-        for record in _placeholder_rows_for_turn(ledger, shell_turn, ship_class=ship_class)
+        for record in placeholder_rows_for_turn(ledger, shell_turn, ship_class=ship_class)
         if known_built_turn_value(record) == built_turn
     ]
 
 
-def _scoreboard_acquisition_event(
+def scoreboard_acquisition(
     record: FleetShipRecord,
-    turn_number: int,
-) -> FleetEvidenceEvent | None:
+    shell_turn: int,
+) -> ScoreboardAcquisition | None:
+    """Decode the acquisition this shell turn's ``scoreboard_delta`` evidence records, if any.
+
+    A seeded homeworld starting ship decodes as ``StartingInventoryAcquisition``;
+    a positive warship or freighter delta as ``BuildPlaceholderAcquisition``. Other
+    ``scoreboard_delta`` events record no acquisition. Raises
+    ``MalformedScoreboardAcquisitionError`` when a payload breaks its writer's shape.
+    """
     for event in record.events:
-        if event.kind != "scoreboard_delta" or event.turn != turn_number:
+        if event.kind != "scoreboard_delta" or event.turn != shell_turn:
             continue
-        warship_delta = event.payload.get("warshipDelta", 0)
-        freighter_delta = event.payload.get("freighterDelta", 0)
-        if not isinstance(warship_delta, int) or isinstance(warship_delta, bool):
-            continue
-        if not isinstance(freighter_delta, int) or isinstance(freighter_delta, bool):
-            continue
-        if warship_delta > 0 or freighter_delta > 0:
-            return event
+        acquisition = _acquisition_from_payload(event.payload)
+        if acquisition is not None:
+            return acquisition
     return None
+
+
+def _acquisition_from_payload(payload: dict[str, object]) -> ScoreboardAcquisition | None:
+    if payload.get("homeworldStartingInventory") is True:
+        return StartingInventoryAcquisition(ship_class=_payload_ship_class(payload))
+    warship_delta = _payload_int(payload, "warshipDelta") or 0
+    freighter_delta = _payload_int(payload, "freighterDelta") or 0
+    if warship_delta <= 0 and freighter_delta <= 0:
+        return None
+    return BuildPlaceholderAcquisition(
+        ship_class=_payload_ship_class(payload),
+        segment_scoreboard_turn=_payload_int(payload, "segmentScoreboardTurn"),
+    )
+
+
+def _payload_ship_class(payload: dict[str, object]) -> FleetShipClass:
+    match payload.get("shipClass"):
+        case "warship" | "freighter" as ship_class:
+            return ship_class
+        case other:
+            raise MalformedScoreboardAcquisitionError(
+                f"scoreboard_delta shipClass must be 'warship' or 'freighter', got {other!r}"
+            )
+
+
+def _payload_int(payload: dict[str, object], key: str) -> int | None:
+    value = payload.get(key)
+    if value is None:
+        return None
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise MalformedScoreboardAcquisitionError(
+            f"scoreboard_delta {key} must be an integer, got {value!r}"
+        )
+    return value
 
 
 def _scoreboard_delta_event(

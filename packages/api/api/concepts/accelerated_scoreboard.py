@@ -212,9 +212,10 @@ class HomeworldSeedCounts:
     """Ships to seed on a homeworld seed turn.
 
     ``sighting_fills_starting_freighter`` is true on the non-accelerated opening
-    reveal: an active built-turn-1 starting-freighter hull already on the ledger
-    fills that slot. It is false on the accelerated first-reliable row, where
-    only a previously seeded row fills the slot.
+    reveal and on a late joiner's first row (``JOINED``): an active built-turn-1
+    starting-freighter hull already on the ledger fills that slot. It is false on
+    the accelerated first-reliable row, where only a previously seeded row fills
+    the slot.
     """
 
     freighters: int

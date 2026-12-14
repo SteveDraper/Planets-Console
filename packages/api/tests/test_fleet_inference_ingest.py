@@ -8,8 +8,9 @@ import pytest
 from api.analytics.fleet.chain import apply_fleet_turn_delta, ensure_fleet_baseline
 from api.analytics.fleet.held_solutions import FleetInferenceMaterialization, FleetInferenceSupport
 from api.analytics.fleet.inferred_acquisition_ingest import (
+    StartingInventoryAcquisition,
     ingest_turn_inferred_acquisitions,
-    is_homeworld_starting_inventory_event,
+    scoreboard_acquisition,
 )
 from api.analytics.fleet.observation_ingest import ingest_turn_ship_observations
 from api.analytics.fleet.serialization import (
@@ -1229,10 +1230,7 @@ def _homeworld_starting_freighter_rows(ledger, *, shell_turn: int):
     return [
         record
         for record in _inferred_freighter_rows(ledger, shell_turn=shell_turn)
-        if any(
-            event.kind == "scoreboard_delta" and is_homeworld_starting_inventory_event(event)
-            for event in record.events
-        )
+        if scoreboard_acquisition(record, shell_turn) == StartingInventoryAcquisition("freighter")
     ]
 
 

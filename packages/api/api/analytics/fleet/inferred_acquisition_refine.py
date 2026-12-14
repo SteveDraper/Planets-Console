@@ -14,9 +14,9 @@ from api.analytics.fleet.field_constraints import (
 )
 from api.analytics.fleet.held_solutions import FleetInferenceMaterialization
 from api.analytics.fleet.inferred_acquisition_ingest import (
-    _ledger_has_placeholders_for_turn,
     _placeholder_rows_for_built_turn,
-    _placeholder_rows_for_turn,
+    ledger_has_placeholders_for_turn,
+    placeholder_rows_for_turn,
 )
 from api.analytics.fleet.observation_ingest import observation_established_full_fit
 from api.analytics.fleet.observation_option_locks import (
@@ -106,7 +106,7 @@ def refine_player_inferred_acquisitions_from_scores(
         turn_number=turn_number,
         pins=held.departure_pins,
     )
-    if not _ledger_has_placeholders_for_turn(ledger, turn_number):
+    if not ledger_has_placeholders_for_turn(ledger, turn_number):
         return
     for built_turn in _distinct_placeholder_built_turns(ledger, turn_number):
         held = inference.held_inference_for_placeholder(
@@ -136,7 +136,7 @@ def _distinct_placeholder_built_turns(
 ) -> tuple[int, ...]:
     built_turns: set[int] = set()
     for ship_class in ("warship", "freighter"):
-        for record in _placeholder_rows_for_turn(ledger, shell_turn, ship_class=ship_class):
+        for record in placeholder_rows_for_turn(ledger, shell_turn, ship_class=ship_class):
             built_turn = known_built_turn_value(record)
             if built_turn is not None:
                 built_turns.add(built_turn)

@@ -48,16 +48,11 @@ def max_ship_id_bound_for_inferred_record(
     *,
     shell_turn: int,
     built_turn: int | None,
-    is_starting_inventory: bool,
 ) -> int | None:
-    """Resolve the id upper bound for one inferred placeholder on this shell turn."""
+    """Resolve the id upper bound for one scoreboard build placeholder on this shell turn."""
     from api.analytics.fleet.scoreboard_placeholder_targets import (
         is_first_reliable_accelerated_shell_turn,
     )
-
-    if is_starting_inventory:
-        bound = global_homeworld_starting_ship_id_bound(turn)
-        return bound if bound > 0 else None
 
     if (
         is_first_reliable_accelerated_shell_turn(shell_turn, turn)
