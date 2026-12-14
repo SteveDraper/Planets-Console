@@ -168,6 +168,15 @@ def _joins_existing(
     return reuse is TerminalRootReuse.CACHE_HIT and not request.force_fresh
 
 
+def _reuses_completed_result(existing: ComputeNodeRun, request: ResolvedComputeRequest) -> bool:
+    """Whether a submission keeps a completed node at its root scope that it would replace.
+
+    ``request.reuses_completed_result`` decides from the node's result wire.
+    """
+    accepts = request.reuses_completed_result
+    return existing.state == "complete" and accepts is not None and accepts(existing.result_wire)
+
+
 def _is_parked_node(node: ComputeNodeRun | None) -> bool:
     """Whether ``wake_if_parked`` may wake this node."""
     return node is not None and node.state == "parked"
@@ -371,7 +380,9 @@ class OrchestratorSubmissionMixin:
         Callers resolve it and choose ``prepared.force_root`` before taking
         this lock, so this method reads neither the backfill record nor
         satisfaction. A live node at the scope is joined, and so is a terminal
-        one that ``reuse`` keeps (:meth:`_attach_locked`).
+        one that ``reuse`` keeps (:meth:`_attach_locked`). A completed node
+        whose result the request's ``reuses_completed_result`` accepts is
+        joined as a cache hit, without the request's ``force_fresh``.
         Otherwise a fresh root is decided (:meth:`_decide_root_registration`),
         reported to ``root_plan.accept_plan``, and only then applied. A root
         plan that raises refuses the submission and nothing changes. Submission
@@ -387,6 +398,8 @@ class OrchestratorSubmissionMixin:
         existing = self._nodes.get(request.scope)
         if existing is not None and _joins_existing(existing, request, reuse):
             return self._attach_locked(existing, request)
+        if existing is not None and _reuses_completed_result(existing, request):
+            return self._attach_locked(existing, replace(request, force_fresh=False))
         self._refuse_ended_requester(request)
         registration = self._decide_root_registration(prepared, existing)
         root_plan.accept_plan(registration.planned)

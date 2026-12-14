@@ -589,7 +589,7 @@ class InferenceRowScheduler(
                 if session.run_id not in self._runs or session.cancel_token.is_cancelled():
                     return
             self._orchestrator_attachment.ensure_registered()
-            self._submit_tier_solve(binding, root_scope)
+            self._submit_tier_solve(binding, root_scope, run_id=session.run_id)
 
         return accept
 
@@ -750,8 +750,15 @@ class InferenceRowScheduler(
         self,
         binding: InferenceStreamOrchestratorBinding,
         root_scope: ComputeScope,
+        *,
+        run_id: str,
     ) -> None:
-        """Submit/wake tier_solve for ``root_scope``. Caller must not hold ``_lock``."""
+        """Submit/wake tier_solve for ``root_scope`` on behalf of run ``run_id``.
+
+        Caller must not hold ``_lock``. The run's liveness was read before
+        this submit, so the run may have completed since: a completed node at
+        the scope whose result names ``run_id`` is joined rather than replaced.
+        """
         if self._defer_orchestrator_submit:
             return
         from api.analytics.scores.compute_orchestration import SCORES_TIER_SOLVE
@@ -765,6 +772,9 @@ class InferenceRowScheduler(
                 step_kind=SCORES_TIER_SOLVE,
                 force_fresh=True,
                 ctx=binding.query_context,
+                reuses_completed_result=lambda result_wire: (
+                    self._run_id_from_result_wire(result_wire) == run_id
+                ),
             )
         )
         self._remember_execution_generation_for_scope(

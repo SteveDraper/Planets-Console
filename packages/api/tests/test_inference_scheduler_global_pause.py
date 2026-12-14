@@ -47,7 +47,7 @@ def noop_orchestrator_tier_submit(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         InferenceRowScheduler,
         "_submit_tier_solve",
-        lambda self, binding, root_scope: None,
+        lambda self, binding, root_scope, *, run_id: None,
     )
 
 
@@ -98,8 +98,8 @@ def test_cancel_before_accept_does_not_submit(sample_turn, monkeypatch) -> None:
     stream_token = scheduler.begin_scope(scope)
     submitted: list[object] = []
 
-    def record_submit(self, binding, root_scope) -> None:
-        del self, binding
+    def record_submit(self, binding, root_scope, *, run_id) -> None:
+        del self, binding, run_id
         submitted.append(root_scope)
 
     monkeypatch.setattr(InferenceRowScheduler, "_submit_tier_solve", record_submit)

@@ -9,12 +9,16 @@ dependency edges and runs.
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Iterator
 
 import pytest
 from api.analytics.export_types import ExportScope, ExportScopeOverrides
 from api.analytics.fleet.constants import ANALYTIC_ID as FLEET_ANALYTIC_ID
-from api.analytics.military_score_inference.inference_scheduler import BackgroundRegistration
+from api.analytics.military_score_inference.inference_scheduler import (
+    BackgroundRegistration,
+    InferenceRowScheduler,
+)
 from api.analytics.military_score_inference.inference_stream_rows import (
     ImmediateRowAdmission,
     immediate_row_inference_events,
@@ -28,7 +32,13 @@ from api.compute import ComputeRequest
 from api.compute.export_ensure import admit_export_scope_at_background
 from api.compute.scope import ComputeScope
 
-from tests.production_dag_harness import STREAM_TURN, ProductionDag, build_production_dag
+from tests.production_dag_harness import (
+    STREAM_TURN,
+    WAIT_SECONDS,
+    ProductionDag,
+    build_production_dag,
+    wait_until,
+)
 from tests.production_dag_streams import is_compute_settled, run_until
 from tests.scores_exports_helpers import schedule_connect_row
 from tests.turn_stored_harness_helpers import GAME_ID, PERSPECTIVE
@@ -220,5 +230,49 @@ def test_an_mcp_admit_during_connect_is_joined_by_the_streams_accept(dag, monkey
     node = dag.orchestrator.nodes[scope]
     assert [node.execution_generation] == admitted_generations
     assert node.state == "complete"
+    assert node.result_wire["runId"] == run_id
+    assert [terminal["type"] for terminal in dag.stream.terminals_after(0)] == ["complete"]
+
+
+def test_an_accept_that_submits_after_the_admitted_run_completed_joins_its_node(dag, monkeypatch):
+    """The accept reads its run live, then submits only once the admit's node has completed it.
+
+    The accept joins that completed node instead of replacing it with a fresh
+    execution, and the row still gets one terminal.
+    """
+    _finalize_prior_fleet_on_the_walk(dag)
+    scope = dag.scope(SCORES_ANALYTIC_ID, STREAM_TURN)
+    admitted_generations: list[int] = []
+    accept_submitted = threading.Event()
+    real_run_admission_submit = InferenceTableStreamConnectPolicy.run_admission_submit
+    real_submit_tier_solve = InferenceRowScheduler._submit_tier_solve
+
+    def admit_then_accept(policy, attempt, dispatch) -> None:
+        _admit_scores(dag)
+        admitted_generations.append(dag.orchestrator.nodes[scope].execution_generation)
+        real_run_admission_submit(policy, attempt, dispatch)
+
+    def submit_once_the_admitted_node_completed(scheduler, binding, root_scope, *, run_id):
+        wait_until(lambda: dag.orchestrator.nodes[root_scope].state == "complete")
+        real_submit_tier_solve(scheduler, binding, root_scope, run_id=run_id)
+        accept_submitted.set()
+
+    monkeypatch.setattr(
+        InferenceTableStreamConnectPolicy, "run_admission_submit", admit_then_accept
+    )
+    monkeypatch.setattr(
+        InferenceRowScheduler, "_submit_tier_solve", submit_once_the_admitted_node_completed
+    )
+
+    dag.open_stream()
+    _run_until_settled(dag)
+    assert accept_submitted.wait(timeout=WAIT_SECONDS)
+    _run_until_settled(dag)
+    run_id = dag.bound_run_id()
+    dag.end_stream_once_its_row_is_read()
+
+    node = dag.orchestrator.nodes[scope]
+    assert [node.execution_generation] == admitted_generations
+    assert dag.executed_steps == [(scope, "tier_solve")]
     assert node.result_wire["runId"] == run_id
     assert [terminal["type"] for terminal in dag.stream.terminals_after(0)] == ["complete"]

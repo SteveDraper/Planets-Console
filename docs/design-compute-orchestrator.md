@@ -168,7 +168,12 @@ build re-claims a run, admits one, emits the evidence-closed skip, or raises the
 "no attachable RowRun" invariant error, so the node always moves on with nothing
 having to wake it. A step cannot return `waiting_deps`: the only way a node
 defers onto a dependency is `PersistDeferredError` from `persist`. The scores
-stream reschedule is a plain `force_fresh` `tier_solve` submit. A row admitted
+stream reschedule is a `force_fresh` `tier_solve` submit. The accept reads its
+run live before it submits, outside the orchestrator lock, so the run can
+complete in between (an admit that registered the node at connect, say). Its
+request therefore carries `reuses_completed_result` naming its run: in the
+submit's lock hold, a `complete` node whose result wire carries that `runId`
+is joined rather than replaced, and any other terminal is still superseded. A row admitted
 from inside a scores node's own step (the `materialize` and `tier_solve` wire
 builds, `enqueue_step_tier_ladder`) submits nothing: the admitting node is at the
 row's root scope and runs the ladder itself, so the admit emits no
@@ -278,7 +283,7 @@ Each watch is read once per pass, from lock-free registry snapshots. The pass wr
 | `False` (default) | `complete` or `failed` | Attach to the terminal node; return its cached `result_wire` or error. No new pool work. |
 | `False` (default) | `waiting_deps`, `ready`, `running` | Singleflight: attach as waiter (`attach_inflight`) or join the leader; no second worker. Raises the node's standing band (see [Band derivation](#band-derivation)). |
 | `False` (default) | `parked` | Attach / singleflight; node stays `parked` (no wake without `force_fresh`). |
-| `True` | `complete` or `failed` | **Supersede** the terminal node: remove it from the orchestrator map, clear any waiters, re-plan the DAG from the request's entry `step_kind`, and dispatch fresh work. |
+| `True` | `complete` or `failed` | **Supersede** the terminal node: remove it from the orchestrator map, clear any waiters, re-plan the DAG from the request's entry `step_kind`, and dispatch fresh work. A `complete` node whose result wire the request's `reuses_completed_result` accepts is instead attached as a cache hit. |
 | `True` | `parked` | **Wake** the soft-parked node: resolve its readiness (fail on a cascading dependency failure, else `ready` if deps complete, else `waiting_deps`); then attach / dispatch. |
 | `True` | `waiting_deps`, `ready` | Singleflight attach; in-flight work is never superseded. Refresh readiness. If the node stays `waiting_deps`, walk the `waiting_deps` chain and `force_fresh`-submit abort-failed dependencies (`ComputeScopeAbortedError`). Abort does not cascade-fail dependents and does not recreate on abort itself. |
 | `True` | `running` | Same as default -- singleflight preserved; in-flight work is never superseded. |

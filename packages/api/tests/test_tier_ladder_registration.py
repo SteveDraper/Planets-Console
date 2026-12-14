@@ -95,7 +95,7 @@ def _record_tier_submits(
     monkeypatch.setattr(
         scheduler,
         "_submit_tier_solve",
-        lambda _binding, root_scope: submitted.append(root_scope),
+        lambda _binding, root_scope, *, run_id: submitted.append(root_scope),
     )
     return submitted
 
