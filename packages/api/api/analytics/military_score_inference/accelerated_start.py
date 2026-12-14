@@ -10,9 +10,6 @@ pre-host turn N of an open accelerated start carries only the game's turn-1 boar
 it has nothing to infer, and neither do the backfill rows 2..N-1 that would split it.
 """
 
-from api.concepts.accelerated_scoreboard import accelerated_backfill_scoreboard_turns
-from api.models.game import GameSettings
-
 # Scoreboard ``militarychange`` is stored in 1x integer units. Half-point military
 # components (starbase fighters, defense posts) can lose up to one 2x unit when a host-turn
 # delta is rounded or when an accelerated-start segment partition subtracts 1x values.
@@ -24,8 +21,3 @@ def scoreboard_host_turn(scoreboard_turn: int) -> int | None:
     if scoreboard_turn <= 1:
         return None
     return scoreboard_turn - 1
-
-
-def needs_accelerated_backfill(scoreboard_turn: int, settings: GameSettings) -> bool:
-    """Whether this unreliable accelerated row should be filled from the first reliable split."""
-    return scoreboard_turn in accelerated_backfill_scoreboard_turns(settings)

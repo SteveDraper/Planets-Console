@@ -31,6 +31,7 @@ from api.concepts.military_score import (
     STARBASE_FIGHTER_SCORE_DELTA_2X,
 )
 from api.concepts.races import is_horwasp
+from api.exceptions import CoreAPIError
 from api.models.game import GameSettings, TurnInfo
 from api.models.player import Player, Score, ScoreChangeSource
 
@@ -47,6 +48,36 @@ HOMEBASE_STARTING_CAPITAL_SHIPS = 0
 HOMEBASE_STARTING_STARBASES = 1
 HOMEBASE_STARTING_PLANETS = 1
 HOMEBASE_STARTING_PRIORITY_POINTS = 0
+
+# A ship built in host turn H first appears on turn H+1, and the first host turn is 1.
+FIRST_BUILD_APPEARANCE_TURN = 2
+
+
+class InvalidBuildAppearanceError(CoreAPIError):
+    """An appearance range starts before any build can appear, or ends before it starts."""
+
+
+@dataclass(frozen=True)
+class AppearanceTurns:
+    """Inclusive range of turns on which a ship's first appearance can fall.
+
+    ``first`` is never before :data:`FIRST_BUILD_APPEARANCE_TURN` and never after ``last``.
+    """
+
+    first: int
+    last: int
+
+    def __post_init__(self) -> None:
+        if self.first < FIRST_BUILD_APPEARANCE_TURN or self.first > self.last:
+            raise InvalidBuildAppearanceError(
+                f"Appearance turns {self.first}..{self.last} must start at or after turn "
+                f"{FIRST_BUILD_APPEARANCE_TURN} and not end before they start"
+            )
+
+    @classmethod
+    def single(cls, turn: int) -> AppearanceTurns:
+        """The range holding only ``turn``."""
+        return cls(first=turn, last=turn)
 
 
 @dataclass(frozen=True)
@@ -103,10 +134,18 @@ def accelerated_backfill_scoreboard_turns(settings: GameSettings) -> range:
     """Scoreboard turns whose rows backfill from the first reliable row N.
 
     These are the unreliable accelerated turns that show a host turn:
-    ``2..N-1``. Row 1 shows no host turn, and a game without an accelerated
-    start has none.
+    ``2..N-1``, from :data:`FIRST_BUILD_APPEARANCE_TURN`. Row 1 shows no host
+    turn, and a game without an accelerated start has none.
     """
-    return range(2, accelerated_turn_count(settings))
+    return range(FIRST_BUILD_APPEARANCE_TURN, accelerated_turn_count(settings))
+
+
+def is_accelerated_backfill_scoreboard_turn(scoreboard_turn: int, settings: GameSettings) -> bool:
+    """Whether this unreliable accelerated row is filled from the first reliable row's split.
+
+    These are also the turns on which a build in the accelerated window can first appear.
+    """
+    return scoreboard_turn in accelerated_backfill_scoreboard_turns(settings)
 
 
 def is_unreliable_accelerated_scoreboard_turn(turn_number: int, settings: GameSettings) -> bool:

@@ -7,11 +7,13 @@ from dataclasses import dataclass, replace
 
 from api.analytics.military_score_inference.accelerated_start import (
     SCOREBOARD_MILITARY_PARTITION_SLACK_2X,
-    needs_accelerated_backfill,
     scoreboard_host_turn,
 )
 from api.analytics.military_score_inference.models import InferenceObservation
-from api.concepts.accelerated_scoreboard import first_reliable_accelerated_scoreboard_turn
+from api.concepts.accelerated_scoreboard import (
+    first_reliable_accelerated_scoreboard_turn,
+    is_accelerated_backfill_scoreboard_turn,
+)
 from api.concepts.accelerated_scoreboard_split import (
     AcceleratedInferenceSegment,
     accelerated_inference_segments,
@@ -103,7 +105,7 @@ def load_accelerated_backfill_source_for_host_turn(
     load_scoreboard_turn: ScoreboardTurnLoader,
 ) -> AcceleratedBackfillSource | None:
     """Load accelerated segments from the first reliable scoreboard turn for backfill."""
-    if not needs_accelerated_backfill(turn.settings.turn, turn.settings):
+    if not is_accelerated_backfill_scoreboard_turn(turn.settings.turn, turn.settings):
         return None
 
     scoreboard_turn_host = scoreboard_host_turn(turn.settings.turn)

@@ -1,6 +1,7 @@
 """Tests for accelerated-start scoreboard reconstruction."""
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -16,7 +17,12 @@ from api.analytics.military_score_inference.inference_api_payload import (
     STATUS_NO_PRIOR_TURN,
 )
 from api.concepts.accelerated_scoreboard import (
+    FIRST_BUILD_APPEARANCE_TURN,
+    AppearanceTurns,
+    InvalidBuildAppearanceError,
+    accelerated_backfill_scoreboard_turns,
     homeworld_baseline_military_2x,
+    is_accelerated_backfill_scoreboard_turn,
     is_first_reliable_scoreboard_turn,
     is_unreliable_accelerated_scoreboard_turn,
     starting_scoreboard_snapshot,
@@ -66,6 +72,36 @@ def test_prior_turn_unavailable_during_accelerated_window():
     assert not has_inferable_scoreboard_row(turn.scores[0], turn)
     turn_three = _load_store_turn(3)
     assert has_inferable_scoreboard_row(turn_three.scores[0], turn_three)
+
+
+@pytest.mark.parametrize("acceleratedturns", [0, 1, 2, 3, 5])
+def test_backfill_scoreboard_turns_start_at_first_build_appearance_turn(acceleratedturns):
+    settings = replace(_game_settings_from_sample(), acceleratedturns=acceleratedturns)
+    assert accelerated_backfill_scoreboard_turns(settings) == range(
+        FIRST_BUILD_APPEARANCE_TURN, acceleratedturns
+    )
+    for turn in range(1, acceleratedturns + 2):
+        assert is_accelerated_backfill_scoreboard_turn(turn, settings) is (
+            FIRST_BUILD_APPEARANCE_TURN <= turn < acceleratedturns
+        )
+
+
+def test_appearance_turns_single_is_one_turn_range():
+    assert AppearanceTurns.single(3) == AppearanceTurns(first=3, last=3)
+
+
+def test_appearance_turns_accepts_range_from_first_build_appearance_turn():
+    turns = AppearanceTurns(first=FIRST_BUILD_APPEARANCE_TURN, last=4)
+    assert (turns.first, turns.last) == (2, 4)
+
+
+@pytest.mark.parametrize(
+    ("first", "last"),
+    [(FIRST_BUILD_APPEARANCE_TURN - 1, 3), (0, 0), (4, 3)],
+)
+def test_appearance_turns_rejects_invalid_ranges(first, last):
+    with pytest.raises(InvalidBuildAppearanceError):
+        AppearanceTurns(first=first, last=last)
 
 
 def test_starting_baseline_uses_twenty_fighters_and_one_freighter():
