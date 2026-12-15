@@ -30,7 +30,7 @@ from api.concepts.accelerated_scoreboard import (
     homeworld_seed_counts,
 )
 from api.concepts.scoreboard_rows import iter_current_turn_scores
-from api.errors import CoreAPIError
+from api.exceptions import CoreAPIError
 from api.models.game import TurnInfo
 from api.models.player import Score
 
