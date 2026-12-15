@@ -14,8 +14,10 @@ from api.analytics.fleet.chain import (
     ensure_fleet_baseline,
 )
 from api.analytics.fleet.inferred_acquisition_ingest import (
+    BuildPlaceholderAcquisition,
+    StartingInventoryAcquisition,
     ingest_turn_inferred_acquisitions,
-    is_homeworld_starting_inventory_event,
+    scoreboard_acquisition,
 )
 from api.analytics.fleet.types import FleetFieldKnown, FleetShipRecord, FleetShipRecordFields
 from api.concepts.races import HORWASP_RACE_ID
@@ -95,29 +97,23 @@ def _active(ledger):
     return [record for record in ledger.records if record.disposition == "active"]
 
 
-def _is_starting_freighter(record) -> bool:
-    return any(
-        event.kind == "scoreboard_delta" and is_homeworld_starting_inventory_event(event)
-        for event in record.events
-    )
+def _is_starting_freighter(record, *, shell_turn: int) -> bool:
+    return scoreboard_acquisition(record, shell_turn) == StartingInventoryAcquisition("freighter")
 
 
 def _is_turn_freighter_placeholder(record, *, shell_turn: int) -> bool:
-    return any(
-        event.kind == "scoreboard_delta"
-        and event.turn == shell_turn
-        and event.payload.get("shipClass") == "freighter"
-        and not is_homeworld_starting_inventory_event(event)
-        for event in record.events
-    )
+    return _is_build_placeholder(record, shell_turn=shell_turn, ship_class="freighter")
 
 
 def _is_turn_warship_placeholder(record, *, shell_turn: int) -> bool:
-    return any(
-        event.kind == "scoreboard_delta"
-        and event.turn == shell_turn
-        and event.payload.get("shipClass") == "warship"
-        for event in record.events
+    return _is_build_placeholder(record, shell_turn=shell_turn, ship_class="warship")
+
+
+def _is_build_placeholder(record, *, shell_turn: int, ship_class: str) -> bool:
+    acquisition = scoreboard_acquisition(record, shell_turn)
+    return (
+        isinstance(acquisition, BuildPlaceholderAcquisition)
+        and acquisition.ship_class == ship_class
     )
 
 
@@ -132,7 +128,9 @@ def test_opening_reveal_unseen_owner_gets_the_starting_freighter(sample_turn):
     turn = _opening_turn(sample_turn, turn_number=2, freighters=1, capitalships=1)
     ledger = ledger_for_player(_ingest(sample_turn, turn), _OWNER_ID)
 
-    starters = [record for record in _active(ledger) if _is_starting_freighter(record)]
+    starters = [
+        record for record in _active(ledger) if _is_starting_freighter(record, shell_turn=2)
+    ]
     assert len(starters) == 1
     assert starters[0].fields.hull == FleetFieldKnown(_STARTER_HULL_ID)
     assert starters[0].fields.engine == FleetFieldKnown(_STARTER_ENGINE_ID)
@@ -147,11 +145,31 @@ def test_opening_reveal_unseen_owner_gets_the_starting_freighter(sample_turn):
     assert len(warships) == 1
 
 
+def test_opening_reveal_rows_decode_as_the_acquisitions_their_writers_record(sample_turn):
+    turn = _opening_turn(sample_turn, turn_number=2, freighters=2, capitalships=1)
+    ledger = ledger_for_player(_ingest(sample_turn, turn), _OWNER_ID)
+
+    acquisitions = sorted(
+        (scoreboard_acquisition(record, 2) for record in _active(ledger)),
+        key=repr,
+    )
+    assert acquisitions == sorted(
+        [
+            BuildPlaceholderAcquisition(ship_class="freighter", segment_scoreboard_turn=2),
+            BuildPlaceholderAcquisition(ship_class="warship", segment_scoreboard_turn=2),
+            StartingInventoryAcquisition("freighter"),
+        ],
+        key=repr,
+    )
+
+
 def test_opening_reveal_extra_freighter_is_a_turn2_placeholder(sample_turn):
     turn = _opening_turn(sample_turn, turn_number=2, freighters=2, capitalships=0)
     ledger = ledger_for_player(_ingest(sample_turn, turn), _OWNER_ID)
 
-    starters = [record for record in _active(ledger) if _is_starting_freighter(record)]
+    starters = [
+        record for record in _active(ledger) if _is_starting_freighter(record, shell_turn=2)
+    ]
     placeholders = [
         record for record in _active(ledger) if _is_turn_freighter_placeholder(record, shell_turn=2)
     ]
@@ -190,7 +208,7 @@ def test_opening_reveal_turn1_sighting_fills_the_starting_freighter(sample_turn)
     )
     ledger = ledger_for_player(snapshot, _OWNER_ID)
 
-    assert not any(_is_starting_freighter(record) for record in ledger.records)
+    assert not any(_is_starting_freighter(record, shell_turn=2) for record in ledger.records)
     sighted = [
         record
         for record in _active(ledger)
@@ -218,7 +236,7 @@ def test_accelerated_first_reliable_built_turn_one_freighter_still_seeds(sample_
 
     ingest_turn_inferred_acquisitions(snapshot, turn)
 
-    starters = [record for record in ledger.records if _is_starting_freighter(record)]
+    starters = [record for record in ledger.records if _is_starting_freighter(record, shell_turn=3)]
     assert len(starters) == 1
     assert starters[0].record_id != "window-mdsf"
 
@@ -237,7 +255,9 @@ def test_opening_reveal_reingest_keeps_one_starter_and_one_placeholder(sample_tu
         (record.record_id, [event.event_id for event in record.events]) for record in ledger.records
     ]
     assert after == before
-    starters = [record for record in _active(ledger) if _is_starting_freighter(record)]
+    starters = [
+        record for record in _active(ledger) if _is_starting_freighter(record, shell_turn=2)
+    ]
     placeholders = [
         record for record in _active(ledger) if _is_turn_freighter_placeholder(record, shell_turn=2)
     ]
@@ -280,7 +300,7 @@ def test_opening_reveal_horwasp_sighted_mdsf_does_not_seed_a_second_starter(samp
     )
     ledger = ledger_for_player(snapshot, _OWNER_ID)
 
-    assert not any(_is_starting_freighter(record) for record in ledger.records)
+    assert not any(_is_starting_freighter(record, shell_turn=2) for record in ledger.records)
     sighted = [
         record
         for record in _active(ledger)
@@ -308,7 +328,9 @@ def test_opening_reveal_horwasp_without_starbase_still_gets_the_starting_freight
     )
     ledger = ledger_for_player(_ingest(sample_turn, turn), _OWNER_ID)
 
-    starters = [record for record in _active(ledger) if _is_starting_freighter(record)]
+    starters = [
+        record for record in _active(ledger) if _is_starting_freighter(record, shell_turn=2)
+    ]
     placeholders = [
         record for record in ledger.records if _is_turn_freighter_placeholder(record, shell_turn=2)
     ]

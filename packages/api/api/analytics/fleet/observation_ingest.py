@@ -8,7 +8,7 @@ from typing import Literal
 
 from api.analytics.fleet.count_collapse import apply_fleet_count_collapse
 from api.analytics.fleet.field_constraints import (
-    known_built_turn_value,
+    built_turn_upper_bound,
     record_has_direct_observation,
     ship_id_matches_constraint,
 )
@@ -345,8 +345,8 @@ def _select_option_set_match(
 
     Preference: ``standard`` lock match over ``generic_freighter`` (sentinel hull 0
     onto a freighter hull) over Fed-only ``fed_refit`` (sentinel onto any hull).
-    Within a kind: max rank weight, then earliest known ``builtTurn``, then ledger
-    order.
+    Within a kind: max rank weight, then earliest ``builtTurn`` upper bound (known value
+    or latest option), then ledger order.
     """
 
     @dataclass(frozen=True, slots=True)
@@ -407,7 +407,7 @@ def _select_option_set_match(
                 option_set_index=matched_index,
                 solution_rank_weight=matched_weight,
                 match_kind=matched_kind,
-                built_turn=known_built_turn_value(record),
+                built_turn=built_turn_upper_bound(record),
                 ledger_index=ledger_index,
             )
         )

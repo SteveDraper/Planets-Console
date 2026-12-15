@@ -6,10 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
-from api.analytics.military_score_inference.accelerated_start import (
-    needs_accelerated_backfill,
-    scoreboard_host_turn,
-)
+from api.analytics.military_score_inference.accelerated_start import scoreboard_host_turn
 from api.analytics.military_score_inference.host_turn_targets import HostTurnFunctionalTarget
 from api.analytics.military_score_inference.inference_api_payload import (
     COMPLETE_INFERENCE_SEARCH_STATUSES,
@@ -23,19 +20,15 @@ from api.analytics.scores.export_wire import (
     product_fields_from_persisted_row,
     ranked_solutions_from_wire,
 )
-from api.concepts.accelerated_scoreboard import first_reliable_accelerated_scoreboard_turn
+from api.concepts.accelerated_scoreboard import (
+    first_reliable_accelerated_scoreboard_turn,
+    is_accelerated_backfill_scoreboard_turn,
+)
 from api.models.game import GameSettings, TurnInfo
 from api.models.player import Score
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 
 SearchStatus = Literal["not_started", "in_progress", "paused", "stopped", "complete"]
-
-
-def scores_scoreboard_turn_for_placeholder_refine(*, built_turn: int, shell_turn: int) -> int:
-    """Map fleet placeholder built_turn to the scoreboard turn that holds its inference."""
-    if built_turn < shell_turn:
-        return built_turn + 1
-    return built_turn
 
 
 def host_turn_targets_from_persisted_row(
@@ -132,7 +125,7 @@ def accelerated_backfill_host_turn_payload(
     solution lookup resolve the functional payload from the first reliable
     scoreboard row's ``hostTurnTargets``.
     """
-    if not needs_accelerated_backfill(scoreboard_turn, settings):
+    if not is_accelerated_backfill_scoreboard_turn(scoreboard_turn, settings):
         return None
     target_host_turn = scoreboard_host_turn(scoreboard_turn)
     if target_host_turn is None:

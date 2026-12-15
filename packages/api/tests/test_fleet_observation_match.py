@@ -14,6 +14,7 @@ from api.analytics.fleet.types import (
     FleetEvidenceEvent,
     FleetFieldBounded,
     FleetFieldKnown,
+    FleetFieldOptions,
     FleetLastSeen,
     FleetShipRecord,
     FleetShipRecordFields,
@@ -554,3 +555,83 @@ def test_homeworld_mdsf_transwarp_preferred_over_generic_freighter():
         rec for rec in ledger_for_player(result, 8).records if rec.record_id == "generic-freighter"
     )
     assert isinstance(leftover.fields.ship_id, FleetFieldBounded)
+
+
+def test_equal_rank_weight_orders_options_built_turn_by_its_latest_turn():
+    turn = single_ship_turn(turn_number=4, ship_id=9, owner_id=8, x=200, y=200)
+    snapshot = ensure_fleet_baseline(628580, 1, turn)
+    snapshot.players[0].records.extend(
+        [
+            FleetShipRecord(
+                record_id="window-options",
+                fields=FleetShipRecordFields(
+                    ship_id=FleetFieldBounded(operator="lte", value=20),
+                    hull=FleetFieldKnown(13),
+                    built_turn=FleetFieldOptions(values=(2, 3)),
+                ),
+                build_option_sets=[
+                    FleetBuildOptionSet(hull_id=13, solution_rank_weight=30),
+                ],
+            ),
+            FleetShipRecord(
+                record_id="known-two",
+                fields=FleetShipRecordFields(
+                    ship_id=FleetFieldBounded(operator="lte", value=20),
+                    hull=FleetFieldKnown(13),
+                    built_turn=FleetFieldKnown(2),
+                ),
+                build_option_sets=[
+                    FleetBuildOptionSet(hull_id=13, solution_rank_weight=30),
+                ],
+            ),
+        ]
+    )
+
+    result = ingest_turn_ship_observations(snapshot, turn)
+
+    winner = next(
+        rec for rec in ledger_for_player(result, 8).records if rec.record_id == "known-two"
+    )
+    match_event = next(event for event in winner.events if event.kind == "option_set_match")
+    assert winner.fields.ship_id == FleetFieldKnown(9)
+    assert match_event.payload["tieBreak"] == "built_turn"
+
+
+def test_options_built_turn_wins_over_later_known_built_turn():
+    turn = single_ship_turn(turn_number=5, ship_id=9, owner_id=8, x=200, y=200)
+    snapshot = ensure_fleet_baseline(628580, 1, turn)
+    snapshot.players[0].records.extend(
+        [
+            FleetShipRecord(
+                record_id="known-four",
+                fields=FleetShipRecordFields(
+                    ship_id=FleetFieldBounded(operator="lte", value=20),
+                    hull=FleetFieldKnown(13),
+                    built_turn=FleetFieldKnown(4),
+                ),
+                build_option_sets=[
+                    FleetBuildOptionSet(hull_id=13, solution_rank_weight=30),
+                ],
+            ),
+            FleetShipRecord(
+                record_id="window-options",
+                fields=FleetShipRecordFields(
+                    ship_id=FleetFieldBounded(operator="lte", value=20),
+                    hull=FleetFieldKnown(13),
+                    built_turn=FleetFieldOptions(values=(2, 3)),
+                ),
+                build_option_sets=[
+                    FleetBuildOptionSet(hull_id=13, solution_rank_weight=30),
+                ],
+            ),
+        ]
+    )
+
+    result = ingest_turn_ship_observations(snapshot, turn)
+
+    winner = next(
+        rec for rec in ledger_for_player(result, 8).records if rec.record_id == "window-options"
+    )
+    match_event = next(event for event in winner.events if event.kind == "option_set_match")
+    assert winner.fields.ship_id == FleetFieldKnown(9)
+    assert match_event.payload["tieBreak"] == "built_turn"

@@ -5,18 +5,21 @@ from dataclasses import replace
 import pytest
 from api.concepts.accelerated_scoreboard import (
     HOMEBASE_STARTING_FREIGHTERS,
+    AppearanceTurns,
     cumulative_military_delta_2x,
     starting_scoreboard_snapshot,
 )
 from api.concepts.accelerated_scoreboard_split import (
     ACCEL_WINDOW_SEGMENT_ID,
     REPORTED_HOST_TURN_SEGMENT_ID,
+    AcceleratedInferenceSegment,
     FirstReliableRowChangesUnknownError,
     accelerated_inference_segments,
     accelerated_window_military_delta_2x,
     first_reliable_row_changes,
     first_reliable_row_deltas,
     infer_accelerated_window_ship_builds,
+    segment_first_appearance,
     synthetic_scoreboard_before_reported_deltas,
 )
 from api.models.player import ScoreChangeSource
@@ -119,3 +122,55 @@ def test_unknown_changes_on_the_first_reliable_row_raise(source):
         infer_accelerated_window_ship_builds(score, turn)
     with pytest.raises(FirstReliableRowChangesUnknownError):
         first_reliable_row_deltas(score, turn)
+
+
+def test_segment_scoreboard_turn_is_the_turn_after_its_host_turn():
+    turn, score = _first_reliable_row(1)
+    segments = accelerated_inference_segments(score, turn)
+    assert segments is not None
+    assert [segment.scoreboard_turn for segment in segments] == [
+        segment.host_turn + 1 for segment in segments
+    ]
+    assert segments[0].scoreboard_turn == turn.settings.turn - 1
+    assert segments[-1].scoreboard_turn == turn.settings.turn
+
+
+def test_scoreboard_turn_derives_from_host_turn():
+    segment = AcceleratedInferenceSegment(
+        segment_id=ACCEL_WINDOW_SEGMENT_ID,
+        host_turn=3,
+        military_delta_2x=0,
+        warship_delta=1,
+        freighter_delta=0,
+        priority_point_delta=0,
+    )
+    assert segment.scoreboard_turn == 4
+
+
+def _settings_with_accelerated_turns(acceleratedturns: int):
+    settings = load_turn_fixture(FIRST_RELIABLE_TURN_PATH).settings
+    return replace(settings, acceleratedturns=acceleratedturns)
+
+
+@pytest.mark.parametrize(
+    ("acceleratedturns", "scoreboard_turn", "expected"),
+    [
+        # Window segment of N=2: scoreboard turn 1 can hold no builds.
+        (2, 1, None),
+        # Window segment of N=3: builds first appear on turn 2 only.
+        (3, 2, AppearanceTurns.single(2)),
+        # Window segment of N=5: builds first appear somewhere in 2..4.
+        (5, 4, AppearanceTurns(first=2, last=4)),
+        # Reported host turn segment: builds first appear on turn N.
+        (3, 3, AppearanceTurns.single(3)),
+        (5, 5, AppearanceTurns.single(5)),
+        # Ordinary turns, with and without an accelerated start.
+        (0, 7, AppearanceTurns.single(7)),
+        (0, 2, AppearanceTurns.single(2)),
+        (3, 7, AppearanceTurns.single(7)),
+        (0, 1, None),
+    ],
+)
+def test_segment_first_appearance(acceleratedturns, scoreboard_turn, expected):
+    settings = _settings_with_accelerated_turns(acceleratedturns)
+    assert segment_first_appearance(scoreboard_turn, settings) == expected

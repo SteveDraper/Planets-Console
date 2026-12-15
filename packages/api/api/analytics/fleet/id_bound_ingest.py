@@ -5,8 +5,11 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING
 
-from api.analytics.fleet.field_constraints import known_built_turn_value
-from api.analytics.fleet.inferred_acquisition_ingest import is_homeworld_starting_inventory_event
+from api.analytics.fleet.inferred_acquisition_ingest import (
+    BuildPlaceholderAcquisition,
+    StartingInventoryAcquisition,
+    scoreboard_acquisition,
+)
 from api.analytics.fleet.serialization import append_fleet_evidence_event
 from api.analytics.fleet.types import (
     FleetAcquisitionLedger,
@@ -44,22 +47,25 @@ def tighten_inferred_ship_id_bounds(
     shell_turn: int,
 ) -> None:
     """Apply host-turn-appropriate id bounds to inferred rows on this shell turn."""
-    from api.analytics.fleet.scoreboard_counts import max_ship_id_bound_for_inferred_record
+    from api.analytics.fleet.scoreboard_counts import (
+        global_homeworld_starting_ship_id_bound,
+        max_ship_id_bound_for_build_placeholder,
+    )
 
     for record in ledger.records:
         if record.disposition != "active":
             continue
         if isinstance(record.fields.ship_id, FleetFieldKnown):
             continue
-        event = _scoreboard_acquisition_event(record, shell_turn)
-        if event is None:
-            continue
-        max_bound = max_ship_id_bound_for_inferred_record(
-            turn,
-            shell_turn=shell_turn,
-            built_turn=known_built_turn_value(record),
-            is_starting_inventory=is_homeworld_starting_inventory_event(event),
-        )
+        match scoreboard_acquisition(record, shell_turn):
+            case StartingInventoryAcquisition():
+                max_bound = global_homeworld_starting_ship_id_bound(turn) or None
+            case BuildPlaceholderAcquisition(segment_scoreboard_turn=segment_scoreboard_turn):
+                max_bound = max_ship_id_bound_for_build_placeholder(
+                    turn, segment_scoreboard_turn=segment_scoreboard_turn
+                )
+            case None:
+                continue
         if max_bound is None:
             continue
         _apply_ship_id_bound(record, max_bound, shell_turn=shell_turn)
@@ -88,23 +94,3 @@ def _apply_ship_id_bound(
             payload={"maxShipId": max_bound},
         ),
     )
-
-
-def _scoreboard_acquisition_event(
-    record: FleetShipRecord,
-    shell_turn: int,
-) -> FleetEvidenceEvent | None:
-    for event in record.events:
-        if event.kind != "scoreboard_delta" or event.turn != shell_turn:
-            continue
-        if is_homeworld_starting_inventory_event(event):
-            return event
-        warship_delta = event.payload.get("warshipDelta", 0)
-        freighter_delta = event.payload.get("freighterDelta", 0)
-        if not isinstance(warship_delta, int) or isinstance(warship_delta, bool):
-            continue
-        if not isinstance(freighter_delta, int) or isinstance(freighter_delta, bool):
-            continue
-        if warship_delta > 0 or freighter_delta > 0:
-            return event
-    return None

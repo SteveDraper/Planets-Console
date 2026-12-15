@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 
 from api.analytics.fleet.field_constraints import (
-    known_built_turn_value,
+    built_turn_upper_bound,
     known_ship_id_value,
     record_has_direct_observation,
     ship_id_matches_constraint,
@@ -164,7 +164,7 @@ def _absorbable_sort_key(
     record: FleetShipRecord,
     ledger_index: int,
 ) -> tuple[object, ...]:
-    built_turn = known_built_turn_value(record)
+    built_turn = built_turn_upper_bound(record)
     built_turn_key = built_turn if built_turn is not None else float("inf")
     return (
         _constraint_tightness_key(ship_id),
@@ -208,8 +208,8 @@ def _collapse_one(
 ) -> None:
     constraint_tightness = _constraint_tightness_label(absorbable_ship_id)
 
-    if isinstance(survivor.fields.built_turn, FleetFieldUnknown) and isinstance(
-        absorbable.fields.built_turn, FleetFieldKnown
+    if isinstance(survivor.fields.built_turn, FleetFieldUnknown) and not isinstance(
+        absorbable.fields.built_turn, FleetFieldUnknown
     ):
         survivor.fields.built_turn = absorbable.fields.built_turn
     if not survivor.build_option_sets and absorbable.build_option_sets:

@@ -8,8 +8,9 @@ import pytest
 from api.analytics.fleet.chain import apply_fleet_turn_delta, ensure_fleet_baseline
 from api.analytics.fleet.held_solutions import FleetInferenceMaterialization, FleetInferenceSupport
 from api.analytics.fleet.inferred_acquisition_ingest import (
+    StartingInventoryAcquisition,
     ingest_turn_inferred_acquisitions,
-    is_homeworld_starting_inventory_event,
+    scoreboard_acquisition,
 )
 from api.analytics.fleet.observation_ingest import ingest_turn_ship_observations
 from api.analytics.fleet.serialization import (
@@ -413,6 +414,7 @@ def test_refine_preserves_full_information_observation_option_set(sample_turn):
                         "shipClass": "warship",
                         "warshipDelta": 1,
                         "freighterDelta": 0,
+                        "segmentScoreboardTurn": turn_number,
                     },
                 )
             ],
@@ -545,6 +547,7 @@ def test_refine_preserves_partial_observation_hull_and_fills_unknown_axes(sample
                         "shipClass": "warship",
                         "warshipDelta": 1,
                         "freighterDelta": 0,
+                        "segmentScoreboardTurn": turn_number,
                     },
                 )
             ],
@@ -667,6 +670,7 @@ def test_refine_drops_option_sets_for_hulls_other_than_observed(sample_turn):
                         "shipClass": "warship",
                         "warshipDelta": 1,
                         "freighterDelta": 0,
+                        "segmentScoreboardTurn": turn_number,
                     },
                 )
             ],
@@ -1229,10 +1233,7 @@ def _homeworld_starting_freighter_rows(ledger, *, shell_turn: int):
     return [
         record
         for record in _inferred_freighter_rows(ledger, shell_turn=shell_turn)
-        if any(
-            event.kind == "scoreboard_delta" and is_homeworld_starting_inventory_event(event)
-            for event in record.events
-        )
+        if scoreboard_acquisition(record, shell_turn) == StartingInventoryAcquisition("freighter")
     ]
 
 
@@ -1254,29 +1255,29 @@ def test_accelerated_first_reliable_turn_creates_segment_placeholders_for_root()
     ledger = ledger_for_player(snapshot, player_id)
     warship_rows = _inferred_warship_rows(ledger, shell_turn=3)
     assert len(warship_rows) == 2
-    assert sorted(_known_built_turn(record) for record in warship_rows) == [1, 2]
+    assert sorted(_known_built_turn(record) for record in warship_rows) == [2, 3]
     for record in warship_rows:
-        event = next(event for event in record.events if event.kind == "scoreboard_delta")
-        assert event.payload["acceleratedIngest"] is True
-        assert event.payload["segmentHostTurn"] == _known_built_turn(record)
+        acquisition = scoreboard_acquisition(record, 3)
+        assert acquisition.segment_scoreboard_turn == _known_built_turn(record)
 
 
 def _assert_root_warship_rows_hold_the_built_cruiser(warship_rows) -> None:
     """Player 11 built the same Cobol cruiser, with no torpedoes, on host turns 1 and 2.
 
-    It ranks first only on the accelerated window's row (host turn 1). The reported
-    host turn solves with the window's launchers as evidence, which ranks Mark 4
-    torpedo loads on a cheaper cruiser above it.
+    They first appear on turns 2 and 3. It ranks first only on the accelerated
+    window's row (host turn 1). The reported host turn solves with the window's
+    launchers as evidence, which ranks Mark 4 torpedo loads on a cheaper cruiser
+    above it.
     """
     built_cruiser = "combo_96_9_5_6_4_2"
     option_sets_by_built_turn = {
         _known_built_turn(record): record.build_option_sets for record in warship_rows
     }
     assert len(warship_rows) == 2
-    assert option_sets_by_built_turn.keys() == {1, 2}
+    assert option_sets_by_built_turn.keys() == {2, 3}
     for option_sets in option_sets_by_built_turn.values():
         assert built_cruiser in {option.combo_id for option in option_sets}
-    assert option_sets_by_built_turn[1][0].combo_id == built_cruiser
+    assert option_sets_by_built_turn[2][0].combo_id == built_cruiser
 
 
 def test_accelerated_first_reliable_refines_segment_option_sets_for_root():
@@ -1325,8 +1326,7 @@ def test_accelerated_first_reliable_refines_segment_option_sets_for_root():
     _assert_root_warship_rows_hold_the_built_cruiser(warship_rows)
     for record in warship_rows:
         inference_event = next(event for event in record.events if event.kind == "inference_update")
-        assert inference_event.payload["acceleratedIngest"] is True
-        assert inference_event.payload["segmentHostTurn"] == _known_built_turn(record)
+        assert inference_event.payload.keys() == {"searchStatus", "optionSetCount"}
 
 
 def test_accelerated_first_reliable_refines_without_scores_diagnostics():
@@ -1374,7 +1374,7 @@ def test_accelerated_first_reliable_refines_without_scores_diagnostics():
 
 
 def test_accelerated_window_refine_when_intermediate_scoreboard_turn_missing():
-    """680224 shape: turn 2 absent; refine builtTurn=1 from scores@3 hostTurnTargets."""
+    """680224 shape: turn 2 absent; refine the window row from scores@3 hostTurnTargets."""
     turn = load_turn_fixture("628580/1/turns/3.json")
     player_id = 2
     score = next(entry for entry in turn.scores if entry.ownerid == player_id)
@@ -1427,14 +1427,13 @@ def test_accelerated_window_refine_when_intermediate_scoreboard_turn_missing():
     window_row = next(
         record
         for record in _inferred_freighter_rows(ledger, shell_turn=3)
-        if record not in starting_rows and _known_built_turn(record) == 1
+        if record not in starting_rows and _known_built_turn(record) == 2
     )
     assert window_row.build_option_sets
     assert window_row.build_option_sets[0].combo_id == "combo_freighter"
     assert window_row.build_option_sets[0].label == "Freighter"
     inference_event = next(event for event in window_row.events if event.kind == "inference_update")
-    assert inference_event.payload["acceleratedIngest"] is True
-    assert inference_event.payload["segmentHostTurn"] == 1
+    assert inference_event.payload.keys() == {"searchStatus", "optionSetCount"}
 
 
 def test_accelerated_first_reliable_window_freighter_placeholder():
@@ -1453,9 +1452,9 @@ def test_accelerated_first_reliable_window_freighter_placeholder():
     window_row = next(
         record
         for record in freighter_rows
-        if record not in starting_rows and _known_built_turn(record) == 1
+        if record not in starting_rows and _known_built_turn(record) == 2
     )
-    assert _known_built_turn(window_row) == 1
+    assert scoreboard_acquisition(window_row, 3).segment_scoreboard_turn == 2
 
 
 def test_accelerated_first_reliable_privateer_starting_freighter_and_id_bounds():
@@ -1477,12 +1476,12 @@ def test_accelerated_first_reliable_privateer_starting_freighter_and_id_bounds()
         if record not in starting_rows
     ]
     assert len(freighter_rows) == 1
-    assert _known_built_turn(freighter_rows[0]) == 1
+    assert _known_built_turn(freighter_rows[0]) == 2
     assert _ship_id_lte_bound(freighter_rows[0]) == 22
 
     warship_rows = _inferred_warship_rows(ledger, shell_turn=3)
     assert len(warship_rows) == 1
-    assert _known_built_turn(warship_rows[0]) == 2
+    assert _known_built_turn(warship_rows[0]) == 3
     assert _ship_id_lte_bound(warship_rows[0]) == 33
 
 
@@ -1515,11 +1514,11 @@ def test_accelerated_first_reliable_arlowat_starting_mdsf_and_freighter_id_bound
         if record not in starting_rows
     ]
     assert len(inferred_freighters) == 2
-    assert sorted(_known_built_turn(record) for record in inferred_freighters) == [1, 2]
-    built_turn_one = next(r for r in inferred_freighters if _known_built_turn(r) == 1)
-    built_turn_two = next(r for r in inferred_freighters if _known_built_turn(r) == 2)
-    assert _ship_id_lte_bound(built_turn_one) == 22
-    assert _ship_id_lte_bound(built_turn_two) == 33
+    assert sorted(_known_built_turn(record) for record in inferred_freighters) == [2, 3]
+    window = next(r for r in inferred_freighters if _known_built_turn(r) == 2)
+    reported = next(r for r in inferred_freighters if _known_built_turn(r) == 3)
+    assert _ship_id_lte_bound(window) == 22
+    assert _ship_id_lte_bound(reported) == 33
     for record in inferred_freighters:
         assert record.build_option_sets == []
 
@@ -1536,5 +1535,5 @@ def test_post_accelerated_turn_uses_scoreboard_delta_placeholders_only():
     assert len(warship_rows) == 2
     for record in warship_rows:
         event = next(event for event in record.events if event.kind == "scoreboard_delta")
-        assert "acceleratedIngest" not in event.payload
+        assert event.payload["segmentScoreboardTurn"] == 52
         assert _known_built_turn(record) == 52

@@ -13,6 +13,7 @@ from api.analytics.military_score_inference.ship_transfer_families import (
     public_scoreboard_rows_from_scores,
 )
 from api.concepts.accelerated_scoreboard import (
+    AppearanceTurns,
     homeworld_baseline_military_2x,
     starting_scoreboard_snapshot,
 )
@@ -106,7 +107,12 @@ def test_non_accelerated_turn2_forger_is_one_freighter(sample_turn):
     assert observation.planet_delta == 0
     targets = scoreboard_placeholder_targets(forger, turn)
     assert targets == (
-        ScoreboardPlaceholderTarget(host_turn=2, warship_delta=0, freighter_delta=1),
+        ScoreboardPlaceholderTarget(
+            segment_scoreboard_turn=2,
+            first_appearance=AppearanceTurns.single(2),
+            warship_delta=0,
+            freighter_delta=1,
+        ),
     )
 
 

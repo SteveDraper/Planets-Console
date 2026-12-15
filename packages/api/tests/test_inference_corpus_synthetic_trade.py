@@ -6,7 +6,6 @@ from api.analytics.fleet.types import (
     FleetShipRecord,
     FleetShipRecordFields,
 )
-from api.analytics.military_score_inference.accelerated_start import needs_accelerated_backfill
 from api.analytics.military_score_inference.actions import build_action_catalog_from_turn
 from api.analytics.military_score_inference.public_scoreboard_pairing import (
     classify_public_scoreboard_pairing,
@@ -16,6 +15,7 @@ from api.analytics.military_score_inference.ship_transfer_families import (
     TRADE_ACTION_PREFIX,
     public_scoreboard_rows_from_scores,
 )
+from api.concepts.accelerated_scoreboard import is_accelerated_backfill_scoreboard_turn
 from api.concepts.accelerated_scoreboard_split import accelerated_inference_segments
 from api.concepts.ship_build_military import ship_build_military_score_delta_2x
 from api.models.game import TurnInfo
@@ -103,7 +103,9 @@ def test_synthetic_trade_fixture_does_not_trigger_accelerated_backfill():
     _, score_turn = _load_synthetic_pair()
     assert score_turn.settings.acceleratedturns == 3
     assert score_turn.settings.turn == 11
-    assert needs_accelerated_backfill(score_turn.settings.turn, score_turn.settings) is False
+    assert not is_accelerated_backfill_scoreboard_turn(
+        score_turn.settings.turn, score_turn.settings
+    )
     idle = next(row for row in score_turn.scores if row.ownerid == 5)
     assert accelerated_inference_segments(idle, score_turn) is None
 

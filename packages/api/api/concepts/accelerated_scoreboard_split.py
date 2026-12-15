@@ -19,8 +19,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from api.concepts.accelerated_scoreboard import (
+    FIRST_BUILD_APPEARANCE_TURN,
+    AppearanceTurns,
     ScoreboardSnapshot,
     cumulative_military_delta_2x,
+    is_accelerated_backfill_scoreboard_turn,
     is_first_reliable_scoreboard_turn,
     starting_scoreboard_snapshot,
 )
@@ -52,6 +55,11 @@ class AcceleratedInferenceSegment:
     warship_delta: int
     freighter_delta: int
     priority_point_delta: int
+
+    @property
+    def scoreboard_turn(self) -> int:
+        """The scoreboard turn that reports this segment's builds (host turn H shows on H+1)."""
+        return self.host_turn + 1
 
     @property
     def is_streaming_target(self) -> bool:
@@ -187,6 +195,23 @@ def accelerated_inference_segments(
         )
     )
     return tuple(segments)
+
+
+def segment_first_appearance(
+    scoreboard_turn: int, settings: GameSettings
+) -> AppearanceTurns | None:
+    """Turns on which builds reported for ``scoreboard_turn`` can first appear.
+
+    The accelerated window's builds (scoreboard turn N-1) can first appear on any
+    backfill turn up to it; every other segment's builds appear on its scoreboard
+    turn. None when no turn could hold the builds (scoreboard turn 1, which is the
+    empty window when N=2).
+    """
+    if scoreboard_turn < FIRST_BUILD_APPEARANCE_TURN:
+        return None
+    if is_accelerated_backfill_scoreboard_turn(scoreboard_turn, settings):
+        return AppearanceTurns(first=FIRST_BUILD_APPEARANCE_TURN, last=scoreboard_turn)
+    return AppearanceTurns.single(scoreboard_turn)
 
 
 def _segment_has_inference_targets(segment: AcceleratedInferenceSegment) -> bool:

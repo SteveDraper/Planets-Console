@@ -20,10 +20,7 @@ from api.analytics.options import TurnAnalyticsOptions
 from api.analytics.scores.export_precedence import SearchStatus
 from api.analytics.scores.export_services import ScoresExportContext
 from api.analytics.scores.exports import held_scores_for_scope
-from api.analytics.scores.host_turn_export import (
-    accelerated_backfill_host_turn_payload,
-    scores_scoreboard_turn_for_placeholder_refine,
-)
+from api.analytics.scores.host_turn_export import accelerated_backfill_host_turn_payload
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.models.game import TurnInfo
 from api.serialization.uncharacterized_roster import departure_pins_from_json
@@ -126,28 +123,4 @@ class FleetInferenceSupport:
             solutions=tuple(backfill.solutions),
             placeholders=_placeholders_from_product(backfill.product),
             departure_pins=_departure_pins_from_product(backfill.product),
-        )
-
-    def held_inference_for_placeholder(
-        self,
-        *,
-        game_id: int,
-        perspective: int,
-        shell_turn: int,
-        built_turn: int,
-        player_id: int,
-        turn: TurnInfo,
-        load_turn,
-    ) -> FleetHeldInference:
-        scoreboard_turn = scores_scoreboard_turn_for_placeholder_refine(
-            built_turn=built_turn,
-            shell_turn=shell_turn,
-        )
-        return self.held_inference_for_scoreboard_turn(
-            game_id=game_id,
-            perspective=perspective,
-            scoreboard_turn=scoreboard_turn,
-            player_id=player_id,
-            turn=turn,
-            load_turn=load_turn,
         )

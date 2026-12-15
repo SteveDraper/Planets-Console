@@ -422,11 +422,7 @@ def test_terminal_scoreboard_replaces_the_file_and_wakes_the_side_channel() -> N
     )
     services, ctx, player_id = _bind(turn)
     approximate, observation_callback = _write_observation(services, ctx, turn, player_id)
-    assert not any(
-        event.kind == "scoreboard_delta"
-        for record in approximate.ledger.records
-        for event in record.events
-    )
+    assert approximate.provenance.turn_evidence_at_n is False
     side_channel: list[object] = []
     services.persistence.on_ledger_persisted = side_channel.append
     if observation_callback is not None:
@@ -444,11 +440,6 @@ def test_terminal_scoreboard_replaces_the_file_and_wakes_the_side_channel() -> N
     callback()
     replaced = services.persistence.get_ledger(services.game_id, services.perspective, 1, player_id)
     assert replaced is not None
-    assert any(
-        event.kind == "scoreboard_delta"
-        for record in replaced.ledger.records
-        for event in record.events
-    )
     assert replaced.provenance.turn_evidence_at_n is True
     assert replaced.provenance.prior_ledger_at_n_minus_1 is True
     assert replaced.ledger.discrepancy is None
@@ -467,7 +458,12 @@ def test_terminal_replacement_collapses_and_clears_surplus() -> None:
             kind="scoreboard_delta",
             turn=5,
             source="scoreboard",
-            payload={"shipClass": "warship", "warshipDelta": 1, "freighterDelta": 0},
+            payload={
+                "shipClass": "warship",
+                "warshipDelta": 1,
+                "freighterDelta": 0,
+                "segmentScoreboardTurn": 5,
+            },
         )
     )
     ledger = terminal_fleet_ledger(

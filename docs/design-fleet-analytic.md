@@ -56,7 +56,7 @@ One **fleet ship record** = one acquired ship tracked across turns until retired
 | `recordId` | Stable uuid within ledger (not host ship id) |
 | `shipId` | Host ship id when known or bounded |
 | `hull`, `engine`, `beams`, `launchers` | Component ids / labels; may be unknown or option-set-driven |
-| `builtTurn` | Host turn of scoreboard `+N` acquisition or first inference |
+| `builtTurn` | **First appearance turn**: the turn the ship first appears (`ship.turn`). Observed rows hold `known(ship.turn)`. Scoreboard placeholders hold the turns their segment's builds can first appear: `known` for one turn, `options` for the accelerated window's `2..N-1` |
 | `lastSeen` | Turn, `x/y`, optional planet id |
 | `disposition` | **Fleet ship disposition**: `active`, `lost`, `traded`, `unknown`, `merged` |
 | `qualifiers` | **Fleet possibly lost**, **fleet alibi** (row-level; not disposition) |
@@ -109,7 +109,7 @@ Display default: highest **inference solution rank weight** option set. Row expa
 
 ### 4.2 Inferred row placeholders
 
-When scoreboard shows `+2 warship` and inference is `in_progress` with 0 solutions: create **two** inferred rows with unknown specs. Refine as solutions stream in. Fleet refinement queries **scores** at the scoreboard turn for each placeholder `builtTurn` and applies top-level **`$.solutions`** only (no reads of **`$.diagnostics`**). On the first reliable accelerated shell turn, `builtTurn < shellTurn` placeholders resolve from backfill rows (`scores@(builtTurn + 1)`); same-turn placeholders use `scores@shellTurn`. When `scores@(builtTurn + 1)` is **not stored** (common while accelerated start is still open), refine loads the matching **`hostTurnTargets`** entry from the first reliable row (`scores@N`) instead. Placeholder metadata (targets, homeworld baselines, accelerated-shell gating) is consumed via `api.analytics.scores.placeholder_targets`.
+When scoreboard shows `+2 warship` and inference is `in_progress` with 0 solutions: create **two** inferred rows with unknown specs. Refine as solutions stream in. Each placeholder's `scoreboard_delta` event carries its **segment scoreboard turn** (`segmentScoreboardTurn`): the scoreboard turn that reports its builds, which is also the **scores** scope holding their inference. That is the placeholder's identity (with the shell turn and ship class); `builtTurn` is not. Fleet refinement queries **scores** at each placeholder's segment scoreboard turn and applies top-level **`$.solutions`** only (no reads of **`$.diagnostics`**). Ordinary placeholders use `scores@shellTurn`. On the first reliable accelerated shell turn `N`, reported host-turn placeholders use `scores@N` and accelerated-window placeholders use the backfill row `scores@(N-1)`. When `scores@(N-1)` is **not stored** (common while accelerated start is still open), refine loads the matching **`hostTurnTargets`** entry from the first reliable row (`scores@N`) instead. Turn 1 and the unreliable accelerated turns `1..N-1` make no placeholders, nor does an accelerated window with no turn to hold its builds (`N = 2`).
 
 ### 4.3 Observation-inference merge
 
@@ -120,7 +120,7 @@ When a sighting of ship id `S` arrives (owner = ledger player), process sighting
    - id constraint **allows** `S` (e.g. `lte maxId`; not a different known id)
    - no prior direct observation (`sighting` / `position_update`) -- unlinked acquisitions only
    - at least one **match-eligible** **fleet build option set** (see match kinds below). Empty `buildOptionSets` are not eligible.
-3. **Select** among the pool by match-kind preference, then maximize the matching set's **inference solution rank weight** (`solutionRankWeight`). Per row, use the best eligible set (kind first, then weight). Ties within a kind: earliest known `builtTurn`, then stable ledger order. FIFO is a tie-break only -- not the primary rule.
+3. **Select** among the pool by match-kind preference, then maximize the matching set's **inference solution rank weight** (`solutionRankWeight`). Per row, use the best eligible set (kind first, then weight). Ties within a kind: earliest `builtTurn` upper bound (the known turn, or the latest turn of an `options` value -- the turn by which the ship certainly existed), then stable ledger order. FIFO is a tie-break only -- not the primary rule.
 
 **Match kinds** (higher preference first):
 
@@ -148,13 +148,13 @@ Sequential host ship id allocation: if turn `N-1` had `X` ships globally and tur
 
 **Ordering invariant:** when a max ship-id bound is computable for the shell turn (scoreboard totals present), apply id bounds to scoreboard and homeworld inferred acquisitions **before** observation matching on that turn. Unconstrained `shipId` on those rows while a bound was computable is invalid -- not a legitimate observation-merge path. Scores refine also runs before observation so option sets exist for arbitration (orchestrator: refine in persist, then observe).
 
-On the first reliable accelerated row (`turn == acceleratedturns`), apply **built-turn-aware** bounds when tightening inferred rows on that shell turn:
+Bounds depend on the acquisition the row's `scoreboard_delta` event records, keyed for build placeholders by the **segment scoreboard turn**:
 
 | Row kind | Id bound source |
 |----------|-----------------|
 | Homeworld starting inventory | Global ship count after each player receives starting ships (`players * (baseline freighters + baseline warships)`) |
-| Inferred row with `builtTurn < shellTurn - 1` (accelerated window host turn) | Global ship total at end of host turn `N-2` (prior totals from row `N` before reported host-turn deltas) |
-| Inferred row with `builtTurn == shellTurn - 1` (reported host turn on row `N`) | Current shell-turn bound (`total - net + builds` on row `N`) |
+| Placeholder whose segment scoreboard turn is an accelerated backfill turn (`2..N-1`; the window segment on row `N`) | Global ship total at end of host turn `N-2` (prior totals from row `N` before reported host-turn deltas). Window placeholders exist only on shell `N`, the one turn this total is computed for |
+| Placeholder whose segment scoreboard turn is `N` (reported host turn on row `N`) | Current shell-turn bound (`total - net + builds` on row `N`) |
 | Normal scoreboard-delta rows | Current shell-turn bound |
 
 The current shell-turn bound is summed per scoreboard row: prior total plus builds, read through `scoreboard_row_changes` in `concepts/scoreboard_deltas.py`. A row whose changes are not known (`ScoreChangeSource.UNKNOWN`: no usable prior row; `JOINED`: a late joiner's first row) contributes its current total instead, which takes prior plus builds as current with no losses that turn -- the same approximation the formula makes for known rows. A late joiner's current total is its starting ships. On the first reliable accelerated row (turn `N`) the change columns are always known, so the synthetic prior bound raises if one is not.
@@ -198,14 +198,14 @@ When observation-inference match (#120) leaves more **active** rows in a ship cl
 
 | Step | Rule |
 |------|------|
-| Absorbable order | Most-constrained id first (`eq` / singleton before tighter numeric bounds before looser bounds before fully unknown); ties: earlier known `builtTurn`, then ledger order |
+| Absorbable order | Most-constrained id first (`eq` / singleton before tighter numeric bounds before looser bounds before fully unknown); ties: earlier `builtTurn` upper bound (known turn, or latest `options` turn), then ledger order |
 | Survivor pick | Among free compatible survivors: **lowest known `shipId`** |
 
 **On absorption:**
 
 1. Set absorbed row `shipId` to **known**(survivor id); set disposition to **`merged`**.
 2. Append **`count_collapse`** **fleet evidence event** on **both** rows (peer record id, known `shipId`, `constraintTightness`, `tieBreak`, `candidateSetSize`, `remainingSurplus`). Never delete prior events.
-3. **Soft inherit** onto survivor only when empty/unknown there: `builtTurn`, **fleet build option set**s, and `displayDefaultOptionSetIndex`. Do not copy other field axes, duplicate prior events, or weaken observation locks.
+3. **Soft inherit** onto survivor only when empty/unknown there: `builtTurn` (any non-unknown value, `known` or `options`), **fleet build option set**s, and `displayDefaultOptionSetIndex`. Do not copy other field axes, duplicate prior events, or weaken observation locks.
 
 **Ordering vs #120:** collapse runs only on residual over-count after observation match; it does not replace or weaken #120 eligibility (empty `buildOptionSets` stay ineligible for sighting match).
 
@@ -551,7 +551,7 @@ F0.2 registration uses a single `api/analytics/fleet.py` module (same pattern as
 | Snapshot chain | T-1 -> T; turn-1 baseline; invalidation on turn replace |
 | Observation ingest | Sighting creates/updates row; id bounds |
 | Inference ingest | Placeholder rows from delta; option sets from top-K; exact-set pin retirement (#490); placeholder departures are not inferred acquisitions |
-| Reconciliation | Exact known id vs id-bound + lock-compatible option sets; max rank weight then builtTurn; event append immutability; bounds before observation; count collapse (#259) |
+| Reconciliation | Exact known id vs id-bound + lock-compatible option sets; max rank weight then `builtTurn` upper bound; event append immutability; bounds before observation; count collapse (#259) |
 | Discrepancy | Player flag without disposition change; alibi excludes possibly-lost |
 | Exports | Ensure deps; materialize shape; scores edge registration |
 | BFF | Table wire golden fixtures; stream events |

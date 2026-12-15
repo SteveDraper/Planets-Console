@@ -12,8 +12,9 @@ from dataclasses import replace
 import pytest
 from api.analytics.fleet.chain import ensure_fleet_baseline
 from api.analytics.fleet.inferred_acquisition_ingest import (
+    StartingInventoryAcquisition,
     ingest_turn_inferred_acquisitions,
-    is_homeworld_starting_inventory_event,
+    scoreboard_acquisition,
 )
 from api.analytics.fleet.scoreboard_counts import (
     compute_max_ship_id_bound,
@@ -233,8 +234,7 @@ def test_691384_turn_4_read_from_storage_seeds_the_joiner_and_places_derived_bui
     )
     joiner_records = _scoreboard_records(ledger_for_player(snapshot, 4), shell_turn=4)
     assert len(joiner_records) == 1
-    assert all(is_homeworld_starting_inventory_event(event) for event in joiner_records[0].events)
-    assert joiner_records[0].events[0].payload["shipClass"] == "freighter"
+    assert scoreboard_acquisition(joiner_records[0], 4) == StartingInventoryAcquisition("freighter")
     warship_builders = {
         score.ownerid
         for score in turn_four.scores

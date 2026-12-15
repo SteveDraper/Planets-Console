@@ -10,6 +10,7 @@ from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.fleet.types import (
     FleetAcquisitionLedger,
     FleetFieldKnown,
+    FleetFieldOptions,
     FleetMaterializationProvenance,
     FleetShipRecord,
     FleetShipRecordFields,
@@ -106,6 +107,50 @@ def test_read_includes_approximate_generation_behind_and_missing_files() -> None
     assert by_player[missing].built_turns == ()
     assert merged_built_turns(stamp) == {42: 7, 43: 4}
     assert missing not in merged_built_turns(stamp)
+
+
+def test_fleet_ages_skip_merged_duplicates_and_options_built_turns() -> None:
+    turn = _turn_ladder()[2]
+    player_id = next(iter(iter_turn_players(turn))).id
+    persistence = FleetSnapshotPersistenceService(MemoryAssetBackend(initial={}))
+    persisted = PersistedFleetLedger(
+        ledger=FleetAcquisitionLedger(
+            player_id=player_id,
+            records=[
+                FleetShipRecord(
+                    record_id="survivor",
+                    fields=FleetShipRecordFields(
+                        ship_id=FleetFieldKnown(5),
+                        built_turn=FleetFieldKnown(1),
+                    ),
+                ),
+                FleetShipRecord(
+                    record_id="absorbed-placeholder",
+                    disposition="merged",
+                    fields=FleetShipRecordFields(
+                        ship_id=FleetFieldKnown(5),
+                        built_turn=FleetFieldKnown(7),
+                    ),
+                ),
+                FleetShipRecord(
+                    record_id="window-placeholder",
+                    fields=FleetShipRecordFields(
+                        ship_id=FleetFieldKnown(6),
+                        built_turn=FleetFieldOptions(values=(2, 3)),
+                    ),
+                ),
+            ],
+        ),
+        provenance=FleetMaterializationProvenance(
+            turn_evidence_at_n=True,
+            prior_ledger_at_n_minus_1=True,
+        ),
+    )
+    persistence.put_ledger(628580, 1, 2, player_id, persisted)
+
+    stamp = read_fleet_age_input_stamp(persistence, game_id=628580, perspective=1, turn=turn)
+
+    assert merged_built_turns(stamp) == {5: 1}
 
 
 def test_unchanged_build_turn_identity_does_not_move_the_clock_or_ensure() -> None:

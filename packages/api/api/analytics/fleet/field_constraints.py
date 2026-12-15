@@ -8,8 +8,10 @@ from api.analytics.fleet.types import (
     FleetFieldBounded,
     FleetFieldConstraint,
     FleetFieldKnown,
+    FleetFieldOptions,
     FleetShipRecord,
 )
+from api.concepts.accelerated_scoreboard import AppearanceTurns
 
 _DIRECT_OBSERVATION_EVENT_KINDS = frozenset({"sighting", "position_update"})
 
@@ -40,10 +42,27 @@ def known_built_turn_value(record: FleetShipRecord) -> int | None:
     return None
 
 
+def built_turn_upper_bound(record: FleetShipRecord) -> int | None:
+    """The turn by which the ship certainly existed: its known ``builtTurn`` or latest option."""
+    built_turn = record.fields.built_turn
+    if isinstance(built_turn, FleetFieldOptions):
+        return max((value for value in built_turn.values if isinstance(value, int)), default=None)
+    return known_built_turn_value(record)
+
+
+def built_turn_constraint(appearance: AppearanceTurns) -> FleetFieldKnown | FleetFieldOptions:
+    """``builtTurn`` for a first-appearance range: known for one turn, else each turn as options."""
+    if appearance.first == appearance.last:
+        return FleetFieldKnown(appearance.first)
+    return FleetFieldOptions(values=tuple(range(appearance.first, appearance.last + 1)))
+
+
 def known_ship_built_turns(records: Iterable[FleetShipRecord]) -> dict[int, int]:
-    """Known positive ``ship_id -> built_turn`` pairs on these ledger records."""
+    """Known positive ``ship_id -> built_turn`` pairs, skipping ``merged`` identity duplicates."""
     built_turns: dict[int, int] = {}
     for record in records:
+        if record.disposition == "merged":
+            continue
         ship_id = known_positive_component_id(record.fields.ship_id)
         built_turn = known_built_turn_value(record)
         if ship_id is not None and built_turn is not None:
