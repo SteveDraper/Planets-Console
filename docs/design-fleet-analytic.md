@@ -216,7 +216,7 @@ When observation-inference match (#120) leaves more **active** rows in a ship cl
 
 **Accepted gaps in the cap:** no departures are recorded on turn 1, on unreliable accelerated rows, on rows whose changes are unknown (`UNKNOWN`), or on a late joiner's first row (`JOINED`); on the first reliable accelerated row only the reported host turn is read, so losses in the accelerated window are not recorded. A same-class build nets against losses on one turn, so retirements beyond the net drop are unbacked and the ledger can end a row short with nothing reporting it. A drop on a ledger that was already short leaves room for a ship that never had a row, so the cap stays high and a later genuine duplicate is not collapsed. An active row with no attributable class that departs and is never named by a pin raises its class's cap without ever being in that pool. An approximate turn runs no pins, so its drops stay unretired on a terminal next turn built on it until the approximate turn is replaced terminal and the refresh walk rebuilds the next turn. Every gap errs toward not merging, and **fleet count discrepancy** still shows the surplus (§4.6).
 
-**Hook:** closing step of `apply_id_bounds_then_observations` (after id bounds and per-sighting match) so orchestrator finalization and chain/gap-fill share one path. No-op when per-class active count is already within scoreboard-implied size.
+**Hook:** closing step of `apply_id_bounds_then_observations` (after id bounds and per-sighting match) so orchestrator finalization and chain/gap-fill share one path. No-op when per-class active count is already within the cap (`scoreboardImplied + unretiredDrops`).
 
 ---
 
