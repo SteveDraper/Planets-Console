@@ -10,6 +10,7 @@ from api.analytics.fleet.field_constraints import (
     record_has_direct_observation,
     ship_id_matches_constraint,
 )
+from api.analytics.fleet.scoreboard_departures import unretired_drops
 from api.analytics.fleet.serialization import append_fleet_evidence_event
 from api.analytics.fleet.ship_class import (
     record_ship_class,
@@ -39,7 +40,12 @@ def apply_fleet_count_collapse(
     ledger: FleetAcquisitionLedger,
     turn: TurnInfo,
 ) -> None:
-    """Collapse surplus unobserved unknowns onto knowns per ship class. Mutates ledger."""
+    """Collapse surplus unobserved unknowns onto knowns per ship class. Mutates ledger.
+
+    A class's cap is the scoreboard-implied count plus its unretired scoreboard
+    departures, so a row that left on the board but is not yet retired is not
+    merged into a survivor; only the surplus above that cap collapses.
+    """
     turn_number = turn.settings.turn
     hulls_by_id = {hull.id: hull for hull in turn.hulls}
     score = current_turn_score_for_player(turn, ledger.player_id)
@@ -47,10 +53,10 @@ def apply_fleet_count_collapse(
         return
 
     for ship_class in ("warship", "freighter"):
-        implied = _implied_count(score, ship_class)
+        cap = _implied_count(score, ship_class) + unretired_drops(ledger, ship_class)
         class_records = _active_records_for_class(ledger, ship_class, hulls_by_id)
         active_class = len(class_records)
-        surplus = active_class - implied
+        surplus = active_class - cap
         if surplus <= 0:
             continue
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -12,11 +13,14 @@ from api.analytics.fleet.serialization import fleet_acquisition_ledger_to_json
 from api.analytics.fleet.storage_migration import upgrade_legacy_fleet_turn_document
 from api.analytics.fleet.types import (
     FleetAcquisitionLedger,
+    FleetEvidenceEvent,
+    FleetFieldUnknown,
     FleetMaterializationProvenance,
     FleetRetiredLost,
     FleetRetirementOutcome,
     FleetShipClass,
     FleetShipRecord,
+    FleetShipRecordFields,
     FleetTurnSnapshot,
     PersistedFleetLedger,
 )
@@ -172,3 +176,30 @@ def retire_ledger_record(
         raise AssertionError(f"record {record_id} is not retirable as a {ship_class}")
     retire_record(ledger, retirable, outcome, turn=turn, evidence=ExactSetPinEvidence())
     return retirable.record
+
+
+def unobserved_placeholder(
+    record_id: str,
+    ship_class: FleetShipClass,
+    *,
+    built_scoreboard_turn: int,
+) -> FleetShipRecord:
+    """An active scoreboard-built row of one class, never sighted and with no ship id."""
+    return FleetShipRecord(
+        record_id=record_id,
+        fields=FleetShipRecordFields(ship_id=FleetFieldUnknown()),
+        events=[
+            FleetEvidenceEvent(
+                event_id=str(uuid.uuid4()),
+                kind="scoreboard_delta",
+                turn=built_scoreboard_turn,
+                source="scoreboard",
+                payload={
+                    "shipClass": ship_class,
+                    "warshipDelta": 1 if ship_class == "warship" else 0,
+                    "freighterDelta": 1 if ship_class == "freighter" else 0,
+                    "segmentScoreboardTurn": built_scoreboard_turn,
+                },
+            )
+        ],
+    )

@@ -174,7 +174,7 @@ Builds occur at starbases: initial location may be constrained to builder's SBs 
 
 When scoreboard implies fewer ships than **active** rows:
 
-- Record **fleet count discrepancy** at player level
+- Record **fleet count discrepancy** at player level. Because **fleet count collapse** keeps a departed but unretired row (its class cap includes unretired **fleet scoreboard departure**s), a loss or gift the ledger cannot explain shows a discrepancy from that turn on every later turn until the departed row is retired
 - Mark candidate rows **fleet possibly lost** when evidence supports candidacy
 - Apply **fleet alibi** when a row has post-event sighting
 - **Do not** change disposition without strong evidence (no FIFO demotion in v1)
@@ -183,9 +183,9 @@ When scoreboard implies fewer ships than **active** rows:
 
 ### 4.7 Active-row over-count (count collapse)
 
-When observation-inference match (#120) leaves more **active** rows in a ship class than the scoreboard implies (`capitalships` / `freighters`), **fleet count collapse** absorbs surplus inferred rows into id-known survivors of the same class. Tracker: [#259](https://github.com/SteveDraper/Planets-Console/issues/259).
+When observation-inference match (#120) leaves more **active** rows in a ship class than its cap, **fleet count collapse** absorbs surplus inferred rows into id-known survivors of the same class. The cap is the scoreboard-implied count (`capitalships` / `freighters`) plus that class's unretired **fleet scoreboard departure**s (its recorded drops minus the **fleet retirement**s charged to them), so a row that left on the scoreboard (loss, gift, capture) but is not yet retired is not merged into an unrelated survivor. Tracker: [#259](https://github.com/SteveDraper/Planets-Console/issues/259).
 
-**Trigger:** after id bounds and per-sighting observation match on the turn (`apply_id_bounds_then_observations`), per class compare active row count to scoreboard-implied count. When `activeCount > scoreboardImplied`, collapse only the residual over-count.
+**Trigger:** after id bounds and per-sighting observation match on the turn (`apply_id_bounds_then_observations`), per class compare active row count to the cap (`scoreboardImplied + unretiredDrops`). When `activeCount > cap`, collapse only the residual over-count. **Fleet count discrepancy** does not use the cap: it still compares active rows to the scoreboard-implied total (§4.6).
 
 **Direction:** always unknown/unobserved absorbable → id-known survivor within the same class. Survivor class comes from the observed hull via the freighter hull catalog rule; absorbable class comes from placeholder evidence (`shipClass`).
 
@@ -211,6 +211,10 @@ When observation-inference match (#120) leaves more **active** rows in a ship cl
 **Ordering vs #120:** collapse runs only on residual over-count after observation match; it does not replace or weaken #120 eligibility (empty `buildOptionSets` stay ineligible for sighting match).
 
 **Missing scoreboard:** skip collapse for that class when the player's scoreboard class count is unavailable -- do not invent a cap. Residual over-count remains for **fleet count discrepancy** detection ([#122](https://github.com/SteveDraper/Planets-Console/issues/122)); collapse does not write or clear `ledger.discrepancy`.
+
+**Identity caveat:** collapse chooses absorbables by the selection rules above, not by which row departed, so when a class holds both a departed placeholder and a genuine duplicate it may absorb the departed placeholder instead of the duplicate: the count is right, the identity possibly wrong.
+
+**Accepted gaps in the cap:** no departures are recorded on turn 1, on unreliable accelerated rows, on rows whose changes are unknown (`UNKNOWN`), or on a late joiner's first row (`JOINED`); on the first reliable accelerated row only the reported host turn is read, so losses in the accelerated window are not recorded. A same-class build nets against losses on one turn, so retirements beyond the net drop are unbacked and the ledger can end a row short with nothing reporting it. A drop on a ledger that was already short leaves room for a ship that never had a row, so the cap stays high and a later genuine duplicate is not collapsed. An active row with no attributable class that departs and is never named by a pin raises its class's cap without ever being in that pool. An approximate turn runs no pins, so its drops stay unretired on a terminal next turn built on it until the approximate turn is replaced terminal and the refresh walk rebuilds the next turn. Every gap errs toward not merging, and **fleet count discrepancy** still shows the surplus (§4.6).
 
 **Hook:** closing step of `apply_id_bounds_then_observations` (after id bounds and per-sighting match) so orchestrator finalization and chain/gap-fill share one path. No-op when per-class active count is already within scoreboard-implied size.
 
