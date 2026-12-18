@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from enum import Enum
-from typing import Literal
+from typing import ClassVar, Literal
 
 from api.analytics.evidence_gap import EvidenceGapKind
 from api.analytics.fleet.constants import ANALYTIC_ID
@@ -53,6 +53,21 @@ FLEET_EVIDENCE_EVENT_KINDS = frozenset(
 )
 
 SCORES_INFERENCE_EVENT_SOURCE = "scores.inference"
+
+# Which writer retired a fleet ship record. A distinct type from evidence-event
+# sources; "scores.inference" (exact-set pins) shares its string with
+# SCORES_INFERENCE_EVENT_SOURCE.
+FleetRetirementSource = Literal["scores.inference"]
+
+
+class ChargeMode(Enum):
+    """How a retirement source picks the scoreboard departure entry it is charged to.
+
+    ``EXACT_TURN`` charges the entry at the retirement's own turn when that entry
+    has room in the record's class, else charges nothing (unbacked).
+    """
+
+    EXACT_TURN = "exact_turn"
 
 
 @dataclass(frozen=True)
@@ -158,6 +173,41 @@ class FleetShipRecordFields:
     location: FleetFieldConstraint = field(default_factory=FleetFieldUnknown)
 
 
+@dataclass(frozen=True)
+class FleetRetiredLost:
+    """Retirement outcome: the ship was destroyed or otherwise lost."""
+
+    disposition: ClassVar[Literal["lost"]] = "lost"
+
+
+@dataclass(frozen=True)
+class FleetRetiredTraded:
+    """Retirement outcome: the ship was given to another player."""
+
+    disposition: ClassVar[Literal["traded"]] = "traded"
+    counterparty_player_id: int
+
+
+FleetRetirementOutcome = FleetRetiredLost | FleetRetiredTraded
+
+
+@dataclass(frozen=True)
+class FleetRetirement:
+    """Why and when one fleet ship record stopped being active.
+
+    ``ship_class`` is the class the retirement leaves. ``charged_departure_turn``
+    names the scoreboard departure entry the retirement is charged to, chosen once
+    at retirement; None means unbacked (no entry had room). The record's
+    disposition equals ``outcome.disposition``.
+    """
+
+    outcome: FleetRetirementOutcome
+    turn: int
+    source: FleetRetirementSource
+    ship_class: FleetShipClass
+    charged_departure_turn: int | None
+
+
 @dataclass
 class FleetShipRecord:
     record_id: str
@@ -168,6 +218,8 @@ class FleetShipRecord:
     display_default_option_set_index: int | None = None
     last_seen: FleetLastSeen | None = None
     events: list[FleetEvidenceEvent] = field(default_factory=list)
+    # Present exactly when disposition is lost or traded.
+    retirement: FleetRetirement | None = None
 
 
 CounterpartyFleetLoader = Callable[[int], tuple[FleetShipRecord, ...]]
@@ -181,12 +233,31 @@ class FleetCountDiscrepancy:
     report_refs: tuple[str, ...] = ()
 
 
+@dataclass(frozen=True)
+class FleetScoreboardDeparture:
+    """Per-class ships the player's scoreboard row lost on one scoreboard turn.
+
+    Counts are non-negative and not both zero; a turn with no drop has no entry.
+    """
+
+    scoreboard_turn: int
+    warships: int
+    freighters: int
+
+    def drops(self, ship_class: FleetShipClass) -> int:
+        """The drop count of ``ship_class`` on this scoreboard turn."""
+        if ship_class == "warship":
+            return self.warships
+        return self.freighters
+
+
 @dataclass
 class FleetAcquisitionLedger:
     player_id: int
     player_name: str = ""
     records: list[FleetShipRecord] = field(default_factory=list)
     discrepancy: FleetCountDiscrepancy | None = None
+    scoreboard_departures: list[FleetScoreboardDeparture] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

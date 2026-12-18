@@ -27,9 +27,7 @@ from api.analytics.fleet.fleet_table_stream_scheduler import (
 from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
 from api.analytics.fleet.injected_services import FleetComputeServices
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
-from api.analytics.fleet.serialization import (
-    fleet_acquisition_ledger_to_json,
-)
+from api.analytics.fleet.table_wire import fleet_acquisition_ledger_to_table_wire
 from api.analytics.fleet.types import FleetMaterializationProvenance, PersistedFleetLedger
 from api.analytics.turn_roster import iter_turn_players
 from api.compute.errors import ComputeScopeAbortedError
@@ -372,7 +370,9 @@ def test_cached_final_ledger_replays_terminal_events_without_scheduling(
     types = [event["type"] for event in events]
     assert types == ["ledger_updated", "provenance", "complete"]
     assert events[0]["playerId"] == player_id
-    assert events[0]["ledger"] == fleet_acquisition_ledger_to_json(final_persisted.ledger)
+    assert events[0]["ledger"] == fleet_acquisition_ledger_to_table_wire(
+        final_persisted.ledger, turn=sample_turn
+    )
     assert events[1]["isFinal"] is True
     assert events[2]["isFinal"] is True
     assert scheduler._runs == {}

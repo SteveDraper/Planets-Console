@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, get_args
 
 from api.analytics.fleet.constants import FLEET_MATERIALIZATION_VERSION
 from api.analytics.fleet.types import (
@@ -25,7 +25,14 @@ from api.analytics.fleet.types import (
     FleetLastSeen,
     FleetMaterializationProvenance,
     FleetPossiblyLost,
+    FleetRetiredLost,
+    FleetRetiredTraded,
+    FleetRetirement,
+    FleetRetirementOutcome,
+    FleetRetirementSource,
     FleetRowQualifiers,
+    FleetScoreboardDeparture,
+    FleetShipClass,
     FleetShipRecord,
     FleetShipRecordFields,
     FleetTurnSnapshot,
@@ -47,6 +54,12 @@ def _require_object_list(raw: object, *, field_name: str) -> list[dict[str, Any]
             raise ValidationError(f"{field_name}[{index}] must be an object")
         entries.append(item)
     return entries
+
+
+def _require_int(raw: object, *, field_name: str) -> int:
+    if not isinstance(raw, int) or isinstance(raw, bool):
+        raise ValidationError(f"{field_name} must be an int")
+    return raw
 
 
 def append_fleet_evidence_event(
@@ -401,6 +414,63 @@ def _required_field_constraint(data: dict[str, Any], key: str) -> FleetFieldCons
     return fleet_field_constraint_from_json(raw)
 
 
+def fleet_retirement_outcome_to_json(outcome: FleetRetirementOutcome) -> dict[str, Any]:
+    payload: dict[str, Any] = {"kind": outcome.disposition}
+    if isinstance(outcome, FleetRetiredTraded):
+        payload["counterpartyPlayerId"] = outcome.counterparty_player_id
+    return payload
+
+
+def fleet_retirement_outcome_from_json(data: dict[str, Any]) -> FleetRetirementOutcome:
+    kind = data.get("kind")
+    if kind == FleetRetiredTraded.disposition:
+        return FleetRetiredTraded(
+            counterparty_player_id=_require_int(
+                data.get("counterpartyPlayerId"),
+                field_name="fleet retirement traded counterpartyPlayerId",
+            )
+        )
+    if kind == FleetRetiredLost.disposition:
+        if "counterpartyPlayerId" in data:
+            raise ValidationError("fleet retirement lost must not carry counterpartyPlayerId")
+        return FleetRetiredLost()
+    raise ValidationError(f"unknown fleet retirement kind: {kind!r}")
+
+
+def fleet_retirement_to_json(retirement: FleetRetirement) -> dict[str, Any]:
+    return {
+        **fleet_retirement_outcome_to_json(retirement.outcome),
+        "turn": retirement.turn,
+        "source": retirement.source,
+        "shipClass": retirement.ship_class,
+        "chargedDepartureTurn": retirement.charged_departure_turn,
+    }
+
+
+def fleet_retirement_from_json(data: dict[str, Any]) -> FleetRetirement:
+    source = data.get("source")
+    if source not in get_args(FleetRetirementSource):
+        raise ValidationError(f"fleet retirement source is invalid: {source!r}")
+    ship_class = data.get("shipClass")
+    if ship_class not in get_args(FleetShipClass):
+        raise ValidationError(f"fleet retirement shipClass is invalid: {ship_class!r}")
+    charged_departure_turn = data.get("chargedDepartureTurn")
+    return FleetRetirement(
+        outcome=fleet_retirement_outcome_from_json(data),
+        turn=_require_int(data.get("turn"), field_name="fleet retirement turn"),
+        source=source,
+        ship_class=ship_class,
+        charged_departure_turn=(
+            None
+            if charged_departure_turn is None
+            else _require_int(
+                charged_departure_turn,
+                field_name="fleet retirement chargedDepartureTurn",
+            )
+        ),
+    )
+
+
 def fleet_ship_record_to_json(record: FleetShipRecord) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "recordId": record.record_id,
@@ -416,6 +486,8 @@ def fleet_ship_record_to_json(record: FleetShipRecord) -> dict[str, Any]:
         payload["displayDefaultOptionSetIndex"] = record.display_default_option_set_index
     if record.last_seen is not None:
         payload["lastSeen"] = fleet_last_seen_to_json(record.last_seen)
+    if record.retirement is not None:
+        payload["retirement"] = fleet_retirement_to_json(record.retirement)
     return payload
 
 
@@ -472,6 +544,13 @@ def fleet_ship_record_from_json(data: dict[str, Any]) -> FleetShipRecord:
             raise ValidationError("fleet ship record lastSeen must be an object")
         last_seen = fleet_last_seen_from_json(last_seen_raw)
 
+    retirement_raw = data.get("retirement")
+    retirement: FleetRetirement | None = None
+    if retirement_raw is not None:
+        if not isinstance(retirement_raw, dict):
+            raise ValidationError("fleet ship record retirement must be an object")
+        retirement = fleet_retirement_from_json(retirement_raw)
+
     return FleetShipRecord(
         record_id=record_id,
         disposition=disposition,
@@ -481,6 +560,7 @@ def fleet_ship_record_from_json(data: dict[str, Any]) -> FleetShipRecord:
         display_default_option_set_index=display_default_option_set_index,
         last_seen=last_seen,
         events=events,
+        retirement=retirement,
     )
 
 
@@ -523,11 +603,45 @@ def fleet_count_discrepancy_from_json(data: dict[str, Any]) -> FleetCountDiscrep
     )
 
 
+def fleet_scoreboard_departure_to_json(departure: FleetScoreboardDeparture) -> dict[str, Any]:
+    return {
+        "scoreboardTurn": departure.scoreboard_turn,
+        "warships": departure.warships,
+        "freighters": departure.freighters,
+    }
+
+
+def fleet_scoreboard_departure_from_json(data: dict[str, Any]) -> FleetScoreboardDeparture:
+    departure = FleetScoreboardDeparture(
+        scoreboard_turn=_require_int(
+            data.get("scoreboardTurn"),
+            field_name="fleet scoreboard departure scoreboardTurn",
+        ),
+        warships=_require_int(
+            data.get("warships"),
+            field_name="fleet scoreboard departure warships",
+        ),
+        freighters=_require_int(
+            data.get("freighters"),
+            field_name="fleet scoreboard departure freighters",
+        ),
+    )
+    if departure.warships < 0 or departure.freighters < 0:
+        raise ValidationError("fleet scoreboard departure counts must be non-negative")
+    if departure.warships == 0 and departure.freighters == 0:
+        raise ValidationError("fleet scoreboard departure must record at least one drop")
+    return departure
+
+
 def fleet_acquisition_ledger_to_json(ledger: FleetAcquisitionLedger) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "playerId": ledger.player_id,
         "playerName": ledger.player_name,
         "records": [fleet_ship_record_to_json(record) for record in ledger.records],
+        "scoreboardDepartures": [
+            fleet_scoreboard_departure_to_json(departure)
+            for departure in ledger.scoreboard_departures
+        ],
     }
     if ledger.discrepancy is not None:
         payload["discrepancy"] = fleet_count_discrepancy_to_json(ledger.discrepancy)
@@ -561,6 +675,13 @@ def fleet_acquisition_ledger_from_json(data: dict[str, Any]) -> FleetAcquisition
             )
         ],
         discrepancy=discrepancy,
+        scoreboard_departures=[
+            fleet_scoreboard_departure_from_json(departure)
+            for departure in _require_object_list(
+                data.get("scoreboardDepartures", []),
+                field_name="fleet acquisition ledger scoreboardDepartures",
+            )
+        ],
     )
 
 

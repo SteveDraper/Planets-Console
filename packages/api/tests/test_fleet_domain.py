@@ -17,6 +17,10 @@ from api.analytics.fleet.serialization import (
     fleet_field_constraint_to_json,
     fleet_materialization_provenance_from_json,
     fleet_materialization_provenance_to_json,
+    fleet_retirement_from_json,
+    fleet_retirement_to_json,
+    fleet_scoreboard_departure_from_json,
+    fleet_scoreboard_departure_to_json,
     fleet_ship_record_from_json,
     fleet_ship_record_to_json,
     persisted_fleet_ledger_from_json,
@@ -37,7 +41,11 @@ from api.analytics.fleet.types import (
     FleetLastSeen,
     FleetMaterializationProvenance,
     FleetPossiblyLost,
+    FleetRetiredLost,
+    FleetRetiredTraded,
+    FleetRetirement,
     FleetRowQualifiers,
+    FleetScoreboardDeparture,
     FleetShipRecord,
     FleetShipRecordFields,
     PersistedFleetLedger,
@@ -424,3 +432,211 @@ def test_fleet_field_constraint_region_round_trip_overlay_only():
     assert wire == {"kind": "region", "overlayId": "sb-region-2"}
     restored = fleet_field_constraint_from_json(wire)
     assert restored == constraint
+
+
+def test_fleet_scoreboard_departure_round_trip_and_drops():
+    departure = FleetScoreboardDeparture(scoreboard_turn=12, warships=2, freighters=0)
+    wire = fleet_scoreboard_departure_to_json(departure)
+    assert wire == {"scoreboardTurn": 12, "warships": 2, "freighters": 0}
+    assert fleet_scoreboard_departure_from_json(wire) == departure
+    assert departure.drops("warship") == 2
+    assert departure.drops("freighter") == 0
+
+
+@pytest.mark.parametrize(
+    ("retirement", "wire"),
+    [
+        (
+            FleetRetirement(
+                outcome=FleetRetiredLost(),
+                turn=12,
+                source="scores.inference",
+                ship_class="warship",
+                charged_departure_turn=12,
+            ),
+            {
+                "kind": "lost",
+                "turn": 12,
+                "source": "scores.inference",
+                "shipClass": "warship",
+                "chargedDepartureTurn": 12,
+            },
+        ),
+        (
+            FleetRetirement(
+                outcome=FleetRetiredTraded(counterparty_player_id=4),
+                turn=9,
+                source="scores.inference",
+                ship_class="freighter",
+                charged_departure_turn=None,
+            ),
+            {
+                "kind": "traded",
+                "counterpartyPlayerId": 4,
+                "turn": 9,
+                "source": "scores.inference",
+                "shipClass": "freighter",
+                "chargedDepartureTurn": None,
+            },
+        ),
+    ],
+)
+def test_fleet_retirement_round_trip(retirement, wire):
+    assert fleet_retirement_to_json(retirement) == wire
+    assert fleet_retirement_from_json(wire) == retirement
+
+
+def test_fleet_ship_record_round_trips_retirement():
+    record = FleetShipRecord(
+        record_id="rec-lost",
+        disposition="lost",
+        retirement=FleetRetirement(
+            outcome=FleetRetiredLost(),
+            turn=12,
+            source="scores.inference",
+            ship_class="warship",
+            charged_departure_turn=12,
+        ),
+    )
+    wire = fleet_ship_record_to_json(record)
+    assert wire["retirement"]["kind"] == "lost"
+    restored = fleet_ship_record_from_json(wire)
+    assert restored == record
+    assert fleet_ship_record_to_json(restored) == wire
+
+
+def test_fleet_ship_record_without_retirement_omits_it():
+    wire = fleet_ship_record_to_json(FleetShipRecord(record_id="rec-active"))
+    assert "retirement" not in wire
+    assert fleet_ship_record_from_json(wire).retirement is None
+
+
+def test_fleet_acquisition_ledger_round_trips_scoreboard_departures():
+    ledger = FleetAcquisitionLedger(
+        player_id=3,
+        scoreboard_departures=[
+            FleetScoreboardDeparture(scoreboard_turn=7, warships=1, freighters=0),
+            FleetScoreboardDeparture(scoreboard_turn=9, warships=0, freighters=2),
+        ],
+    )
+    wire = fleet_acquisition_ledger_to_json(ledger)
+    assert wire["scoreboardDepartures"] == [
+        {"scoreboardTurn": 7, "warships": 1, "freighters": 0},
+        {"scoreboardTurn": 9, "warships": 0, "freighters": 2},
+    ]
+    assert fleet_acquisition_ledger_from_json(wire) == ledger
+
+
+def test_fleet_acquisition_ledger_always_writes_scoreboard_departures():
+    wire = fleet_acquisition_ledger_to_json(FleetAcquisitionLedger(player_id=3))
+    assert wire["scoreboardDepartures"] == []
+
+
+def test_persisted_ledger_body_without_departures_or_retirement_decodes():
+    body = {
+        "ledger": {
+            "playerId": 5,
+            "playerName": "p5",
+            "records": [
+                {
+                    "recordId": "rec-pinned",
+                    "disposition": "lost",
+                    "fields": fleet_ship_record_to_json(FleetShipRecord(record_id="x"))["fields"],
+                }
+            ],
+        },
+        "provenance": {},
+        "materializationVersion": 12,
+    }
+    persisted = persisted_fleet_ledger_from_json(body)
+    assert persisted.ledger.scoreboard_departures == []
+    assert persisted.ledger.records[0].disposition == "lost"
+    assert persisted.ledger.records[0].retirement is None
+    assert persisted.materialization_version == 12
+
+
+_RETIREMENT_WIRE = {
+    "kind": "lost",
+    "turn": 12,
+    "source": "scores.inference",
+    "shipClass": "warship",
+    "chargedDepartureTurn": 12,
+}
+
+
+@pytest.mark.parametrize(
+    ("from_json", "wire", "match"),
+    [
+        (
+            fleet_scoreboard_departure_from_json,
+            {"scoreboardTurn": 7, "warships": 0, "freighters": 0},
+            "at least one drop",
+        ),
+        (
+            fleet_scoreboard_departure_from_json,
+            {"scoreboardTurn": 7, "warships": -1, "freighters": 2},
+            "must be non-negative",
+        ),
+        (
+            fleet_scoreboard_departure_from_json,
+            {"scoreboardTurn": "7", "warships": 1, "freighters": 0},
+            "scoreboardTurn must be an int",
+        ),
+        (
+            fleet_scoreboard_departure_from_json,
+            {"scoreboardTurn": 7, "warships": True, "freighters": 0},
+            "warships must be an int",
+        ),
+        (
+            fleet_acquisition_ledger_from_json,
+            {"playerId": 1, "scoreboardDepartures": {}},
+            "scoreboardDepartures must be a list",
+        ),
+        (
+            fleet_retirement_from_json,
+            {**_RETIREMENT_WIRE, "source": "fleet.mystery"},
+            "source is invalid",
+        ),
+        (
+            fleet_retirement_from_json,
+            {**_RETIREMENT_WIRE, "shipClass": "starbase"},
+            "shipClass is invalid",
+        ),
+        (
+            fleet_retirement_from_json,
+            {**_RETIREMENT_WIRE, "kind": "unknown"},
+            "unknown fleet retirement kind",
+        ),
+        (
+            fleet_retirement_from_json,
+            {**_RETIREMENT_WIRE, "kind": "traded"},
+            "counterpartyPlayerId must be an int",
+        ),
+        (
+            fleet_retirement_from_json,
+            {**_RETIREMENT_WIRE, "counterpartyPlayerId": 4},
+            "lost must not carry counterpartyPlayerId",
+        ),
+        (
+            fleet_retirement_from_json,
+            {**_RETIREMENT_WIRE, "chargedDepartureTurn": "12"},
+            "chargedDepartureTurn must be an int",
+        ),
+        (
+            fleet_retirement_from_json,
+            {key: value for key, value in _RETIREMENT_WIRE.items() if key != "turn"},
+            "turn must be an int",
+        ),
+        (
+            fleet_ship_record_from_json,
+            {
+                **fleet_ship_record_to_json(FleetShipRecord(record_id="rec-1")),
+                "retirement": "lost",
+            },
+            "retirement must be an object",
+        ),
+    ],
+)
+def test_fleet_retirement_and_departure_decode_rejects_malformed_wire(from_json, wire, match):
+    with pytest.raises(ValidationError, match=match):
+        from_json(wire)
