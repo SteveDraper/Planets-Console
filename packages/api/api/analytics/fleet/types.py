@@ -227,8 +227,8 @@ class RetirableRecord:
     """An active fleet ship record resolved for retirement, and the class it leaves.
 
     ``ship_class`` is the record's known class, or the requested class when the
-    record's is unknown. Consumed immediately, never held across another
-    retirement.
+    record's is unknown. Produced only by ``disposition.retirable_record`` (by
+    convention) and consumed immediately, never held across another retirement.
     """
 
     record: FleetShipRecord

@@ -68,7 +68,7 @@ def record_scoreboard_departures(ledger: FleetAcquisitionLedger, turn: TurnInfo)
     )
 
 
-def _charged_retirements(ledger: FleetAcquisitionLedger) -> Counter[tuple[int, FleetShipClass]]:
+def charged_retirements(ledger: FleetAcquisitionLedger) -> Counter[tuple[int, FleetShipClass]]:
     """Retirements charged per (departure turn, class)."""
     return Counter(
         (record.retirement.charged_departure_turn, record.retirement.ship_class)
@@ -79,7 +79,7 @@ def _charged_retirements(ledger: FleetAcquisitionLedger) -> Counter[tuple[int, F
 
 def unretired_drops(ledger: FleetAcquisitionLedger, ship_class: FleetShipClass) -> int:
     """Drops of ``ship_class`` across every entry not yet charged by a retirement."""
-    charged = _charged_retirements(ledger)
+    charged = charged_retirements(ledger)
     return sum(
         entry.drops(ship_class) - charged[(entry.scoreboard_turn, ship_class)]
         for entry in ledger.scoreboard_departures
@@ -125,7 +125,7 @@ def charge_departure(
     """
     window = _MODE_WINDOW[_CHARGE_MODE[source]]
     ship_class = retirable.ship_class
-    charged = _charged_retirements(ledger)
+    charged = charged_retirements(ledger)
     for entry in window(ledger, retirable, turn):
         if entry.drops(ship_class) > charged[(entry.scoreboard_turn, ship_class)]:
             return entry.scoreboard_turn

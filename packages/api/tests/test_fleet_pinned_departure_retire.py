@@ -4,11 +4,15 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from api.analytics.fleet.approximate_fleet import terminal_fleet_ledger
 from api.analytics.fleet.chain import apply_fleet_turn_delta, ensure_fleet_baseline
 from api.analytics.fleet.held_solutions import FleetInferenceMaterialization, FleetInferenceSupport
+from api.analytics.fleet.scoreboard_departures import unretired_drops
 from api.analytics.fleet.types import (
+    FleetAcquisitionLedger,
     FleetBuildOptionSet,
     FleetFieldKnown,
+    FleetScoreboardDeparture,
     FleetShipRecord,
     FleetShipRecordFields,
 )
@@ -120,6 +124,22 @@ def _persist_row(
     )
 
 
+def _inference_materialization(
+    turn,
+    persistence: InferenceRowPersistenceService,
+) -> FleetInferenceMaterialization:
+    return FleetInferenceMaterialization(
+        inference=FleetInferenceSupport(
+            scores_services=scores_export_context(
+                fleet_persistence=None,
+                persistence=persistence,
+                turn_settings=fixed_turn_settings(turn.settings),
+            ),
+        ),
+        load_turn=lambda _turn_number: turn,
+    )
+
+
 def _apply_fleet(
     turn,
     *,
@@ -131,17 +151,50 @@ def _apply_fleet(
     return apply_fleet_turn_delta(
         snapshot,
         turn,
-        inference_materialization=FleetInferenceMaterialization(
-            inference=FleetInferenceSupport(
-                scores_services=scores_export_context(
-                    fleet_persistence=None,
-                    persistence=persistence,
-                    turn_settings=fixed_turn_settings(turn.settings),
-                ),
+        inference_materialization=_inference_materialization(turn, persistence),
+    )
+
+
+def test_terminal_exact_set_pins_on_a_loss_turn_charge_that_turn():
+    persistence = InferenceRowPersistenceService(MemoryAssetBackend(initial={}))
+    pins = (
+        ExactSetDeparturePin(
+            ship_class="warship",
+            records=(
+                ExactSetPinRecord(record_id="r1", disposition="lost"),
+                ExactSetPinRecord(record_id="r2", disposition="lost"),
             ),
-            load_turn=lambda _turn_number: turn,
         ),
     )
+    _persist_row(persistence, status=STATUS_EXACT, departure_pins=departure_pins_to_json(pins))
+    turn = _turn_with_score_delta(shipchange=-2)
+    prior = FleetAcquisitionLedger(
+        player_id=_OWNER_ID,
+        records=[
+            _known_warship(record_id="r1"),
+            _known_warship(record_id="r2"),
+            _known_warship(record_id="stayer"),
+        ],
+    )
+
+    ledger = terminal_fleet_ledger(
+        prior,
+        turn,
+        game_id=_GAME_ID,
+        perspective=_PERSPECTIVE,
+        inference_materialization=_inference_materialization(turn, persistence),
+    )
+
+    assert ledger.scoreboard_departures == [
+        FleetScoreboardDeparture(scoreboard_turn=_HOST_TURN, warships=2, freighters=0)
+    ]
+    by_id = {record.record_id: record for record in ledger.records}
+    for record_id in ("r1", "r2"):
+        retirement = by_id[record_id].retirement
+        assert retirement is not None
+        assert retirement.charged_departure_turn == _HOST_TURN
+    assert by_id["stayer"].disposition == "active"
+    assert unretired_drops(ledger, "warship") == 0
 
 
 def test_exact_set_two_named_records_leave_the_active_ledger():

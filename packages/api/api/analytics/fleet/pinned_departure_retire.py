@@ -7,20 +7,19 @@ Contract: design-military-score-build-inference.md §3.12.
 
 from __future__ import annotations
 
-import uuid
-
-from api.analytics.fleet.serialization import append_fleet_evidence_event
+from api.analytics.fleet.disposition import ExactSetPinEvidence, retirable_record, retire_record
 from api.analytics.fleet.types import (
-    SCORES_INFERENCE_EVENT_SOURCE,
     FleetAcquisitionLedger,
-    FleetEvidenceEvent,
-    FleetShipClass,
-    FleetShipRecord,
+    FleetRetiredLost,
+    FleetRetiredTraded,
+    FleetRetirementOutcome,
 )
 from api.analytics.military_score_inference.uncharacterized_roster_types import (
     ExactSetDeparturePin,
     ExactSetPinRecord,
 )
+from api.exceptions import FleetLedgerInvariantError
+from api.models.components import Hull
 
 
 def retire_exact_set_pinned_departures(
@@ -28,47 +27,33 @@ def retire_exact_set_pinned_departures(
     *,
     turn_number: int,
     pins: tuple[ExactSetDeparturePin, ...],
+    hulls_by_id: dict[int, Hull],
 ) -> None:
-    """Set named exact-set pin records to lost or traded. Mutates ledger.
+    """Retire each record an exact-set pin names as lost or traded. Mutates ledger.
 
-    Missing or already non-active records are left unchanged. Spec-only persist
-    supplies an empty pin list and is a no-op.
+    A pin naming a record that is missing, no longer active, or of a known class
+    other than the pin's is stale evidence: it is skipped and charges nothing.
+    Spec-only persist supplies an empty pin list and is a no-op.
     """
-    records_by_id = {record.record_id: record for record in ledger.records}
     for pin in pins:
         for entry in pin.records:
-            record = records_by_id.get(entry.record_id)
-            if record is None or record.disposition != "active":
+            retirable = retirable_record(ledger, entry.record_id, pin.ship_class, hulls_by_id)
+            if retirable is None:
                 continue
-            _retire_named_record(
-                record,
-                entry,
-                ship_class=pin.ship_class,
-                turn_number=turn_number,
+            retire_record(
+                ledger,
+                retirable,
+                _pin_outcome(entry),
+                turn=turn_number,
+                evidence=ExactSetPinEvidence(),
             )
 
 
-def _retire_named_record(
-    record: FleetShipRecord,
-    entry: ExactSetPinRecord,
-    *,
-    ship_class: FleetShipClass,
-    turn_number: int,
-) -> None:
-    record.disposition = entry.disposition
-    payload: dict[str, object] = {
-        "disposition": entry.disposition,
-        "shipClass": ship_class,
-    }
-    if entry.counterparty_player_id is not None:
-        payload["counterpartyPlayerId"] = entry.counterparty_player_id
-    append_fleet_evidence_event(
-        record,
-        FleetEvidenceEvent(
-            event_id=str(uuid.uuid4()),
-            kind="disposition_change",
-            turn=turn_number,
-            source=SCORES_INFERENCE_EVENT_SOURCE,
-            payload=payload,
-        ),
-    )
+def _pin_outcome(entry: ExactSetPinRecord) -> FleetRetirementOutcome:
+    if entry.disposition == "lost":
+        return FleetRetiredLost()
+    if entry.counterparty_player_id is None:
+        raise FleetLedgerInvariantError(
+            f"exact-set pin trades record {entry.record_id} with no counterparty"
+        )
+    return FleetRetiredTraded(counterparty_player_id=entry.counterparty_player_id)

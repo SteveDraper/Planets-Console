@@ -6,12 +6,17 @@ import json
 from pathlib import Path
 from typing import Any
 
+from api.analytics.fleet.disposition import ExactSetPinEvidence, retirable_record, retire_record
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.fleet.serialization import fleet_acquisition_ledger_to_json
 from api.analytics.fleet.storage_migration import upgrade_legacy_fleet_turn_document
 from api.analytics.fleet.types import (
     FleetAcquisitionLedger,
     FleetMaterializationProvenance,
+    FleetRetiredLost,
+    FleetRetirementOutcome,
+    FleetShipClass,
+    FleetShipRecord,
     FleetTurnSnapshot,
     PersistedFleetLedger,
 )
@@ -147,3 +152,23 @@ def final_fleet_ledger(player_id: int) -> PersistedFleetLedger:
             prior_ledger_at_n_minus_1=True,
         ),
     )
+
+
+def retire_ledger_record(
+    ledger: FleetAcquisitionLedger,
+    record_id: str,
+    outcome: FleetRetirementOutcome = FleetRetiredLost(),
+    *,
+    turn: int = 1,
+    ship_class: FleetShipClass = "warship",
+) -> FleetShipRecord:
+    """Retire one active record of ``ledger`` through the production setter.
+
+    Charged to the departure at ``turn`` when it has room in ``ship_class``,
+    else unbacked.
+    """
+    retirable = retirable_record(ledger, record_id, ship_class, {})
+    if retirable is None:
+        raise AssertionError(f"record {record_id} is not retirable as a {ship_class}")
+    retire_record(ledger, retirable, outcome, turn=turn, evidence=ExactSetPinEvidence())
+    return retirable.record

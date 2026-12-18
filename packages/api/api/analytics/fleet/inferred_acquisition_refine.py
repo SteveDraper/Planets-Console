@@ -53,6 +53,7 @@ from api.concepts.hulls import (
     is_generic_freighter_sentinel_hull_id,
     is_unknown_military_ship_sentinel_hull_id,
 )
+from api.concepts.turn_component_catalog import hulls_by_id
 from api.models.game import TurnInfo
 
 UNKNOWN_MILITARY_SHIP_LABEL = "Unknown military ship"
@@ -100,6 +101,7 @@ def refine_player_inferred_acquisitions_from_scores(
         ledger,
         turn_number=turn_number,
         pins=held.departure_pins,
+        hulls_by_id=hulls_by_id(turn),
     )
     for segment_scoreboard_turn in placeholder_segment_scoreboard_turns(ledger, turn_number):
         segment_held = (

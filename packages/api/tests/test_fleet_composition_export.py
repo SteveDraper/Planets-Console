@@ -14,13 +14,14 @@ from api.analytics.fleet.types import (
     FleetTurnSnapshot,
 )
 
-from tests.fleet_fixtures import single_ship_turn
+from tests.fleet_fixtures import retire_ledger_record, single_ship_turn
 
 
-def _composition_for_records(records, *, turn, player_id=8):
-    snapshot = FleetTurnSnapshot(
-        players=[FleetAcquisitionLedger(player_id=player_id, records=records)]
-    )
+def _composition_for_records(records, *, turn, player_id=8, lost_record_ids=()):
+    ledger = FleetAcquisitionLedger(player_id=player_id, records=records)
+    for record_id in lost_record_ids:
+        retire_ledger_record(ledger, record_id, turn=turn.settings.turn)
+    snapshot = FleetTurnSnapshot(players=[ledger])
     scope = ExportScope(
         game_id=628580,
         perspective=1,
@@ -56,7 +57,6 @@ def test_build_composition_omits_non_active_and_unknown_fields():
             ),
             FleetShipRecord(
                 record_id="lost",
-                disposition="lost",
                 fields=FleetShipRecordFields(
                     hull=FleetFieldKnown(15),
                     launchers=FleetFieldKnown(3),
@@ -72,6 +72,7 @@ def test_build_composition_omits_non_active_and_unknown_fields():
             ),
         ],
         turn=turn,
+        lost_record_ids=("lost",),
     )
     assert composition["hullTypes"] == {"15": 1}
     assert composition["beamTypes"] == {"3": 1}

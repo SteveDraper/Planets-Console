@@ -9,12 +9,15 @@ from api.analytics.fleet.injected_services import FleetComputeServices
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.fleet.types import (
     FleetAcquisitionLedger,
+    FleetRetiredTraded,
     FleetShipRecord,
     PersistedFleetLedger,
 )
 from api.analytics.options import TurnAnalyticsOptions
 from api.storage.memory_asset import MemoryAssetBackend
 from api_test_support.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
+
+from tests.fleet_fixtures import retire_ledger_record
 
 GAME_ID = 7
 PERSPECTIVE = 3
@@ -90,20 +93,22 @@ def test_loader_returns_empty_when_no_ledger_and_only_active_records() -> None:
     assert load is not None
     assert load(PLAYER_ID) == ()
 
-    active = FleetShipRecord(record_id="active-ship")
-    lost = FleetShipRecord(record_id="lost-ship", disposition="lost")
-    traded = FleetShipRecord(record_id="traded-ship", disposition="traded")
+    ledger = FleetAcquisitionLedger(
+        player_id=PLAYER_ID,
+        records=[
+            FleetShipRecord(record_id="lost-ship"),
+            FleetShipRecord(record_id="active-ship"),
+            FleetShipRecord(record_id="traded-ship"),
+        ],
+    )
+    retire_ledger_record(ledger, "lost-ship")
+    retire_ledger_record(ledger, "traded-ship", FleetRetiredTraded(counterparty_player_id=2))
     persistence.put_ledger(
         GAME_ID,
         PERSPECTIVE,
         TURN_NUMBER - 1,
         PLAYER_ID,
-        PersistedFleetLedger(
-            ledger=FleetAcquisitionLedger(
-                player_id=PLAYER_ID,
-                records=[lost, active, traded],
-            ),
-        ),
+        PersistedFleetLedger(ledger=ledger),
     )
 
     loaded = load(PLAYER_ID)

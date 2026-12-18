@@ -89,7 +89,8 @@ Display default: highest **inference solution rank weight** option set. Row expa
 |---------|------|
 | **`active` disposition** | Ship still in fleet accounting |
 | **`merged` disposition** | Identity absorbed into another row via **fleet count collapse** (§4.7); not strong-evidence loss |
-| **`lost` / `traded` / `unknown` disposition** | Only with **strong evidence**: an exact-set **departure pin** on scores persist retires named **fleet ship record**s at fleet@T (`lost` or `traded` with counterparty). Spec-only pins do not name ids. Reports remain a follow-on. |
+| **`lost` / `traded` disposition** | Only with **strong evidence**: an exact-set **departure pin** on scores persist retires named **fleet ship record**s at fleet@T (`lost` or `traded` with counterparty). Spec-only pins do not name ids. Reports remain a follow-on. Every retirement goes through one setter (`fleet/disposition.retire_record`), which sets the disposition, a typed **fleet retirement** (outcome, turn, source, class, and the **fleet scoreboard departure** it is charged to, or unbacked) and one `disposition_change` **fleet evidence event** together. Only an active row whose known class matches the retiring class is retirable (`retirable_record`); a pin naming any other row is stale and skipped. A **fleet retirement** is present exactly on `lost` / `traded` rows; `put_ledger` refuses a ledger that breaks this or the departure-charge invariants (`fleet/ledger_invariants`). |
+| **`unknown` disposition** | Reserved: no writer, and it carries no **fleet retirement** |
 | **Fleet possibly lost** | Candidate for loss after count decrease; row stays `active` |
 | **Fleet alibi** | Sighting after a destruction event proves this row was not the one lost |
 | **Fleet count discrepancy** | Player-level: implied count < active rows; no guessed row demotion |
@@ -177,7 +178,7 @@ When scoreboard implies fewer ships than **active** rows:
 - Mark candidate rows **fleet possibly lost** when evidence supports candidacy
 - Apply **fleet alibi** when a row has post-event sighting
 - **Do not** change disposition without strong evidence (no FIFO demotion in v1)
-- Exact-set **departure pin**s on scores persist are that strong evidence: fleet@T sets the named **fleet ship record**s to `lost` or `traded` (pairing family / counterparty when persist named them). Spec-only pins omit ids and do not retire anyone. **Placeholder departure**s are not ingested as **fleet inferred acquisition**s (no explode, no envelope copy).
+- Exact-set **departure pin**s on scores persist are that strong evidence: fleet@T sets the named **fleet ship record**s to `lost` or `traded` (pairing family / counterparty when persist named them). A pin retirement is charged to its own turn's **fleet scoreboard departure** when that entry has room in the pin's class, and is unbacked (charges nothing) otherwise. A pin naming a missing, non-active, or other-class row is stale and skipped, charging nothing. Spec-only pins omit ids and do not retire anyone. **Placeholder departure**s are not ingested as **fleet inferred acquisition**s (no explode, no envelope copy).
 - Combat / explosion report extras remain [#485](https://github.com/SteveDraper/Planets-Console/issues/485)
 
 ### 4.7 Active-row over-count (count collapse)
