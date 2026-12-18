@@ -27,7 +27,7 @@ from api.analytics.fleet.types import (
     FleetMaterializationProvenance,
     PersistedFleetLedger,
 )
-from api.concepts.scoreboard_rows import iter_current_turn_scores
+from api.concepts.scoreboard_rows import current_turn_score_for_player
 from api.exceptions import DiscardedWorkRefused
 from api.models.game import TurnInfo
 
@@ -145,10 +145,7 @@ def record_surplus_count_discrepancy(
     whatever discrepancy the copied prior carried.
     """
     ledger.discrepancy = None
-    score = next(
-        (row for row in iter_current_turn_scores(turn) if row.ownerid == ledger.player_id),
-        None,
-    )
+    score = current_turn_score_for_player(turn, ledger.player_id)
     if score is None:
         return
     implied = score.capitalships + score.freighters

@@ -25,7 +25,7 @@ from api.analytics.fleet.types import (
     FleetShipClass,
     FleetShipRecord,
 )
-from api.concepts.scoreboard_rows import iter_current_turn_scores
+from api.concepts.scoreboard_rows import current_turn_score_for_player
 from api.models.components import Hull
 from api.models.game import TurnInfo
 from api.models.player import Score
@@ -42,7 +42,7 @@ def apply_fleet_count_collapse(
     """Collapse surplus unobserved unknowns onto knowns per ship class. Mutates ledger."""
     turn_number = turn.settings.turn
     hulls_by_id = {hull.id: hull for hull in turn.hulls}
-    score = _player_score(turn, ledger.player_id)
+    score = current_turn_score_for_player(turn, ledger.player_id)
     if score is None:
         return
 
@@ -92,13 +92,6 @@ def apply_fleet_count_collapse(
                 absorbable_ship_id=absorbable_ship_id,
             )
             free_survivors.remove(survivor)
-
-
-def _player_score(turn: TurnInfo, player_id: int) -> Score | None:
-    for score in iter_current_turn_scores(turn):
-        if score.ownerid == player_id:
-            return score
-    return None
 
 
 def _implied_count(score: Score, ship_class: FleetShipClass) -> int:

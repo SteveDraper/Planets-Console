@@ -11,6 +11,7 @@ import uuid
 
 from api.analytics.fleet.serialization import append_fleet_evidence_event
 from api.analytics.fleet.types import (
+    SCORES_INFERENCE_EVENT_SOURCE,
     FleetAcquisitionLedger,
     FleetEvidenceEvent,
     FleetShipClass,
@@ -20,8 +21,6 @@ from api.analytics.military_score_inference.uncharacterized_roster_types import 
     ExactSetDeparturePin,
     ExactSetPinRecord,
 )
-
-SCORES_INFERENCE_SOURCE = "scores.inference"
 
 
 def retire_exact_set_pinned_departures(
@@ -69,7 +68,7 @@ def _retire_named_record(
             event_id=str(uuid.uuid4()),
             kind="disposition_change",
             turn=turn_number,
-            source=SCORES_INFERENCE_SOURCE,
+            source=SCORES_INFERENCE_EVENT_SOURCE,
             payload=payload,
         ),
     )

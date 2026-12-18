@@ -52,6 +52,8 @@ FLEET_EVIDENCE_EVENT_KINDS = frozenset(
     }
 )
 
+SCORES_INFERENCE_EVENT_SOURCE = "scores.inference"
+
 
 @dataclass(frozen=True)
 class FleetFieldKnown:

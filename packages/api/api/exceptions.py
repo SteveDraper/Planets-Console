@@ -119,6 +119,14 @@ class PreHostTurnRejectedError(UpstreamPlanetsError):
     """
 
 
+class FleetLedgerInvariantError(CoreAPIError):
+    """A fleet ledger about to be persisted violates a semantic invariant.
+
+    The codec accepted its structure, so the ledger was built wrong in memory: a
+    broken internal contract, not bad caller input.
+    """
+
+
 class FleetMaterializationTimeoutError(CoreAPIError):
     """Coordinated fleet gap-fill did not complete within the waiter timeout."""
 
