@@ -222,6 +222,19 @@ class FleetShipRecord:
     retirement: FleetRetirement | None = None
 
 
+@dataclass(frozen=True)
+class RetirableRecord:
+    """An active fleet ship record resolved for retirement, and the class it leaves.
+
+    ``ship_class`` is the record's known class, or the requested class when the
+    record's is unknown. Consumed immediately, never held across another
+    retirement.
+    """
+
+    record: FleetShipRecord
+    ship_class: FleetShipClass
+
+
 CounterpartyFleetLoader = Callable[[int], tuple[FleetShipRecord, ...]]
 
 
