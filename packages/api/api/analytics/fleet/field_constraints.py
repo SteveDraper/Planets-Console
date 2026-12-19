@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from api.analytics.fleet.types import (
+    BuiltTurnAgreement,
     FleetFieldBounded,
     FleetFieldConstraint,
     FleetFieldKnown,
@@ -48,6 +49,23 @@ def built_turn_upper_bound(record: FleetShipRecord) -> int | None:
     if isinstance(built_turn, FleetFieldOptions):
         return max((value for value in built_turn.values if isinstance(value, int)), default=None)
     return known_built_turn_value(record)
+
+
+def built_turn_agreement(record: FleetShipRecord, built_turn: int | None) -> BuiltTurnAgreement:
+    """How the record's ``builtTurn`` constraint compares with an observed built turn.
+
+    No observed built turn, or a record constraint that names no turn, is ``unknown``.
+    A known value agrees when equal and an option set when it contains the turn;
+    otherwise they disagree.
+    """
+    if built_turn is None:
+        return "unknown"
+    constraint = record.fields.built_turn
+    if isinstance(constraint, FleetFieldKnown):
+        return "agrees" if constraint.value == built_turn else "disagrees"
+    if isinstance(constraint, FleetFieldOptions):
+        return "agrees" if built_turn in constraint.values else "disagrees"
+    return "unknown"
 
 
 def built_turn_constraint(appearance: AppearanceTurns) -> FleetFieldKnown | FleetFieldOptions:

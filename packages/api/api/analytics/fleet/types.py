@@ -14,6 +14,9 @@ FleetShipDisposition = Literal["active", "lost", "traded", "unknown", "merged"]
 
 FleetShipClass = Literal["warship", "freighter"]
 
+# How a fleet ship record's builtTurn constraint compares with an observed built turn.
+BuiltTurnAgreement = Literal["agrees", "unknown", "disagrees"]
+
 FleetBoundedOperator = Literal["lte", "gte", "lt", "gt", "eq"]
 
 FleetEvidenceEventKind = Literal[

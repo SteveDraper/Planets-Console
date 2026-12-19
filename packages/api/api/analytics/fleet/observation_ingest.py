@@ -13,6 +13,10 @@ from api.analytics.fleet.field_constraints import (
     ship_id_matches_constraint,
 )
 from api.analytics.fleet.id_bound_ingest import tighten_inferred_ship_id_bounds_if_computable
+from api.analytics.fleet.known_ship_identity import (
+    active_row_with_known_ship_id,
+    observed_built_turn,
+)
 from api.analytics.fleet.observation_option_locks import (
     LockFilterEmptyPolicy,
     ObservationComponentLocks,
@@ -183,7 +187,7 @@ def _ingest_ship_sighting(
     )
     observation_locks = observation_locks_from_option_set(observed_option_set)
 
-    exact = _find_active_record_with_known_ship_id(ledger, ship.id)
+    exact = active_row_with_known_ship_id(ledger, ship.id)
     if exact is not None:
         _update_matched_record(
             exact,
@@ -317,19 +321,6 @@ def _apply_observed_option_set(
     )
     record.build_option_sets = list(resolved)
     record.display_default_option_set_index = 0
-
-
-def _find_active_record_with_known_ship_id(
-    ledger: FleetAcquisitionLedger,
-    ship_id: int,
-) -> FleetShipRecord | None:
-    for record in ledger.records:
-        if record.disposition != "active":
-            continue
-        ship_id_field = record.fields.ship_id
-        if isinstance(ship_id_field, FleetFieldKnown) and ship_id_field.value == ship_id:
-            return record
-    return None
 
 
 def _select_option_set_match(
@@ -553,7 +544,10 @@ def _observed_fields_from_ship(
     *,
     full_information: bool,
 ) -> FleetShipRecordFields:
-    built_turn = FleetFieldKnown(ship.turn) if ship.turn > 0 else FleetFieldUnknown()
+    built_turn_value = observed_built_turn(ship)
+    built_turn = (
+        FleetFieldKnown(built_turn_value) if built_turn_value is not None else FleetFieldUnknown()
+    )
     hull = FleetFieldKnown(ship.hullid) if ship.hullid > 0 else FleetFieldUnknown()
     if full_information:
         beams = (

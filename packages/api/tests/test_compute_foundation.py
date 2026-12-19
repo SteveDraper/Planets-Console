@@ -294,6 +294,7 @@ def test_fleet_compute_profile_uses_interpreter_backend():
         "api.analytics.fleet.scoreboard_departures",
         "api.analytics.fleet.disposition",
         "api.analytics.fleet.ledger_invariants",
+        "api.analytics.fleet.known_ship_identity",
     ],
 )
 def test_compute_plane_import_does_not_load_transport_stack(compute_plane_module):
