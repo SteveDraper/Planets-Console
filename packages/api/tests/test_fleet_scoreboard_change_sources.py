@@ -16,17 +16,13 @@ from api.analytics.fleet.inferred_acquisition_ingest import (
     ingest_turn_inferred_acquisitions,
     scoreboard_acquisition,
 )
-from api.analytics.fleet.scoreboard_counts import (
-    compute_max_ship_id_bound,
-    global_ship_count_at_synthetic_prior,
-)
 from api.analytics.fleet.scoreboard_placeholder_targets import scoreboard_placeholder_targets
+from api.analytics.fleet.scoreboard_ship_totals import compute_max_ship_id_bound
 from api.concepts.accelerated_scoreboard import (
     HomeworldSeedCounts,
     homeworld_seed_counts,
     starting_scoreboard_snapshot,
 )
-from api.concepts.accelerated_scoreboard_split import FirstReliableRowChangesUnknownError
 from api.concepts.scoreboard_deltas import ScoreboardRowChanges, scoreboard_row_changes
 from api.models.game import TurnInfo
 from api.models.player import Score, ScoreChangeSource
@@ -184,24 +180,6 @@ def test_id_bound_sums_prior_plus_builds_on_reported_rows(sample_turn) -> None:
 
     # Owner 7: 7 now, no losses -> 7. Owner 8: 7 now, net -1, builds 1 -> 9.
     assert compute_max_ship_id_bound(turn) == 7 + 9
-
-
-def test_synthetic_prior_ship_count_subtracts_the_first_reliable_changes(sample_turn) -> None:
-    row = _row(sample_turn.scores[0], ownerid=7, turn=3, source=ScoreChangeSource.REPORTED)
-    turn = _board(sample_turn, 3, [row], accelerated=3)
-
-    assert global_ship_count_at_synthetic_prior(turn) == (3 - 1) + (4 - 2)
-
-
-@pytest.mark.parametrize("source", NOT_KNOWN_SOURCES)
-def test_synthetic_prior_ship_count_refuses_unknown_first_reliable_changes(
-    sample_turn, source
-) -> None:
-    row = _row(sample_turn.scores[0], ownerid=7, turn=3, source=source)
-    turn = _board(sample_turn, 3, [row], accelerated=3)
-
-    with pytest.raises(FirstReliableRowChangesUnknownError):
-        global_ship_count_at_synthetic_prior(turn)
 
 
 # --- 691384 turn 4 -----------------------------------------------------------

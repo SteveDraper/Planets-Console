@@ -21,6 +21,7 @@ from api.concepts.accelerated_scoreboard import (
     AppearanceTurns,
     InvalidBuildAppearanceError,
     accelerated_backfill_scoreboard_turns,
+    accelerated_start_max_ships_per_player,
     homeworld_baseline_military_2x,
     is_accelerated_backfill_scoreboard_turn,
     is_first_reliable_scoreboard_turn,
@@ -112,6 +113,23 @@ def test_starting_baseline_uses_twenty_fighters_and_one_freighter():
     assert baseline.freighters == 1
     assert baseline.capitalships == 0
     assert baseline.starbases == 1
+
+
+@pytest.mark.parametrize(
+    ("acceleratedturns", "homeworld_has_starbase", "expected"),
+    [
+        pytest.param(3, True, 1 + 2, id="starting freighter, two accelerated builds"),
+        pytest.param(3, False, 0 + 2, id="no starting ships"),
+        pytest.param(0, True, 1, id="no accelerated start"),
+    ],
+)
+def test_accelerated_start_max_ships_per_player(acceleratedturns, homeworld_has_starbase, expected):
+    settings = replace(
+        _game_settings_from_sample(),
+        acceleratedturns=acceleratedturns,
+        homeworldhasstarbase=homeworld_has_starbase,
+    )
+    assert accelerated_start_max_ships_per_player(settings) == expected
 
 
 def test_scoreboard_partition_slack_constant():

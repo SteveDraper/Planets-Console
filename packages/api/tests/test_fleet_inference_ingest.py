@@ -1477,7 +1477,8 @@ def test_accelerated_first_reliable_privateer_starting_freighter_and_id_bounds()
     ]
     assert len(freighter_rows) == 1
     assert _known_built_turn(freighter_rows[0]) == 2
-    assert _ship_id_lte_bound(freighter_rows[0]) == 22
+    # Every placeholder made on the first reliable turn shares the turn-3 bound.
+    assert _ship_id_lte_bound(freighter_rows[0]) == 33
 
     warship_rows = _inferred_warship_rows(ledger, shell_turn=3)
     assert len(warship_rows) == 1
@@ -1517,7 +1518,7 @@ def test_accelerated_first_reliable_arlowat_starting_mdsf_and_freighter_id_bound
     assert sorted(_known_built_turn(record) for record in inferred_freighters) == [2, 3]
     window = next(r for r in inferred_freighters if _known_built_turn(r) == 2)
     reported = next(r for r in inferred_freighters if _known_built_turn(r) == 3)
-    assert _ship_id_lte_bound(window) == 22
+    assert _ship_id_lte_bound(window) == 33
     assert _ship_id_lte_bound(reported) == 33
     for record in inferred_freighters:
         assert record.build_option_sets == []

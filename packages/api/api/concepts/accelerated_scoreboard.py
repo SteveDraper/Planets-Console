@@ -207,6 +207,18 @@ def homeworld_starting_inventory_counts(settings: GameSettings) -> tuple[int, in
     return baseline.freighters, baseline.capitalships
 
 
+def accelerated_start_max_ships_per_player(settings: GameSettings) -> int:
+    """Most ships one player can have made by the end of accelerated host turn N-1.
+
+    The settings homeworld snapshot's starting ships plus one build on each
+    accelerated host turn ``1..N-1``. Assumes at most one build per accelerated
+    move: a player starts with one starbase, the homeworld's, and a starbase builds
+    one ship per turn. A game without an accelerated start adds no builds.
+    """
+    freighters, warships = homeworld_starting_inventory_counts(settings)
+    return freighters + warships + max(0, accelerated_turn_count(settings) - 1)
+
+
 @dataclass(frozen=True)
 class HomeworldSeedCounts:
     """Ships to seed on a homeworld seed turn.
