@@ -29,26 +29,13 @@ from api.analytics.military_score_inference.uncharacterized_roster_types import 
 )
 from api.exceptions import FleetLedgerInvariantError
 
-from tests.fleet_fixtures import retire_ledger_record
+from tests.fleet_fixtures import retire_ledger_record, unobserved_placeholder
 
 PLAYER_ID = 7
 TURN = 6
 
 
-def _classified(record_id: str, ship_class: FleetShipClass) -> FleetShipRecord:
-    """An active record whose class comes from its scoreboard-delta event."""
-    return FleetShipRecord(
-        record_id=record_id,
-        events=[
-            FleetEvidenceEvent(
-                event_id=f"{record_id}-delta",
-                kind="scoreboard_delta",
-                turn=TURN - 1,
-                source="scores.inference",
-                payload={"shipClass": ship_class},
-            )
-        ],
-    )
+BUILT_TURN = TURN - 1
 
 
 def _ledger(*records: FleetShipRecord, warships: int = 0, freighters: int = 0):
@@ -70,7 +57,7 @@ def _disposition_changes(record: FleetShipRecord) -> list[FleetEvidenceEvent]:
 
 
 def test_retirable_record_resolves_an_active_record_of_the_requested_class() -> None:
-    record = _classified("w", "warship")
+    record = unobserved_placeholder("w", "warship", built_scoreboard_turn=BUILT_TURN)
 
     retirable = retirable_record(_ledger(record), "w", "warship", {})
 
@@ -87,7 +74,15 @@ def test_retirable_record_gives_an_unclassified_record_the_requested_class() -> 
 
 
 def test_retirable_record_is_none_for_an_unknown_id() -> None:
-    assert retirable_record(_ledger(_classified("w", "warship")), "other", "warship", {}) is None
+    assert (
+        retirable_record(
+            _ledger(unobserved_placeholder("w", "warship", built_scoreboard_turn=BUILT_TURN)),
+            "other",
+            "warship",
+            {},
+        )
+        is None
+    )
 
 
 def test_retirable_record_is_none_for_a_non_active_record() -> None:
@@ -97,14 +92,22 @@ def test_retirable_record_is_none_for_a_non_active_record() -> None:
 
 
 def test_retirable_record_is_none_for_a_known_class_mismatch() -> None:
-    assert retirable_record(_ledger(_classified("f", "freighter")), "f", "warship", {}) is None
+    assert (
+        retirable_record(
+            _ledger(unobserved_placeholder("f", "freighter", built_scoreboard_turn=BUILT_TURN)),
+            "f",
+            "warship",
+            {},
+        )
+        is None
+    )
 
 
 # --- retire_record -------------------------------------------------------------
 
 
 def test_retire_record_sets_disposition_retirement_and_one_matching_event() -> None:
-    record = _classified("w", "warship")
+    record = unobserved_placeholder("w", "warship", built_scoreboard_turn=BUILT_TURN)
     ledger = _ledger(record, warships=1)
     retirable = retirable_record(ledger, "w", "warship", {})
     assert retirable is not None
@@ -165,7 +168,7 @@ def test_unclassified_record_is_charged_in_the_requested_class() -> None:
 
 
 def test_retire_record_raises_on_a_token_retired_after_resolution() -> None:
-    record = _classified("w", "warship")
+    record = unobserved_placeholder("w", "warship", built_scoreboard_turn=BUILT_TURN)
     ledger = _ledger(record, warships=2)
     retirable = retirable_record(ledger, "w", "warship", {})
     assert retirable is not None
@@ -202,7 +205,7 @@ def _retire_pins(ledger: FleetAcquisitionLedger, *pins: ExactSetDeparturePin) ->
 
 
 def test_pin_retires_and_charges_its_own_turn() -> None:
-    record = _classified("w", "warship")
+    record = unobserved_placeholder("w", "warship", built_scoreboard_turn=BUILT_TURN)
     ledger = _ledger(record, warships=1)
 
     _retire_pins(ledger, _pin("warship", ExactSetPinRecord(record_id="w", disposition="lost")))
@@ -214,7 +217,7 @@ def test_pin_retires_and_charges_its_own_turn() -> None:
 
 def test_pin_caller_skips_missing_non_active_and_mismatched_records() -> None:
     merged = FleetShipRecord(record_id="m", disposition="merged")
-    freighter = _classified("f", "freighter")
+    freighter = unobserved_placeholder("f", "freighter", built_scoreboard_turn=BUILT_TURN)
     ledger = _ledger(merged, freighter, warships=3)
 
     _retire_pins(
@@ -234,7 +237,7 @@ def test_pin_caller_skips_missing_non_active_and_mismatched_records() -> None:
 
 
 def test_traded_pin_without_counterparty_raises() -> None:
-    record = _classified("w", "warship")
+    record = unobserved_placeholder("w", "warship", built_scoreboard_turn=BUILT_TURN)
     ledger = _ledger(record, warships=1)
 
     with pytest.raises(FleetLedgerInvariantError):

@@ -18,6 +18,7 @@ from collections.abc import Callable
 from types import MappingProxyType
 
 from api.analytics.fleet.types import (
+    SCORES_INFERENCE_EVENT_SOURCE,
     ChargeMode,
     FleetAcquisitionLedger,
     FleetRetirementSource,
@@ -77,13 +78,22 @@ def charged_retirements(ledger: FleetAcquisitionLedger) -> Counter[tuple[int, Fl
     )
 
 
+def departure_room(
+    entry: FleetScoreboardDeparture,
+    ship_class: FleetShipClass,
+    charged: Counter[tuple[int, FleetShipClass]],
+) -> int:
+    """Drops of ``ship_class`` at ``entry`` not yet charged; negative when over-charged.
+
+    ``charged`` is the ledger's ``charged_retirements``.
+    """
+    return entry.drops(ship_class) - charged[(entry.scoreboard_turn, ship_class)]
+
+
 def unretired_drops(ledger: FleetAcquisitionLedger, ship_class: FleetShipClass) -> int:
     """Drops of ``ship_class`` across every entry not yet charged by a retirement."""
     charged = charged_retirements(ledger)
-    return sum(
-        entry.drops(ship_class) - charged[(entry.scoreboard_turn, ship_class)]
-        for entry in ledger.scoreboard_departures
-    )
+    return sum(departure_room(entry, ship_class, charged) for entry in ledger.scoreboard_departures)
 
 
 DepartureWindow = Callable[
@@ -106,7 +116,7 @@ _MODE_WINDOW: MappingProxyType[ChargeMode, DepartureWindow] = MappingProxyType(
 
 # How each retirement source picks its departure entry.
 _CHARGE_MODE: MappingProxyType[FleetRetirementSource, ChargeMode] = MappingProxyType(
-    {"scores.inference": ChargeMode.EXACT_TURN}
+    {SCORES_INFERENCE_EVENT_SOURCE: ChargeMode.EXACT_TURN}
 )
 
 
@@ -127,6 +137,6 @@ def charge_departure(
     ship_class = retirable.ship_class
     charged = charged_retirements(ledger)
     for entry in window(ledger, retirable, turn):
-        if entry.drops(ship_class) > charged[(entry.scoreboard_turn, ship_class)]:
+        if departure_room(entry, ship_class, charged) > 0:
             return entry.scoreboard_turn
     return None

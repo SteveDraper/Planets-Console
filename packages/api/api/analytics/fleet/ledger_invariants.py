@@ -11,7 +11,7 @@ from collections import Counter
 from typing import get_args
 
 from api.analytics.fleet.field_constraints import known_ship_id_value
-from api.analytics.fleet.scoreboard_departures import charged_retirements
+from api.analytics.fleet.scoreboard_departures import charged_retirements, departure_room
 from api.analytics.fleet.types import (
     FleetAcquisitionLedger,
     FleetRetirementOutcome,
@@ -74,15 +74,16 @@ def _validate_departures_and_charges(ledger: FleetAcquisitionLedger) -> None:
     departures_by_turn = {entry.scoreboard_turn: entry for entry in ledger.scoreboard_departures}
     if len(departures_by_turn) != len(ledger.scoreboard_departures):
         raise _invariant_error(ledger, "scoreboard departure turns repeat")
-    for (departure_turn, ship_class), charged in charged_retirements(ledger).items():
+    charged = charged_retirements(ledger)
+    for (departure_turn, ship_class), count in charged.items():
         entry = departures_by_turn.get(departure_turn)
         if entry is None:
             raise _invariant_error(
                 ledger, f"retirements are charged to missing departure turn {departure_turn}"
             )
-        if charged > entry.drops(ship_class):
+        if departure_room(entry, ship_class, charged) < 0:
             raise _invariant_error(
                 ledger,
-                f"{charged} {ship_class} retirements are charged to departure turn "
+                f"{count} {ship_class} retirements are charged to departure turn "
                 f"{departure_turn}, which dropped {entry.drops(ship_class)}",
             )

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from enum import Enum
-from typing import ClassVar, Literal
+from typing import ClassVar, Final, Literal
 
 from api.analytics.evidence_gap import EvidenceGapKind
 from api.analytics.fleet.constants import ANALYTIC_ID
@@ -52,7 +52,7 @@ FLEET_EVIDENCE_EVENT_KINDS = frozenset(
     }
 )
 
-SCORES_INFERENCE_EVENT_SOURCE = "scores.inference"
+SCORES_INFERENCE_EVENT_SOURCE: Final = "scores.inference"
 
 # Which writer retired a fleet ship record. A distinct type from evidence-event
 # sources; "scores.inference" (exact-set pins) shares its string with
