@@ -8,8 +8,17 @@ from unittest.mock import patch
 import pytest
 from api.analytics.export_dependency_walk import walk_dependency_tree
 from api.analytics.export_types import EnsureDependency, ExportScope
-from api.analytics.fleet.exports import EXPORT_CATALOG
+from api.analytics.fleet.export_schema import EXPORT_VALUE_SCHEMA
+from api.analytics.fleet.exports import EXPORT_CATALOG, _build_fleet_export_materialized_tree
 from api.analytics.fleet.injected_services import resolve_fleet_services
+from api.analytics.fleet.types import (
+    FleetAcquisitionLedger,
+    FleetRetiredTraded,
+    FleetRetirement,
+    FleetScoreboardDeparture,
+    FleetShipRecord,
+    FleetTurnSnapshot,
+)
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.scores.exports import EXPORT_CATALOG as SCORES_EXPORT_CATALOG
@@ -57,6 +66,48 @@ def test_scores_catalog_references_fleet_with_non_empty_target():
         EnsureDependency(analytic_id="fleet", turn_delta=-1, player_id="same", quality="final"),
     )
     assert not EXPORT_CATALOG.is_empty
+
+
+def test_materialized_tree_carries_described_departures_and_retirement():
+    player_id = 8
+    turn = single_ship_turn(turn_number=12, ship_id=1, owner_id=player_id, x=100, y=100)
+    ledger = FleetAcquisitionLedger(
+        player_id=player_id,
+        records=[
+            FleetShipRecord(
+                record_id="rec-traded",
+                disposition="traded",
+                retirement=FleetRetirement(
+                    outcome=FleetRetiredTraded(counterparty_player_id=4),
+                    turn=12,
+                    source="scores.inference",
+                    ship_class="freighter",
+                    charged_departure_turn=12,
+                ),
+            )
+        ],
+        scoreboard_departures=[
+            FleetScoreboardDeparture(scoreboard_turn=12, warships=0, freighters=1)
+        ],
+    )
+    scope = ExportScope(game_id=GAME_ID, perspective=1, turn=12, player_id=player_id)
+    tree = _build_fleet_export_materialized_tree(
+        FleetTurnSnapshot(players=[ledger]),
+        scope,
+        turn=turn,
+        search_status=None,
+        solutions_held=0,
+    )
+
+    exported_ledger = tree["players"][0]
+    ledger_schema = EXPORT_VALUE_SCHEMA["properties"]["players"]["items"]["properties"]
+    departure_schema = ledger_schema["scoreboardDepartures"]["items"]["properties"]
+    retirement_schema = ledger_schema["records"]["items"]["properties"]["retirement"]["properties"]
+    assert exported_ledger["scoreboardDepartures"] == [
+        {"scoreboardTurn": 12, "warships": 0, "freighters": 1}
+    ]
+    assert set(exported_ledger["scoreboardDepartures"][0]) == set(departure_schema)
+    assert set(exported_ledger["records"][0]["retirement"]) == set(retirement_schema)
 
 
 def test_invalid_scope_without_player_id_for_players_path(sample_turn):

@@ -25,6 +25,13 @@ def iter_current_turn_scores(turn: TurnInfo) -> Iterator[Score]:
     return (score for score in turn.scores if is_current_turn_score(score, turn))
 
 
+def current_turn_score_for_player(turn: TurnInfo, player_id: int) -> Score | None:
+    """The row of ``player_id`` that belongs to ``turn``, or None when there is none."""
+    return next(
+        (score for score in iter_current_turn_scores(turn) if score.ownerid == player_id), None
+    )
+
+
 def has_inferable_scoreboard_row(score: Score, turn: TurnInfo) -> bool:
     """Whether ``score`` reports deltas of its own to infer from on ``turn``.
 

@@ -10,6 +10,7 @@ from api.analytics.fleet.field_constraints import (
     record_has_direct_observation,
     ship_id_matches_constraint,
 )
+from api.analytics.fleet.scoreboard_departures import unretired_drops
 from api.analytics.fleet.serialization import append_fleet_evidence_event
 from api.analytics.fleet.ship_class import (
     record_ship_class,
@@ -25,7 +26,7 @@ from api.analytics.fleet.types import (
     FleetShipClass,
     FleetShipRecord,
 )
-from api.concepts.scoreboard_rows import iter_current_turn_scores
+from api.concepts.scoreboard_rows import current_turn_score_for_player
 from api.models.components import Hull
 from api.models.game import TurnInfo
 from api.models.player import Score
@@ -39,18 +40,23 @@ def apply_fleet_count_collapse(
     ledger: FleetAcquisitionLedger,
     turn: TurnInfo,
 ) -> None:
-    """Collapse surplus unobserved unknowns onto knowns per ship class. Mutates ledger."""
+    """Collapse surplus unobserved unknowns onto knowns per ship class. Mutates ledger.
+
+    A class's cap is the scoreboard-implied count plus its unretired scoreboard
+    departures, so a row that left on the board but is not yet retired is not
+    merged into a survivor; only the surplus above that cap collapses.
+    """
     turn_number = turn.settings.turn
     hulls_by_id = {hull.id: hull for hull in turn.hulls}
-    score = _player_score(turn, ledger.player_id)
+    score = current_turn_score_for_player(turn, ledger.player_id)
     if score is None:
         return
 
     for ship_class in ("warship", "freighter"):
-        implied = _implied_count(score, ship_class)
+        cap = _implied_count(score, ship_class) + unretired_drops(ledger, ship_class)
         class_records = _active_records_for_class(ledger, ship_class, hulls_by_id)
         active_class = len(class_records)
-        surplus = active_class - implied
+        surplus = active_class - cap
         if surplus <= 0:
             continue
 
@@ -92,13 +98,6 @@ def apply_fleet_count_collapse(
                 absorbable_ship_id=absorbable_ship_id,
             )
             free_survivors.remove(survivor)
-
-
-def _player_score(turn: TurnInfo, player_id: int) -> Score | None:
-    for score in iter_current_turn_scores(turn):
-        if score.ownerid == player_id:
-            return score
-    return None
 
 
 def _implied_count(score: Score, ship_class: FleetShipClass) -> int:

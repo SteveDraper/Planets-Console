@@ -1,9 +1,9 @@
 """Approximate fleet ledger and the terminal scoreboard replacement.
 
 One writer for both backfill settings. The observation persist copies the prior
-ledger, matches this turn's visible ships, and saves that player's fleet file.
-A terminal same-turn scoreboard result replaces the file. A missing prior is
-an empty ledger and is not created.
+ledger, records this turn's scoreboard departures, matches this turn's visible
+ships, and saves that player's fleet file. A terminal same-turn scoreboard result
+replaces the file. A missing prior is an empty ledger and is not created.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ from api.analytics.fleet.observation_ingest import (
     apply_id_bounds_then_observations,
     ingest_player_ship_observations,
 )
+from api.analytics.fleet.scoreboard_departures import record_scoreboard_departures
 from api.analytics.fleet.turn_context import FleetTurnContext
 from api.analytics.fleet.types import (
     FleetAcquisitionLedger,
@@ -27,7 +28,7 @@ from api.analytics.fleet.types import (
     FleetMaterializationProvenance,
     PersistedFleetLedger,
 )
-from api.concepts.scoreboard_rows import iter_current_turn_scores
+from api.concepts.scoreboard_rows import current_turn_score_for_player
 from api.exceptions import DiscardedWorkRefused
 from api.models.game import TurnInfo
 
@@ -37,6 +38,20 @@ if TYPE_CHECKING:
     from api.compute.scope_node_view import ScopeNodeViews
 
 
+def start_turn_ledger(
+    prior_ledger: FleetAcquisitionLedger,
+    turn: TurnInfo,
+) -> FleetAcquisitionLedger:
+    """The prior copied to shell turn T, with T's scoreboard departures recorded.
+
+    The first step of both materializations, so a turn's departures are on the
+    ledger whether it is written approximate or terminal.
+    """
+    ledger = copy_prior_for_approximate(prior_ledger, turn)
+    record_scoreboard_departures(ledger, turn)
+    return ledger
+
+
 def approximate_fleet_ledger(
     prior_ledger: FleetAcquisitionLedger,
     turn: TurnInfo,
@@ -44,8 +59,11 @@ def approximate_fleet_ledger(
     perspective: int,
     turn_context: FleetTurnContext | None = None,
 ) -> FleetAcquisitionLedger:
-    """Prior copy plus this turn's sightings. No inferred acquisitions or count collapse."""
-    ledger = copy_prior_for_approximate(prior_ledger, turn)
+    """Prior copy plus this turn's departures and sightings.
+
+    No inferred acquisitions or count collapse.
+    """
+    ledger = start_turn_ledger(prior_ledger, turn)
     resolved_context = (
         turn_context if turn_context is not None else FleetTurnContext.from_turn(turn)
     )
@@ -67,7 +85,7 @@ def terminal_fleet_ledger(
     """Fold a terminal scoreboard into the prior, match sightings, then collapse."""
     from api.analytics.fleet.inferred_acquisition_ingest import ingest_player_inferred_acquisitions
 
-    ledger = copy_prior_for_approximate(prior_ledger, turn)
+    ledger = start_turn_ledger(prior_ledger, turn)
     ingest_player_inferred_acquisitions(
         ledger,
         turn,
@@ -145,10 +163,7 @@ def record_surplus_count_discrepancy(
     whatever discrepancy the copied prior carried.
     """
     ledger.discrepancy = None
-    score = next(
-        (row for row in iter_current_turn_scores(turn) if row.ownerid == ledger.player_id),
-        None,
-    )
+    score = current_turn_score_for_player(turn, ledger.player_id)
     if score is None:
         return
     implied = score.capitalships + score.freighters

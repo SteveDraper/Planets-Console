@@ -93,6 +93,48 @@ _EVIDENCE_EVENT_SCHEMA: dict[str, Any] = {
     },
 }
 
+_RETIREMENT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "description": (
+        "Why and when this record stopped being active. Present exactly when disposition is "
+        "lost or traded."
+    ),
+    "properties": {
+        "kind": {
+            "type": "string",
+            "enum": ["lost", "traded"],
+            "description": "Retirement outcome; equals the record's disposition.",
+        },
+        "counterpartyPlayerId": {
+            "type": "integer",
+            "description": "Host player id that received the ship. Present only when traded.",
+        },
+        "turn": {
+            "type": "integer",
+            "description": "Host turn the record was retired on.",
+        },
+        "source": {
+            "type": "string",
+            "description": (
+                "Evidence that retired the record, e.g. scores.inference for an exact-set "
+                "departure pin."
+            ),
+        },
+        "shipClass": {
+            "type": "string",
+            "enum": ["warship", "freighter"],
+            "description": "Ship class the retirement leaves.",
+        },
+        "chargedDepartureTurn": {
+            "type": ["integer", "null"],
+            "description": (
+                "Scoreboard turn of the scoreboard departure entry this retirement is charged "
+                "to, chosen once at retirement. Null when no entry had room (unbacked)."
+            ),
+        },
+    },
+}
+
 _SHIP_RECORD_SCHEMA: dict[str, Any] = {
     "type": "object",
     "description": "One fleet ship record in a player acquisition ledger.",
@@ -143,6 +185,7 @@ _SHIP_RECORD_SCHEMA: dict[str, Any] = {
             "description": "Append-only evidence timeline for this record.",
             "items": _EVIDENCE_EVENT_SCHEMA,
         },
+        "retirement": _RETIREMENT_SCHEMA,
     },
 }
 
@@ -167,6 +210,30 @@ _DISCREPANCY_SCHEMA: dict[str, Any] = {
     },
 }
 
+_SCOREBOARD_DEPARTURE_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "description": (
+        "Per-class ships this player's scoreboard row dropped on one scoreboard turn. Turns "
+        "with no drop have no entry."
+    ),
+    "properties": {
+        "scoreboardTurn": {
+            "type": "integer",
+            "description": "Scoreboard turn whose reported deltas show the drop.",
+        },
+        "warships": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Warships dropped on that scoreboard turn.",
+        },
+        "freighters": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Freighters dropped on that scoreboard turn.",
+        },
+    },
+}
+
 _PLAYER_LEDGER_SCHEMA: dict[str, Any] = {
     "type": "object",
     "description": "Fleet acquisition ledger for one player.",
@@ -185,6 +252,15 @@ _PLAYER_LEDGER_SCHEMA: dict[str, Any] = {
             "items": _SHIP_RECORD_SCHEMA,
         },
         "discrepancy": _DISCREPANCY_SCHEMA,
+        "scoreboardDepartures": {
+            "type": "array",
+            "description": (
+                "Scoreboard departures recorded for this player, one entry per scoreboard turn "
+                "with a drop. Retired records name the entry they are charged to; drops not "
+                "yet charged raise the count-collapse cap."
+            ),
+            "items": _SCOREBOARD_DEPARTURE_SCHEMA,
+        },
     },
 }
 

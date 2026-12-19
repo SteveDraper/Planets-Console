@@ -19,6 +19,7 @@ from api.analytics.fleet.identity_change import (
     notify_fleet_age_identity_if_changed,
     notify_fleet_age_identity_removed,
 )
+from api.analytics.fleet.ledger_invariants import validate_fleet_ledger
 from api.analytics.fleet.ledger_persisted_event import FleetLedgerPersistedEvent
 from api.analytics.fleet.serialization import (
     is_current_fleet_materialization_version,
@@ -336,13 +337,18 @@ class FleetSnapshotPersistenceService:
         epoch: a scores persist guard holding that generation finishes its write
         before this one, and a scores write claimed earlier is refused after it.
         Only a superseding write notifies ``on_ledger_persisted``.
+
+        A ledger whose player is not the key's raises ``ValidationError``, and one
+        that violates a semantic invariant raises ``FleetLedgerInvariantError``;
+        both are refused before the write notice.
         """
+        if persisted.ledger.player_id != player_id:
+            raise ValidationError(
+                "persisted fleet ledger player_id "
+                f"{persisted.ledger.player_id} does not match key player_id {player_id}",
+            )
+        validate_fleet_ledger(persisted.ledger)
         with _fleet_ledger_write(game_id, perspective, turn_number, player_id):
-            if persisted.ledger.player_id != player_id:
-                raise ValidationError(
-                    "persisted fleet ledger player_id "
-                    f"{persisted.ledger.player_id} does not match key player_id {player_id}",
-                )
             with self._generation_lock:
                 prior = self._read_player_ledger(game_id, perspective, turn_number, player_id)
                 if expected_player_epoch is not None:

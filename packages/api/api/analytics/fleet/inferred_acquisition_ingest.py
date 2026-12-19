@@ -29,10 +29,9 @@ from api.concepts.accelerated_scoreboard import (
     HomeworldSeedCounts,
     homeworld_seed_counts,
 )
-from api.concepts.scoreboard_rows import iter_current_turn_scores
+from api.concepts.scoreboard_rows import current_turn_score_for_player
 from api.exceptions import CoreAPIError
 from api.models.game import TurnInfo
-from api.models.player import Score
 
 if TYPE_CHECKING:
     # Runtime import would load the scores transport stack into the compute leg.
@@ -91,7 +90,7 @@ def ingest_player_inferred_acquisitions(
 ) -> None:
     """Create scoreboard placeholders and optionally refine them for one player ledger."""
     turn_number = turn.settings.turn
-    score = _score_for_player(turn, ledger.player_id)
+    score = current_turn_score_for_player(turn, ledger.player_id)
     if score is not None:
         seed = homeworld_seed_counts(score, turn)
         if seed is not None:
@@ -121,13 +120,6 @@ def ingest_player_inferred_acquisitions(
             perspective=perspective,
             inference_materialization=inference_materialization,
         )
-
-
-def _score_for_player(turn: TurnInfo, player_id: int) -> Score | None:
-    for score in iter_current_turn_scores(turn):
-        if score.ownerid == player_id:
-            return score
-    return None
 
 
 def _ensure_homeworld_starting_inventory_rows(

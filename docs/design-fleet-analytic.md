@@ -89,7 +89,8 @@ Display default: highest **inference solution rank weight** option set. Row expa
 |---------|------|
 | **`active` disposition** | Ship still in fleet accounting |
 | **`merged` disposition** | Identity absorbed into another row via **fleet count collapse** (§4.7); not strong-evidence loss |
-| **`lost` / `traded` / `unknown` disposition** | Only with **strong evidence**: an exact-set **departure pin** on scores persist retires named **fleet ship record**s at fleet@T (`lost` or `traded` with counterparty). Spec-only pins do not name ids. Reports remain a follow-on. |
+| **`lost` / `traded` disposition** | Only with **strong evidence**: an exact-set **departure pin** on scores persist retires named **fleet ship record**s at fleet@T (`lost` or `traded` with counterparty). Spec-only pins do not name ids. Reports remain a follow-on. Every retirement goes through one setter (`fleet/disposition.retire_record`), which sets the disposition, a typed **fleet retirement** (outcome, turn, source, class, and the **fleet scoreboard departure** it is charged to, or unbacked) and one `disposition_change` **fleet evidence event** together. Only an active row whose known class matches the retiring class is retirable (`retirable_record`); a pin naming any other row is stale and skipped. A **fleet retirement** is present exactly on `lost` / `traded` rows; `put_ledger` refuses a ledger that breaks this or the departure-charge invariants (`fleet/ledger_invariants`). |
+| **`unknown` disposition** | Reserved: no writer, and it carries no **fleet retirement** |
 | **Fleet possibly lost** | Candidate for loss after count decrease; row stays `active` |
 | **Fleet alibi** | Sighting after a destruction event proves this row was not the one lost |
 | **Fleet count discrepancy** | Player-level: implied count < active rows; no guessed row demotion |
@@ -173,18 +174,18 @@ Builds occur at starbases: initial location may be constrained to builder's SBs 
 
 When scoreboard implies fewer ships than **active** rows:
 
-- Record **fleet count discrepancy** at player level
+- Record **fleet count discrepancy** at player level. Because **fleet count collapse** keeps a departed but unretired row (its class cap includes unretired **fleet scoreboard departure**s), a loss or gift the ledger cannot explain shows a discrepancy from that turn on every later turn until the departed row is retired
 - Mark candidate rows **fleet possibly lost** when evidence supports candidacy
 - Apply **fleet alibi** when a row has post-event sighting
 - **Do not** change disposition without strong evidence (no FIFO demotion in v1)
-- Exact-set **departure pin**s on scores persist are that strong evidence: fleet@T sets the named **fleet ship record**s to `lost` or `traded` (pairing family / counterparty when persist named them). Spec-only pins omit ids and do not retire anyone. **Placeholder departure**s are not ingested as **fleet inferred acquisition**s (no explode, no envelope copy).
+- Exact-set **departure pin**s on scores persist are that strong evidence: fleet@T sets the named **fleet ship record**s to `lost` or `traded` (pairing family / counterparty when persist named them). A pin retirement is charged to its own turn's **fleet scoreboard departure** when that entry has room in the pin's class, and is unbacked (charges nothing) otherwise. A pin naming a missing, non-active, or other-class row is stale and skipped, charging nothing. Spec-only pins omit ids and do not retire anyone. **Placeholder departure**s are not ingested as **fleet inferred acquisition**s (no explode, no envelope copy).
 - Combat / explosion report extras remain [#485](https://github.com/SteveDraper/Planets-Console/issues/485)
 
 ### 4.7 Active-row over-count (count collapse)
 
-When observation-inference match (#120) leaves more **active** rows in a ship class than the scoreboard implies (`capitalships` / `freighters`), **fleet count collapse** absorbs surplus inferred rows into id-known survivors of the same class. Tracker: [#259](https://github.com/SteveDraper/Planets-Console/issues/259).
+When observation-inference match (#120) leaves more **active** rows in a ship class than its cap, **fleet count collapse** absorbs surplus inferred rows into id-known survivors of the same class. The cap is the scoreboard-implied count (`capitalships` / `freighters`) plus that class's unretired **fleet scoreboard departure**s (its recorded drops minus the **fleet retirement**s charged to them), so a row that left on the scoreboard (loss, gift, capture) but is not yet retired is not merged into an unrelated survivor. Tracker: [#259](https://github.com/SteveDraper/Planets-Console/issues/259).
 
-**Trigger:** after id bounds and per-sighting observation match on the turn (`apply_id_bounds_then_observations`), per class compare active row count to scoreboard-implied count. When `activeCount > scoreboardImplied`, collapse only the residual over-count.
+**Trigger:** after id bounds and per-sighting observation match on the turn (`apply_id_bounds_then_observations`), per class compare active row count to the cap (`scoreboardImplied + unretiredDrops`). When `activeCount > cap`, collapse only the residual over-count. **Fleet count discrepancy** does not use the cap: it still compares active rows to the scoreboard-implied total (§4.6).
 
 **Direction:** always unknown/unobserved absorbable → id-known survivor within the same class. Survivor class comes from the observed hull via the freighter hull catalog rule; absorbable class comes from placeholder evidence (`shipClass`).
 
@@ -211,7 +212,11 @@ When observation-inference match (#120) leaves more **active** rows in a ship cl
 
 **Missing scoreboard:** skip collapse for that class when the player's scoreboard class count is unavailable -- do not invent a cap. Residual over-count remains for **fleet count discrepancy** detection ([#122](https://github.com/SteveDraper/Planets-Console/issues/122)); collapse does not write or clear `ledger.discrepancy`.
 
-**Hook:** closing step of `apply_id_bounds_then_observations` (after id bounds and per-sighting match) so orchestrator finalization and chain/gap-fill share one path. No-op when per-class active count is already within scoreboard-implied size.
+**Identity caveat:** collapse chooses absorbables by the selection rules above, not by which row departed, so when a class holds both a departed placeholder and a genuine duplicate it may absorb the departed placeholder instead of the duplicate: the count is right, the identity possibly wrong.
+
+**Accepted gaps in the cap:** no departures are recorded on turn 1, on unreliable accelerated rows, on rows whose changes are unknown (`UNKNOWN`), or on a late joiner's first row (`JOINED`); on the first reliable accelerated row only the reported host turn is read, so losses in the accelerated window are not recorded. A same-class build nets against losses on one turn, so retirements beyond the net drop are unbacked and the ledger can end a row short with nothing reporting it. A drop on a ledger that was already short leaves room for a ship that never had a row, so the cap stays high and a later genuine duplicate is not collapsed. An active row with no attributable class that departs and is never named by a pin raises its class's cap without ever being in that pool. An approximate turn runs no pins, so its drops stay unretired on a terminal next turn built on it until the approximate turn is replaced terminal and the refresh walk rebuilds the next turn. Every gap errs toward not merging, and **fleet count discrepancy** still shows the surplus (§4.6).
+
+**Hook:** closing step of `apply_id_bounds_then_observations` (after id bounds and per-sighting match) so orchestrator finalization and chain/gap-fill share one path. No-op when per-class active count is already within the cap (`scoreboardImplied + unretiredDrops`).
 
 ---
 
@@ -307,7 +312,7 @@ Resolved on [What an approximate fleet stores](https://github.com/SteveDraper/Pl
 
 An **approximate fleet** is that player's fleet ledger file, written without a same-turn scoreboard solve. There is no second file beside `fleet/{playerId}`.
 
-The write copies the full prior **fleet acquisition ledger** (every **fleet ship record**, disposition, and evidence event), including when that file is stale or itself an approximate fleet, then matches this turn's visible ships onto it and appends the sighting evidence events. It adds no **fleet inferred acquisition** from this turn's scoreboard columns or from a stored solution. It does not run **fleet count collapse** or add **fleet possibly lost** badges. Badges already on the folded rows stay. A this-turn sighting may record a **fleet alibi**.
+The write copies the full prior **fleet acquisition ledger** (every **fleet ship record**, disposition, evidence event, and **fleet scoreboard departure**), including when that file is stale or itself an approximate fleet, records this turn's **fleet scoreboard departure** from the player's own scoreboard row, then matches this turn's visible ships onto it and appends the sighting evidence events. Recording departures is the first step the terminal replacement shares (`start_turn_ledger`), so a terminal ledger built on an approximate prior keeps the prior's departures. It adds no **fleet inferred acquisition** from this turn's scoreboard columns or from a stored solution. It does not run **fleet count collapse** or add **fleet possibly lost** badges. Badges already on the folded rows stay. A this-turn sighting may record a **fleet alibi**.
 
 No prior file starts the copy from an empty ledger and does not create the missing prior, whether or not **Backfill earlier turns** is on. The first paint is this turn's sightings and is not gated on the walk. With the setting on, the walk still builds that prior, and a later save replaces this file.
 
