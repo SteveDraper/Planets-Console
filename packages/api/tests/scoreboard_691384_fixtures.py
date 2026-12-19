@@ -1,4 +1,4 @@
-"""Game 691384 turns 3, 4 and 8, trimmed, as raw documents and stored turns.
+"""Game 691384 turns 3, 4, 8 and 12, trimmed, as raw documents and stored turns.
 
 Turn 4 omits its scoreboard change columns. Turn 3 is the first reliable turn N of
 the game's accelerated start (N = 3), so turn 4 normalizes against it. Player 4
@@ -8,7 +8,13 @@ On turn 8 player 1 (Federation) shows warships +1, freighters -1, one starbase a
 PP +0: the idle-dock lattice implies one build, and the freighter column shows the
 one departure.
 
-The turn documents carry no component catalogs. ``3_player_2_components.json`` holds
+On turn 12 player 8 (Evil Empire) shows freighters -1: its starting freighter, ship 8,
+is now owned by player 3, who shows freighters +1. The turn keeps every scoreboard
+row, the Evil Empire's sighted ships (warships 4, 23, 52, 59, 65; freighters 30 and
+44, large deep space freighters, and 80, a medium deep space freighter), ship 8, and
+the two freighter hulls.
+
+Turns 3, 4 and 8 carry no component catalogs. ``3_player_2_components.json`` holds
 turn 3's beams, engines and torpedoes, and the hulls player 2 can build.
 ``8_player_1_components.json`` holds turn 8's beams, engines and torpedoes, and the
 hulls player 1 can build.
@@ -33,6 +39,9 @@ PRIOR_TURN = 3
 OMITTING_TURN = 4
 FREIGHTER_LOSS_TURN = 8
 FREIGHTER_LOSS_PLAYER_ID = 1
+FREIGHTER_HANDOVER_TURN = 12
+FREIGHTER_HANDOVER_PLAYER_ID = 8
+FREIGHTER_HANDOVER_RECIPIENT_ID = 3
 FIXTURE_DIR = Path(__file__).resolve().parent / "fixtures" / "scoreboard_691384"
 
 
