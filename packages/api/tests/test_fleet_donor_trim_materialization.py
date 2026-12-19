@@ -246,6 +246,10 @@ def test_terminal_replacement_of_an_approximate_turn_retires_once() -> None:
     prior = _donor_prior()
 
     approximate_fleet_ledger(prior, turn, perspective=RECIPIENT_ID)
+    given_in_prior = _by_id(prior)["given"]
+    assert given_in_prior.disposition == "active"
+    assert given_in_prior.retirement is None
+
     terminal = _terminal(prior, turn)
 
     _assert_traded_on(_by_id(terminal)["given"], turn=GIFT_TURN, charged=GIFT_TURN)

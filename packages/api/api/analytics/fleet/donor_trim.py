@@ -22,6 +22,7 @@ from api.analytics.fleet.types import (
     FleetShipRecord,
 )
 from api.concepts.turn_component_catalog import hulls_by_id
+from api.exceptions import FleetLedgerInvariantError
 from api.models.components import Hull
 from api.models.ship import Ship
 
@@ -50,7 +51,12 @@ def apply_donor_trim(ledger: FleetAcquisitionLedger, turn_context: FleetTurnCont
             continue
         retirable = retirable_record(ledger, record.record_id, ship_class, catalog_hulls)
         if retirable is None:
-            continue
+            # The record is active and the class is its own when known, so the
+            # retirability rule admits it; a rejection means that rule changed.
+            raise FleetLedgerInvariantError(
+                f"active fleet record {record.record_id} of player {ledger.player_id} "
+                f"was refused retirement as {ship_class}"
+            )
         retire_record(
             ledger,
             retirable,
