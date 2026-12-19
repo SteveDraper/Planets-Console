@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from typing import ClassVar
+from typing import ClassVar, get_args
 
 from api.analytics.fleet.scoreboard_departures import charge_departure
 from api.analytics.fleet.serialization import append_fleet_evidence_event
 from api.analytics.fleet.ship_class import record_ship_class
 from api.analytics.fleet.types import (
+    DONOR_TRIM_EVENT_SOURCE,
     SCORES_INFERENCE_EVENT_SOURCE,
     FleetAcquisitionLedger,
     FleetEvidenceEvent,
@@ -25,6 +26,7 @@ from api.analytics.fleet.types import (
     FleetRetirementSource,
     FleetShipClass,
     RetirableRecord,
+    TransferBuiltTurnAgreement,
 )
 from api.exceptions import FleetLedgerInvariantError
 from api.models.components import Hull
@@ -40,8 +42,38 @@ class ExactSetPinEvidence:
         return {}
 
 
+@dataclass(frozen=True)
+class FleetTradeSighting:
+    """This turn's sighting of the record's known ship id under another owner.
+
+    The counterparty is the retirement outcome's; this names the sighted ship.
+    Raises ``FleetLedgerInvariantError`` when ``built_turn_agreement`` is not
+    a ``TransferBuiltTurnAgreement``.
+    """
+
+    source: ClassVar[FleetRetirementSource] = DONOR_TRIM_EVENT_SOURCE
+    ship_id: int
+    hull_id: int
+    built_turn_agreement: TransferBuiltTurnAgreement
+
+    def __post_init__(self) -> None:
+        if self.built_turn_agreement not in get_args(TransferBuiltTurnAgreement):
+            raise FleetLedgerInvariantError(
+                f"trade sighting of ship {self.ship_id} has built-turn agreement "
+                f"{self.built_turn_agreement!r}; a transfer needs one of "
+                f"{get_args(TransferBuiltTurnAgreement)}"
+            )
+
+    def payload_fields(self) -> dict[str, object]:
+        return {
+            "shipId": self.ship_id,
+            "hullId": self.hull_id,
+            "builtTurnAgreement": self.built_turn_agreement,
+        }
+
+
 # What justified a retirement; each member declares its retirement source.
-FleetRetirementEvidence = ExactSetPinEvidence
+FleetRetirementEvidence = ExactSetPinEvidence | FleetTradeSighting
 
 
 def retirable_record(

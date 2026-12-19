@@ -17,6 +17,10 @@ FleetShipClass = Literal["warship", "freighter"]
 # How a fleet ship record's builtTurn constraint compares with an observed built turn.
 BuiltTurnAgreement = Literal["agrees", "unknown", "disagrees"]
 
+# The built-turn agreements under which a known-id sighting may retire a row as
+# traded: a disagreeing built turn or age means a recycled id, not a transfer.
+TransferBuiltTurnAgreement = Literal["agrees", "unknown"]
+
 FleetBoundedOperator = Literal["lte", "gte", "lt", "gt", "eq"]
 
 FleetEvidenceEventKind = Literal[
@@ -57,10 +61,13 @@ FLEET_EVIDENCE_EVENT_KINDS = frozenset(
 
 SCORES_INFERENCE_EVENT_SOURCE: Final = "scores.inference"
 
+DONOR_TRIM_EVENT_SOURCE: Final = "fleet.donor_trim"
+
 # Which writer retired a fleet ship record. A distinct type from evidence-event
 # sources; "scores.inference" (exact-set pins) shares its string with
-# SCORES_INFERENCE_EVENT_SOURCE.
-FleetRetirementSource = Literal["scores.inference"]
+# SCORES_INFERENCE_EVENT_SOURCE and "fleet.donor_trim" (a known-id sighting
+# under another owner) with DONOR_TRIM_EVENT_SOURCE.
+FleetRetirementSource = Literal["scores.inference", "fleet.donor_trim"]
 
 
 class ChargeMode(Enum):
@@ -68,9 +75,15 @@ class ChargeMode(Enum):
 
     ``EXACT_TURN`` charges the entry at the retirement's own turn when that entry
     has room in the record's class, else charges nothing (unbacked).
+
+    ``AFTER_LAST_SEEN`` charges the earliest entry with room whose scoreboard
+    turn lies after the record's ``last_seen.turn`` and at or before the
+    retirement turn, else charges nothing (unbacked): a drop before the player
+    last saw the ship cannot be that ship leaving.
     """
 
     EXACT_TURN = "exact_turn"
+    AFTER_LAST_SEEN = "after_last_seen"
 
 
 @dataclass(frozen=True)
