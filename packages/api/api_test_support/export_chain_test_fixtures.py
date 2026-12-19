@@ -204,6 +204,27 @@ def scheduler_inference_support(
     )
 
 
+def stored_rows_inference_materialization(
+    turn: TurnInfo,
+    persistence: InferenceRowPersistenceService,
+) -> FleetInferenceMaterialization:
+    """Fleet's scores refinement over the rows already stored in ``persistence``.
+
+    ``load_turn`` returns ``turn`` for every turn number and there are no fleet
+    services, so the scores epoch's fleet term is always 0.
+    """
+    return FleetInferenceMaterialization(
+        inference=FleetInferenceSupport(
+            scores_services=scores_export_context(
+                fleet_persistence=None,
+                persistence=persistence,
+                turn_settings=fixed_turn_settings(turn.settings),
+            ),
+        ),
+        load_turn=lambda _turn_number: turn,
+    )
+
+
 def enable_backfill_earlier_turns(ctx) -> None:
     """Turn on the recursive final-fleet chain for one query context.
 

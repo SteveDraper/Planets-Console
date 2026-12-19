@@ -40,4 +40,9 @@ def record_ship_class_from_known_hull(
     hull = hulls_by_id.get(hull_constraint.value)
     if hull is None:
         return None
+    return hull_ship_class(hull)
+
+
+def hull_ship_class(hull: Hull) -> FleetShipClass:
+    """The ship class of a catalog hull."""
     return "freighter" if hull_is_freighter(hull) else "warship"

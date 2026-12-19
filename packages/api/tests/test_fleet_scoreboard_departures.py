@@ -22,6 +22,7 @@ from api.analytics.fleet.scoreboard_departures import (
 from api.analytics.fleet.types import (
     ChargeMode,
     FleetAcquisitionLedger,
+    FleetLastSeen,
     FleetRetiredLost,
     FleetRetirement,
     FleetRetirementSource,
@@ -45,6 +46,7 @@ from tests.fixtures.military_score_inference import (
 
 PLAYER_ID = 7
 _SOURCE: FleetRetirementSource = "scores.inference"
+_TRIM_SOURCE: FleetRetirementSource = "fleet.donor_trim"
 
 
 def _row(
@@ -118,8 +120,11 @@ def _retired(
     )
 
 
-def _retirable(ship_class: FleetShipClass) -> RetirableRecord:
-    return RetirableRecord(record=FleetShipRecord(record_id="leaving"), ship_class=ship_class)
+def _retirable(ship_class: FleetShipClass, *, last_seen_turn: int | None = None) -> RetirableRecord:
+    last_seen = None if last_seen_turn is None else FleetLastSeen(turn=last_seen_turn, x=0, y=0)
+    return RetirableRecord(
+        record=FleetShipRecord(record_id="leaving", last_seen=last_seen), ship_class=ship_class
+    )
 
 
 # --- record_scoreboard_departures (R1) ---------------------------------------
@@ -231,6 +236,66 @@ def test_exact_turn_with_no_entry_is_unbacked() -> None:
     )
 
     assert charge_departure(ledger, _retirable("warship"), turn=6, source=_SOURCE) is None
+
+
+def test_after_last_seen_charges_the_earliest_entry_with_room_after_last_seen() -> None:
+    ledger = FleetAcquisitionLedger(
+        player_id=PLAYER_ID,
+        records=[_retired("gone", "warship", 5)],
+        scoreboard_departures=[
+            _departure(4, warships=1),
+            _departure(5, warships=1),
+            _departure(6, freighters=1),
+            _departure(7, warships=1),
+            _departure(8, warships=1),
+        ],
+    )
+
+    retirable = _retirable("warship", last_seen_turn=4)
+
+    assert charge_departure(ledger, retirable, turn=8, source=_TRIM_SOURCE) == 7
+
+
+def test_after_last_seen_does_not_charge_an_open_entry_at_or_before_last_seen() -> None:
+    ledger = FleetAcquisitionLedger(
+        player_id=PLAYER_ID,
+        scoreboard_departures=[_departure(3, warships=1), _departure(5, warships=1)],
+    )
+
+    retirable = _retirable("warship", last_seen_turn=5)
+
+    assert charge_departure(ledger, retirable, turn=8, source=_TRIM_SOURCE) is None
+
+
+def test_after_last_seen_does_not_charge_an_entry_after_the_retirement_turn() -> None:
+    ledger = FleetAcquisitionLedger(
+        player_id=PLAYER_ID, scoreboard_departures=[_departure(9, warships=1)]
+    )
+
+    retirable = _retirable("warship", last_seen_turn=5)
+
+    assert charge_departure(ledger, retirable, turn=8, source=_TRIM_SOURCE) is None
+
+
+def test_after_last_seen_with_no_room_in_the_window_is_unbacked() -> None:
+    ledger = FleetAcquisitionLedger(
+        player_id=PLAYER_ID,
+        records=[_retired("gone", "freighter", 6)],
+        scoreboard_departures=[_departure(6, warships=1, freighters=1)],
+    )
+
+    retirable = _retirable("freighter", last_seen_turn=5)
+
+    assert charge_departure(ledger, retirable, turn=8, source=_TRIM_SOURCE) is None
+
+
+def test_after_last_seen_without_a_last_seen_raises() -> None:
+    ledger = FleetAcquisitionLedger(
+        player_id=PLAYER_ID, scoreboard_departures=[_departure(6, warships=1)]
+    )
+
+    with pytest.raises(FleetLedgerInvariantError):
+        charge_departure(ledger, _retirable("warship"), turn=8, source=_TRIM_SOURCE)
 
 
 def test_every_source_has_a_charge_mode_and_every_mode_a_window() -> None:

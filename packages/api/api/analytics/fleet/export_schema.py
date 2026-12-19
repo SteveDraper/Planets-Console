@@ -116,8 +116,9 @@ _RETIREMENT_SCHEMA: dict[str, Any] = {
         "source": {
             "type": "string",
             "description": (
-                "Evidence that retired the record, e.g. scores.inference for an exact-set "
-                "departure pin."
+                "Evidence that retired the record: scores.inference for an exact-set "
+                "departure pin, fleet.donor_trim for a sighting of the record's known "
+                "ship id under another owner."
             ),
         },
         "shipClass": {

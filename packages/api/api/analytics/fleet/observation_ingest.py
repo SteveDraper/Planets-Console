@@ -7,12 +7,17 @@ from dataclasses import dataclass, replace
 from typing import Literal
 
 from api.analytics.fleet.count_collapse import apply_fleet_count_collapse
+from api.analytics.fleet.donor_trim import apply_donor_trim
 from api.analytics.fleet.field_constraints import (
     built_turn_upper_bound,
     record_has_direct_observation,
     ship_id_matches_constraint,
 )
 from api.analytics.fleet.id_bound_ingest import tighten_inferred_ship_id_bounds_if_computable
+from api.analytics.fleet.known_ship_identity import (
+    active_row_with_known_ship_id,
+    observed_built_turn,
+)
 from api.analytics.fleet.observation_option_locks import (
     LockFilterEmptyPolicy,
     ObservationComponentLocks,
@@ -74,16 +79,32 @@ def apply_id_bounds_then_observations(
     *,
     perspective: int,
 ) -> None:
-    """Canonical ordering: id bounds, then sightings, then count collapse.
+    """Canonical terminal ordering: id bounds, then sightings, then count collapse.
 
     Use this whenever observation ingest follows acquisition or refine on a shell
-    turn. Call ``ingest_player_ship_observations`` alone only when bounds were
-    already applied for the same shell turn and no new unbound inferred rows
-    were created since.
+    turn, so the sightings (own-owner match and donor trim, see
+    ``apply_sightings_for_turn``) see lock-compatible candidates and collapse
+    sees the trimmed rows.
     """
     tighten_inferred_ship_id_bounds_if_computable(ledger, turn_context)
-    ingest_player_ship_observations(ledger, turn_context, perspective=perspective)
+    apply_sightings_for_turn(ledger, turn_context, perspective=perspective)
     apply_fleet_count_collapse(ledger, turn_context.turn)
+
+
+def apply_sightings_for_turn(
+    ledger: FleetAcquisitionLedger,
+    turn_context: FleetTurnContext,
+    *,
+    perspective: int,
+) -> None:
+    """Apply turn-T ship sightings to one player ledger: own-owner match, then donor trim.
+
+    Callers must already have tightened id bounds for this shell turn (and
+    refined inferred option sets when scores evidence is available) so
+    own-owner arbitration sees lock-compatible candidates.
+    """
+    _ingest_player_ship_observations(ledger, turn_context, perspective=perspective)
+    apply_donor_trim(ledger, turn_context)
 
 
 def ingest_turn_ship_observations(
@@ -105,20 +126,13 @@ def ingest_turn_ship_observations(
     return snapshot
 
 
-def ingest_player_ship_observations(
+def _ingest_player_ship_observations(
     ledger: FleetAcquisitionLedger,
     turn_context: FleetTurnContext,
     *,
     perspective: int,
 ) -> None:
-    """Apply turn-T ship sightings for one player ledger (matching only).
-
-    Prefer ``apply_id_bounds_then_observations`` so id bounds run first when a
-    max ship-id bound is computable. Callers that invoke this directly must
-    already have tightened bounds for this shell turn (and refined inferred
-    option sets when scores evidence is available) so arbitration sees
-    lock-compatible candidates.
-    """
+    """Match the player's own turn-T ship sightings onto its ledger rows."""
     turn = turn_context.turn
     turn_number = turn.settings.turn
     full_information = ledger.player_id == perspective
@@ -183,7 +197,7 @@ def _ingest_ship_sighting(
     )
     observation_locks = observation_locks_from_option_set(observed_option_set)
 
-    exact = _find_active_record_with_known_ship_id(ledger, ship.id)
+    exact = active_row_with_known_ship_id(ledger, ship.id)
     if exact is not None:
         _update_matched_record(
             exact,
@@ -317,19 +331,6 @@ def _apply_observed_option_set(
     )
     record.build_option_sets = list(resolved)
     record.display_default_option_set_index = 0
-
-
-def _find_active_record_with_known_ship_id(
-    ledger: FleetAcquisitionLedger,
-    ship_id: int,
-) -> FleetShipRecord | None:
-    for record in ledger.records:
-        if record.disposition != "active":
-            continue
-        ship_id_field = record.fields.ship_id
-        if isinstance(ship_id_field, FleetFieldKnown) and ship_id_field.value == ship_id:
-            return record
-    return None
 
 
 def _select_option_set_match(
@@ -553,7 +554,10 @@ def _observed_fields_from_ship(
     *,
     full_information: bool,
 ) -> FleetShipRecordFields:
-    built_turn = FleetFieldKnown(ship.turn) if ship.turn > 0 else FleetFieldUnknown()
+    built_turn_value = observed_built_turn(ship)
+    built_turn = (
+        FleetFieldKnown(built_turn_value) if built_turn_value is not None else FleetFieldUnknown()
+    )
     hull = FleetFieldKnown(ship.hullid) if ship.hullid > 0 else FleetFieldUnknown()
     if full_information:
         beams = (

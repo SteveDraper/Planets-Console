@@ -17,7 +17,7 @@ from api.analytics.fleet.id_bound_ingest import tighten_inferred_ship_id_bounds_
 from api.analytics.fleet.materialization_provenance import resolve_fleet_materialization_provenance
 from api.analytics.fleet.observation_ingest import (
     apply_id_bounds_then_observations,
-    ingest_player_ship_observations,
+    apply_sightings_for_turn,
 )
 from api.analytics.fleet.scoreboard_departures import record_scoreboard_departures
 from api.analytics.fleet.turn_context import FleetTurnContext
@@ -59,7 +59,7 @@ def approximate_fleet_ledger(
     perspective: int,
     turn_context: FleetTurnContext | None = None,
 ) -> FleetAcquisitionLedger:
-    """Prior copy plus this turn's departures and sightings.
+    """Prior copy plus this turn's departures and sightings (own-owner match and donor trim).
 
     No inferred acquisitions or count collapse.
     """
@@ -68,7 +68,7 @@ def approximate_fleet_ledger(
         turn_context if turn_context is not None else FleetTurnContext.from_turn(turn)
     )
     tighten_inferred_ship_id_bounds_if_computable(ledger, resolved_context)
-    ingest_player_ship_observations(ledger, resolved_context, perspective=perspective)
+    apply_sightings_for_turn(ledger, resolved_context, perspective=perspective)
     record_surplus_count_discrepancy(ledger, turn)
     return ledger
 

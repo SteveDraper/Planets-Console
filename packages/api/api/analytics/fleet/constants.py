@@ -9,6 +9,6 @@ FLEET_EVIDENCE_MARK_SEGMENT = "fleet-evidence"
 # materialization output would change for the same stored RST + scores inputs
 # (chain/gap-fill rules, inferred acquisition ingest, observation-inference merge,
 # fleet count collapse / merged disposition, exact-set pin retirement, scoreboard
-# change columns normalized at decode, scoreboard departures).
+# change columns normalized at decode, scoreboard departures, donor trim).
 # Missing or stale versions on read are deleted and re-materialized on next access.
-FLEET_MATERIALIZATION_VERSION = 13
+FLEET_MATERIALIZATION_VERSION = 14

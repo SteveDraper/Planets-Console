@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import get_args
 from unittest.mock import patch
 
 import pytest
@@ -15,6 +16,7 @@ from api.analytics.fleet.types import (
     FleetAcquisitionLedger,
     FleetRetiredTraded,
     FleetRetirement,
+    FleetRetirementSource,
     FleetScoreboardDeparture,
     FleetShipRecord,
     FleetTurnSnapshot,
@@ -80,7 +82,7 @@ def test_materialized_tree_carries_described_departures_and_retirement():
                 retirement=FleetRetirement(
                     outcome=FleetRetiredTraded(counterparty_player_id=4),
                     turn=12,
-                    source="scores.inference",
+                    source="fleet.donor_trim",
                     ship_class="freighter",
                     charged_departure_turn=12,
                 ),
@@ -108,6 +110,16 @@ def test_materialized_tree_carries_described_departures_and_retirement():
     ]
     assert set(exported_ledger["scoreboardDepartures"][0]) == set(departure_schema)
     assert set(exported_ledger["records"][0]["retirement"]) == set(retirement_schema)
+    assert exported_ledger["records"][0]["retirement"]["source"] == "fleet.donor_trim"
+
+
+def test_retirement_source_description_names_every_retirement_source():
+    ledger_schema = EXPORT_VALUE_SCHEMA["properties"]["players"]["items"]["properties"]
+    retirement_schema = ledger_schema["records"]["items"]["properties"]["retirement"]["properties"]
+    description = retirement_schema["source"]["description"]
+
+    for source in get_args(FleetRetirementSource):
+        assert source in description
 
 
 def test_invalid_scope_without_player_id_for_players_path(sample_turn):

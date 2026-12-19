@@ -18,6 +18,7 @@ from collections.abc import Callable
 from types import MappingProxyType
 
 from api.analytics.fleet.types import (
+    DONOR_TRIM_EVENT_SOURCE,
     SCORES_INFERENCE_EVENT_SOURCE,
     ChargeMode,
     FleetAcquisitionLedger,
@@ -109,14 +110,44 @@ def _exact_turn_window(
     return tuple(entry for entry in ledger.scoreboard_departures if entry.scoreboard_turn == turn)
 
 
+def _after_last_seen_window(
+    ledger: FleetAcquisitionLedger,
+    retirable: RetirableRecord,
+    turn: int,
+) -> tuple[FleetScoreboardDeparture, ...]:
+    record = retirable.record
+    if record.last_seen is None:
+        raise FleetLedgerInvariantError(
+            f"fleet record {record.record_id} of player {ledger.player_id} has never "
+            "been seen and cannot be charged after its last sighting"
+        )
+    last_seen_turn = record.last_seen.turn
+    return tuple(
+        sorted(
+            (
+                entry
+                for entry in ledger.scoreboard_departures
+                if last_seen_turn < entry.scoreboard_turn <= turn
+            ),
+            key=lambda entry: entry.scoreboard_turn,
+        )
+    )
+
+
 # Candidate entries a retirement may be charged to, in preference order, per mode.
 _MODE_WINDOW: MappingProxyType[ChargeMode, DepartureWindow] = MappingProxyType(
-    {ChargeMode.EXACT_TURN: _exact_turn_window}
+    {
+        ChargeMode.EXACT_TURN: _exact_turn_window,
+        ChargeMode.AFTER_LAST_SEEN: _after_last_seen_window,
+    }
 )
 
 # How each retirement source picks its departure entry.
 _CHARGE_MODE: MappingProxyType[FleetRetirementSource, ChargeMode] = MappingProxyType(
-    {SCORES_INFERENCE_EVENT_SOURCE: ChargeMode.EXACT_TURN}
+    {
+        SCORES_INFERENCE_EVENT_SOURCE: ChargeMode.EXACT_TURN,
+        DONOR_TRIM_EVENT_SOURCE: ChargeMode.AFTER_LAST_SEEN,
+    }
 )
 
 
