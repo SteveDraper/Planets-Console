@@ -295,6 +295,7 @@ def test_fleet_compute_profile_uses_interpreter_backend():
         "api.analytics.fleet.disposition",
         "api.analytics.fleet.ledger_invariants",
         "api.analytics.fleet.known_ship_identity",
+        "api.analytics.fleet.donor_trim",
     ],
 )
 def test_compute_plane_import_does_not_load_transport_stack(compute_plane_module):

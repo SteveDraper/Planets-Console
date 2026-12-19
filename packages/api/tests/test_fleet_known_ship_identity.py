@@ -9,7 +9,7 @@ from api.analytics.fleet.field_constraints import built_turn_agreement
 from api.analytics.fleet.known_ship_identity import (
     active_row_with_known_ship_id,
     hull_admits,
-    known_id_transfer_holds,
+    known_id_transfer_agreement,
     observed_built_turn,
     ship_identity_agreement,
 )
@@ -25,6 +25,7 @@ from api.analytics.fleet.types import (
     FleetShipDisposition,
     FleetShipRecord,
     FleetShipRecordFields,
+    TransferBuiltTurnAgreement,
 )
 from api.exceptions import FleetLedgerInvariantError
 from api.models.ship import Ship
@@ -143,16 +144,16 @@ def test_ship_identity_agreement_without_last_seen_raises() -> None:
 @pytest.mark.parametrize(
     ("hull", "built_turn", "sighting", "expected"),
     [
-        (FleetFieldKnown(HULL_ID), FleetFieldUnknown(), _sighting(), True),
-        (FleetFieldUnknown(), FleetFieldUnknown(), _sighting(hull_id=HULL_ID + 1), True),
-        (FleetFieldKnown(HULL_ID), FleetFieldKnown(4), _sighting(built_turn=4), True),
-        (FleetFieldKnown(HULL_ID), FleetFieldUnknown(), _sighting(hull_id=HULL_ID + 1), False),
-        (FleetFieldKnown(HULL_ID), FleetFieldKnown(4), _sighting(built_turn=5), False),
+        (FleetFieldKnown(HULL_ID), FleetFieldUnknown(), _sighting(), "unknown"),
+        (FleetFieldUnknown(), FleetFieldUnknown(), _sighting(hull_id=HULL_ID + 1), "unknown"),
+        (FleetFieldKnown(HULL_ID), FleetFieldKnown(4), _sighting(built_turn=4), "agrees"),
+        (FleetFieldKnown(HULL_ID), FleetFieldUnknown(), _sighting(hull_id=HULL_ID + 1), None),
+        (FleetFieldKnown(HULL_ID), FleetFieldKnown(4), _sighting(built_turn=5), None),
         (
             FleetFieldKnown(HULL_ID),
             FleetFieldUnknown(),
             _sighting(built_turn=LAST_SEEN_TURN + 1),
-            False,
+            None,
         ),
     ],
     ids=[
@@ -164,12 +165,12 @@ def test_ship_identity_agreement_without_last_seen_raises() -> None:
         "built-after-last-seen",
     ],
 )
-def test_known_id_transfer_holds(
+def test_known_id_transfer_agreement(
     hull: FleetFieldConstraint,
     built_turn: FleetFieldConstraint,
     sighting: Ship,
-    expected: bool,
+    expected: TransferBuiltTurnAgreement | None,
 ) -> None:
     record = _record(hull=hull, built_turn=built_turn)
 
-    assert known_id_transfer_holds(record, sighting) is expected
+    assert known_id_transfer_agreement(record, sighting) == expected

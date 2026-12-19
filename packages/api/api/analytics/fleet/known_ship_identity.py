@@ -15,6 +15,7 @@ from api.analytics.fleet.types import (
     BuiltTurnAgreement,
     FleetAcquisitionLedger,
     FleetShipRecord,
+    TransferBuiltTurnAgreement,
 )
 from api.exceptions import FleetLedgerInvariantError
 from api.models.ship import Ship
@@ -68,11 +69,19 @@ def ship_identity_agreement(record: FleetShipRecord, ship: Ship) -> BuiltTurnAgr
     return built_turn_agreement(record, built_turn)
 
 
-def known_id_transfer_holds(record: FleetShipRecord, ship: Ship) -> bool:
-    """Whether a sighting of the record's known ship id is the same ship.
+def known_id_transfer_agreement(
+    record: FleetShipRecord,
+    ship: Ship,
+) -> TransferBuiltTurnAgreement | None:
+    """The built-turn agreement of a sighting of the record's known ship id that is the same ship.
 
-    Requires the hull to admit the sighting's hull and the built turn and age not
-    to disagree; otherwise the id was recycled or the hull changed identity.
+    None when the sighting is not the same ship: its hull is not admitted, or the
+    built turn or age disagrees (a recycled id or a new build).
     ``ship.hullid`` must be positive.
     """
-    return hull_admits(record, ship.hullid) and ship_identity_agreement(record, ship) != "disagrees"
+    if not hull_admits(record, ship.hullid):
+        return None
+    agreement = ship_identity_agreement(record, ship)
+    if agreement == "disagrees":
+        return None
+    return agreement

@@ -9,9 +9,11 @@ from api.analytics.fleet.chain import apply_fleet_turn_delta, ensure_fleet_basel
 from api.analytics.fleet.held_solutions import FleetInferenceMaterialization, FleetInferenceSupport
 from api.analytics.fleet.scoreboard_departures import unretired_drops
 from api.analytics.fleet.types import (
+    SCORES_INFERENCE_EVENT_SOURCE,
     FleetAcquisitionLedger,
     FleetBuildOptionSet,
     FleetFieldKnown,
+    FleetLastSeen,
     FleetScoreboardDeparture,
     FleetShipRecord,
     FleetShipRecordFields,
@@ -58,6 +60,8 @@ _OWNER_ID = 8
 _HOST_TURN = 111
 _ENVELOPE_MIN_2X = 232
 _ENVELOPE_MAX_2X = 2180
+_SIGHTED_SHIP_ID = 77
+_RECIPIENT_ID = 3
 
 
 def _turn_with_score_delta(
@@ -234,6 +238,43 @@ def test_pin_on_a_loss_turn_brings_the_collapse_cap_back_to_implied():
         "placeholder": "merged",
         "survivor": "active",
     }
+
+
+def test_pin_lost_row_sighted_under_another_owner_the_same_turn_stays_lost():
+    persistence = InferenceRowPersistenceService(MemoryAssetBackend(initial={}))
+    pins = (
+        ExactSetDeparturePin(
+            ship_class="warship",
+            records=(ExactSetPinRecord(record_id="pinned", disposition="lost"),),
+        ),
+    )
+    _persist_row(persistence, status=STATUS_EXACT, departure_pins=departure_pins_to_json(pins))
+    pinned = _known_warship(record_id="pinned")
+    pinned.fields.ship_id = FleetFieldKnown(_SIGHTED_SHIP_ID)
+    pinned.last_seen = FleetLastSeen(turn=_HOST_TURN - 1, x=100, y=100)
+    sighting = single_ship_turn(
+        turn_number=_HOST_TURN,
+        ship_id=_SIGHTED_SHIP_ID,
+        owner_id=_RECIPIENT_ID,
+        x=100,
+        y=100,
+        hull_id=24,
+    ).ships[0]
+    turn = replace(_turn_with_score_delta(shipchange=-1), ships=[replace(sighting, turn=0)])
+
+    ledger = terminal_fleet_ledger(
+        FleetAcquisitionLedger(player_id=_OWNER_ID, records=[pinned]),
+        turn,
+        game_id=_GAME_ID,
+        perspective=_PERSPECTIVE,
+        inference_materialization=_inference_materialization(turn, persistence),
+    )
+
+    (record,) = ledger.records
+    assert record.disposition == "lost"
+    assert record.retirement is not None
+    assert record.retirement.source == SCORES_INFERENCE_EVENT_SOURCE
+    assert [event.kind for event in record.events].count("disposition_change") == 1
 
 
 def test_exact_set_two_named_records_leave_the_active_ledger():
