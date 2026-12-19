@@ -7,6 +7,7 @@ from dataclasses import replace
 import pytest
 from api.analytics.fleet.approximate_fleet import approximate_fleet_ledger, terminal_fleet_ledger
 from api.analytics.fleet.field_constraints import known_ship_id_value
+from api.analytics.fleet.held_solutions import FleetInferenceMaterialization
 from api.analytics.fleet.types import (
     DONOR_TRIM_EVENT_SOURCE,
     FleetAcquisitionLedger,
@@ -17,20 +18,33 @@ from api.analytics.fleet.types import (
     FleetShipRecord,
     FleetShipRecordFields,
 )
+from api.analytics.military_score_inference.ship_build_combos import (
+    GENERIC_FREIGHTER_COMBO_ID,
+    GENERIC_ZERO_MILITARY_SCORE_LABEL,
+)
+from api.analytics.military_score_inference.solver import STATUS_EXACT
+from api.concepts.hulls import GENERIC_FREIGHTER_SENTINEL_HULL_ID
 from api.models.game import TurnInfo
 from api.models.player import ScoreChangeSource
 from api.models.ship import Ship
+from api.serialization.inference_row_persistence import PersistedInferenceRow
+from api.services.inference_row_persistence_service import InferenceRowPersistenceService
+from api.storage.memory_asset import MemoryAssetBackend
+from api_test_support.export_chain_test_fixtures import stored_rows_inference_materialization
 
 from tests.fleet_fixtures import single_ship_turn
+from tests.scores_exports_helpers import ship_build_wire
 
 DONOR_ID = 8
 RECIPIENT_ID = 3
 GIFT_TURN = 12
+RETURN_TURN = GIFT_TURN + 1
 GIVEN_SHIP_ID = 8
 KEPT_SHIP_ID = 9
 FREIGHTER_HULL_ID = 15
 WARSHIP_HULL_ID = 1
 GIVEN_BUILT_TURN = 5
+FREIGHTER_ENGINE_ID = 9
 # A third player whose fleet keeps the scoreboard's max ship-id bound above the ids used here.
 BYSTANDER_ID = 4
 BYSTANDER_WARSHIPS = 20
@@ -51,8 +65,9 @@ def _sighting(
         x=1000,
         y=2000,
         hull_id=hull_id,
+        engine_id=FREIGHTER_ENGINE_ID,
     ).ships[0]
-    return replace(ship, turn=built_turn)
+    return replace(ship, turn=built_turn, beams=0, torps=0, bays=0)
 
 
 def _turn(
@@ -251,22 +266,71 @@ def test_next_turn_does_not_trim_again() -> None:
     assert after_next.discrepancy is None
 
 
-def test_gift_back_adds_an_active_row_and_leaves_the_traded_row() -> None:
-    """With no scores refinement the return turn's placeholder has no option set to match.
+def _return_turn_build_inference(turn: TurnInfo) -> FleetInferenceMaterialization:
+    """Held scores for the return turn: one generic freighter build."""
+    persistence = InferenceRowPersistenceService(MemoryAssetBackend(initial={}))
+    persistence.put_row_without_notify(
+        turn.game.id,
+        DONOR_ID,
+        RETURN_TURN,
+        DONOR_ID,
+        PersistedInferenceRow(
+            status=STATUS_EXACT,
+            summary=STATUS_EXACT,
+            solution_count=1,
+            is_complete=True,
+            solutions=[
+                {
+                    "objectiveValue": 1,
+                    "actions": [],
+                    "shipBuilds": [
+                        ship_build_wire(
+                            combo_id=GENERIC_FREIGHTER_COMBO_ID,
+                            label=GENERIC_ZERO_MILITARY_SCORE_LABEL,
+                            hull_id=GENERIC_FREIGHTER_SENTINEL_HULL_ID,
+                            engine_id=FREIGHTER_ENGINE_ID,
+                        )
+                    ],
+                }
+            ],
+        ),
+    )
+    return stored_rows_inference_materialization(turn, persistence)
 
-    The sighting then opens a new row with its observed built turn, and count
-    collapse merges the placeholder into it.
+
+@pytest.mark.parametrize(
+    ("has_build_inference", "returned_built_turn"),
+    [(False, GIVEN_BUILT_TURN), (True, RETURN_TURN)],
+    ids=["unrefined-placeholder", "refined-placeholder"],
+)
+def test_gift_back_adds_an_active_row_and_leaves_the_traded_row(
+    has_build_inference: bool, returned_built_turn: int
+) -> None:
+    """The returning sighting no longer exact-matches the traded row.
+
+    With no held scores the return turn's placeholder has no option set: the
+    sighting opens a new row with its observed built turn and count collapse
+    merges the placeholder into it. With held scores the sighting option-set
+    matches the placeholder, whose segment-turn built turn is kept over the
+    observed one.
     """
     gift_turn = _turn(GIFT_TURN, freighters={DONOR_ID: (1, -1)}, ships=[_gift_sighting()])
-    return_turn_number = GIFT_TURN + 1
     return_turn = _turn(
-        return_turn_number,
+        RETURN_TURN,
         freighters={DONOR_ID: (2, 1)},
-        ships=[_sighting(GIVEN_SHIP_ID, owner_id=DONOR_ID, turn_number=return_turn_number)],
+        ships=[_sighting(GIVEN_SHIP_ID, owner_id=DONOR_ID, turn_number=RETURN_TURN)],
     )
 
     after_gift = _terminal(_donor_prior(), gift_turn)
-    after_return = _terminal(after_gift, return_turn, perspective=DONOR_ID)
+    after_return = terminal_fleet_ledger(
+        after_gift,
+        return_turn,
+        game_id=return_turn.game.id,
+        perspective=DONOR_ID,
+        inference_materialization=(
+            _return_turn_build_inference(return_turn) if has_build_inference else None
+        ),
+    )
 
     _assert_traded_on(_by_id(after_return)["given"], turn=GIFT_TURN, charged=GIFT_TURN)
     returned = [
@@ -275,7 +339,9 @@ def test_gift_back_adds_an_active_row_and_leaves_the_traded_row() -> None:
         if record.disposition == "active" and known_ship_id_value(record) == GIVEN_SHIP_ID
     ]
     assert len(returned) == 1
-    assert returned[0].fields.built_turn == FleetFieldKnown(GIVEN_BUILT_TURN)
+    is_option_set_matched = any(event.kind == "option_set_match" for event in returned[0].events)
+    assert is_option_set_matched == has_build_inference
+    assert returned[0].fields.built_turn == FleetFieldKnown(returned_built_turn)
     assert _active_count(after_return) == 2
     assert after_return.discrepancy is None
 

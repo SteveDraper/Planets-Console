@@ -6,7 +6,6 @@ from dataclasses import replace
 
 from api.analytics.fleet.approximate_fleet import terminal_fleet_ledger
 from api.analytics.fleet.chain import apply_fleet_turn_delta, ensure_fleet_baseline
-from api.analytics.fleet.held_solutions import FleetInferenceMaterialization, FleetInferenceSupport
 from api.analytics.fleet.scoreboard_departures import unretired_drops
 from api.analytics.fleet.types import (
     SCORES_INFERENCE_EVENT_SOURCE,
@@ -48,11 +47,10 @@ from api.serialization.uncharacterized_roster import (
 )
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.memory_asset import MemoryAssetBackend
-from api_test_support.export_chain_test_fixtures import fixed_turn_settings
+from api_test_support.export_chain_test_fixtures import stored_rows_inference_materialization
 
 from tests.fixtures.military_score_inference import _observation
 from tests.fleet_fixtures import ledger_for_player, single_ship_turn, unobserved_placeholder
-from tests.scores_exports_helpers import scores_export_context
 
 _GAME_ID = 628580
 _PERSPECTIVE = 1
@@ -128,22 +126,6 @@ def _persist_row(
     )
 
 
-def _inference_materialization(
-    turn,
-    persistence: InferenceRowPersistenceService,
-) -> FleetInferenceMaterialization:
-    return FleetInferenceMaterialization(
-        inference=FleetInferenceSupport(
-            scores_services=scores_export_context(
-                fleet_persistence=None,
-                persistence=persistence,
-                turn_settings=fixed_turn_settings(turn.settings),
-            ),
-        ),
-        load_turn=lambda _turn_number: turn,
-    )
-
-
 def _apply_fleet(
     turn,
     *,
@@ -155,7 +137,7 @@ def _apply_fleet(
     return apply_fleet_turn_delta(
         snapshot,
         turn,
-        inference_materialization=_inference_materialization(turn, persistence),
+        inference_materialization=stored_rows_inference_materialization(turn, persistence),
     )
 
 
@@ -186,7 +168,7 @@ def test_terminal_exact_set_pins_on_a_loss_turn_charge_that_turn():
         turn,
         game_id=_GAME_ID,
         perspective=_PERSPECTIVE,
-        inference_materialization=_inference_materialization(turn, persistence),
+        inference_materialization=stored_rows_inference_materialization(turn, persistence),
     )
 
     assert ledger.scoreboard_departures == [
@@ -229,7 +211,7 @@ def test_pin_on_a_loss_turn_brings_the_collapse_cap_back_to_implied():
         turn,
         game_id=_GAME_ID,
         perspective=_PERSPECTIVE,
-        inference_materialization=_inference_materialization(turn, persistence),
+        inference_materialization=stored_rows_inference_materialization(turn, persistence),
     )
 
     assert unretired_drops(ledger, "warship") == 0
@@ -267,7 +249,7 @@ def test_pin_lost_row_sighted_under_another_owner_the_same_turn_stays_lost():
         turn,
         game_id=_GAME_ID,
         perspective=_PERSPECTIVE,
-        inference_materialization=_inference_materialization(turn, persistence),
+        inference_materialization=stored_rows_inference_materialization(turn, persistence),
     )
 
     (record,) = ledger.records
