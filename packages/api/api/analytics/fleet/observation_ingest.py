@@ -40,7 +40,6 @@ from api.analytics.fleet.types import (
     FleetLastSeen,
     FleetShipRecord,
     FleetShipRecordFields,
-    FleetTurnSnapshot,
 )
 from api.analytics.turn_roster import iter_turn_players
 from api.concepts.hulls import is_generic_freighter_sentinel_hull_id
@@ -148,20 +147,6 @@ def apply_sightings_for_turn(
     """
     _ingest_player_ship_observations(ledger, turn_context, perspective=perspective)
     apply_donor_trim(ledger, turn_context)
-
-
-def ingest_turn_ship_observations(
-    snapshot: FleetTurnSnapshot,
-    turn_context: FleetTurnContext,
-) -> FleetTurnSnapshot:
-    """Apply turn-T ship sightings to every player ledger in the snapshot."""
-    for ledger in snapshot.players:
-        apply_id_bounds_then_observations(
-            ledger,
-            turn_context,
-            perspective=snapshot.perspective,
-        )
-    return snapshot
 
 
 def _ingest_player_ship_observations(

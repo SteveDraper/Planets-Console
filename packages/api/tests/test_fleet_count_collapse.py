@@ -10,7 +10,6 @@ from api.analytics.fleet.count_collapse import apply_fleet_count_collapse
 from api.analytics.fleet.field_constraints import record_has_direct_observation
 from api.analytics.fleet.observation_ingest import (
     apply_id_bounds_then_observations,
-    ingest_turn_ship_observations,
 )
 from api.analytics.fleet.types import (
     FleetAcquisitionLedger,
@@ -28,7 +27,12 @@ from api.concepts.hulls import hull_is_freighter
 from api.models.game import TurnInfo
 from api.models.player import Score
 
-from tests.fleet_fixtures import fleet_turn_context, ledger_for_player, single_ship_turn
+from tests.fleet_fixtures import (
+    fleet_turn_context,
+    ledger_for_player,
+    single_ship_turn,
+    terminal_fleet_snapshot,
+)
 from tests.ship_id_holds_fixtures import sighting_census
 
 PLAYER_ID = 8
@@ -487,7 +491,7 @@ def test_observation_match_preferred_over_count_collapse():
         ]
     )
 
-    result = ingest_turn_ship_observations(snapshot, fleet_turn_context(turn))
+    result = terminal_fleet_snapshot(snapshot, fleet_turn_context(turn))
 
     ledger = ledger_for_player(result, PLAYER_ID)
     winner = next(rec for rec in ledger.records if rec.record_id == "high-weight")

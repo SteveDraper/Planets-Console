@@ -246,14 +246,17 @@ def test_uncharacterized_roster_persist_does_not_unique_fill_next_turn_sat_catal
         FleetInferenceMaterialization,
         FleetInferenceSupport,
     )
-    from api.analytics.fleet.inferred_acquisition_ingest import ingest_turn_inferred_acquisitions
     from api.analytics.military_score_inference.ship_build_combos import ship_build_upper_bound
     from api.analytics.military_score_inference.ship_transfer_families import (
         build_ship_transfer_catalog_fragment,
     )
 
     from tests.fixtures.ship_transfer_families import _transfer_catalog_kwargs
-    from tests.fleet_fixtures import ledger_for_player
+    from tests.fleet_fixtures import (
+        fleet_turn_context,
+        ledger_for_player,
+        terminal_fleet_snapshot,
+    )
 
     observation = _observation(warship_delta=-1, freighter_delta=0, military_delta_2x=-40)
     sat_turn = without_player_minefields(sample_turn, observation.player_id)
@@ -314,9 +317,9 @@ def test_uncharacterized_roster_persist_does_not_unique_fill_next_turn_sat_catal
         for entry in held.placeholders
         if entry.get("id") == PLACEHOLDER_DEPARTURE_ID
     )
-    snapshot = ingest_turn_inferred_acquisitions(
+    snapshot = terminal_fleet_snapshot(
         ensure_fleet_baseline(GAME_ID, perspective, ingest_turn),
-        ingest_turn,
+        fleet_turn_context(ingest_turn),
         inference_materialization=FleetInferenceMaterialization(
             inference=inference,
             load_turn=lambda _turn_number: ingest_turn,

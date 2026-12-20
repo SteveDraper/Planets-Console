@@ -24,7 +24,6 @@ from api.analytics.fleet.compute_orchestration import (
 )
 from api.analytics.fleet.compute_plane.observation_leg import run_fleet_observation_leg
 from api.analytics.fleet.held_solutions import FleetInferenceSupport
-from api.analytics.fleet.inferred_acquisition_ingest import ingest_turn_inferred_acquisitions
 from api.analytics.fleet.serialization import persisted_fleet_ledger_to_json
 from api.analytics.fleet.types import (
     FleetMaterializationProvenance,
@@ -49,7 +48,7 @@ from api_test_support.export_chain_test_fixtures import (
 from api_test_support.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
 from api_test_support.game_info_test_helpers import host_processed_turn_as
 
-from tests.fleet_fixtures import ledger_for_player
+from tests.fleet_fixtures import fleet_turn_context, ledger_for_player, terminal_fleet_snapshot
 from tests.scores_exports_helpers import (
     inference_solution,
     perspective,
@@ -457,9 +456,8 @@ def test_stale_dependency_prior_must_not_override_final_disk_ledger(sample_turn)
     assert disk_ids
 
     # Stale observation-shaped prior: empty baseline ledger (no refined identities).
-    stale_snapshot = ingest_turn_inferred_acquisitions(
-        ensure_fleet_baseline(628580, game_perspective, turn_n),
-        turn_n,
+    stale_snapshot = terminal_fleet_snapshot(
+        ensure_fleet_baseline(628580, game_perspective, turn_n), fleet_turn_context(turn_n)
     )
     stale_prior = PersistedFleetLedger(
         ledger=ledger_for_player(stale_snapshot, player_id),

@@ -21,7 +21,6 @@ from api.analytics.fleet.types import (
     FleetShipClass,
     FleetShipRecord,
     FleetShipRecordFields,
-    FleetTurnSnapshot,
 )
 from api.concepts.accelerated_scoreboard import (
     HOMEBASE_STARTING_FREIGHTER_ENGINE_ID,
@@ -60,24 +59,6 @@ class BuildPlaceholderAcquisition:
 
 
 ScoreboardAcquisition = StartingInventoryAcquisition | BuildPlaceholderAcquisition
-
-
-def ingest_turn_inferred_acquisitions(
-    snapshot: FleetTurnSnapshot,
-    turn: TurnInfo,
-    *,
-    inference_materialization: FleetInferenceMaterialization | None = None,
-) -> FleetTurnSnapshot:
-    """Create scoreboard placeholders and optionally refine them from held solutions."""
-    for ledger in snapshot.players:
-        ingest_player_inferred_acquisitions(
-            ledger,
-            turn,
-            game_id=snapshot.game_id,
-            perspective=snapshot.perspective,
-            inference_materialization=inference_materialization,
-        )
-    return snapshot
 
 
 def ingest_player_inferred_acquisitions(

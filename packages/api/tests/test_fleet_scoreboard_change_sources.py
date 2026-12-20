@@ -13,7 +13,6 @@ import pytest
 from api.analytics.fleet.chain import ensure_fleet_baseline
 from api.analytics.fleet.inferred_acquisition_ingest import (
     StartingInventoryAcquisition,
-    ingest_turn_inferred_acquisitions,
     scoreboard_acquisition,
 )
 from api.analytics.fleet.scoreboard_placeholder_targets import scoreboard_placeholder_targets
@@ -33,7 +32,7 @@ from tests.fixtures.military_score_inference import (
     score_with_cleared_columns,
     turn_with_scoreboard,
 )
-from tests.fleet_fixtures import ledger_for_player
+from tests.fleet_fixtures import fleet_turn_context, ledger_for_player, terminal_fleet_snapshot
 from tests.scoreboard_691384_fixtures import (
     GAME_ID,
     OMITTING_TURN,
@@ -202,7 +201,7 @@ def test_691384_turn_4_read_from_storage_seeds_the_joiner_and_places_derived_bui
     turn_four = StoredTurnInfoReader(storage).get_turn_info(GAME_ID, PERSPECTIVE, OMITTING_TURN)
     snapshot = ensure_fleet_baseline(GAME_ID, PERSPECTIVE, turn_four)
 
-    ingest_turn_inferred_acquisitions(snapshot, turn_four)
+    snapshot = terminal_fleet_snapshot(snapshot, fleet_turn_context(turn_four))
 
     rows = {score.ownerid: score for score in turn_four.scores}
     assert rows[4].change_source is ScoreChangeSource.JOINED

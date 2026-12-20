@@ -9,16 +9,16 @@ from api.analytics.fleet.chain import ensure_fleet_baseline
 from api.analytics.fleet.held_solutions import FleetInferenceMaterialization, FleetInferenceSupport
 from api.analytics.fleet.inferred_acquisition_ingest import (
     StartingInventoryAcquisition,
-    ingest_turn_inferred_acquisitions,
+    ingest_player_inferred_acquisitions,
     scoreboard_acquisition,
 )
-from api.analytics.fleet.observation_ingest import ingest_turn_ship_observations
 from api.analytics.fleet.serialization import (
     fleet_ship_record_from_json,
     fleet_ship_record_to_json,
     fleet_turn_snapshot_to_compute_wire,
 )
 from api.analytics.fleet.types import (
+    FleetAcquisitionLedger,
     FleetBuildOptionSet,
     FleetEvidenceEvent,
     FleetFieldBounded,
@@ -94,14 +94,17 @@ def _inference_materialization(
     )
 
 
+def _placeholder_seeded_ledger(turn, *, player_id: int) -> FleetAcquisitionLedger:
+    """Baseline ledger after the scoreboard placeholder step alone, before id bounds."""
+    ledger = ledger_for_player(ensure_fleet_baseline(628580, 1, turn), player_id)
+    ingest_player_inferred_acquisitions(ledger, turn, game_id=628580, perspective=1)
+    return ledger
+
+
 def test_positive_warship_delta_creates_two_placeholder_rows():
     turn = _turn_with_score_delta(turn_number=5, owner_id=8, shipchange=2)
-    snapshot = ingest_turn_inferred_acquisitions(
-        ensure_fleet_baseline(628580, 1, turn),
-        turn,
-    )
+    ledger = _placeholder_seeded_ledger(turn, player_id=8)
 
-    ledger = ledger_for_player(snapshot, 8)
     assert len(ledger.records) == 2
     for record in ledger.records:
         assert record.disposition == "active"
@@ -116,12 +119,8 @@ def test_positive_warship_delta_creates_two_placeholder_rows():
 
 def test_positive_freighter_delta_creates_two_placeholder_rows():
     turn = _turn_with_score_delta(turn_number=5, owner_id=8, freighterchange=2)
-    snapshot = ingest_turn_inferred_acquisitions(
-        ensure_fleet_baseline(628580, 1, turn),
-        turn,
-    )
+    ledger = _placeholder_seeded_ledger(turn, player_id=8)
 
-    ledger = ledger_for_player(snapshot, 8)
     assert len(ledger.records) == 2
     for record in ledger.records:
         assert record.disposition == "active"
@@ -227,16 +226,13 @@ def test_streaming_refine_updates_option_sets(sample_turn):
         ),
     )
     baseline = ensure_fleet_baseline(628580, perspective(turn), turn)
-    snapshot = ingest_turn_inferred_acquisitions(
-        baseline,
-        turn,
-    )
+    snapshot = terminal_fleet_snapshot(baseline, fleet_turn_context(turn))
     ledger = ledger_for_player(snapshot, player_id)
     assert all(record.build_option_sets == [] for record in ledger.records)
 
-    refined = ingest_turn_inferred_acquisitions(
+    refined = terminal_fleet_snapshot(
         snapshot,
-        turn,
+        fleet_turn_context(turn),
         inference_materialization=_inference_materialization(inference, turn),
     )
 
@@ -318,9 +314,9 @@ def test_refine_preserves_scoreboard_ship_id_bounds(sample_turn):
     bounds_before = [_ship_id_lte_bound(record) for record in before]
     assert all(bound is not None for bound in bounds_before)
 
-    refined = ingest_turn_inferred_acquisitions(
+    refined = terminal_fleet_snapshot(
         bounded,
-        turn,
+        fleet_turn_context(turn),
         inference_materialization=_inference_materialization(inference, turn),
     )
     after = ledger_for_player(refined, player_id).records
@@ -425,7 +421,7 @@ def test_refine_preserves_full_information_observation_option_set(sample_turn):
             ],
         )
     )
-    observed_snapshot = ingest_turn_ship_observations(snapshot, fleet_turn_context(turn))
+    observed_snapshot = terminal_fleet_snapshot(snapshot, fleet_turn_context(turn))
     record = ledger_for_player(observed_snapshot, player_id).records[0]
     assert record.record_id == "matched-placeholder"
     assert record.build_option_sets == [
@@ -440,9 +436,9 @@ def test_refine_preserves_full_information_observation_option_set(sample_turn):
     ]
     confirmed = list(record.build_option_sets)
 
-    refined = ingest_turn_inferred_acquisitions(
+    refined = terminal_fleet_snapshot(
         observed_snapshot,
-        turn,
+        fleet_turn_context(turn),
         inference_materialization=_inference_materialization(inference, turn),
     )
     after = ledger_for_player(refined, player_id).records[0]
@@ -558,7 +554,7 @@ def test_refine_preserves_partial_observation_hull_and_fills_unknown_axes(sample
             ],
         )
     )
-    observed_snapshot = ingest_turn_ship_observations(snapshot, fleet_turn_context(turn))
+    observed_snapshot = terminal_fleet_snapshot(snapshot, fleet_turn_context(turn))
     before = ledger_for_player(observed_snapshot, player_id).records[0]
     assert before.record_id == "matched-placeholder"
     assert before.fields.hull == FleetFieldKnown(value=13)
@@ -566,9 +562,9 @@ def test_refine_preserves_partial_observation_hull_and_fills_unknown_axes(sample
     assert before.fields.beams == FleetFieldUnknown()
     assert before.fields.launchers == FleetFieldUnknown()
 
-    refined = ingest_turn_inferred_acquisitions(
+    refined = terminal_fleet_snapshot(
         observed_snapshot,
-        turn,
+        fleet_turn_context(turn),
         inference_materialization=_inference_materialization(inference, turn),
     )
     after = ledger_for_player(refined, player_id).records[0]
@@ -681,7 +677,7 @@ def test_refine_drops_option_sets_for_hulls_other_than_observed(sample_turn):
             ],
         )
     )
-    observed_snapshot = ingest_turn_ship_observations(snapshot, fleet_turn_context(turn))
+    observed_snapshot = terminal_fleet_snapshot(snapshot, fleet_turn_context(turn))
     before = ledger_for_player(observed_snapshot, player_id).records[0]
     assert before.fields.hull == FleetFieldKnown(value=87)
     hull_only_prior = [
@@ -697,9 +693,9 @@ def test_refine_drops_option_sets_for_hulls_other_than_observed(sample_turn):
     assert before.build_option_sets == hull_only_prior
     assert before.display_default_option_set_index == 0
 
-    refined = ingest_turn_inferred_acquisitions(
+    refined = terminal_fleet_snapshot(
         observed_snapshot,
-        turn,
+        fleet_turn_context(turn),
         inference_materialization=_inference_materialization(inference, turn),
     )
     after = ledger_for_player(refined, player_id).records[0]
@@ -778,16 +774,13 @@ def test_streaming_refine_updates_freighter_option_sets(sample_turn):
         ),
     )
     baseline = ensure_fleet_baseline(628580, perspective(turn), turn)
-    snapshot = ingest_turn_inferred_acquisitions(
-        baseline,
-        turn,
-    )
+    snapshot = terminal_fleet_snapshot(baseline, fleet_turn_context(turn))
     ledger = ledger_for_player(snapshot, player_id)
     assert all(record.build_option_sets == [] for record in ledger.records)
 
-    refined = ingest_turn_inferred_acquisitions(
+    refined = terminal_fleet_snapshot(
         snapshot,
-        turn,
+        fleet_turn_context(turn),
         inference_materialization=_inference_materialization(inference, turn),
     )
 
@@ -1252,9 +1245,8 @@ def _ship_id_lte_bound(record) -> int | None:
 def test_accelerated_first_reliable_turn_creates_segment_placeholders_for_root():
     turn = load_turn_fixture("628580/1/turns/3.json")
     player_id = 11
-    snapshot = ingest_turn_inferred_acquisitions(
-        ensure_fleet_baseline(628580, 1, turn),
-        turn,
+    snapshot = terminal_fleet_snapshot(
+        ensure_fleet_baseline(628580, 1, turn), fleet_turn_context(turn)
     )
 
     ledger = ledger_for_player(snapshot, player_id)
@@ -1444,9 +1436,8 @@ def test_accelerated_window_refine_when_intermediate_scoreboard_turn_missing():
 def test_accelerated_first_reliable_window_freighter_placeholder():
     turn = load_turn_fixture("628580/1/turns/3.json")
     player_id = 2
-    snapshot = ingest_turn_inferred_acquisitions(
-        ensure_fleet_baseline(628580, 1, turn),
-        turn,
+    snapshot = terminal_fleet_snapshot(
+        ensure_fleet_baseline(628580, 1, turn), fleet_turn_context(turn)
     )
 
     ledger = ledger_for_player(snapshot, player_id)
@@ -1532,9 +1523,8 @@ def test_accelerated_first_reliable_arlowat_starting_mdsf_and_freighter_id_bound
 def test_post_accelerated_turn_uses_scoreboard_delta_placeholders_only():
     turn = load_turn_fixture("628580/1/turns/52.json")
     player_id = 8
-    snapshot = ingest_turn_inferred_acquisitions(
-        ensure_fleet_baseline(628580, 1, turn),
-        turn,
+    snapshot = terminal_fleet_snapshot(
+        ensure_fleet_baseline(628580, 1, turn), fleet_turn_context(turn)
     )
     ledger = ledger_for_player(snapshot, player_id)
     warship_rows = _inferred_warship_rows(ledger, shell_turn=52)
