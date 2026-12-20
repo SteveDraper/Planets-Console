@@ -39,11 +39,16 @@ class TurnFetchOutcome(Enum):
     """What one call of the login-backed turn-fetch hook (``ensure_turn``) did."""
 
     STORED = "stored"
-    """The turn is stored: it already was, or the fetch stored it."""
+    """The turn is stored: it already was, or the fetch stored it.
+
+    The hook does not read the turn back, so a caller that needs it reads it
+    itself; that read can still miss (a game-info write closing accelerated
+    start hides a just-stored pre-host turn N).
+    """
     MISSING_LOGIN = "missing_login"
     """The login has no usable account API key: none is stored, or Planets.nu rejected it."""
     FAILED = "failed"
-    """Planets.nu, the stored read-back, or local I/O failed."""
+    """Planets.nu, the game-info read, or local I/O failed."""
 
 
 EnsureTurn = Callable[[int], TurnFetchOutcome]

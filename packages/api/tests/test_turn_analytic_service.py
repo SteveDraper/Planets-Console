@@ -272,11 +272,11 @@ class TestTurnAnalytics:
         storage.put(backfill_earlier_turns_store_key(628580), backfill_earlier_turns_document(True))
 
         class _FetchingTurns(_StoredTurns):
-            def ensure_turn_loaded(self, game_id, perspective, turn_number, params, planets):
+            def ensure_turn_stored(self, game_id, perspective, turn_number, params, planets):
                 del game_id, perspective, params, planets
                 fetched.append(turn_number)
                 turns[turn_number] = clone_turn_at(sample_turn, turn_number)
-                return turns[turn_number]
+                return True
 
         class _FakePlanets:
             @staticmethod
@@ -313,21 +313,21 @@ class TestTurnAnalytics:
             (None, TurnFetchOutcome.STORED),
             (LoginCredentialsRequiredError("no stored key"), TurnFetchOutcome.MISSING_LOGIN),
             (UpstreamPlanetsError("loadturn failed"), TurnFetchOutcome.FAILED),
-            (NotFoundError("read-back missing"), TurnFetchOutcome.FAILED),
+            (NotFoundError("no stored game info"), TurnFetchOutcome.FAILED),
             (OSError("disk"), TurnFetchOutcome.FAILED),
         ],
         ids=["stored", "missing_login", "upstream", "not_found", "os_error"],
     )
     def test_the_turn_fetch_hook_reports_its_outcome(self, sample_turn, raised, outcome):
-        class _LoadingTurns(_StoredTurns):
-            def ensure_turn_loaded(self, game_id, perspective, turn_number, params, planets):
+        class _StoringTurns(_StoredTurns):
+            def ensure_turn_stored(self, game_id, perspective, turn_number, params, planets):
                 del game_id, perspective, turn_number, params, planets
                 if raised is not None:
                     raise raised
-                return sample_turn
+                return True
 
         svc = TurnAnalyticService(
-            _LoadingTurns({111: sample_turn}),  # type: ignore[arg-type]
+            _StoringTurns({111: sample_turn}),  # type: ignore[arg-type]
             build_analytic_state_services(
                 MemoryAssetBackend(initial={}),
                 stored_turn_facts=SettingsOnlyTurnFacts(NO_STORED_TURNS),
@@ -339,6 +339,37 @@ class TestTurnAnalytics:
 
         assert ctx.ensure_turn is not None
         assert ctx.ensure_turn(110) is outcome
+
+    def test_the_turn_fetch_hook_stores_without_reading_the_turn_back(self, sample_turn):
+        stored: list[int] = []
+        decoded: list[int] = []
+
+        class _CountingTurns(_StoredTurns):
+            def get_turn_info(self, game_id, perspective, turn_number):
+                decoded.append(turn_number)
+                return super().get_turn_info(game_id, perspective, turn_number)
+
+            def ensure_turn_stored(self, game_id, perspective, turn_number, params, planets):
+                del game_id, perspective, params, planets
+                stored.append(turn_number)
+                return True
+
+        svc = TurnAnalyticService(
+            _CountingTurns({111: sample_turn}),  # type: ignore[arg-type]
+            build_analytic_state_services(
+                MemoryAssetBackend(initial={}),
+                stored_turn_facts=SettingsOnlyTurnFacts(NO_STORED_TURNS),
+            ),
+            orchestrator=peek_compute_orchestrator,
+            planets_client_factory=object,
+        )
+        _turn, ctx = svc._build_analytic_query_context(628580, 1, 111, username="captain")
+        assert ctx.ensure_turn is not None
+        decoded.clear()
+
+        assert ctx.ensure_turn(110) is TurnFetchOutcome.STORED
+        assert stored == [110]
+        assert decoded == []
 
     def test_scores_row_inference_blocks_on_prior_turn_fleet_ensure(self, sample_turn, monkeypatch):
         """The row endpoint runs the fleet ensure when the prior-turn ledger is not final."""

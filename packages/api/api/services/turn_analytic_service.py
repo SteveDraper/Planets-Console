@@ -273,9 +273,9 @@ class TurnAnalyticService:
             return None
 
         def ensure_turn(turn_number: int) -> TurnFetchOutcome:
-            """Load a missing turn via the login's stored account API key."""
+            """Store a missing turn via the login's stored account API key, decoding nothing."""
             try:
-                self._turns.ensure_turn_loaded(
+                self._turns.ensure_turn_stored(
                     game_id,
                     perspective,
                     turn_number,

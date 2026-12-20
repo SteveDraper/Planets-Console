@@ -535,7 +535,6 @@ def test_turn_analytic_service_wires_ensure_turn_when_username_set(
     from api.analytics.homeworld_locator.constants import ANALYTIC_ID
 
     late = replace(sample_turn, settings=replace(sample_turn.settings, turn=111))
-    turn_one = replace(sample_turn, settings=replace(sample_turn.settings, turn=1))
     ensure_calls: list[tuple[int, str]] = []
 
     class _Turns:
@@ -554,10 +553,10 @@ def test_turn_analytic_service_wires_ensure_turn_when_username_set(
 
         opening_turn_attempts = OpeningTurnAttempts()
 
-        def ensure_turn_loaded(self, game_id, perspective, turn_number, params, planets):
+        def ensure_turn_stored(self, game_id, perspective, turn_number, params, planets):
             ensure_calls.append((turn_number, params.username))
             assert planets is not None
-            return turn_one
+            return True
 
     class _FakePlanets:
         @staticmethod

@@ -86,8 +86,13 @@ def test_fill_fetches_every_hole_below_the_scope_turn(sample_turn):
     assert fill.auto_fetch_unavailable is False
 
 
-@pytest.mark.parametrize("outcome", [TurnFetchOutcome.FAILED, TurnFetchOutcome.MISSING_LOGIN])
+@pytest.mark.parametrize(
+    "outcome",
+    [TurnFetchOutcome.FAILED, TurnFetchOutcome.MISSING_LOGIN, TurnFetchOutcome.STORED],
+    ids=["failed", "missing_login", "stored_but_unreadable"],
+)
 def test_fill_stops_at_the_first_turn_not_stored(sample_turn, outcome):
+    """A hook that does not store the turn, or stores one the read-back cannot see, stops it."""
     turns = {1: clone_turn_at(sample_turn, 1), 5: clone_turn_at(sample_turn, 5)}
     ctx = make_fixture_query_context(turns[5], stored_turns=turns)
     requested: list[int] = []

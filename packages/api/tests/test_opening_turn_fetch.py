@@ -320,8 +320,14 @@ def test_a_stored_turn_one_is_not_fetched(shell):
 # --- what is remembered ---
 
 
-def test_a_failed_fetch_is_remembered_until_the_game_info_is_written(shell):
-    shell.refused_outcome = TurnFetchOutcome.FAILED
+@pytest.mark.parametrize(
+    "refused_outcome",
+    [TurnFetchOutcome.FAILED, TurnFetchOutcome.STORED],
+    ids=["failed", "stored_but_unreadable"],
+)
+def test_a_failed_fetch_is_remembered_until_the_game_info_is_written(shell, refused_outcome):
+    """A fetch that fails, or stores a turn 1 the read-back cannot see, is a remembered failure."""
+    shell.refused_outcome = refused_outcome
     with shell.orchestrator.permit_opening_turn_fetch():
         shell.submit()
         shell.orchestrator.submit(replace(shell.request, force_fresh=True))
