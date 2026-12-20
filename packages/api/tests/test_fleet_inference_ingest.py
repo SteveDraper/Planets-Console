@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 import pytest
-from api.analytics.fleet.chain import apply_fleet_turn_delta, ensure_fleet_baseline
+from api.analytics.fleet.chain import ensure_fleet_baseline
 from api.analytics.fleet.held_solutions import FleetInferenceMaterialization, FleetInferenceSupport
 from api.analytics.fleet.inferred_acquisition_ingest import (
     StartingInventoryAcquisition,
@@ -45,7 +45,12 @@ from api_test_support.export_chain_test_fixtures import (
 )
 from api_test_support.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
 
-from tests.fleet_fixtures import fleet_turn_context, ledger_for_player, single_ship_turn
+from tests.fleet_fixtures import (
+    fleet_turn_context,
+    ledger_for_player,
+    single_ship_turn,
+    terminal_fleet_snapshot,
+)
 from tests.inference_corpus.fixtures import load_turn_fixture
 from tests.scores_exports_helpers import (
     inference_solution,
@@ -132,7 +137,7 @@ def test_positive_freighter_delta_creates_two_placeholder_rows():
 
 def test_placeholder_rows_remain_unknown_when_inference_in_progress_with_no_solutions():
     turn = _turn_with_score_delta(turn_number=5, owner_id=8, shipchange=2)
-    snapshot = apply_fleet_turn_delta(
+    snapshot = terminal_fleet_snapshot(
         ensure_fleet_baseline(628580, 1, turn),
         fleet_turn_context(turn),
         inference_materialization=_inference_materialization(
@@ -304,7 +309,7 @@ def test_refine_preserves_scoreboard_ship_id_bounds(sample_turn):
             turn_settings=fixed_turn_settings(sample_turn.settings),
         ),
     )
-    bounded = apply_fleet_turn_delta(
+    bounded = terminal_fleet_snapshot(
         ensure_fleet_baseline(628580, perspective(turn), turn),
         fleet_turn_context(turn),
     )
@@ -827,7 +832,7 @@ def test_persisted_inference_refines_placeholders():
             ],
         ),
     )
-    snapshot = apply_fleet_turn_delta(
+    snapshot = terminal_fleet_snapshot(
         ensure_fleet_baseline(628580, 1, turn),
         fleet_turn_context(turn),
         inference_materialization=_inference_materialization(
@@ -879,7 +884,7 @@ def test_persisted_inference_refines_freighter_placeholders():
             ],
         ),
     )
-    snapshot = apply_fleet_turn_delta(
+    snapshot = terminal_fleet_snapshot(
         ensure_fleet_baseline(628580, 1, turn),
         fleet_turn_context(turn),
         inference_materialization=_inference_materialization(
@@ -943,7 +948,7 @@ def test_duplicate_combo_id_keeps_highest_solution_rank_weight():
             ],
         ),
     )
-    snapshot = apply_fleet_turn_delta(
+    snapshot = terminal_fleet_snapshot(
         ensure_fleet_baseline(628580, 1, turn),
         fleet_turn_context(turn),
         inference_materialization=_inference_materialization(
@@ -1005,7 +1010,7 @@ def test_wire_output_uses_consistent_option_set_tuples_not_field_cartesian_produ
             ],
         ),
     )
-    snapshot = apply_fleet_turn_delta(
+    snapshot = terminal_fleet_snapshot(
         ensure_fleet_baseline(628580, 1, turn),
         fleet_turn_context(turn),
         inference_materialization=_inference_materialization(
@@ -1167,7 +1172,7 @@ def test_generic_freighter_option_set_omits_zero_component_ids_on_wire():
             ],
         ),
     )
-    snapshot = apply_fleet_turn_delta(
+    snapshot = terminal_fleet_snapshot(
         ensure_fleet_baseline(628580, 1, turn),
         fleet_turn_context(turn),
         inference_materialization=_inference_materialization(
@@ -1306,7 +1311,7 @@ def test_accelerated_first_reliable_refines_segment_option_sets_for_root():
     assert stored is not None
     assert stored.diagnostics is None
     assert stored.host_turn_targets
-    snapshot = apply_fleet_turn_delta(
+    snapshot = terminal_fleet_snapshot(
         ensure_fleet_baseline(628580, 1, turn),
         fleet_turn_context(turn),
         inference_materialization=_inference_materialization(
@@ -1353,7 +1358,7 @@ def test_accelerated_first_reliable_refines_without_scores_diagnostics():
             host_turn_targets=host_turn_targets,
         ),
     )
-    snapshot = apply_fleet_turn_delta(
+    snapshot = terminal_fleet_snapshot(
         ensure_fleet_baseline(628580, 1, turn),
         fleet_turn_context(turn),
         inference_materialization=_inference_materialization(
@@ -1407,7 +1412,7 @@ def test_accelerated_window_refine_when_intermediate_scoreboard_turn_missing():
             return turn
         return None
 
-    snapshot = apply_fleet_turn_delta(
+    snapshot = terminal_fleet_snapshot(
         ensure_fleet_baseline(628580, 1, turn),
         fleet_turn_context(turn),
         inference_materialization=FleetInferenceMaterialization(
@@ -1460,7 +1465,7 @@ def test_accelerated_first_reliable_window_freighter_placeholder():
 def test_accelerated_first_reliable_privateer_starting_freighter_and_id_bounds():
     turn = load_turn_fixture("628580/1/turns/3.json")
     player_id = 5
-    snapshot = apply_fleet_turn_delta(
+    snapshot = terminal_fleet_snapshot(
         ensure_fleet_baseline(628580, 1, turn),
         fleet_turn_context(turn),
     )
@@ -1489,7 +1494,7 @@ def test_accelerated_first_reliable_privateer_starting_freighter_and_id_bounds()
 def test_accelerated_first_reliable_arlowat_starting_mdsf_and_freighter_id_bounds():
     turn = load_turn_fixture("628580/1/turns/3.json")
     player_id = 2
-    snapshot = apply_fleet_turn_delta(
+    snapshot = terminal_fleet_snapshot(
         ensure_fleet_baseline(628580, 1, turn),
         fleet_turn_context(turn),
     )

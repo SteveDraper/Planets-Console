@@ -289,11 +289,13 @@ def fetch_opening_turn_if_required(
     (``ctx.opening_turn_attempts``). With no ``ctx.ensure_turn`` (no login) or no
     record it does nothing.
 
+    Each fetch takes the record's in-flight mark for the shell first, so a shell
+    has one fetch at a time; a submit that finds the mark taken returns False.
     It fetches inline only where ``lane.may_fetch_opening_turn()``; anywhere else it
-    posts one lane fetch, deduplicated per shell by the record's in-flight mark,
-    and returns False: the submit proceeds without turn 1, and the turn write
-    rebuilds the ledgers that would have read it. A fetch that does not store
-    turn 1 is remembered as failed; a failed fetch never raises.
+    posts one lane fetch and returns False. A submit that returns False proceeds
+    without turn 1, and the turn write rebuilds the ledgers that would have read
+    it. A fetch that does not store turn 1 is remembered as failed; a failed
+    fetch never raises.
     """
     ensure_turn = ctx.ensure_turn
     attempts = ctx.opening_turn_attempts
@@ -301,14 +303,14 @@ def fetch_opening_turn_if_required(
         return False
     if not _needs_opening_turn(ctx, analytic_id, scope, attempts):
         return False
-    fetch = partial(_fetch_opening_turn, ctx, scope, ensure_turn, attempts)
+    if not attempts.begin_fetch(scope.game_id, scope.perspective):
+        return False
+    fetch = partial(_fetch_opening_turn_then_end_mark, ctx, scope, ensure_turn, attempts)
     if lane.may_fetch_opening_turn():
         return fetch()
-    if attempts.begin_posted_fetch(scope.game_id, scope.perspective):
-        end_mark = partial(attempts.end_posted_fetch, scope.game_id, scope.perspective)
-        lane.post_opening_turn_fetch(
-            partial(_run_posted_fetch, fetch, end_mark), on_not_run=end_mark
-        )
+    lane.post_opening_turn_fetch(
+        fetch, on_not_run=partial(attempts.end_fetch, scope.game_id, scope.perspective)
+    )
     return False
 
 
@@ -356,9 +358,14 @@ def _fetch_opening_turn(
     return False
 
 
-def _run_posted_fetch(fetch: Callable[[], bool], end_mark: Callable[[], None]) -> None:
-    """Run a posted opening-turn fetch on the lane, then clear its in-flight mark."""
+def _fetch_opening_turn_then_end_mark(
+    ctx: AnalyticQueryContext,
+    scope: ExportScope,
+    ensure_turn: Callable[[int], TurnInfo | None],
+    attempts: OpeningTurnAttempts,
+) -> bool:
+    """Run one marked opening-turn fetch, inline or on the lane, then clear its in-flight mark."""
     try:
-        fetch()
+        return _fetch_opening_turn(ctx, scope, ensure_turn, attempts)
     finally:
-        end_mark()
+        attempts.end_fetch(scope.game_id, scope.perspective)

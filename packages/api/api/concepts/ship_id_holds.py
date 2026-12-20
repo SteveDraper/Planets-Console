@@ -89,6 +89,11 @@ def is_live_sighting(ship: Ship) -> bool:
     return ship.turnkilled == 0
 
 
+def live_sightings_by_id(turn: TurnInfo) -> Mapping[int, Ship]:
+    """The turn's live sightings by ship id."""
+    return MappingProxyType({ship.id: ship for ship in turn.ships if is_live_sighting(ship)})
+
+
 @dataclass(frozen=True, slots=True)
 class HolderIdentity:
     """What is known about the ship holding an id: hull, class and built turn.

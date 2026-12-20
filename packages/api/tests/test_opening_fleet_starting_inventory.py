@@ -10,7 +10,6 @@ from dataclasses import replace
 
 from api.analytics.fleet.chain import (
     advance_snapshot_to_turn,
-    apply_fleet_turn_delta,
     ensure_fleet_baseline,
 )
 from api.analytics.fleet.inferred_acquisition_ingest import (
@@ -26,7 +25,7 @@ from tests.fixtures.military_score_inference import (
     score_with_cleared_columns,
     turn_with_scoreboard,
 )
-from tests.fleet_fixtures import fleet_turn_context, ledger_for_player
+from tests.fleet_fixtures import fleet_turn_context, ledger_for_player, terminal_fleet_snapshot
 
 _STARTER_HULL_ID = 16
 _STARTER_ENGINE_ID = 9
@@ -186,7 +185,7 @@ def test_opening_reveal_turn1_sighting_fills_the_starting_freighter(sample_turn)
         capitalships=0,
         ships=(ship,),
     )
-    carried = apply_fleet_turn_delta(
+    carried = terminal_fleet_snapshot(
         ensure_fleet_baseline(sample_turn.game.id, 1, turn1),
         fleet_turn_context(turn1),
     )
@@ -276,7 +275,7 @@ def test_opening_reveal_horwasp_sighted_mdsf_does_not_seed_a_second_starter(samp
         race_id=HORWASP_RACE_ID,
         ships=(ship,),
     )
-    carried = apply_fleet_turn_delta(
+    carried = terminal_fleet_snapshot(
         ensure_fleet_baseline(sample_turn.game.id, 1, turn1),
         fleet_turn_context(turn1),
     )

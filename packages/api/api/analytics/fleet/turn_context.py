@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
@@ -11,8 +11,10 @@ from api.concepts.ship_id_holds import (
     OpeningStarterEvidenceLookup,
     ShipIdCensusLookup,
     ShipIdHolds,
+    live_sightings_by_id,
 )
 from api.models.game import TurnInfo
+from api.models.ship import Ship
 
 
 @runtime_checkable
@@ -65,6 +67,7 @@ class FleetTurnContext:
 
     turn: TurnInfo
     max_ship_id_bound: int | None
+    live_sightings_by_id: Mapping[int, Ship]
     ship_id_holds: ShipIdHolds
 
     @classmethod
@@ -73,6 +76,7 @@ class FleetTurnContext:
         return cls(
             turn=turn,
             max_ship_id_bound=compute_max_ship_id_bound(turn),
+            live_sightings_by_id=live_sightings_by_id(turn),
             ship_id_holds=ShipIdHolds(
                 turn,
                 turns.ship_id_census,

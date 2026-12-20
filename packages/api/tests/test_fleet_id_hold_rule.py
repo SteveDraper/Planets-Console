@@ -198,6 +198,15 @@ def test_a_survivor_the_shell_turn_does_not_sight_claims_no_built_turn() -> None
     assert claim.identity.hull_id == WARSHIP_HULL_ID
 
 
+def test_a_survivor_whose_shell_turn_sighting_was_killed_claims_no_built_turn() -> None:
+    shell = _shell()
+    context = _context(shell=replace(shell, ships=[replace(shell.ships[0], turnkilled=SHELL_TURN)]))
+
+    claim = claim_from_survivor(_survivor(built_turn=3), context, hulls_by_id(context.turn))
+
+    assert claim.identity.built_turn is None
+
+
 def test_a_survivor_claim_needs_a_known_ship_id() -> None:
     context = _context()
 

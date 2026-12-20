@@ -81,9 +81,9 @@ class _Shell:
         assert self.orchestrator.drain_background_lane(timeout=LANE_FILL_WAIT_SECONDS)
 
     def is_in_flight(self) -> bool:
-        """Whether a posted fetch is marked in flight; leaves the mark as it found it."""
-        if self.attempts.begin_posted_fetch(self.game_id, self.perspective):
-            self.attempts.end_posted_fetch(self.game_id, self.perspective)
+        """Whether a fetch is marked in flight; leaves the mark as it found it."""
+        if self.attempts.begin_fetch(self.game_id, self.perspective):
+            self.attempts.end_fetch(self.game_id, self.perspective)
             return False
         return True
 
@@ -206,6 +206,40 @@ def test_a_drain_or_a_step_never_fetches_inline_even_under_the_permit(shell, con
     shell.drain_lane()
 
     assert shell.fetches == [(1, BACKGROUND_LANE_THREAD_NAME)]
+
+
+def _fetch_inline(shell: _Shell, lane: _RecordingLane) -> bool:
+    return fetch_opening_turn_if_required(
+        shell.request.ctx, CHAIN_ID, compute_scope_to_export_scope(shell.request.scope), lane
+    )
+
+
+def test_an_inline_fetch_in_flight_makes_a_second_thread_skip(shell):
+    entered = threading.Event()
+    release = threading.Event()
+    real_ensure_turn = shell.ensure_turn
+
+    def blocking_ensure_turn(turn_number: int) -> TurnInfo | None:
+        entered.set()
+        assert release.wait(timeout=LANE_FILL_WAIT_SECONDS)
+        return real_ensure_turn(turn_number)
+
+    shell.request.ctx.ensure_turn = blocking_ensure_turn
+    lane = _RecordingLane()
+    first_is_stored: list[bool] = []
+    first = threading.Thread(target=lambda: first_is_stored.append(_fetch_inline(shell, lane)))
+    first.start()
+    assert entered.wait(timeout=LANE_FILL_WAIT_SECONDS)
+
+    assert shell.is_in_flight()
+    assert not _fetch_inline(shell, lane)
+
+    release.set()
+    first.join(timeout=LANE_FILL_WAIT_SECONDS)
+    assert first_is_stored == [True]
+    assert [turn for turn, _thread in shell.fetches] == [1]
+    assert lane.posts == []
+    assert not shell.is_in_flight()
 
 
 def test_posts_while_one_is_in_flight_fetch_once(shell, hold_background_lane):

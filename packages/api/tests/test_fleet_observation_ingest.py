@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 from dataclasses import replace
 
-from api.analytics.fleet.chain import apply_fleet_turn_delta, ensure_fleet_baseline
+from api.analytics.fleet.chain import ensure_fleet_baseline
 from api.analytics.fleet.observation_ingest import ingest_turn_ship_observations
 from api.analytics.fleet.scoreboard_counts import compute_max_ship_id_bound
 from api.analytics.fleet.serialization import append_fleet_evidence_event
@@ -23,7 +23,12 @@ from api.analytics.fleet.types import (
 )
 from api.concepts.ship_limit import total_reported_ships
 
-from tests.fleet_fixtures import fleet_turn_context, ledger_for_player, single_ship_turn
+from tests.fleet_fixtures import (
+    fleet_turn_context,
+    ledger_for_player,
+    single_ship_turn,
+    terminal_fleet_snapshot,
+)
 
 
 def test_new_sighting_creates_observed_ship_row():
@@ -148,7 +153,7 @@ def test_events_are_append_only():
 
 def test_turn_one_sightings_seed_ledger_without_game_start_inventory():
     turn = single_ship_turn(turn_number=1, ship_id=7, owner_id=8, x=500, y=600)
-    snapshot = apply_fleet_turn_delta(
+    snapshot = terminal_fleet_snapshot(
         ensure_fleet_baseline(628580, 1, turn),
         fleet_turn_context(turn),
     )

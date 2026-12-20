@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from api.analytics.fleet.approximate_fleet import terminal_fleet_ledger
-from api.analytics.fleet.chain import apply_fleet_turn_delta, ensure_fleet_baseline
+from api.analytics.fleet.chain import ensure_fleet_baseline
 from api.analytics.fleet.scoreboard_departures import unretired_drops
 from api.analytics.fleet.types import (
     SCORES_INFERENCE_EVENT_SOURCE,
@@ -54,6 +54,7 @@ from tests.fleet_fixtures import (
     fleet_turn_context,
     ledger_for_player,
     single_ship_turn,
+    terminal_fleet_snapshot,
     unobserved_placeholder,
 )
 
@@ -139,7 +140,7 @@ def _apply_fleet(
 ):
     snapshot = ensure_fleet_baseline(_GAME_ID, _PERSPECTIVE, turn)
     ledger_for_player(snapshot, _OWNER_ID).records.extend(prior_records)
-    return apply_fleet_turn_delta(
+    return terminal_fleet_snapshot(
         snapshot,
         fleet_turn_context(turn),
         inference_materialization=stored_rows_inference_materialization(turn, persistence),

@@ -5,9 +5,11 @@ from __future__ import annotations
 import json
 import uuid
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+from api.analytics.fleet.approximate_fleet import terminal_fleet_ledger
 from api.analytics.fleet.disposition import ExactSetPinEvidence, retirable_record, retire_record
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.fleet.serialization import fleet_acquisition_ledger_to_json
@@ -29,6 +31,9 @@ from api.analytics.fleet.types import (
 from api.concepts.ship_id_holds import OpeningStarterEvidence, ShipIdCensus
 from api.models.game import TurnInfo
 from api.serialization.turn import turn_info_from_json
+
+if TYPE_CHECKING:
+    from api.analytics.fleet.held_solutions import FleetInferenceMaterialization
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
 
@@ -148,6 +153,29 @@ def ledger_for_player(snapshot: FleetTurnSnapshot, player_id: int) -> FleetAcqui
         if ledger.player_id == player_id:
             return ledger
     raise AssertionError(f"missing player ledger {player_id}")
+
+
+def terminal_fleet_snapshot(
+    snapshot: FleetTurnSnapshot,
+    turn_context: FleetTurnContext,
+    *,
+    inference_materialization: FleetInferenceMaterialization | None = None,
+) -> FleetTurnSnapshot:
+    """Every ledger of ``snapshot`` replaced by its terminal ledger at the context's shell turn."""
+    return replace(
+        snapshot,
+        turn=turn_context.turn.settings.turn,
+        players=[
+            terminal_fleet_ledger(
+                ledger,
+                turn_context,
+                game_id=snapshot.game_id,
+                perspective=snapshot.perspective,
+                inference_materialization=inference_materialization,
+            )
+            for ledger in snapshot.players
+        ],
+    )
 
 
 def final_fleet_ledger(player_id: int) -> PersistedFleetLedger:

@@ -22,8 +22,6 @@ from api.analytics.fleet.eliminated_player import (
     fleet_player_eliminated_at_turn,
 )
 from api.analytics.fleet.held_solutions import FleetInferenceMaterialization
-from api.analytics.fleet.inferred_acquisition_ingest import ingest_turn_inferred_acquisitions
-from api.analytics.fleet.observation_ingest import ingest_turn_ship_observations
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.fleet.turn_context import (
     FleetTurnContext,
@@ -237,21 +235,6 @@ def advance_snapshot_to_turn(
         turn=turn.settings.turn,
         players=players,
     )
-
-
-def apply_fleet_turn_delta(
-    snapshot: FleetTurnSnapshot,
-    turn_context: FleetTurnContext,
-    *,
-    inference_materialization: FleetInferenceMaterialization | None = None,
-) -> FleetTurnSnapshot:
-    """Apply all turn-T fleet evidence deltas for materialization."""
-    snapshot = ingest_turn_inferred_acquisitions(
-        snapshot,
-        turn_context.turn,
-        inference_materialization=inference_materialization,
-    )
-    return ingest_turn_ship_observations(snapshot, turn_context)
 
 
 def _find_chain_anchor_for_player(

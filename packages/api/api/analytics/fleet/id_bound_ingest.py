@@ -29,7 +29,6 @@ from api.concepts.ship_id_holds import (
     HolderIdentity,
     ShipIdClaim,
     ShipIdHolds,
-    is_live_sighting,
     observed_built_turn,
 )
 from api.exceptions import CoreAPIError
@@ -188,10 +187,7 @@ def claim_from_survivor(
         raise NotAnIdKnownRecordError(
             f"Fleet record {record.record_id} has no known ship id to claim"
         )
-    sighting = next(
-        (ship for ship in turn_context.turn.ships if ship.id == ship_id and is_live_sighting(ship)),
-        None,
-    )
+    sighting = turn_context.live_sightings_by_id.get(ship_id)
     return ShipIdClaim(
         ship_id=ship_id,
         identity=HolderIdentity.of(

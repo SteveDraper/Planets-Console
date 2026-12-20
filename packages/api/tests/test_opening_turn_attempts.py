@@ -27,14 +27,14 @@ def test_a_failure_is_remembered_per_shell():
     assert not attempts.opening_turn_failed(GAME_ID, PERSPECTIVE + 1)
 
 
-def test_a_shell_has_one_posted_fetch_in_flight_until_it_ends():
+def test_a_shell_has_one_fetch_in_flight_until_it_ends():
     attempts = OpeningTurnAttempts()
 
-    assert attempts.begin_posted_fetch(GAME_ID, PERSPECTIVE)
-    assert not attempts.begin_posted_fetch(GAME_ID, PERSPECTIVE)
-    assert attempts.begin_posted_fetch(GAME_ID, PERSPECTIVE + 1)
-    attempts.end_posted_fetch(GAME_ID, PERSPECTIVE)
-    assert attempts.begin_posted_fetch(GAME_ID, PERSPECTIVE)
+    assert attempts.begin_fetch(GAME_ID, PERSPECTIVE)
+    assert not attempts.begin_fetch(GAME_ID, PERSPECTIVE)
+    assert attempts.begin_fetch(GAME_ID, PERSPECTIVE + 1)
+    attempts.end_fetch(GAME_ID, PERSPECTIVE)
+    assert attempts.begin_fetch(GAME_ID, PERSPECTIVE)
 
 
 def test_a_game_info_write_forgets_that_games_failures_and_keeps_its_marks():
@@ -42,13 +42,13 @@ def test_a_game_info_write_forgets_that_games_failures_and_keeps_its_marks():
     attempts = reader.opening_turn_attempts
     attempts.record_opening_turn_failure(GAME_ID, PERSPECTIVE)
     attempts.record_opening_turn_failure(OTHER_GAME_ID, PERSPECTIVE)
-    assert attempts.begin_posted_fetch(GAME_ID, PERSPECTIVE)
+    assert attempts.begin_fetch(GAME_ID, PERSPECTIVE)
 
     reader.record_game_info_write(GAME_ID)
 
     assert not attempts.opening_turn_failed(GAME_ID, PERSPECTIVE)
     assert attempts.opening_turn_failed(OTHER_GAME_ID, PERSPECTIVE)
-    assert not attempts.begin_posted_fetch(GAME_ID, PERSPECTIVE)
+    assert not attempts.begin_fetch(GAME_ID, PERSPECTIVE)
 
 
 def test_the_roster_is_the_stored_turns_players_and_empty_when_not_stored():

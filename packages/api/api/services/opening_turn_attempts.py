@@ -4,9 +4,9 @@ A submit whose dependency closure reads turn 1 of an accelerated game makes one
 best-effort fetch of that turn when it is not stored
 (``fetch_opening_turn_if_required``). This record keeps that fetch from
 repeating: a failed fetch is remembered per shell (game, perspective) until the
-game's stored info is next written, and a fetch posted to the background lane
-is marked in flight from its post until it ends, so a shell has at most one
-posted fetch at a time. A deferred submit is never recorded here.
+game's stored info is next written, and a fetch is marked in flight from its
+start (inline) or its post (to the background lane) until it ends, so a shell
+has at most one fetch at a time. A deferred submit is never recorded here.
 
 The failures are a bounded LRU, so an evicted failure only allows one more
 attempt. An in-flight mark is always cleared, by the fetch that ends or by the
@@ -43,8 +43,8 @@ class OpeningTurnAttempts:
         with self._lock:
             self._failed_shells.put((game_id, perspective), True)
 
-    def begin_posted_fetch(self, game_id: int, perspective: int) -> bool:
-        """Mark a posted fetch of the shell's opening turn in flight; False when one already is."""
+    def begin_fetch(self, game_id: int, perspective: int) -> bool:
+        """Mark a fetch of the shell's opening turn in flight; False when one already is."""
         shell = (game_id, perspective)
         with self._lock:
             if shell in self._in_flight_shells:
@@ -52,8 +52,8 @@ class OpeningTurnAttempts:
             self._in_flight_shells.add(shell)
             return True
 
-    def end_posted_fetch(self, game_id: int, perspective: int) -> None:
-        """Clear the shell's in-flight mark: its posted fetch ended, or will never run."""
+    def end_fetch(self, game_id: int, perspective: int) -> None:
+        """Clear the shell's in-flight mark: its fetch ended, or its post will never run."""
         with self._lock:
             self._in_flight_shells.discard((game_id, perspective))
 
