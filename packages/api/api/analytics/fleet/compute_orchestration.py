@@ -19,6 +19,7 @@ from api.analytics.fleet.serialization import (
     persisted_fleet_ledger_from_json,
     persisted_ledger_paint_to_result_wire,
 )
+from api.analytics.fleet.turn_context import FleetTurnContext
 from api.analytics.fleet.types import PersistedFleetLedger, PersistedLedgerPaint
 from api.analytics.off_mode_wire import parse_off_mode_wire, stamp_submission_open
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
@@ -360,7 +361,7 @@ class FleetPersistencePolicy:
             persisted = PersistedFleetLedger(
                 ledger=approximate_fleet_ledger(
                     source_ledger,
-                    turn,
+                    FleetTurnContext.build(turn, services),
                     perspective=scope.perspective,
                 ),
                 provenance=FleetMaterializationProvenance(
@@ -413,7 +414,6 @@ class FleetPersistencePolicy:
         from api.analytics.fleet.materialization_provenance import (
             resolve_fleet_materialization_provenance,
         )
-        from api.analytics.fleet.turn_context import FleetTurnContext
 
         if not isinstance(result_wire, dict):
             raise TypeError(f"fleet result wire must be dict, got {type(result_wire).__name__}")
@@ -448,7 +448,7 @@ class FleetPersistencePolicy:
             # Observation already merged the refreshed prior. Do not read this
             # turn's stored scoreboard and do not schedule a solve.
             return None
-        turn_context = FleetTurnContext.from_turn(turn)
+        turn_context = FleetTurnContext.build(turn, services)
 
         prior_on_disk, prior_is_ensure_final = self._stored_prior(services, scope, turn)
         provenance = resolve_fleet_materialization_provenance(
@@ -495,11 +495,10 @@ class FleetPersistencePolicy:
             )
         ledger = terminal_fleet_ledger(
             prior_ledger,
-            turn,
+            turn_context,
             game_id=scope.game_id,
             perspective=scope.perspective,
             inference_materialization=services.inference_materialization,
-            turn_context=turn_context,
         )
         return self._commit_living_final(
             services,
@@ -602,7 +601,7 @@ class FleetPersistencePolicy:
                 player_id=player_id,
                 saved_turn=saved_turn,
                 player_invalidation_generation=generation,
-                load_turn=services.load_turn,
+                turns=services,
                 inference_materialization=services.inference_materialization,
                 stop_after_turn=open_turn,
                 is_pending_on_walk_hop=is_pending_on_walk_hop,

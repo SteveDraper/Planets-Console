@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,7 @@ from api.analytics.fleet.disposition import ExactSetPinEvidence, retirable_recor
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.fleet.serialization import fleet_acquisition_ledger_to_json
 from api.analytics.fleet.storage_migration import upgrade_legacy_fleet_turn_document
+from api.analytics.fleet.turn_context import BoundFleetTurnReads, FleetTurnContext
 from api.analytics.fleet.types import (
     FleetAcquisitionLedger,
     FleetEvidenceEvent,
@@ -24,6 +26,7 @@ from api.analytics.fleet.types import (
     FleetTurnSnapshot,
     PersistedFleetLedger,
 )
+from api.concepts.ship_id_holds import ShipIdCensus
 from api.models.game import TurnInfo
 from api.serialization.turn import turn_info_from_json
 
@@ -202,4 +205,25 @@ def unobserved_placeholder(
                 },
             )
         ],
+    )
+
+
+def fleet_turn_context(
+    turn: TurnInfo,
+    *,
+    censuses: Mapping[int, ShipIdCensus] | None = None,
+) -> FleetTurnContext:
+    """The fleet turn context for shell turn ``turn``.
+
+    Its ship id holds read only ``censuses`` (none by default) and no opening
+    starter evidence.
+    """
+    stored_censuses = dict(censuses or {})
+    return FleetTurnContext.build(
+        turn,
+        BoundFleetTurnReads(
+            load_turn={turn.settings.turn: turn}.get,
+            ship_id_census=stored_censuses.get,
+            opening_starter_evidence=lambda: None,
+        ),
     )

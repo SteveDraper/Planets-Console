@@ -57,7 +57,7 @@ from api.models.player import Score, ScoreChangeSource
 
 from tests import scoreboard_691384_fixtures as game_691384
 from tests.fixtures.military_score_inference import score_with_cleared_columns, turn_with_scoreboard
-from tests.fleet_fixtures import ledger_for_player, single_ship_turn
+from tests.fleet_fixtures import fleet_turn_context, ledger_for_player, single_ship_turn
 
 PLAYER_ID = 7
 GAME_ID = 628580
@@ -374,7 +374,7 @@ def test_foreign_sighting_keeps_the_window_placeholder_built_turn():
         )
     )
 
-    result = ingest_turn_ship_observations(snapshot, sighting_turn)
+    result = ingest_turn_ship_observations(snapshot, fleet_turn_context(sighting_turn))
 
     record = ledger_for_player(result, 8).records[0]
     assert record.fields.ship_id == FleetFieldKnown(9)

@@ -25,7 +25,11 @@ from api.analytics.fleet.held_solutions import FleetInferenceMaterialization
 from api.analytics.fleet.inferred_acquisition_ingest import ingest_turn_inferred_acquisitions
 from api.analytics.fleet.observation_ingest import ingest_turn_ship_observations
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
-from api.analytics.fleet.turn_context import FleetTurnContext
+from api.analytics.fleet.turn_context import (
+    FleetTurnContext,
+    FleetTurnReads,
+    with_memoized_turn_loads,
+)
 from api.analytics.fleet.types import (
     FleetAcquisitionLedger,
     FleetTurnSnapshot,
@@ -237,22 +241,17 @@ def advance_snapshot_to_turn(
 
 def apply_fleet_turn_delta(
     snapshot: FleetTurnSnapshot,
-    turn: TurnInfo,
+    turn_context: FleetTurnContext,
     *,
     inference_materialization: FleetInferenceMaterialization | None = None,
-    turn_context: FleetTurnContext | None = None,
 ) -> FleetTurnSnapshot:
     """Apply all turn-T fleet evidence deltas for materialization."""
-    resolved_context = (
-        turn_context if turn_context is not None else FleetTurnContext.from_turn(turn)
-    )
     snapshot = ingest_turn_inferred_acquisitions(
         snapshot,
-        turn,
+        turn_context.turn,
         inference_materialization=inference_materialization,
     )
-    snapshot = ingest_turn_ship_observations(snapshot, turn, turn_context=resolved_context)
-    return snapshot
+    return ingest_turn_ship_observations(snapshot, turn_context)
 
 
 def _find_chain_anchor_for_player(
@@ -420,16 +419,15 @@ def _materialize_and_persist_player_turn(
     player_id: int,
     prior_persisted: PersistedFleetLedger | None,
     prior_ledger: FleetAcquisitionLedger | None,
-    turn_info: TurnInfo,
     turn_context: FleetTurnContext,
     game_id: int,
     perspective: int,
     load_turn: Callable[[int], TurnInfo | None],
     inference_materialization: FleetInferenceMaterialization | None,
 ) -> PersistedFleetLedger:
-    if fleet_player_eliminated_at_turn(turn_info, player_id):
+    if fleet_player_eliminated_at_turn(turn_context.turn, player_id):
         persisted = PersistedFleetLedger(
-            ledger=eliminated_empty_fleet_ledger(turn_info, player_id),
+            ledger=eliminated_empty_fleet_ledger(turn_context.turn, player_id),
             provenance=eliminated_fleet_provenance(),
         )
         return coherence.put_ledger(materialize_turn, persisted)
@@ -451,14 +449,13 @@ def _materialize_and_persist_player_turn(
         )
     ledger, provenance = fleet_ledger_after_prior(
         prior_ledger,
-        turn_info,
+        turn_context,
         prior_is_ensure_final=prior_is_ensure_final,
         game_id=game_id,
         perspective=perspective,
         player_id=player_id,
         load_turn=load_turn,
         inference_materialization=inference_materialization,
-        turn_context=turn_context,
     )
     persisted = PersistedFleetLedger(ledger=ledger, provenance=provenance)
     return coherence.put_ledger(materialize_turn, persisted)
@@ -473,7 +470,7 @@ def _refresh_later_files_after_living_save(
     saved_turn: int,
     player_invalidation_generation: int,
     saved: PersistedFleetLedger,
-    load_turn: Callable[[int], TurnInfo | None],
+    turns: FleetTurnReads,
     inference_materialization: FleetInferenceMaterialization | None,
     scope_views: ScopeNodeViews,
 ) -> None:
@@ -495,7 +492,7 @@ def _refresh_later_files_after_living_save(
         player_id=player_id,
         saved_turn=saved_turn,
         player_invalidation_generation=player_invalidation_generation,
-        load_turn=load_turn,
+        turns=turns,
         inference_materialization=inference_materialization,
         stop_after_turn=None,
         is_pending_on_walk_hop=pending_on_walk_hop_predicate(
@@ -514,7 +511,7 @@ def _materialize_fleet_ledger_chain_for_player(
     player_id: int,
     turn: TurnInfo,
     *,
-    load_turn: Callable[[int], TurnInfo | None],
+    turns: FleetTurnReads,
     inference_materialization: FleetInferenceMaterialization | None,
     coherence: _GapFillCoherence,
     turn_context_cache: dict[int, FleetTurnContext],
@@ -541,12 +538,8 @@ def _materialize_fleet_ledger_chain_for_player(
     ):
         return existing
 
-    loaded_turns: dict[int, TurnInfo | None] = {}
-
-    def cached_load(stored_turn_number: int) -> TurnInfo | None:
-        if stored_turn_number not in loaded_turns:
-            loaded_turns[stored_turn_number] = load_turn(stored_turn_number)
-        return loaded_turns[stored_turn_number]
+    memoized_turns = with_memoized_turn_loads(turns)
+    cached_load = memoized_turns.load_turn
 
     resolved_inference_materialization = (
         FleetInferenceMaterialization(
@@ -570,7 +563,7 @@ def _materialize_fleet_ledger_chain_for_player(
 
     def cached_turn_context_for(materialize_turn: int, turn_info: TurnInfo) -> FleetTurnContext:
         if materialize_turn not in turn_context_cache:
-            turn_context_cache[materialize_turn] = FleetTurnContext.from_turn(turn_info)
+            turn_context_cache[materialize_turn] = FleetTurnContext.build(turn_info, memoized_turns)
         return turn_context_cache[materialize_turn]
 
     chain_floor = accelerated_ensure_floor(turn.settings, turn_number)
@@ -654,7 +647,6 @@ def _materialize_fleet_ledger_chain_for_player(
             player_id=player_id,
             prior_persisted=None,
             prior_ledger=baseline_ledger,
-            turn_info=baseline_turn,
             turn_context=cached_turn_context_for(chain_floor, baseline_turn),
             game_id=game_id,
             perspective=perspective,
@@ -684,7 +676,6 @@ def _materialize_fleet_ledger_chain_for_player(
             player_id=player_id,
             prior_persisted=current_persisted,
             prior_ledger=current_ledger,
-            turn_info=turn_info,
             turn_context=cached_turn_context_for(materialize_turn, turn_info),
             game_id=game_id,
             perspective=perspective,
@@ -709,7 +700,7 @@ def _materialize_fleet_ledger_chain_for_player(
             saved_turn=turn_number,
             player_invalidation_generation=coherence.generation,
             saved=current_persisted,
-            load_turn=cached_load,
+            turns=memoized_turns,
             inference_materialization=resolved_inference_materialization,
             scope_views=scope_views,
         )
@@ -722,7 +713,7 @@ def _materialize_fleet_snapshot_chain(
     perspective: int,
     turn: TurnInfo,
     *,
-    load_turn: Callable[[int], TurnInfo | None],
+    turns: FleetTurnReads,
     scope_views: ScopeNodeViews,
     inference_materialization: FleetInferenceMaterialization | None = None,
 ) -> FleetTurnSnapshot:
@@ -756,7 +747,7 @@ def _materialize_fleet_snapshot_chain(
                 perspective,
                 player_id,
                 turn,
-                load_turn=load_turn,
+                turns=turns,
                 inference_materialization=inference_materialization,
                 coherence=player_coherence,
                 turn_context_cache=turn_context_cache,
@@ -822,7 +813,7 @@ def get_or_materialize_fleet_ledger_for_player(
     player_id: int,
     turn: TurnInfo,
     *,
-    load_turn: Callable[[int], TurnInfo | None],
+    turns: FleetTurnReads,
     scope_views: ScopeNodeViews,
     inference_materialization: FleetInferenceMaterialization | None = None,
     query_context: AnalyticQueryContext | None = None,
@@ -878,11 +869,10 @@ def get_or_materialize_fleet_ledger_for_player(
                 player_id=player_id,
                 prior_persisted=prior_persisted,
                 prior_ledger=prior_ledger,
-                turn_info=turn,
-                turn_context=FleetTurnContext.from_turn(turn),
+                turn_context=FleetTurnContext.build(turn, turns),
                 game_id=game_id,
                 perspective=perspective,
-                load_turn=load_turn,
+                load_turn=turns.load_turn,
                 inference_materialization=inference_materialization,
             )
     except _FleetSnapshotInvalidated as exc:
@@ -899,7 +889,7 @@ def get_or_materialize_fleet_ledger_for_player(
         saved_turn=turn_number,
         player_invalidation_generation=coherence.generation,
         saved=saved,
-        load_turn=load_turn,
+        turns=turns,
         inference_materialization=inference_materialization,
         scope_views=scope_views,
     )
@@ -940,7 +930,7 @@ def get_or_materialize_fleet_snapshot(
     perspective: int,
     turn: TurnInfo,
     *,
-    load_turn: Callable[[int], TurnInfo | None],
+    turns: FleetTurnReads,
     scope_views: ScopeNodeViews,
     inference_materialization: FleetInferenceMaterialization | None = None,
     query_context: AnalyticQueryContext | None = None,
@@ -971,7 +961,7 @@ def get_or_materialize_fleet_snapshot(
         game_id,
         perspective,
         turn,
-        load_turn=load_turn,
+        turns=turns,
         scope_views=scope_views,
         inference_materialization=inference_materialization,
     )

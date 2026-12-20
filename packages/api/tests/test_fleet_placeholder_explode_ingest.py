@@ -20,7 +20,7 @@ from api.services.inference_row_persistence_service import InferenceRowPersisten
 from api.storage.memory_asset import MemoryAssetBackend
 from api_test_support.export_chain_test_fixtures import stored_rows_inference_materialization
 
-from tests.fleet_fixtures import ledger_for_player, single_ship_turn
+from tests.fleet_fixtures import fleet_turn_context, ledger_for_player, single_ship_turn
 
 _ENVELOPE_MIN_2X = 232
 _ENVELOPE_MAX_2X = 2180
@@ -95,7 +95,7 @@ def _ingest_with_persist_placeholders(
     )
     snapshot = apply_fleet_turn_delta(
         ensure_fleet_baseline(628580, 1, turn),
-        turn,
+        fleet_turn_context(turn),
         inference_materialization=stored_rows_inference_materialization(turn, persistence),
     )
     return ledger_for_player(snapshot, 8)

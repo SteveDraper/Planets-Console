@@ -17,6 +17,7 @@ from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.services.stored_turn_info_reader import StoredTurnInfoReader
+from api_test_support.fleet_compute_services_helpers import fleet_turn_reads_over
 
 from tests.fleet_scores_sample_turns import (
     SAMPLE_GAME_ID,
@@ -627,7 +628,7 @@ def test_later_refresh_write_drops_the_row_of_a_running_own_dag_dependent(monkey
         player_invalidation_generation=fleet_persistence.player_invalidation_generation(
             SAMPLE_GAME_ID, SAMPLE_PERSPECTIVE, 8
         ),
-        load_turn=sample_turn_loader(backend),
+        turns=fleet_turn_reads_over(sample_turn_loader(backend)),
         inference_materialization=None,
         stop_after_turn=111,
         is_pending_on_walk_hop=lambda _turn: False,

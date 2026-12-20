@@ -17,6 +17,7 @@ from api.analytics.fleet.ship_class import (
     record_ship_class_from_known_hull,
     record_ship_class_from_scoreboard_delta,
 )
+from api.analytics.fleet.turn_context import FleetTurnContext
 from api.analytics.fleet.types import (
     FleetAcquisitionLedger,
     FleetEvidenceEvent,
@@ -28,7 +29,6 @@ from api.analytics.fleet.types import (
 )
 from api.concepts.scoreboard_rows import current_turn_score_for_player
 from api.models.components import Hull
-from api.models.game import TurnInfo
 from api.models.player import Score
 
 COUNT_COLLAPSE_SOURCE = "fleet.count_collapse"
@@ -38,7 +38,7 @@ AbsorbableShipId = FleetFieldUnknown | FleetFieldBounded
 
 def apply_fleet_count_collapse(
     ledger: FleetAcquisitionLedger,
-    turn: TurnInfo,
+    turn_context: FleetTurnContext,
 ) -> None:
     """Collapse surplus unobserved unknowns onto knowns per ship class. Mutates ledger.
 
@@ -46,6 +46,7 @@ def apply_fleet_count_collapse(
     departures, so a row that left on the board but is not yet retired is not
     merged into a survivor; only the surplus above that cap collapses.
     """
+    turn = turn_context.turn
     turn_number = turn.settings.turn
     hulls_by_id = {hull.id: hull for hull in turn.hulls}
     score = current_turn_score_for_player(turn, ledger.player_id)

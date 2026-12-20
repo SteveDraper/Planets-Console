@@ -28,7 +28,10 @@ from api_test_support.export_chain_test_fixtures import (
     SettingsOnlyTurnFacts,
     turn_settings_from,
 )
-from api_test_support.fleet_compute_services_helpers import fleet_compute_services_over_turns
+from api_test_support.fleet_compute_services_helpers import (
+    fleet_compute_services_over_turns,
+    fleet_turn_reads_over,
+)
 
 from tests.compute_orchestrator_fixtures import persist_once_then_abandon
 from tests.fleet_fixtures import final_fleet_ledger
@@ -105,7 +108,7 @@ def test_leaf_materialize_notifies_immediately_on_each_final_persist(
         628580,
         1,
         turn_111,
-        load_turn=load_turn,
+        turns=fleet_turn_reads_over(load_turn),
         inference_materialization=inference_materialization,
         scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
@@ -154,7 +157,7 @@ def test_leaf_final_persist_invalidates_scores_at_next_turn(
         628580,
         1,
         turn_111,
-        load_turn=load_turn,
+        turns=fleet_turn_reads_over(load_turn),
         inference_materialization=inference_materialization,
         scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )

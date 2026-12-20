@@ -32,7 +32,10 @@ from api_test_support.export_chain_test_fixtures import (
     SettingsOnlyTurnFacts,
     turn_settings_from,
 )
-from api_test_support.fleet_compute_services_helpers import fleet_compute_services_over_turns
+from api_test_support.fleet_compute_services_helpers import (
+    fleet_compute_services_over_turns,
+    fleet_turn_reads_over,
+)
 
 from tests.fleet_player_scoped_gap_fill_helpers import (
     ensure_fleet_export_gap_fill_context,
@@ -114,7 +117,7 @@ def test_single_player_leaf_does_not_materialize_other_players(persistence, load
             1,
             player_p,
             turn_112,
-            load_turn=load_turn,
+            turns=fleet_turn_reads_over(load_turn),
             scope_views=PROCESS_SCOPE_NODE_VIEWS,
         )
 
@@ -125,7 +128,7 @@ def test_single_player_leaf_does_not_materialize_other_players(persistence, load
         1,
         player_p,
         turn_112,
-        load_turn=load_turn,
+        turns=fleet_turn_reads_over(load_turn),
         scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
@@ -188,7 +191,7 @@ def test_ensure_fleet_export_fills_two_turn_gap_without_other_players(
             scope.perspective,
             player_id,
             host_turn,
-            load_turn=ctx.load_turn,
+            turns=fleet_turn_reads_over(ctx.load_turn),
             scope_views=PROCESS_SCOPE_NODE_VIEWS,
         )
 
@@ -294,7 +297,7 @@ def test_per_player_cache_hit_does_not_require_roster_complete(persistence, load
         1,
         player_p,
         turn,
-        load_turn=load_turn,
+        turns=fleet_turn_reads_over(load_turn),
         scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
@@ -370,7 +373,7 @@ def test_per_player_prior_turn_materializes_while_other_scores_inference_in_prog
         1,
         player_p,
         turn_111,
-        load_turn=load_turn,
+        turns=fleet_turn_reads_over(load_turn),
         inference_materialization=inference_materialization,
         scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
@@ -415,7 +418,7 @@ def test_per_player_leaf_emits_scores_invalidation_for_player(
         1,
         player_p,
         turn_111,
-        load_turn=load_turn,
+        turns=fleet_turn_reads_over(load_turn),
         inference_materialization=inference_materialization,
         scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
@@ -438,7 +441,7 @@ def test_per_player_gap_start_independent(persistence, load_turn):
         1,
         player_p,
         turn_111,
-        load_turn=load_turn,
+        turns=fleet_turn_reads_over(load_turn),
         scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 

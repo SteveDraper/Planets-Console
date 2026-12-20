@@ -25,8 +25,9 @@ from api.serialization.turn import turn_info_from_json
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.memory_asset import MemoryAssetBackend
 from api_test_support.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, turn_settings_from
+from api_test_support.fleet_compute_services_helpers import fleet_turn_reads_over
 
-from tests.fleet_fixtures import put_non_final_snapshot
+from tests.fleet_fixtures import fleet_turn_context, put_non_final_snapshot
 from tests.scores_exports_helpers import (
     inference_solution,
     schedule_row_with_ladder,
@@ -107,7 +108,7 @@ def test_partial_scores_closure_persists_non_final_provenance(persistence, load_
         1,
         player_id,
         turn,
-        load_turn=load_turn,
+        turns=fleet_turn_reads_over(load_turn),
         inference_materialization=inference_materialization,
         coherence=coherence,
         turn_context_cache={},
@@ -165,7 +166,7 @@ def test_scheduler_row_run_persists_non_final_fleet_provenance(persistence, load
         1,
         player_id,
         turn,
-        load_turn=load_turn,
+        turns=fleet_turn_reads_over(load_turn),
         inference_materialization=inference_materialization,
         coherence=coherence,
         turn_context_cache={},
@@ -222,7 +223,7 @@ def test_complete_scores_closure_persists_final_provenance_when_prior_final(
         1,
         player_id,
         turn_one,
-        load_turn=load_turn_one_two,
+        turns=fleet_turn_reads_over(load_turn_one_two),
         inference_materialization=FleetInferenceMaterialization(
             inference=inference_materialization.inference,
             load_turn=load_turn_one_two,
@@ -267,7 +268,7 @@ def test_complete_scores_closure_persists_final_provenance_when_prior_final(
         1,
         player_id,
         turn_two,
-        load_turn=load_turn_one_two,
+        turns=fleet_turn_reads_over(load_turn_one_two),
         inference_materialization=FleetInferenceMaterialization(
             inference=inference_materialization.inference,
             load_turn=load_turn_one_two,
@@ -285,7 +286,7 @@ def test_complete_scores_closure_persists_final_provenance_when_prior_final(
 def test_turn_context_includes_max_ship_id_bound(load_turn):
     turn = load_turn(111)
     assert turn is not None
-    context = FleetTurnContext.from_turn(turn)
+    context = fleet_turn_context(turn)
     assert context.max_ship_id_bound is not None
 
 
@@ -314,20 +315,20 @@ def test_snapshot_gap_fill_reuses_turn_context_across_players(persistence, load_
     assert player_count > 1
 
     with patch(
-        "api.analytics.fleet.chain.FleetTurnContext.from_turn",
-        wraps=FleetTurnContext.from_turn,
-    ) as from_turn_mock:
+        "api.analytics.fleet.chain.FleetTurnContext.build",
+        wraps=FleetTurnContext.build,
+    ) as build_mock:
         get_or_materialize_fleet_snapshot(
             persistence,
             628580,
             1,
             turn,
-            load_turn=load_turn,
+            turns=fleet_turn_reads_over(load_turn),
             scope_views=PROCESS_SCOPE_NODE_VIEWS,
         )
 
     # Snapshot chain shares turn context across roster players for the same turn.
-    assert from_turn_mock.call_count == 1
+    assert build_mock.call_count == 1
 
 
 def test_gap_fill_persists_per_player_ledgers_with_provenance(persistence, load_turn):
@@ -357,7 +358,7 @@ def test_gap_fill_persists_per_player_ledgers_with_provenance(persistence, load_
         628580,
         1,
         turn,
-        load_turn=load_turn,
+        turns=fleet_turn_reads_over(load_turn),
         scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
@@ -386,7 +387,7 @@ def test_gap_fill_persists_intermediate_turn_per_player(persistence, load_turn):
         628580,
         1,
         turn,
-        load_turn=load_turn,
+        turns=fleet_turn_reads_over(load_turn),
         scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 

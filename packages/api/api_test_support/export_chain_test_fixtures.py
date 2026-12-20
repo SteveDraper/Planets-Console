@@ -456,7 +456,7 @@ def seed_fleet_unwind_through(
             ctx.game_id,
             ctx.perspective,
             seeded_turns[gap_fill_turn],
-            load_turn=ctx.load_turn,
+            turns=fleet_services,
             inference_materialization=fleet_services.inference_materialization,
             scope_views=fleet_services.scope_views,
         )

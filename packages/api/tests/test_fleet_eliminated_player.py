@@ -35,6 +35,7 @@ from api_test_support.export_chain_test_fixtures import (
     enable_backfill_earlier_turns,
     export_chain_query_context,
 )
+from api_test_support.fleet_compute_services_helpers import fleet_turn_reads_over
 
 from tests.scores_exports_helpers import first_player_id, perspective
 from tests.submission_open_helpers import explicit_submission_open
@@ -515,7 +516,7 @@ def test_eliminated_missing_prefix_skips_baseline(sample_turn, memory_backend):
             perspective_id,
             player_id,
             turn,
-            load_turn=stored.get,
+            turns=fleet_turn_reads_over(stored.get),
             inference_materialization=None,
             coherence=coherence,
             turn_context_cache={},
@@ -566,7 +567,7 @@ def test_living_missing_prefix_loads_baseline(sample_turn, memory_backend):
             perspective_id,
             player_id,
             turn,
-            load_turn=stored.get,
+            turns=fleet_turn_reads_over(stored.get),
             inference_materialization=None,
             coherence=coherence,
             turn_context_cache={},

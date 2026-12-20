@@ -26,7 +26,7 @@ from tests.fixtures.military_score_inference import (
     score_with_cleared_columns,
     turn_with_scoreboard,
 )
-from tests.fleet_fixtures import ledger_for_player
+from tests.fleet_fixtures import fleet_turn_context, ledger_for_player
 
 _STARTER_HULL_ID = 16
 _STARTER_ENGINE_ID = 9
@@ -188,7 +188,7 @@ def test_opening_reveal_turn1_sighting_fills_the_starting_freighter(sample_turn)
     )
     carried = apply_fleet_turn_delta(
         ensure_fleet_baseline(sample_turn.game.id, 1, turn1),
-        turn1,
+        fleet_turn_context(turn1),
     )
     turn2 = _opening_turn(
         sample_turn,
@@ -278,7 +278,7 @@ def test_opening_reveal_horwasp_sighted_mdsf_does_not_seed_a_second_starter(samp
     )
     carried = apply_fleet_turn_delta(
         ensure_fleet_baseline(sample_turn.game.id, 1, turn1),
-        turn1,
+        fleet_turn_context(turn1),
     )
     turn2 = _opening_turn(
         sample_turn,

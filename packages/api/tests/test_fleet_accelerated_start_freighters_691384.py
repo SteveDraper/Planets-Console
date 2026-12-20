@@ -12,7 +12,6 @@ import uuid
 
 from api.analytics.fleet.observation_ingest import apply_id_bounds_then_observations
 from api.analytics.fleet.scoreboard_counts import accelerated_start_ship_id_bound
-from api.analytics.fleet.turn_context import FleetTurnContext
 from api.analytics.fleet.types import (
     FleetAcquisitionLedger,
     FleetBuildOptionSet,
@@ -32,7 +31,7 @@ from api.concepts.accelerated_scoreboard import HOMEBASE_STARTING_FREIGHTER_HULL
 from api.concepts.hulls import GENERIC_FREIGHTER_SENTINEL_HULL_ID
 
 from tests import scoreboard_691384_fixtures as game_691384
-from tests.fleet_fixtures import unobserved_placeholder
+from tests.fleet_fixtures import fleet_turn_context, unobserved_placeholder
 
 PLAYER_ID = game_691384.FREIGHTER_HANDOVER_PLAYER_ID
 STARTING_FREIGHTER_SHIP_ID = 8
@@ -132,7 +131,7 @@ def _ingested_turn_12_ledger() -> FleetAcquisitionLedger:
     ledger = _ledger_entering_turn_12()
     turn = game_691384.raw_turn_691384(game_691384.FREIGHTER_HANDOVER_TURN)
     apply_id_bounds_then_observations(
-        ledger, FleetTurnContext.from_turn(turn), perspective=game_691384.PERSPECTIVE
+        ledger, fleet_turn_context(turn), perspective=game_691384.PERSPECTIVE
     )
     return ledger
 

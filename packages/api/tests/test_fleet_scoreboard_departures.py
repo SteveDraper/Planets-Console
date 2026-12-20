@@ -43,6 +43,7 @@ from tests.fixtures.military_score_inference import (
     score_with_cleared_columns,
     turn_with_scoreboard,
 )
+from tests.fleet_fixtures import fleet_turn_context
 
 PLAYER_ID = 7
 _SOURCE: FleetRetirementSource = "scores.inference"
@@ -335,7 +336,7 @@ def test_ledger_with_no_departures_has_no_unretired_drops() -> None:
 def _terminal(prior: FleetAcquisitionLedger, turn: TurnInfo) -> FleetAcquisitionLedger:
     return terminal_fleet_ledger(
         prior,
-        turn,
+        fleet_turn_context(turn),
         game_id=turn.game.id,
         perspective=turn.player.id,
         inference_materialization=None,
@@ -360,7 +361,9 @@ def test_approximate_turn_then_terminal_next_turn_keeps_the_approximate_entry(
     turn6 = _board(sample_turn, 6, freighterchange=-1)
 
     approximate = approximate_fleet_ledger(
-        FleetAcquisitionLedger(player_id=PLAYER_ID), turn5, perspective=turn5.player.id
+        FleetAcquisitionLedger(player_id=PLAYER_ID),
+        fleet_turn_context(turn5),
+        perspective=turn5.player.id,
     )
     terminal = _terminal(approximate, turn6)
 
@@ -381,7 +384,7 @@ def test_chain_carries_every_entry_forward(sample_turn) -> None:
     for turn_number, turn in turns.items():
         ledger, _ = fleet_ledger_after_prior(
             ledger,
-            turn,
+            fleet_turn_context(turn),
             prior_is_ensure_final=True,
             game_id=turn.game.id,
             perspective=turn.player.id,

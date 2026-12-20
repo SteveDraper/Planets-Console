@@ -48,7 +48,7 @@ from api_test_support.export_chain_test_fixtures import (
 from api_test_support.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
 from api_test_support.game_info_test_helpers import host_processed_turn_as
 
-from tests.fleet_fixtures import single_ship_turn
+from tests.fleet_fixtures import fleet_turn_context, single_ship_turn
 from tests.fleet_table_stream_test_helpers import fleet_orchestrator_run
 from tests.submission_open_helpers import explicit_submission_open
 
@@ -468,7 +468,7 @@ def test_terminal_replacement_collapses_and_clears_surplus() -> None:
     )
     ledger = terminal_fleet_ledger(
         FleetAcquisitionLedger(player_id=player_id, records=[survivor, absorbable]),
-        turn,
+        fleet_turn_context(turn),
         game_id=turn.game.id,
         perspective=turn.player.id,
         inference_materialization=None,
@@ -571,7 +571,7 @@ def _run_player_chain(services, player_id: int, turn):
         services.perspective,
         player_id,
         turn,
-        load_turn=services.load_turn,
+        turns=services,
         inference_materialization=None,
         coherence=coherence,
         turn_context_cache={},
@@ -661,7 +661,7 @@ def test_leaf_save_replaces_later_approximate_file() -> None:
         services.perspective,
         player_id,
         turn5,
-        load_turn=services.load_turn,
+        turns=services,
         scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
@@ -703,7 +703,7 @@ def test_leaf_save_stops_later_refresh_when_epoch_already_changed(monkeypatch) -
         services.perspective,
         player_id,
         turn5,
-        load_turn=services.load_turn,
+        turns=services,
         scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
@@ -740,7 +740,7 @@ def test_later_refresh_skips_put_when_epoch_changes_during_rebuild(monkeypatch) 
         services.perspective,
         player_id,
         turn5,
-        load_turn=services.load_turn,
+        turns=services,
         scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
@@ -839,7 +839,7 @@ def test_cache_hit_does_not_replace_later_approximate_file() -> None:
         services.perspective,
         player_id,
         turn5,
-        load_turn=services.load_turn,
+        turns=services,
         scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     _run_player_chain(services, player_id, turn5)
@@ -878,7 +878,7 @@ def test_eliminated_leaf_save_does_not_replace_later_approximate_file() -> None:
         services.perspective,
         player_id,
         turn7,
-        load_turn=services.load_turn,
+        turns=services,
         scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 

@@ -26,6 +26,7 @@ from api_test_support.export_chain_test_fixtures import (
     enable_backfill_earlier_turns,
     export_chain_query_context,
 )
+from api_test_support.fleet_compute_services_helpers import fleet_turn_reads_over
 
 from tests.fleet_exports_helpers import host_turn_at, materialize_fleet_tree
 from tests.scores_exports_helpers import (
@@ -247,7 +248,7 @@ def test_get_or_materialize_fleet_snapshot_does_not_short_circuit_on_partial_cac
         GAME_ID,
         perspective_id,
         turn,
-        load_turn=ctx.load_turn,
+        turns=fleet_turn_reads_over(ctx.load_turn),
         inference_materialization=fleet_services.inference_materialization,
         scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
@@ -322,7 +323,7 @@ def test_get_or_materialize_fleet_ledger_rematerializes_when_cached_partial(
             GAME_ID,
             perspective(sample_turn),
             turn,
-            load_turn=ctx.load_turn,
+            turns=fleet_turn_reads_over(ctx.load_turn),
             inference_materialization=fleet_services.inference_materialization,
             scope_views=PROCESS_SCOPE_NODE_VIEWS,
         )

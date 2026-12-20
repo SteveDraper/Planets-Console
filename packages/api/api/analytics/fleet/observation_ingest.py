@@ -86,7 +86,7 @@ def apply_id_bounds_then_observations(
     """
     tighten_inferred_ship_id_bounds_if_computable(ledger, turn_context)
     apply_sightings_for_turn(ledger, turn_context, perspective=perspective)
-    apply_fleet_count_collapse(ledger, turn_context.turn)
+    apply_fleet_count_collapse(ledger, turn_context)
 
 
 def apply_sightings_for_turn(
@@ -107,18 +107,13 @@ def apply_sightings_for_turn(
 
 def ingest_turn_ship_observations(
     snapshot: FleetTurnSnapshot,
-    turn: TurnInfo,
-    *,
-    turn_context: FleetTurnContext | None = None,
+    turn_context: FleetTurnContext,
 ) -> FleetTurnSnapshot:
     """Apply turn-T ship sightings to every player ledger in the snapshot."""
-    resolved_context = (
-        turn_context if turn_context is not None else FleetTurnContext.from_turn(turn)
-    )
     for ledger in snapshot.players:
         apply_id_bounds_then_observations(
             ledger,
-            resolved_context,
+            turn_context,
             perspective=snapshot.perspective,
         )
     return snapshot

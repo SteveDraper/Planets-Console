@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -13,6 +14,7 @@ from api.analytics.fleet.turn_context import FleetTurnContext
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 from api_test_support.export_chain_test_fixtures import fixed_turn_settings
 
+from tests.fleet_fixtures import fleet_turn_context
 from tests.scores_exports_helpers import (
     GAME_ID,
     first_player_id,
@@ -29,7 +31,7 @@ def _turn_context() -> FleetTurnContext:
     turn = MagicMock()
     turn.scores = []
     turn.settings.acceleratedturns = 0
-    return FleetTurnContext(turn=turn, max_ship_id_bound=100)
+    return replace(fleet_turn_context(turn), max_ship_id_bound=100)
 
 
 def _resolve(**overrides):
@@ -88,7 +90,7 @@ def test_scheduler_row_run_does_not_close_turn_evidence(sample_turn):
         inference=FleetInferenceSupport(scores_services=scores_services),
         load_turn=load_turn,
     )
-    turn_context = FleetTurnContext(turn=sample_turn, max_ship_id_bound=100)
+    turn_context = replace(fleet_turn_context(sample_turn), max_ship_id_bound=100)
 
     provenance = resolve_fleet_materialization_provenance(
         materialize_turn=turn_number,
