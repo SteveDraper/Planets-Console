@@ -405,7 +405,7 @@ def _materialize_and_persist_player_turn(
     turn_context: FleetTurnContext,
     game_id: int,
     perspective: int,
-    load_turn: Callable[[int], TurnInfo | None],
+    turns: FleetTurnReads,
     inference_materialization: FleetInferenceMaterialization | None,
 ) -> PersistedFleetLedger:
     if fleet_player_eliminated_at_turn(turn_context.turn, player_id):
@@ -437,7 +437,7 @@ def _materialize_and_persist_player_turn(
         game_id=game_id,
         perspective=perspective,
         player_id=player_id,
-        load_turn=load_turn,
+        turns=turns,
         inference_materialization=inference_materialization,
     )
     persisted = PersistedFleetLedger(ledger=ledger, provenance=provenance)
@@ -633,7 +633,7 @@ def _materialize_fleet_ledger_chain_for_player(
             turn_context=cached_turn_context_for(chain_floor, baseline_turn),
             game_id=game_id,
             perspective=perspective,
-            load_turn=cached_load,
+            turns=memoized_turns,
             inference_materialization=resolved_inference_materialization,
         )
         emit_leg_progress(current_persisted, chain_floor)
@@ -662,7 +662,7 @@ def _materialize_fleet_ledger_chain_for_player(
             turn_context=cached_turn_context_for(materialize_turn, turn_info),
             game_id=game_id,
             perspective=perspective,
-            load_turn=cached_load,
+            turns=memoized_turns,
             inference_materialization=resolved_inference_materialization,
         )
         emit_leg_progress(current_persisted, materialize_turn)
@@ -855,7 +855,7 @@ def get_or_materialize_fleet_ledger_for_player(
                 turn_context=FleetTurnContext.build(turn, turns),
                 game_id=game_id,
                 perspective=perspective,
-                load_turn=turns.load_turn,
+                turns=turns,
                 inference_materialization=inference_materialization,
             )
     except _FleetSnapshotInvalidated as exc:

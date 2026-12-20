@@ -38,6 +38,7 @@ from api.concepts.accelerated_scoreboard_split import (
 from api.exceptions import FleetLedgerInvariantError
 from api.models.game import TurnInfo
 from api.models.player import Score, ScoreChangeSource
+from api_test_support.fleet_compute_services_helpers import fleet_turn_reads_over
 
 from tests.fixtures.military_score_inference import (
     score_with_cleared_columns,
@@ -375,13 +376,13 @@ def test_approximate_turn_then_terminal_next_turn_keeps_the_approximate_entry(
 
 
 def test_chain_carries_every_entry_forward(sample_turn) -> None:
-    turns = {
+    boards = {
         4: _board(sample_turn, 4, shipchange=-1),
         5: _board(sample_turn, 5),
         6: _board(sample_turn, 6, freighterchange=-2),
     }
     ledger = FleetAcquisitionLedger(player_id=PLAYER_ID)
-    for turn_number, turn in turns.items():
+    for turn_number, turn in boards.items():
         ledger, _ = fleet_ledger_after_prior(
             ledger,
             fleet_turn_context(turn),
@@ -389,7 +390,7 @@ def test_chain_carries_every_entry_forward(sample_turn) -> None:
             game_id=turn.game.id,
             perspective=turn.player.id,
             player_id=PLAYER_ID,
-            load_turn=turns.get,
+            turns=fleet_turn_reads_over(boards.get),
             inference_materialization=None,
         )
         assert [entry.scoreboard_turn for entry in ledger.scoreboard_departures] == [

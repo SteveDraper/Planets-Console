@@ -458,7 +458,7 @@ class FleetPersistencePolicy:
             player_id=scope.player_id,
             game_id=scope.game_id,
             perspective=scope.perspective,
-            load_turn=services.load_turn,
+            turns=services,
             inference_materialization=services.inference_materialization,
         )
 

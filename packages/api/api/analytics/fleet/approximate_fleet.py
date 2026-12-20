@@ -107,7 +107,7 @@ def fleet_ledger_after_prior(
     game_id: int,
     perspective: int,
     player_id: int,
-    load_turn: Callable[[int], TurnInfo | None],
+    turns: FleetTurnReads,
     inference_materialization: FleetInferenceMaterialization | None,
 ) -> tuple[FleetAcquisitionLedger, FleetMaterializationProvenance]:
     """Approximate copy, or the terminal replacement when this turn's scoreboard is closed."""
@@ -118,7 +118,7 @@ def fleet_ledger_after_prior(
         player_id=player_id,
         game_id=game_id,
         perspective=perspective,
-        load_turn=load_turn,
+        turns=turns,
         inference_materialization=inference_materialization,
     )
     if provenance.turn_evidence_at_n:
@@ -280,7 +280,7 @@ def refresh_following_approximate_fleets(
             game_id=game_id,
             perspective=perspective,
             player_id=player_id,
-            load_turn=turns.load_turn,
+            turns=turns,
             inference_materialization=inference_materialization,
         )
         if not epoch_matches() or target_stops_the_walk():

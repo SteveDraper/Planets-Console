@@ -10,7 +10,7 @@ from collections.abc import Callable
 
 from api.analytics.export_types import ExportScope
 from api.analytics.fleet.held_solutions import FleetInferenceMaterialization
-from api.analytics.fleet.turn_context import FleetTurnContext
+from api.analytics.fleet.turn_context import FleetTurnContext, FleetTurnReads
 from api.analytics.fleet.types import FleetMaterializationProvenance
 from api.analytics.scores.export_precedence import (
     ScoresExportResolutionContext,
@@ -47,7 +47,7 @@ def resolve_fleet_materialization_provenance(
     player_id: int,
     game_id: int,
     perspective: int,
-    load_turn: Callable[[int], TurnInfo | None],
+    turns: FleetTurnReads,
     inference_materialization: FleetInferenceMaterialization | None,
 ) -> FleetMaterializationProvenance:
     """Set provenance flags from legs actually closed at write time.
@@ -74,7 +74,7 @@ def resolve_fleet_materialization_provenance(
         player_id=player_id,
         game_id=game_id,
         perspective=perspective,
-        load_turn=load_turn,
+        load_turn=turns.load_turn,
         inference_materialization=inference_materialization,
     )
     return FleetMaterializationProvenance(
