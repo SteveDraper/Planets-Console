@@ -14,14 +14,13 @@ policy for that work:
    owners on boards 1 and 2), since fleet reads turn 1 there without requiring
    it and a player with no stored ledger has no ledger delete to bump it; then,
    for a plan that includes t+1, the fleet epochs a stale board t+1 fed are
-   bumped; then the planned scores
-   rows are deleted and the fleet ledgers they fed are cascaded (deleted with
-   their epochs bumped; a stored turn N or N+1 removes the first reliable row
-   N, whose backfill-turn ledgers go), the open streams' runs there are
-   cancelled (lifecycle CANCEL and a queued abort, which plans, submits and
-   drains nothing), and every fleet ledger stored at t or later is deleted
-   with its player's epochs bumped, so work the wake registers sees the
-   bumped epochs;
+   bumped; then the planned scores rows are deleted and the fleet ledgers they
+   fed are cascaded (deleted with their epochs bumped; a stored turn N or N+1
+   removes the first reliable row N, whose backfill-turn ledgers go), the open
+   streams' runs there are cancelled (lifecycle CANCEL and a queued abort,
+   which plans, submits and drains nothing), and every fleet ledger stored at
+   t or later is deleted with its player's epochs bumped, so work the wake
+   registers sees the bumped epochs;
 3. every other invalidator runs (homeworld evidence);
 4. the scores re-admit, the only part that starts compute, runs with
    ``force_schedule`` through ``run_after_root_plans``: at once when no root
