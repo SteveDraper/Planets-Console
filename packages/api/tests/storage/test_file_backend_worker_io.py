@@ -15,7 +15,6 @@ from api.analytics.fleet.compute_orchestration import (
     build_fleet_materialization_leg_job_wire,
 )
 from api.analytics.fleet.compute_plane.observation_leg import run_fleet_observation_leg
-from api.analytics.fleet.injected_services import FleetComputeServices
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.fleet.serialization import persisted_fleet_ledger_to_json
 from api.analytics.fleet.types import (
@@ -31,6 +30,7 @@ from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.file import FileStorageBackend
 from api_test_support.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
+from api_test_support.fleet_compute_services_helpers import fleet_compute_services_over_turns
 from tests.file_backend_io_accounting import (
     ANALYTIC_SIBLINGS,
     ANALYTICS_PREFIX,
@@ -89,7 +89,7 @@ def _fleet_ctx(sample_turn, persistence: FleetSnapshotPersistenceService):
     def load_turn(turn_number: int):
         return stored.get(turn_number)
 
-    services = FleetComputeServices(
+    services = fleet_compute_services_over_turns(
         persistence=persistence,
         game_id=GAME_ID,
         perspective=PERSPECTIVE,

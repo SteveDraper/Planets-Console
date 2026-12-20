@@ -16,7 +16,6 @@ from api.analytics.fleet.exports import ensure_fleet_export
 from api.analytics.fleet.fleet_table_stream_scheduler import (
     reset_fleet_table_stream_scheduler_for_tests,
 )
-from api.analytics.fleet.injected_services import FleetComputeServices
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.fleet.types import (
     FleetEvidenceMark,
@@ -33,6 +32,7 @@ from api_test_support.export_chain_test_fixtures import (
     SettingsOnlyTurnFacts,
     turn_settings_from,
 )
+from api_test_support.fleet_compute_services_helpers import fleet_compute_services_over_turns
 
 from tests.fleet_player_scoped_gap_fill_helpers import (
     ensure_fleet_export_gap_fill_context,
@@ -453,13 +453,12 @@ def test_compute_fleet_fan_out_materializes_all_players_explicitly(persistence, 
     from api.analytics.compute_context import invoke_analytic_compute
     from api.analytics.fleet import materialize_fleet
     from api.analytics.fleet.chain import _materialize_fleet_ledger_chain_for_player
-    from api.analytics.fleet.injected_services import FleetComputeServices
 
     turn_111, turn_112 = require_turns(load_turn, 111, 112)
     roster_size = len(roster_ids(turn_112))
     seed_provenance_snapshot(persistence, load_turn, from_turn=111)
 
-    fleet_services = FleetComputeServices(
+    fleet_services = fleet_compute_services_over_turns(
         persistence=persistence,
         game_id=628580,
         perspective=1,
@@ -575,7 +574,7 @@ def test_gap_fill_stream_emits_incremental_ledger_updates_before_complete(
 
     reset_compute_worker_pool_for_tests(worker_count=1)
     scheduler = make_fleet_table_stream_scheduler()
-    services = FleetComputeServices(
+    services = fleet_compute_services_over_turns(
         persistence=persistence,
         game_id=628580,
         perspective=1,

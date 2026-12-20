@@ -544,6 +544,12 @@ def test_turn_analytic_service_wires_ensure_turn_when_username_set(
         def list_stored_turn_numbers(self, game_id, perspective):
             return [111]
 
+        def ship_id_census(self, game_id, perspective, turn_number):
+            return None
+
+        def opening_starter_evidence(self, game_id, perspective):
+            return None
+
         def ensure_turn_loaded(self, game_id, perspective, turn_number, params, planets):
             ensure_calls.append((turn_number, params.username))
             assert planets is not None

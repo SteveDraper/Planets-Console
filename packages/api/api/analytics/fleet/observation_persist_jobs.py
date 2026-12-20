@@ -17,6 +17,7 @@ from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.fleet.serialization import persisted_fleet_ledger_from_json
 from api.analytics.options import TurnAnalyticsOptions
 from api.compute.scope_node_view import ScopeNodeViews
+from api.concepts.ship_id_holds import opening_starter_evidence_lookup, ship_id_census_lookup
 from api.serialization.turn import turn_info_from_json
 from api.storage.base import JSONValue, StorageBackend
 from api.storage.file_json_jobs import (
@@ -123,6 +124,8 @@ def time_observation_persist_jobs(
                 perspective=PROBE_PERSPECTIVE,
                 load_turn=load_turn,
                 scope_views=scope_views,
+                ship_id_census=ship_id_census_lookup(load_turn),
+                opening_starter_evidence=opening_starter_evidence_lookup(load_turn),
             )
         },
         storage=storage,

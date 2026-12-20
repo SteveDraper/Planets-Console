@@ -9,7 +9,6 @@ import pytest
 from api.analytics.export_context import AnalyticQueryContext, make_analytic_query_context
 from api.analytics.fleet.chain import get_or_materialize_fleet_snapshot
 from api.analytics.fleet.compute_orchestration import FleetPersistencePolicy
-from api.analytics.fleet.injected_services import FleetComputeServices
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.fleet.serialization import persisted_fleet_ledger_to_json
 from api.analytics.fleet.types import (
@@ -29,6 +28,7 @@ from api_test_support.export_chain_test_fixtures import (
     SettingsOnlyTurnFacts,
     turn_settings_from,
 )
+from api_test_support.fleet_compute_services_helpers import fleet_compute_services_over_turns
 
 from tests.compute_orchestrator_fixtures import persist_once_then_abandon
 from tests.fleet_fixtures import final_fleet_ledger
@@ -303,7 +303,7 @@ def _arrange_fleet_persist_over_scores_row(
         perspective=1,
         load_turn=load_turn,
         export_services={
-            "fleet": FleetComputeServices(
+            "fleet": fleet_compute_services_over_turns(
                 persistence=persistence,
                 game_id=628580,
                 perspective=1,

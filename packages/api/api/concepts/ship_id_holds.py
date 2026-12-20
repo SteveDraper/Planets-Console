@@ -65,8 +65,10 @@ from api.models.ship import Ship
 _CENSUS_NOT_SHOWN = 0
 # Roster race id of a slot whose race the turn does not show.
 _HIDDEN_RACE_ID = 0
-# A starting ship first appears on turn 1.
-STARTING_SHIP_BUILT_TURN = 1
+# The first turn of every game; its document shows each player's starting ships.
+OPENING_TURN = 1
+# A starting ship first appears on the opening turn.
+STARTING_SHIP_BUILT_TURN = OPENING_TURN
 
 
 class InvalidHoldError(CoreAPIError):
@@ -259,7 +261,7 @@ class OpeningStarterEvidence:
     @classmethod
     def of(cls, turn: TurnInfo) -> OpeningStarterEvidence:
         """The evidence a stored turn 1 gives: its viewpoint and that player's live ships."""
-        if turn.settings.turn != 1:
+        if turn.settings.turn != OPENING_TURN:
             raise NotOpeningTurnError(
                 f"Opening starter evidence needs turn 1, not turn {turn.settings.turn}"
             )
@@ -287,6 +289,31 @@ class OpeningStarterEvidence:
 
 OpeningStarterEvidenceLookup = Callable[[], OpeningStarterEvidence | None]
 """The game's opening starter evidence for one perspective, or None when turn 1 is not stored."""
+
+
+def ship_id_census_lookup(load_turn: Callable[[int], TurnInfo | None]) -> ShipIdCensusLookup:
+    """A census lookup over a loader of visible turns; every call derives from a load.
+
+    Uncached: the stored-turn reader caches what this derives from stored turns.
+    """
+
+    def census(turn_number: int) -> ShipIdCensus | None:
+        turn = load_turn(turn_number)
+        return None if turn is None else ShipIdCensus.of(turn)
+
+    return census
+
+
+def opening_starter_evidence_lookup(
+    load_turn: Callable[[int], TurnInfo | None],
+) -> OpeningStarterEvidenceLookup:
+    """An opening starter evidence lookup over a loader of visible turns, like the census one."""
+
+    def evidence() -> OpeningStarterEvidence | None:
+        turn = load_turn(OPENING_TURN)
+        return None if turn is None else OpeningStarterEvidence.of(turn)
+
+    return evidence
 
 
 @dataclass(frozen=True, slots=True)

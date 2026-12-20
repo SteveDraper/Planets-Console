@@ -314,6 +314,10 @@ class TurnAnalyticService:
             perspective=perspective,
             load_turn=load_turn,
             scope_views=self._scope_views,
+            ship_id_census=partial(self._turns.ship_id_census, game_id, perspective),
+            opening_starter_evidence=partial(
+                self._turns.opening_starter_evidence, game_id, perspective
+            ),
             inference_materialization=FleetInferenceMaterialization(
                 inference=FleetInferenceSupport(scores_services=scores_services),
                 load_turn=load_turn,

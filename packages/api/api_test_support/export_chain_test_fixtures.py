@@ -9,6 +9,7 @@ import pickle
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -555,6 +556,8 @@ def seed_storage_analytics_fixture(
         game_id=game_id,
         perspective=perspective,
         load_turn=load_turn,
+        ship_id_census=partial(turns.ship_id_census, game_id, perspective),
+        opening_starter_evidence=partial(turns.opening_starter_evidence, game_id, perspective),
         inference_materialization=FleetInferenceMaterialization(
             inference=FleetInferenceSupport(scores_services=scores_services),
             load_turn=load_turn,

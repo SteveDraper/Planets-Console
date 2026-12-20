@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import replace
 
 import pytest
-from api.analytics.fleet.injected_services import FleetComputeServices
 from api.analytics.fleet.off_mode_persist import observation_merge_generation
 from api.analytics.fleet.types import (
     STAMP_CURRENT_EVIDENCE_MARK,
@@ -26,6 +25,7 @@ from api.compute.scope import WILDCARD, ComputeScope
 from api.compute.submission_open import SubmissionOpen
 from api.errors import ValidationError
 from api_test_support.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
+from api_test_support.fleet_compute_services_helpers import fleet_compute_services_over_turns
 
 
 def test_mark_persist_and_merge_generation_agree_on_the_open_turn_rule():
@@ -650,7 +650,7 @@ class _BackfillCountingPersistence:
 def test_observation_merge_uses_the_carried_backfill_and_does_not_read_the_record():
     """An open turn requires the carried choice. The stored record is not read."""
     persistence = _BackfillCountingPersistence()
-    services = FleetComputeServices(
+    services = fleet_compute_services_over_turns(
         persistence=persistence,  # type: ignore[arg-type]
         game_id=1,
         perspective=1,

@@ -14,6 +14,7 @@ from api.analytics.export_context import AnalyticQueryContext, export_service_fo
 from api.analytics.fleet.constants import ANALYTIC_ID
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.compute.scope_node_view import ScopeNodeViews
+from api.concepts.ship_id_holds import OpeningStarterEvidenceLookup, ShipIdCensusLookup
 from api.models.game import TurnInfo
 
 if TYPE_CHECKING:
@@ -24,6 +25,8 @@ if TYPE_CHECKING:
 class FleetComputeServices:
     """What fleet compute reads beyond its job wire for one game and perspective.
 
+    ``load_turn``, ``ship_id_census`` and ``opening_starter_evidence`` are the stored-turn
+    reads bound to the game and perspective; together they satisfy ``FleetTurnReads``.
     ``scope_views`` answers point-in-time questions about orchestrator nodes
     (for example, whether a later fleet scope is a pending on-walk hop).
     """
@@ -33,6 +36,8 @@ class FleetComputeServices:
     perspective: int
     load_turn: Callable[[int], TurnInfo | None]
     scope_views: ScopeNodeViews
+    ship_id_census: ShipIdCensusLookup
+    opening_starter_evidence: OpeningStarterEvidenceLookup
     inference_materialization: FleetInferenceMaterialization | None = None
 
 

@@ -10,6 +10,7 @@ from api.compute.runtime import peek_compute_orchestrator
 from api.compute.scope import ComputeScope
 from api.compute.scope_node_view import ScopeNodeView
 from api.compute.submission_open import SubmissionOpen
+from api.concepts.ship_id_holds import opening_starter_evidence_lookup, ship_id_census_lookup
 from api.errors import NotFoundError
 from api.services.stack import build_analytic_state_services, build_service_stack
 from api.services.turn_analytic_service import TurnAnalyticService
@@ -39,6 +40,14 @@ class _StoredTurns:
     def list_stored_turn_numbers(self, game_id, perspective):
         del game_id, perspective
         return sorted(self._turns)
+
+    def ship_id_census(self, game_id, perspective, turn_number):
+        del game_id, perspective
+        return ship_id_census_lookup(self._turns.get)(turn_number)
+
+    def opening_starter_evidence(self, game_id, perspective):
+        del game_id, perspective
+        return opening_starter_evidence_lookup(self._turns.get)()
 
 
 @pytest.fixture

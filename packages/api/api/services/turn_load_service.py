@@ -3,6 +3,7 @@
 from collections.abc import Callable
 
 from api.concepts.accelerated_start_turns import turnless_latest_turn
+from api.concepts.ship_id_holds import OpeningStarterEvidence, ShipIdCensus
 from api.errors import (
     LoginCredentialsRequiredError,
     NotFoundError,
@@ -136,6 +137,18 @@ class TurnLoadService:
 
     def get_turn_info(self, game_id: int, perspective: int, turn_number: int) -> TurnInfo:
         return self._stored_turns.get_turn_info(game_id, perspective, turn_number)
+
+    def ship_id_census(
+        self, game_id: int, perspective: int, turn_number: int
+    ) -> ShipIdCensus | None:
+        """The visible stored turn's cached ship id census; None when not stored or hidden."""
+        return self._stored_turns.ship_id_census(game_id, perspective, turn_number)
+
+    def opening_starter_evidence(
+        self, game_id: int, perspective: int
+    ) -> OpeningStarterEvidence | None:
+        """The shell's cached opening starter evidence; None when turn 1 is not stored."""
+        return self._stored_turns.opening_starter_evidence(game_id, perspective)
 
     def get_planet_from_turn(
         self, game_id: int, perspective: int, turn_number: int, planet_id: int
