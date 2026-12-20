@@ -27,6 +27,7 @@ from api.models.game import TurnInfo
 from api.models.ship import Ship
 
 from tests.fleet_fixtures import single_ship_turn
+from tests.ship_id_holds_fixtures import CensusLookup, EvidenceLookup
 
 WARSHIP_HULL_ID = 1
 FREIGHTER_HULL_ID = 15
@@ -206,82 +207,79 @@ def test_census_class_counts_read_only_rows_that_belong_to_the_turn() -> None:
     }
 
 
-class _CensusLookup:
-    """A census lookup over prepared turns that records the turns it is asked for."""
+def _census_lookup(turns: list[TurnInfo]) -> CensusLookup:
+    return CensusLookup({turn.settings.turn: ShipIdCensus.of(turn) for turn in turns})
 
-    def __init__(self, turns: list[TurnInfo]) -> None:
-        self._censuses = {turn.settings.turn: ShipIdCensus.of(turn) for turn in turns}
-        self.requested: list[int] = []
 
-    def __call__(self, turn_number: int) -> ShipIdCensus | None:
-        self.requested.append(turn_number)
-        return self._censuses.get(turn_number)
+def _sighting_holds(turn: TurnInfo, lookup: CensusLookup) -> ShipIdHolds:
+    """Holds on the sample turn; its roster's starting ids are 1..3, so id 4 has only sightings."""
+    return ShipIdHolds(turn, lookup, EvidenceLookup(None))
 
 
 WARSHIP_CLAIM = ShipIdClaim(ship_id=4, identity=_identity(WARSHIP_HULL_ID))
 
 
 def test_sighting_scan_reports_latest_different_holder_in_window() -> None:
-    lookup = _CensusLookup(
+    lookup = _census_lookup(
         [
             _census_turn(5, (4, FREIGHTER_HULL_ID, 0)),
             _census_turn(6, (4, FREIGHTER_HULL_ID, 0)),
             _census_turn(8, (4, WARSHIP_HULL_ID, 0)),
         ]
     )
-    holds = ShipIdHolds(_turn(10), lookup)
+    holds = _sighting_holds(_turn(10), lookup)
 
     assert holds.other_holder_turn_since(WARSHIP_CLAIM, 4) == 6
     assert lookup.requested == [9, 8, 7, 6]
 
 
 def test_sighting_scan_window_stops_at_since() -> None:
-    lookup = _CensusLookup([_census_turn(5, (4, FREIGHTER_HULL_ID, 0))])
-    holds = ShipIdHolds(_turn(10), lookup)
+    lookup = _census_lookup([_census_turn(5, (4, FREIGHTER_HULL_ID, 0))])
+    holds = _sighting_holds(_turn(10), lookup)
 
     assert holds.other_holder_turn_since(WARSHIP_CLAIM, 6) is None
     assert lookup.requested == [9, 8, 7, 6]
 
 
 def test_sighting_scan_ignores_the_same_ship_and_other_ids() -> None:
-    lookup = _CensusLookup(
+    lookup = _census_lookup(
         [
             _census_turn(7, (4, WARSHIP_HULL_ID, 0), (5, FREIGHTER_HULL_ID, 0)),
             _census_turn(8),
         ]
     )
-    holds = ShipIdHolds(_turn(10), lookup)
+    holds = _sighting_holds(_turn(10), lookup)
 
     assert holds.other_holder_turn_since(WARSHIP_CLAIM, 4) is None
 
 
 def test_sighting_scan_tells_ships_apart_by_shown_built_turn() -> None:
-    lookup = _CensusLookup([_census_turn(7, (4, WARSHIP_HULL_ID, 5))])
-    holds = ShipIdHolds(_turn(10), lookup)
+    lookup = _census_lookup([_census_turn(7, (4, WARSHIP_HULL_ID, 5))])
+    holds = _sighting_holds(_turn(10), lookup)
     claim = ShipIdClaim(ship_id=4, identity=_identity(WARSHIP_HULL_ID, 8))
 
     assert holds.other_holder_turn_since(claim, 4) == 7
 
 
 def test_sighting_scan_never_reads_below_the_accelerated_ensure_floor() -> None:
-    lookup = _CensusLookup([_census_turn(turn, (4, FREIGHTER_HULL_ID, 0)) for turn in (1, 2)])
-    holds = ShipIdHolds(_turn(5), lookup)
+    lookup = _census_lookup([_census_turn(turn, (4, FREIGHTER_HULL_ID, 0)) for turn in (1, 2)])
+    holds = _sighting_holds(_turn(5), lookup)
 
     assert holds.other_holder_turn_since(WARSHIP_CLAIM, 1) is None
     assert lookup.requested == [4, 3]
 
 
 def test_sighting_scan_skips_micro_host_turns_before_the_first_reliable_turn() -> None:
-    lookup = _CensusLookup([_census_turn(1, (4, FREIGHTER_HULL_ID, 0))])
-    holds = ShipIdHolds(_turn(2, accelerated_turns=5), lookup)
+    lookup = _census_lookup([_census_turn(1, (4, FREIGHTER_HULL_ID, 0))])
+    holds = _sighting_holds(_turn(2, accelerated_turns=5), lookup)
 
     assert holds.other_holder_turn_since(WARSHIP_CLAIM, 1) is None
     assert lookup.requested == []
 
 
 def test_sighting_scan_reads_turn_1_without_accelerated_start() -> None:
-    lookup = _CensusLookup([_census_turn(1, (4, FREIGHTER_HULL_ID, 0))])
-    holds = ShipIdHolds(_turn(3, accelerated_turns=0), lookup)
+    lookup = _census_lookup([_census_turn(1, (4, FREIGHTER_HULL_ID, 0))])
+    holds = _sighting_holds(_turn(3, accelerated_turns=0), lookup)
 
     assert holds.other_holder_turn_since(WARSHIP_CLAIM, 1) == 1
 

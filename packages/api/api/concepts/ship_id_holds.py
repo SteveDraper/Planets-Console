@@ -15,6 +15,21 @@ turn of each live sighted ship id, and each owner's scoreboard class counts. A
 **ship id hold** is an interval of turns on which a known identity held an id.
 ``ShipIdHolds`` answers, for a claimed id and identity, the latest earlier turn
 on which a different ship held that id.
+
+Holds come from sightings and from starting ships. Starting ships appear to take
+the low ids when the game is created: every stored game with homeworlds puts one
+starting freighter on each of ids 1..K, and the stored accelerated-start games
+with fixed team positions put each on its slot id. Slots joined later appear to
+inherit their creation starters. So starting-ship holds come in two levels, each
+behind a gate that only admits games shaped like that evidence:
+
+- **order-free:** ids 1..K_min are starting freighters, owners unknown, held from
+  turn 1 until any roster slot's freighter count first falls;
+- **owner-known:** id p is slot p's starting freighter, held until slot p's own
+  freighter count falls.
+
+Both read only net board counts, so a host in which an owner loses its starter
+and gains another freighter keeps the hold open.
 """
 
 from __future__ import annotations
@@ -25,7 +40,11 @@ from dataclasses import dataclass
 from types import MappingProxyType
 
 from api.concepts.accelerated_scoreboard import (
+    HOMEBASE_STARTING_FREIGHTER_HULL_ID,
     accelerated_ensure_floor,
+    board_totals_readable_for_starting_holds,
+    first_reliable_accelerated_scoreboard_turn,
+    homeworld_starting_inventory_counts,
     is_unreliable_accelerated_scoreboard_turn,
 )
 from api.concepts.hulls import (
@@ -33,19 +52,29 @@ from api.concepts.hulls import (
     UNKNOWN_MILITARY_SHIP_SENTINEL_HULL_ID,
     hull_is_freighter,
 )
+from api.concepts.races import is_horwasp, receives_creation_starting_ship
 from api.concepts.scoreboard_rows import iter_current_turn_scores
 from api.concepts.turn_component_catalog import hulls_by_id
 from api.exceptions import CoreAPIError
 from api.models.components import Hull
-from api.models.game import TurnInfo
+from api.models.game import GameSettings, TurnInfo
+from api.models.player import Player
 from api.models.ship import Ship
 
 # Census array value for an id with no live sighting, or a field the turn does not show.
 _CENSUS_NOT_SHOWN = 0
+# Roster race id of a slot whose race the turn does not show.
+_HIDDEN_RACE_ID = 0
+# A starting ship first appears on turn 1.
+STARTING_SHIP_BUILT_TURN = 1
 
 
 class InvalidHoldError(CoreAPIError):
     """A ship id hold starts before turn 1 or ends before it starts."""
+
+
+class NotOpeningTurnError(CoreAPIError):
+    """Opening starter evidence was asked of a turn other than turn 1."""
 
 
 def observed_built_turn(ship: Ship) -> int | None:
@@ -207,28 +236,264 @@ ShipIdCensusLookup = Callable[[int], ShipIdCensus | None]
 """The census of a stored turn by turn number, or None when the turn is not visible."""
 
 
+# The starting freighter of a slot whose starting ids are known only as a range.
+ORDER_FREE_STARTER_IDENTITY = HolderIdentity(
+    hull_id=None, is_freighter=True, built_turn=STARTING_SHIP_BUILT_TURN
+)
+# The starting freighter of a slot whose starter id is its slot id; the data gate
+# confirms the hull.
+SLOT_STARTER_IDENTITY = HolderIdentity(
+    hull_id=HOMEBASE_STARTING_FREIGHTER_HULL_ID,
+    is_freighter=True,
+    built_turn=STARTING_SHIP_BUILT_TURN,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class OpeningStarterEvidence:
+    """The viewpoint's own live ships on turn 1: the data half of the slot starter id gate."""
+
+    viewpoint: int
+    viewpoint_turn_1_ships: tuple[Ship, ...]
+
+    @classmethod
+    def of(cls, turn: TurnInfo) -> OpeningStarterEvidence:
+        """The evidence a stored turn 1 gives: its viewpoint and that player's live ships."""
+        if turn.settings.turn != 1:
+            raise NotOpeningTurnError(
+                f"Opening starter evidence needs turn 1, not turn {turn.settings.turn}"
+            )
+        viewpoint = turn.player.id
+        return cls(
+            viewpoint=viewpoint,
+            viewpoint_turn_1_ships=tuple(
+                ship for ship in turn.ships if ship.ownerid == viewpoint and is_live_sighting(ship)
+            ),
+        )
+
+    @property
+    def shows_starter_on_slot_id(self) -> bool:
+        """Whether the viewpoint's only turn-1 ship is the standard starter on its slot id."""
+        match self.viewpoint_turn_1_ships:
+            case (ship,):
+                return (
+                    ship.id == self.viewpoint
+                    and ship.hullid == HOMEBASE_STARTING_FREIGHTER_HULL_ID
+                    and observed_built_turn(ship) == STARTING_SHIP_BUILT_TURN
+                )
+            case _:
+                return False
+
+
+OpeningStarterEvidenceLookup = Callable[[], OpeningStarterEvidence | None]
+"""The game's opening starter evidence for one perspective, or None when turn 1 is not stored."""
+
+
+@dataclass(frozen=True, slots=True)
+class StarterGateFacts:
+    """The slot starter id gate's inputs: shell turn T's settings and roster, turn 1's evidence."""
+
+    settings: GameSettings
+    roster: tuple[Player, ...]
+    evidence: OpeningStarterEvidence | None
+
+
+def starting_id_range_gate(settings: GameSettings) -> bool:
+    """Whether the game's starting ships are one freighter per receiving slot on the lowest ids.
+
+    Homeworlds are present with a starbase, each receiving slot gets exactly one
+    starting freighter and no warship, and no extra starting ships are handed out.
+    The ``pls*`` settings are ship-limit settings and do not change starting ships.
+    """
+    return (
+        not settings.nohomeworld
+        and homeworld_starting_inventory_counts(settings) == (1, 0)
+        and settings.extraships == 0
+        and settings.centerextraships == 0
+    )
+
+
+def _is_known_race(player: Player) -> bool:
+    return player.raceid != _HIDDEN_RACE_ID
+
+
+def starting_id_range(settings: GameSettings, roster: tuple[Player, ...]) -> range:
+    """Ids certainly held by starting freighters on turn 1: 1..K_min, or none when the gate fails.
+
+    K_min counts the roster slots whose race is known and receives a creation
+    starting ship. A hidden race may be a Horwasp, and starting ids are a
+    contiguous prefix, so 1..K_min stays within the starting ids.
+    """
+    if not starting_id_range_gate(settings):
+        return range(0)
+    k_min = sum(
+        1
+        for player in roster
+        if _is_known_race(player) and receives_creation_starting_ship(player.raceid)
+    )
+    return range(1, k_min + 1)
+
+
+def _settings_admit_slot_starter_ids(settings: GameSettings) -> bool:
+    """The game-wide terms of the slot starter id gate."""
+    return (
+        first_reliable_accelerated_scoreboard_turn(settings) is not None
+        and not settings.shuffleteampositions
+        and settings.plsextraships == 0
+        and starting_id_range_gate(settings)
+    )
+
+
+def starter_ship_id(slot_id: int, facts: StarterGateFacts) -> int | None:
+    """The id of slot ``slot_id``'s starting freighter when the slot id gate passes, else None.
+
+    The gate admits only games shaped like the stored games whose starters sit on
+    their slot ids: an accelerated start, fixed team positions, no extra ships of
+    any kind, homeworlds with one starting freighter each, every slot at or below
+    this one on the roster with a known race that is not Horwasp (ids shift after
+    a slot with no starter), and turn 1 showing the viewpoint's starter on its
+    own slot id.
+    """
+    if not _settings_admit_slot_starter_ids(facts.settings):
+        return None
+    races_by_slot = {player.id: player.raceid for player in facts.roster}
+    for lower_slot in range(1, slot_id + 1):
+        race_id = races_by_slot.get(lower_slot, _HIDDEN_RACE_ID)
+        if race_id == _HIDDEN_RACE_ID or is_horwasp(race_id):
+            return None
+    if facts.evidence is None or not facts.evidence.shows_starter_on_slot_id:
+        return None
+    return slot_id
+
+
+@dataclass(frozen=True, slots=True)
+class ReadableBoard:
+    """One stored turn's board totals that starting-ship holds may read."""
+
+    turn: int
+    class_counts: Mapping[int, ClassCounts]
+
+
+def readable_boards(
+    settings: GameSettings, shell_turn: int, ship_id_census: ShipIdCensusLookup
+) -> tuple[ReadableBoard, ...]:
+    """The readable stored boards before ``shell_turn``, oldest first."""
+    boards = []
+    for turn_number in range(1, shell_turn):
+        if not board_totals_readable_for_starting_holds(settings, turn_number):
+            continue
+        census = ship_id_census(turn_number)
+        if census is not None:
+            boards.append(ReadableBoard(turn=turn_number, class_counts=census.class_counts))
+    return tuple(boards)
+
+
+@dataclass(frozen=True, slots=True)
+class StartingShipHold:
+    """What one slot's readable board rows show of its starting freighter.
+
+    ``close_turn`` is the slot's Close: the last turn its rows let a starter still
+    be held. ``owned_from_turn`` is where the slot's own starter hold starts
+    (turn 1, or a joiner's first row), or None when a joiner's first row already
+    shows fewer freighters than it started with.
+    """
+
+    close_turn: int
+    owned_from_turn: int | None
+
+
+def creation_starting_freighters(player: Player, settings: GameSettings) -> int:
+    """Freighters slot ``player`` starts with: none for a known race that receives no starter."""
+    if _is_known_race(player) and not receives_creation_starting_ship(player.raceid):
+        return 0
+    freighters, _ = homeworld_starting_inventory_counts(settings)
+    return freighters
+
+
+def starting_ship_hold(
+    owner_id: int, starting_freighters: int, boards: tuple[ReadableBoard, ...]
+) -> StartingShipHold:
+    """Follow one slot's freighter count across readable boards to its starter hold's Close.
+
+    The slot is a joiner when its first row comes after a board with other owners'
+    rows; its hold starts there, and that row is compared with the starting count.
+    Each row is compared with the slot's previous row, across any gap. The Close
+    is the last turn before the first fall (turn 1 when the first row already
+    falls), or the last row when rows stop, or turn 1 when the slot has no row.
+    """
+    last_turn = STARTING_SHIP_BUILT_TURN
+    previous_count = starting_freighters
+    owned_from_turn: int | None = None
+    last_board_without_row: int | None = None
+    for board in boards:
+        counts = board.class_counts.get(owner_id)
+        if counts is None:
+            if board.class_counts and owned_from_turn is None:
+                last_board_without_row = board.turn
+            continue
+        is_first_row = owned_from_turn is None
+        if is_first_row:
+            owned_from_turn = (
+                board.turn if last_board_without_row is not None else STARTING_SHIP_BUILT_TURN
+            )
+        if counts.freighters < previous_count:
+            if is_first_row and last_board_without_row is not None:
+                return StartingShipHold(close_turn=last_board_without_row, owned_from_turn=None)
+            break
+        previous_count = counts.freighters
+        last_turn = board.turn
+    return StartingShipHold(
+        close_turn=last_turn, owned_from_turn=owned_from_turn or STARTING_SHIP_BUILT_TURN
+    )
+
+
 class ShipIdHolds:
     """Ship id holds on the turns before shell turn T, for one shell-turn materialization.
 
-    Built from shell turn T's ``TurnInfo`` (settings and hull catalog) and a census
-    lookup. Holds come from census sightings: a live sighting is a one-turn hold.
+    Built from shell turn T's ``TurnInfo`` (settings, roster and hull catalog), a
+    census lookup and an opening starter evidence lookup. The holds on an id are
+    the union of its sightings (each a one-turn hold) and both starting-ship
+    levels. Starting-ship holds are computed once per instance, on first need.
     """
 
-    def __init__(self, turn: TurnInfo, ship_id_census: ShipIdCensusLookup) -> None:
+    def __init__(
+        self,
+        turn: TurnInfo,
+        ship_id_census: ShipIdCensusLookup,
+        opening_starter_evidence: OpeningStarterEvidenceLookup,
+    ) -> None:
         self._settings = turn.settings
+        self._roster = tuple(turn.players)
         self._hulls_by_id = hulls_by_id(turn)
         self._ship_id_census = ship_id_census
+        self._opening_starter_evidence = opening_starter_evidence
+        self._starting_id_range = starting_id_range(self._settings, self._roster)
+        self._starting_holds: Mapping[int, tuple[Hold, ...]] | None = None
 
     def other_holder_turn_since(self, claim: ShipIdClaim, since: int) -> int | None:
         """The latest turn in ``since..T-1`` on which a different ship held the claimed id.
 
-        Scans censuses from T-1 down to ``since``, never below the accelerated ensure
-        floor, and skips unreliable accelerated turns (micro-host snapshots, whose
-        sightings other players' hosts have not caught up with). None when no
-        scanned turn shows a different holder.
+        Sightings: censuses from T-1 down to ``since``, never below the accelerated
+        ensure floor, skipping unreliable accelerated turns (micro-host snapshots,
+        whose sightings other players' hosts have not caught up with). Starting
+        ships: the latest turn in range covered by either level's hold. None when
+        no hold on the id in range is a different ship.
         """
-        hold = self._latest_sighting_hold(claim, since)
-        return hold.last_turn if hold is not None else None
+        sighting = self._latest_sighting_hold(claim, since)
+        covered_turns = [
+            last_covered
+            for hold in (*self._starting_holds_on(claim.ship_id), sighting)
+            if hold is not None
+            and is_different_ship(hold.identity, claim.identity)
+            and (last_covered := self._last_covered_turn(hold, since)) is not None
+        ]
+        return max(covered_turns, default=None)
+
+    def _last_covered_turn(self, hold: Hold, since: int) -> int | None:
+        last_covered = min(hold.last_turn, self._settings.turn - 1)
+        if last_covered < max(since, hold.first_turn):
+            return None
+        return last_covered
 
     def _latest_sighting_hold(self, claim: ShipIdClaim, since: int) -> Hold | None:
         shell_turn = self._settings.turn
@@ -243,3 +508,51 @@ class ShipIdHolds:
             if holder is not None and is_different_ship(holder, claim.identity):
                 return Hold(first_turn=turn_number, last_turn=turn_number, identity=holder)
         return None
+
+    def _starting_holds_on(self, ship_id: int) -> tuple[Hold, ...]:
+        if ship_id not in self._starting_id_range:
+            return ()
+        if self._starting_holds is None:
+            self._starting_holds = self._build_starting_holds()
+        return self._starting_holds.get(ship_id, ())
+
+    def _build_starting_holds(self) -> Mapping[int, tuple[Hold, ...]]:
+        boards = readable_boards(self._settings, self._settings.turn, self._ship_id_census)
+        slot_holds = {
+            player.id: starting_ship_hold(
+                player.id, creation_starting_freighters(player, self._settings), boards
+            )
+            for player in self._roster
+        }
+        order_free_close = min(slot_hold.close_turn for slot_hold in slot_holds.values())
+        holds_by_id: dict[int, list[Hold]] = {
+            ship_id: [
+                Hold(
+                    first_turn=STARTING_SHIP_BUILT_TURN,
+                    last_turn=order_free_close,
+                    identity=ORDER_FREE_STARTER_IDENTITY,
+                )
+            ]
+            for ship_id in self._starting_id_range
+        }
+        facts = StarterGateFacts(
+            settings=self._settings,
+            roster=self._roster,
+            evidence=(
+                self._opening_starter_evidence()
+                if _settings_admit_slot_starter_ids(self._settings)
+                else None
+            ),
+        )
+        for slot_id, slot_hold in slot_holds.items():
+            ship_id = starter_ship_id(slot_id, facts)
+            if ship_id is None or slot_hold.owned_from_turn is None:
+                continue
+            holds_by_id.setdefault(ship_id, []).append(
+                Hold(
+                    first_turn=slot_hold.owned_from_turn,
+                    last_turn=slot_hold.close_turn,
+                    identity=SLOT_STARTER_IDENTITY,
+                )
+            )
+        return MappingProxyType({ship_id: tuple(holds) for ship_id, holds in holds_by_id.items()})
