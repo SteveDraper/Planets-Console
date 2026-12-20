@@ -121,6 +121,7 @@ When a sighting of ship id `S` arrives (owner = ledger player; sightings under o
    - id constraint **allows** `S` (e.g. `lte maxId`; not a different known id)
    - no prior direct observation (`sighting` / `position_update`) -- unlinked acquisitions only
    - at least one **match-eligible** **fleet build option set** (see match kinds below). Empty `buildOptionSets` are not eligible.
+   - the **ship id hold** rule admits the row (§4.4.1): no different ship held `S` on a turn from the row's `builtTurn` upper bound to `T-1`
 3. **Select** among the pool by match-kind preference, then maximize the matching set's **inference solution rank weight** (`solutionRankWeight`). Per row, use the best eligible set (kind first, then weight). Ties within a kind: earliest `builtTurn` upper bound (the known turn, or the latest turn of an `options` value -- the turn by which the ship certainly existed), then stable ledger order. FIFO is a tie-break only -- not the primary rule.
 
 **Match kinds** (higher preference first):
@@ -131,8 +132,8 @@ When a sighting of ship id `S` arrives (owner = ledger player; sightings under o
 | `generic_freighter` | Option set hull is the **generic freighter hull sentinel** (`hullId` **0**, not a host hull id -- "some freighter"); other axes lock-compatible; observed hull is a true freighter (catalog: no beam/tube/bay slots) |
 | `fed_refit` | **Solar Federation only** (`raceid` 1): same generic freighter sentinel may match **any** observed hull (Super Refit can arm an unarmed military build later). Always a fallback -- never preferred over `standard` or `generic_freighter` when those are available |
 
-4. **On match:** append `option_set_match` (record `shipId`, `optionSetIndex`, `solutionRankWeight`, `matchKind`, tie-break reason, candidate-set size) then ordinary `sighting` / `position_update`; set `shipId` to **known** `S`; collapse **observation-reliable** fields and apply observation locks to option sets as today. Never delete prior events; do not change disposition -- support future **fleet reconciliation correction**.
-5. **No match:** new **fleet observed ship** row. A sole id-bound candidate with incompatible option sets must not be force-merged.
+4. **On match:** append `option_set_match` (record `shipId`, `optionSetIndex`, `solutionRankWeight`, `matchKind`, tie-break reason, candidate-set size, and, when the hold rule removed candidates, `otherHolderTurn` -- the latest turn a different ship held `S` among them -- and `excludedByIdHold`, how many it removed) then ordinary `sighting` / `position_update`; set `shipId` to **known** `S`; collapse **observation-reliable** fields and apply observation locks to option sets as today. Never delete prior events; do not change disposition -- support future **fleet reconciliation correction**.
+5. **No match:** new **fleet observed ship** row. A sole id-bound candidate with incompatible option sets must not be force-merged. When the hold rule removed every candidate, the new row's `sighting` event carries `otherHolderTurn` and `excludedByIdHold`.
 
 **Ordering:** scores refine must run **before** observation matching on the turn so inferred option sets exist for arbitration. Orchestrator phase 1 creates placeholders (and id bounds) only; phase 2 persist refines, then observes. Sync/gap-fill paths refine then observe in one delta.
 
@@ -167,6 +168,26 @@ Opening-reveal starting-inventory rows use that same homeworld id bound (setting
 
 Missing or stale bounds are not re-tightened to a looser value when a row already has a tighter `lte` bound.
 
+#### 4.4.1 Ship id holds
+
+A new ship takes a ship id that is free when it is built, ids form one pool shared by all players, and ids never change (captures and gifts included). So when turn `t`'s data shows a different ship holding id `S`, a ship holding `S` later first appeared on turn `t+1` or later. Only "held at the end of a host" (what a turn's data shows) excludes: an id freed during a host can be refilled by that host's second build phase. Turn numbers are first-appearance turns, the unit of `builtTurn`. Lowest-free-id allocation is not assumed.
+
+**Hold rule** (`fleet/id_bound_ingest.id_hold_admits`): a row may be the ship claiming id `S` unless a different ship held `S` on some turn from the row's `builtTurn` upper bound `ub` to `T-1`. A row with no upper bound is always admitted. The claim's identity comes only from observation: a sighting claims its hull and shown built turn; an id-known survivor (§4.7) claims its known hull and the built turn its turn-`T` sighting shows, never its own `builtTurn`, which can be inferred or inherited. Two holders are different ships when both hulls are known and differ, else both classes are known and differ, or both shown built turns differ. The lookup is `ShipIdHolds` in `concepts/ship_id_holds.py`, over per-turn **ship id census**es cached by the stored-turn reader; nothing is persisted.
+
+**Sources:**
+
+| Source | Hold |
+|--------|------|
+| Sightings | Each live sighting on a stored turn is a one-turn hold. Turns below the accelerated ensure floor and unreliable accelerated turns `1..N-1` (micro-host snapshots, which other players' hosts have not caught up with) are not read |
+| Starting ships, order-free | When homeworlds with a starbase give each receiving slot exactly one starting freighter and no extra ships are handed out, ids `1..K_min` are starting freighters of unknown owners. `K_min` counts roster slots with a known race that receives a creation starter (not Horwasp); a hidden race may be a Horwasp, and starting ids are a contiguous prefix. Each is held from turn 1 through the minimum over roster slots of each slot's close |
+| Starting ships, owner-known | Id `p` is slot `p`'s starting freighter (hull 16, built turn 1) when the game passes an evidence-bounded gate: accelerated start, fixed team positions, no `pls` or other extra ships, homeworlds with one starting freighter each, every slot at or below `p` with a known non-Horwasp race, and turn 1 showing the viewpoint's own starter on its slot id. Held from turn 1 (or a joiner's first row) through the slot's own close. Without stored turn 1 this level is off |
+
+Starter holds follow a slot's freighter count across readable boards (not unreliable accelerated turns, nor the all-zero turn 1 of a game without accelerated start). A slot's **close** is the last readable turn before its count first falls below its previous row, compared across gaps; its last row when rows stop; turn 1 when it has no row. A **joiner** (no row on an earlier readable board that has other owners' rows) starts its hold at its first row, which is compared with the settings starting count: lower is a fall. Starting ships appear to take slot ids when the game is created, and slots joined later appear to inherit their creation starters; no stored game shows a slot truly joined after turn 1, so this is a hedge.
+
+**Exemptions** (one table in `id_bound_ingest`): build placeholders made on the first reliable accelerated turn `N` are always admitted, because players host their accelerated turns separately and in any order and nothing bounds how late; every starting-inventory row is admitted, because a late joiner's seed `builtTurn` 1 is a convention.
+
+**Accepted gap (flat counts):** starter holds read only net board counts, so a host in which an owner loses its starter and gains another freighter shows no fall and keeps the hold open. The replacement's true build row is then ruled out, the sighting becomes a new observed row, and the extra row shows as a **fleet count discrepancy**.
+
 ### 4.5 Location constraints (deferred enrichment)
 
 Builds occur at starbases: initial location may be constrained to builder's SBs or a region. v1 may emit **unknown** location until planet/SB positions and **homeworld locator** inputs exist. Schema must accept **region** constraints when added.
@@ -195,7 +216,7 @@ When observation-inference match (#120) leaves more **active** rows in a ship cl
 
 **Survivor pool:** `active`, `shipId` **known**, class from hull via `hull_is_freighter`.
 
-**Pair legality:** absorbable `shipId` **fleet field constraint** must admit the survivor's known id (`ship_id_matches_constraint`).
+**Pair legality:** absorbable `shipId` **fleet field constraint** must admit the survivor's known id (`ship_id_matches_constraint`; an unknown `shipId` admits every id), and the **ship id hold** rule (§4.4.1) must admit the absorbable as the survivor's ship. A pair the hold rule rules out leaves its residual over-count in place, which shows as a **fleet count discrepancy** (§4.6).
 
 **Selection:**
 

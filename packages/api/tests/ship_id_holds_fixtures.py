@@ -59,6 +59,24 @@ def board_census(freighters_by_owner: Mapping[int, int]) -> ShipIdCensus:
     )
 
 
+def sighting_census(*holders: tuple[int, int, int]) -> ShipIdCensus:
+    """A census with no board rows whose live ships are (ship id, hull id, built turn) triples.
+
+    A built turn of 0 is one the turn does not show.
+    """
+    size = max((ship_id for ship_id, _, _ in holders), default=-1) + 1
+    hull_by_id = array("H", bytes(2 * size))
+    built_turn_by_id = array("H", bytes(2 * size))
+    for ship_id, hull_id, built_turn in holders:
+        hull_by_id[ship_id] = hull_id
+        built_turn_by_id[ship_id] = built_turn
+    return ShipIdCensus(
+        hull_by_id=hull_by_id,
+        built_turn_by_id=built_turn_by_id,
+        class_counts=MappingProxyType({}),
+    )
+
+
 def board_census_by_slot(freighters_by_slot: tuple[int | None, ...]) -> ShipIdCensus:
     """A board census from per-slot counts, slot 1 first; None is a slot with no row."""
     return board_census(

@@ -26,7 +26,7 @@ from api.analytics.fleet.types import (
     FleetTurnSnapshot,
     PersistedFleetLedger,
 )
-from api.concepts.ship_id_holds import ShipIdCensus
+from api.concepts.ship_id_holds import OpeningStarterEvidence, ShipIdCensus
 from api.models.game import TurnInfo
 from api.serialization.turn import turn_info_from_json
 
@@ -212,11 +212,12 @@ def fleet_turn_context(
     turn: TurnInfo,
     *,
     censuses: Mapping[int, ShipIdCensus] | None = None,
+    opening_starter_evidence: OpeningStarterEvidence | None = None,
 ) -> FleetTurnContext:
     """The fleet turn context for shell turn ``turn``.
 
-    Its ship id holds read only ``censuses`` (none by default) and no opening
-    starter evidence.
+    Its ship id holds read only ``censuses`` (none by default) and
+    ``opening_starter_evidence`` (none by default).
     """
     stored_censuses = dict(censuses or {})
     return FleetTurnContext.build(
@@ -224,6 +225,6 @@ def fleet_turn_context(
         BoundFleetTurnReads(
             load_turn={turn.settings.turn: turn}.get,
             ship_id_census=stored_censuses.get,
-            opening_starter_evidence=lambda: None,
+            opening_starter_evidence=lambda: opening_starter_evidence,
         ),
     )

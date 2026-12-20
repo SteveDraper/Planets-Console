@@ -13,7 +13,11 @@ from api.analytics.fleet.field_constraints import (
     record_has_direct_observation,
     ship_id_matches_constraint,
 )
-from api.analytics.fleet.id_bound_ingest import tighten_inferred_ship_id_bounds_if_computable
+from api.analytics.fleet.id_bound_ingest import (
+    claim_from_sighting,
+    id_hold_excluding_turn,
+    tighten_inferred_ship_id_bounds_if_computable,
+)
 from api.analytics.fleet.known_ship_identity import active_row_with_known_ship_id
 from api.analytics.fleet.observation_option_locks import (
     LockFilterEmptyPolicy,
@@ -39,9 +43,14 @@ from api.analytics.fleet.types import (
     FleetTurnSnapshot,
 )
 from api.analytics.turn_roster import iter_turn_players
-from api.concepts.hulls import hull_is_freighter, is_generic_freighter_sentinel_hull_id
+from api.concepts.hulls import is_generic_freighter_sentinel_hull_id
 from api.concepts.races import is_solar_federation
-from api.concepts.ship_id_holds import is_live_sighting, observed_built_turn
+from api.concepts.ship_id_holds import (
+    ShipIdClaim,
+    ShipIdHolds,
+    is_live_sighting,
+    observed_built_turn,
+)
 from api.models.components import Hull
 from api.models.game import TurnInfo
 from api.models.ship import Ship
@@ -60,6 +69,34 @@ _MATCH_KIND_RANK: dict[OptionSetMatchKind, int] = {
 
 
 @dataclass(frozen=True, slots=True)
+class _IdHoldExclusions:
+    """The candidates the ship id hold rule removed from one sighting's pool."""
+
+    excluded_count: int = 0
+    other_holder_turn: int | None = None
+
+    def including(self, other_holder_turn: int) -> _IdHoldExclusions:
+        """These exclusions plus one candidate ruled out by a holder on ``other_holder_turn``."""
+        return _IdHoldExclusions(
+            excluded_count=self.excluded_count + 1,
+            other_holder_turn=(
+                other_holder_turn
+                if self.other_holder_turn is None
+                else max(other_holder_turn, self.other_holder_turn)
+            ),
+        )
+
+    def payload(self) -> dict[str, object]:
+        """Evidence payload fields: the latest other-holder turn and the excluded count."""
+        if self.other_holder_turn is None:
+            return {}
+        return {
+            "otherHolderTurn": self.other_holder_turn,
+            "excludedByIdHold": self.excluded_count,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class _OptionSetMatchSelection:
     """Winning id-bound arbitration pick for one sighting."""
 
@@ -69,6 +106,14 @@ class _OptionSetMatchSelection:
     tie_break: OptionSetMatchTieBreak
     match_kind: OptionSetMatchKind
     candidate_set_size: int
+    id_hold_exclusions: _IdHoldExclusions
+
+
+@dataclass(frozen=True, slots=True)
+class _NoOptionSetMatch:
+    """No id-bound row matches one sighting; the hold rule may have removed every candidate."""
+
+    id_hold_exclusions: _IdHoldExclusions
 
 
 def apply_id_bounds_then_observations(
@@ -145,6 +190,7 @@ def _ingest_player_ship_observations(
             full_information=full_information,
             race_id=race_id,
             hulls_by_id=hulls_by_id,
+            holds=turn_context.ship_id_holds,
         )
 
 
@@ -176,6 +222,7 @@ def _ingest_ship_sighting(
     full_information: bool,
     race_id: int | None,
     hulls_by_id: dict[int, Hull],
+    holds: ShipIdHolds,
 ) -> None:
     last_seen = FleetLastSeen(
         turn=turn_number,
@@ -204,15 +251,14 @@ def _ingest_ship_sighting(
         )
         return
 
-    selection = _select_option_set_match(
+    outcome = _select_option_set_match(
         ledger,
-        ship_id=ship.id,
+        claim=claim_from_sighting(ship, hulls_by_id),
+        holds=holds,
         observation_locks=observation_locks,
-        observed_hull_id=ship.hullid if ship.hullid > 0 else None,
         race_id=race_id,
-        hulls_by_id=hulls_by_id,
     )
-    if selection is None:
+    if isinstance(outcome, _NoOptionSetMatch):
         record = FleetShipRecord(
             record_id=str(uuid.uuid4()),
             fields=observed_fields,
@@ -225,21 +271,24 @@ def _ingest_ship_sighting(
             _new_evidence_event(
                 kind="sighting",
                 turn=turn_number,
-                payload=_ship_sighting_payload(ship),
+                payload={
+                    **_ship_sighting_payload(ship),
+                    **outcome.id_hold_exclusions.payload(),
+                },
             ),
         )
         ledger.records.append(record)
         return
 
     _update_matched_record(
-        selection.record,
+        outcome.record,
         ship,
         observed_fields=observed_fields,
         observed_option_set=observed_option_set,
         last_seen=last_seen,
         turn_number=turn_number,
         full_information=full_information,
-        option_set_match=selection,
+        option_set_match=outcome,
     )
 
 
@@ -267,6 +316,7 @@ def _update_matched_record(
                     "tieBreak": option_set_match.tie_break,
                     "matchKind": option_set_match.match_kind,
                     "candidateSetSize": option_set_match.candidate_set_size,
+                    **option_set_match.id_hold_exclusions.payload(),
                 },
             ),
         )
@@ -329,18 +379,19 @@ def _apply_observed_option_set(
 def _select_option_set_match(
     ledger: FleetAcquisitionLedger,
     *,
-    ship_id: int,
+    claim: ShipIdClaim,
+    holds: ShipIdHolds,
     observation_locks: ObservationComponentLocks,
-    observed_hull_id: int | None,
     race_id: int | None,
-    hulls_by_id: dict[int, Hull],
-) -> _OptionSetMatchSelection | None:
-    """Pick the best unlinked id-bound row for ``ship_id``.
+) -> _OptionSetMatchSelection | _NoOptionSetMatch:
+    """Pick the best unlinked id-bound row for the sighting's claimed id.
 
-    Preference: ``standard`` lock match over ``generic_freighter`` (sentinel hull 0
-    onto a freighter hull) over Fed-only ``fed_refit`` (sentinel onto any hull).
-    Within a kind: max rank weight, then earliest ``builtTurn`` upper bound (known value
-    or latest option), then ledger order.
+    The pool is rows whose id constraint allows the id, with a match-eligible
+    option set, that the ship id hold rule admits. Preference: ``standard`` lock
+    match over ``generic_freighter`` (sentinel hull 0 onto a freighter hull) over
+    Fed-only ``fed_refit`` (sentinel onto any hull). Within a kind: max rank weight,
+    then earliest ``builtTurn`` upper bound (known value or latest option), then
+    ledger order.
     """
 
     @dataclass(frozen=True, slots=True)
@@ -352,16 +403,17 @@ def _select_option_set_match(
         built_turn: int | None
         ledger_index: int
 
-    observed_hull_is_freighter = _observed_hull_is_freighter(observed_hull_id, hulls_by_id)
+    observed_hull_is_freighter = claim.identity.is_freighter is True
     fed_refit_allowed = race_id is not None and is_solar_federation(race_id)
 
     candidates: list[_Candidate] = []
+    id_hold_exclusions = _IdHoldExclusions()
     for ledger_index, record in enumerate(ledger.records):
         if record.disposition != "active":
             continue
         if isinstance(record.fields.ship_id, FleetFieldKnown):
             continue
-        if not ship_id_matches_constraint(record.fields.ship_id, ship_id):
+        if not ship_id_matches_constraint(record.fields.ship_id, claim.ship_id):
             continue
         if record_has_direct_observation(record):
             continue
@@ -394,6 +446,10 @@ def _select_option_set_match(
 
         if matched_index is None or matched_weight is None or matched_kind is None:
             continue
+        other_holder_turn = id_hold_excluding_turn(record, claim, holds)
+        if other_holder_turn is not None:
+            id_hold_exclusions = id_hold_exclusions.including(other_holder_turn)
+            continue
 
         candidates.append(
             _Candidate(
@@ -407,7 +463,7 @@ def _select_option_set_match(
         )
 
     if not candidates:
-        return None
+        return _NoOptionSetMatch(id_hold_exclusions=id_hold_exclusions)
 
     winner = max(
         candidates,
@@ -444,6 +500,7 @@ def _select_option_set_match(
         tie_break=tie_break,
         match_kind=winner.match_kind,
         candidate_set_size=len(candidates),
+        id_hold_exclusions=id_hold_exclusions,
     )
 
 
@@ -471,18 +528,6 @@ def _option_set_match_kind(
     if fed_refit_allowed:
         return "fed_refit"
     return None
-
-
-def _observed_hull_is_freighter(
-    observed_hull_id: int | None,
-    hulls_by_id: dict[int, Hull],
-) -> bool:
-    if observed_hull_id is None:
-        return False
-    hull = hulls_by_id.get(observed_hull_id)
-    if hull is None:
-        return False
-    return hull_is_freighter(hull)
 
 
 def _race_id_for_player(turn: TurnInfo, player_id: int) -> int | None:

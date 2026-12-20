@@ -497,6 +497,11 @@ class ShipIdHolds:
         self._starting_id_range = starting_id_range(self._settings, self._roster)
         self._starting_holds: Mapping[int, tuple[Hold, ...]] | None = None
 
+    @property
+    def first_reliable_accelerated_turn(self) -> int | None:
+        """The first reliable accelerated scoreboard turn N; None without an accelerated start."""
+        return first_reliable_accelerated_scoreboard_turn(self._settings)
+
     def other_holder_turn_since(self, claim: ShipIdClaim, since: int) -> int | None:
         """The latest turn in ``since..T-1`` on which a different ship held the claimed id.
 

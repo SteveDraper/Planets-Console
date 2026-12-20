@@ -359,6 +359,21 @@ def scoreboard_acquisition(
     return None
 
 
+def starting_inventory_acquisition(record: FleetShipRecord) -> StartingInventoryAcquisition | None:
+    """The homeworld starting ship a ``scoreboard_delta`` seed event records, on any shell turn.
+
+    Seeds keep their shell turn's event, so a row seeded on an earlier shell turn
+    (a late joiner's first row included) still decodes here.
+    """
+    for event in record.events:
+        if event.kind != "scoreboard_delta":
+            continue
+        acquisition = _acquisition_from_payload(event.payload)
+        if isinstance(acquisition, StartingInventoryAcquisition):
+            return acquisition
+    return None
+
+
 def _acquisition_from_payload(payload: dict[str, object]) -> ScoreboardAcquisition | None:
     if payload.get("homeworldStartingInventory") is True:
         return StartingInventoryAcquisition(ship_class=_payload_ship_class(payload))
