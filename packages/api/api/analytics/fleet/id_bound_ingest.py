@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 from api.analytics.fleet.field_constraints import (
@@ -114,30 +114,19 @@ def _apply_ship_id_bound(
     )
 
 
-def _is_placeholder_made_on_first_reliable_turn(
-    record: FleetShipRecord, holds: ShipIdHolds
-) -> bool:
-    """A build placeholder made on the first reliable accelerated turn N.
+def _is_exempt_from_id_hold(record: FleetShipRecord, first_reliable_turn: int | None) -> bool:
+    """Whether the ship id hold rule never rules the row out, whatever holds its claimed id.
 
-    Players host their accelerated turns separately and in any order, and nothing
-    bounds how late, so no hold is sound against such a row.
+    A build placeholder made on the first reliable accelerated turn N is exempt:
+    players host their accelerated turns separately and in any order, and nothing
+    bounds how late, so no hold is sound against such a row. A seeded starting ship
+    is exempt too: its built turn 1 is a convention for late joiners.
     """
-    first_reliable_turn = holds.first_reliable_accelerated_turn
+    if starting_inventory_acquisition(record) is not None:
+        return True
     return first_reliable_turn is not None and isinstance(
         scoreboard_acquisition(record, first_reliable_turn), BuildPlaceholderAcquisition
     )
-
-
-def _is_starting_inventory_row(record: FleetShipRecord, holds: ShipIdHolds) -> bool:
-    """A seeded starting ship: its built turn 1 is a convention for late joiners."""
-    return starting_inventory_acquisition(record) is not None
-
-
-# Rows the ship id hold rule never rules out, whatever holds their claimed id.
-_ID_HOLD_EXEMPTIONS: tuple[Callable[[FleetShipRecord, ShipIdHolds], bool], ...] = (
-    _is_placeholder_made_on_first_reliable_turn,
-    _is_starting_inventory_row,
-)
 
 
 def id_hold_excluding_turn(
@@ -153,7 +142,7 @@ def id_hold_excluding_turn(
     upper_bound = built_turn_upper_bound(record)
     if upper_bound is None:
         return None
-    if any(is_exempt(record, holds) for is_exempt in _ID_HOLD_EXEMPTIONS):
+    if _is_exempt_from_id_hold(record, holds.first_reliable_accelerated_turn):
         return None
     return holds.other_holder_turn_since(claim, upper_bound)
 
