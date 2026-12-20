@@ -103,7 +103,11 @@ def _refined_player_ledger(
     player_id: int,
     inference: FleetInferenceSupport,
 ) -> FleetAcquisitionLedger:
-    """One player's terminal ledger from ``snapshot`` after the held-solution refine step alone."""
+    """Re-run the held-solution refine step over one player's ledger from a terminal ``snapshot``.
+
+    The snapshot has already been through the terminal path, so the ledger carries its
+    confirmed fits, ship id bounds and observed hulls; the refine step runs again on top.
+    """
     ledger = deepcopy(ledger_for_player(snapshot, player_id))
     ingest_player_inferred_acquisitions(
         ledger,
@@ -178,7 +182,8 @@ def test_placeholder_rows_remain_unknown_when_inference_in_progress_with_no_solu
     assert all(record.fields.hull == FleetFieldUnknown() for record in ledger.records)
 
 
-def test_streaming_refine_updates_option_sets(sample_turn):
+def test_rerefine_terminal_ledger_updates_warship_option_sets(sample_turn):
+    """Re-refining a terminal ledger of unconfirmed warship rows attaches ranked option sets."""
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = inference_target_player_id(sample_turn)
     turn = replace(
@@ -264,12 +269,8 @@ def test_streaming_refine_updates_option_sets(sample_turn):
     assert any(event.kind == "inference_update" for event in records[0].events)
 
 
-def test_refine_preserves_scoreboard_ship_id_bounds(sample_turn):
-    """Option-set refine must not clear id bounds already applied by observation ingest.
-
-    Persist phase-2 refine runs after materialize has tightened ``lte`` bounds; wiping
-    them left intermediate-turn rows as ``?`` while unreined same-turn rows kept bounds.
-    """
+def test_rerefine_terminal_ledger_keeps_scoreboard_ship_id_bounds(sample_turn):
+    """Re-refining a terminal ledger keeps the scoreboard ship id bounds on every row."""
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = inference_target_player_id(sample_turn)
     turn = replace(
@@ -338,8 +339,8 @@ def test_refine_preserves_scoreboard_ship_id_bounds(sample_turn):
     assert all(isinstance(record.fields.hull, FleetFieldUnknown) for record in after)
 
 
-def test_refine_preserves_full_information_observation_option_set(sample_turn):
-    """Own-perspective sighting locks confirmed fit; phase-2 refine must not replace it."""
+def test_rerefine_terminal_ledger_keeps_full_information_observation_option_set(sample_turn):
+    """Re-refining a terminal ledger keeps the confirmed fit from an own-perspective sighting."""
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = 8
     turn_number = sample_turn.settings.turn
@@ -459,8 +460,8 @@ def test_refine_preserves_full_information_observation_option_set(sample_turn):
     assert not any(event.kind == "inference_update" for event in after.events)
 
 
-def test_refine_preserves_partial_observation_hull_and_fills_unknown_axes(sample_turn):
-    """Foreign fog sighting locks hull only; refine may attach inferred fits for other axes."""
+def test_rerefine_terminal_ledger_keeps_partial_observation_hull_fills_unknown_axes(sample_turn):
+    """Re-refining a terminal ledger keeps a fog-observed hull and fills only the unknown axes."""
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = 8
     perspective_id = 1
@@ -583,8 +584,8 @@ def test_refine_preserves_partial_observation_hull_and_fills_unknown_axes(sample
     assert any(event.kind == "inference_update" for event in after.events)
 
 
-def test_refine_drops_option_sets_for_hulls_other_than_observed(sample_turn):
-    """Fog-known hull must not inherit foreign inference fits (Falcon←DSS fingerprint)."""
+def test_rerefine_terminal_ledger_drops_option_sets_for_hulls_other_than_observed(sample_turn):
+    """Re-refining a terminal ledger drops option sets for hulls other than the observed one."""
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = 8
     perspective_id = 1
@@ -714,7 +715,8 @@ def test_refine_drops_option_sets_for_hulls_other_than_observed(sample_turn):
     assert restored.display_default_option_set_index == 0
 
 
-def test_streaming_refine_updates_freighter_option_sets(sample_turn):
+def test_rerefine_terminal_ledger_updates_freighter_option_sets(sample_turn):
+    """Re-refining a terminal ledger of unconfirmed freighter rows attaches option sets."""
     scheduler = InferenceRowScheduler(worker_count=0)
     player_id = inference_target_player_id(sample_turn)
     turn = replace(
