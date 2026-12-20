@@ -241,6 +241,28 @@ def test_sighting_scan_window_stops_at_since() -> None:
     assert lookup.requested == [9, 8, 7, 6]
 
 
+def test_sighting_scan_reads_each_turn_once_per_claim_across_since_values() -> None:
+    lookup = _census_lookup([_census_turn(5, (4, FREIGHTER_HULL_ID, 0))])
+    holds = _sighting_holds(_turn(10), lookup)
+
+    assert holds.other_holder_turn_since(WARSHIP_CLAIM, 8) is None
+    assert holds.other_holder_turn_since(WARSHIP_CLAIM, 9) is None
+    assert holds.other_holder_turn_since(WARSHIP_CLAIM, 4) == 5
+    assert holds.other_holder_turn_since(WARSHIP_CLAIM, 2) == 5
+    assert holds.other_holder_turn_since(WARSHIP_CLAIM, 6) is None
+    assert lookup.requested == [9, 8, 7, 6, 5]
+
+
+def test_sighting_scan_is_kept_per_claim() -> None:
+    lookup = _census_lookup([_census_turn(7, (4, FREIGHTER_HULL_ID, 0))])
+    holds = _sighting_holds(_turn(10), lookup)
+    freighter_claim = ShipIdClaim(ship_id=4, identity=_identity(FREIGHTER_HULL_ID))
+
+    assert holds.other_holder_turn_since(WARSHIP_CLAIM, 4) == 7
+    assert holds.other_holder_turn_since(freighter_claim, 4) is None
+    assert lookup.requested == [9, 8, 7, 9, 8, 7, 6, 5, 4]
+
+
 def test_sighting_scan_ignores_the_same_ship_and_other_ids() -> None:
     lookup = _census_lookup(
         [

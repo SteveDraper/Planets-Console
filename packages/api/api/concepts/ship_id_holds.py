@@ -479,13 +479,27 @@ def starting_ship_hold(
     )
 
 
+@dataclass(slots=True)
+class _SightingScan:
+    """How far one claim's sightings have been scanned, and the latest different holder found.
+
+    ``scanned_down_to`` is the lowest turn scanned (the shell turn before any scan).
+    Once ``hold`` is found, lower turns cannot change the latest one.
+    """
+
+    scanned_down_to: int
+    hold: Hold | None = None
+
+
 class ShipIdHolds:
     """Ship id holds on the turns before shell turn T, for one shell-turn materialization.
 
     Built from shell turn T's ``TurnInfo`` (settings, roster and hull catalog), a
     census lookup and an opening starter evidence lookup. The holds on an id are
     the union of its sightings (each a one-turn hold) and both starting-ship
-    levels. Starting-ship holds are computed once per instance, on first need.
+    levels. Starting-ship holds are computed once per instance, on first need, and
+    each claim's sightings are scanned at most once per turn. An instance is used
+    on one thread.
     """
 
     def __init__(
@@ -501,6 +515,7 @@ class ShipIdHolds:
         self._opening_starter_evidence = opening_starter_evidence
         self._starting_id_range = starting_id_range(self._settings, self._roster)
         self._starting_holds: Mapping[int, tuple[Hold, ...]] | None = None
+        self._sighting_scans: dict[ShipIdClaim, _SightingScan] = {}
 
     @property
     def first_reliable_accelerated_turn(self) -> int | None:
@@ -533,9 +548,24 @@ class ShipIdHolds:
         return last_covered
 
     def _latest_sighting_hold(self, claim: ShipIdClaim, since: int) -> Hold | None:
-        shell_turn = self._settings.turn
-        floor = max(since, accelerated_ensure_floor(self._settings, shell_turn))
-        for turn_number in range(shell_turn - 1, floor - 1, -1):
+        """The claim's latest different-holder sighting, scanning down to ``since`` at least.
+
+        The scan resumes below the turns already scanned for the claim, and stops for
+        good at the first sighting found. The sighting may lie below ``since``; the
+        caller clips it to the asked range.
+        """
+        floor = max(since, accelerated_ensure_floor(self._settings, self._settings.turn))
+        scan = self._sighting_scans.setdefault(
+            claim, _SightingScan(scanned_down_to=self._settings.turn)
+        )
+        if scan.hold is None and floor < scan.scanned_down_to:
+            scan.hold = self._scan_sightings(claim, scan.scanned_down_to - 1, floor)
+            scan.scanned_down_to = floor
+        return scan.hold
+
+    def _scan_sightings(self, claim: ShipIdClaim, top: int, floor: int) -> Hold | None:
+        """The latest sighting of a different ship on the claimed id in ``floor..top``."""
+        for turn_number in range(top, floor - 1, -1):
             if is_unreliable_accelerated_scoreboard_turn(turn_number, self._settings):
                 continue
             census = self._ship_id_census(turn_number)
