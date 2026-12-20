@@ -21,6 +21,7 @@ from api.analytics.fleet.types import (
     FleetShipClass,
     FleetShipRecord,
 )
+from api.concepts.ship_id_holds import is_live_sighting
 from api.concepts.turn_component_catalog import hulls_by_id
 from api.exceptions import FleetLedgerInvariantError
 from api.models.components import Hull
@@ -72,7 +73,10 @@ def apply_donor_trim(ledger: FleetAcquisitionLedger, turn_context: FleetTurnCont
 
 def _is_foreign_hulled_sighting(ship: Ship, player_id: int) -> bool:
     return (
-        ship.turnkilled == 0 and ship.hullid > 0 and ship.ownerid > 0 and ship.ownerid != player_id
+        is_live_sighting(ship)
+        and ship.hullid > 0
+        and ship.ownerid > 0
+        and ship.ownerid != player_id
     )
 
 

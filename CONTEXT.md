@@ -1472,6 +1472,14 @@ _Avoid_: static lookup, catalog endpoint
 Planets.nu mechanics that depend on **`raceid`** (Evil Empire free starbase fighters, Fascist-only hull rules, and similar). Consolidated in **`packages/api/api/concepts/races.py`** -- constants, helpers, and settings-aware formulas. **Turn analytics** and inference catalogs import from there; they do not define new race ids or race-only numbers locally. Game-wide defaults (homeworld starting inventory, accelerated-start scoreboard baselines) stay in the module that owns that cross-race behavior (`concepts/accelerated_scoreboard.py`), not in `races.py`.
 _Avoid_: scattering `raceid == 8` in `analytics/`, duplicating race tables per feature
 
+**Ship id census**:
+One stored turn's compact ship id facts (`ShipIdCensus` in `concepts/ship_id_holds.py`): the hull and shown built turn of each live sighted ship id (killed ships excluded), plus each owner's scoreboard freighter and capital-ship totals from the rows that belong to the turn. The input a **ship id hold** scan reads, so it never decodes a whole turn twice.
+_Avoid_: ship snapshot, turn index
+
+**Ship id hold**:
+An interval of turns on which a ship of known identity (hull, class, built turn) held a host ship id. Ship ids form one pool shared by all players and never change, so a ship sighted with id *S* first appeared after the last turn on which a different ship held *S*. A live census sighting is a one-turn hold; sightings on unreliable accelerated turns (micro-host snapshots) and below the accelerated ensure floor are not read. Two holders are different ships when both hulls are known and differ, else both classes are known and differ, or both shown built turns differ.
+_Avoid_: id reservation, id lock
+
 **Connections engine**:
 The public entry for planet-pair reachability in one turn (`connection_engine.py` under `planet_connections/`). The **Connections** turn analytic calls `connection_routes_with_options`; spatial index, annuli, and flare BFS stay private to the package.
 _Avoid_: planet_connections module (when meaning the engine entry only)

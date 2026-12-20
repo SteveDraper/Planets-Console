@@ -14,10 +14,7 @@ from api.analytics.fleet.field_constraints import (
     ship_id_matches_constraint,
 )
 from api.analytics.fleet.id_bound_ingest import tighten_inferred_ship_id_bounds_if_computable
-from api.analytics.fleet.known_ship_identity import (
-    active_row_with_known_ship_id,
-    observed_built_turn,
-)
+from api.analytics.fleet.known_ship_identity import active_row_with_known_ship_id
 from api.analytics.fleet.observation_option_locks import (
     LockFilterEmptyPolicy,
     ObservationComponentLocks,
@@ -44,6 +41,7 @@ from api.analytics.fleet.types import (
 from api.analytics.turn_roster import iter_turn_players
 from api.concepts.hulls import hull_is_freighter, is_generic_freighter_sentinel_hull_id
 from api.concepts.races import is_solar_federation
+from api.concepts.ship_id_holds import is_live_sighting, observed_built_turn
 from api.models.components import Hull
 from api.models.game import TurnInfo
 from api.models.ship import Ship
@@ -140,7 +138,7 @@ def _ingest_player_ship_observations(
     hulls_by_id = {hull.id: hull for hull in turn.hulls}
 
     for ship in turn.ships:
-        if ship.turnkilled != 0:
+        if not is_live_sighting(ship):
             continue
         if ship.ownerid != ledger.player_id:
             continue
@@ -522,7 +520,7 @@ def turn_load_sighting_ledger(
     turn_number = turn.settings.turn
     records: list[FleetShipRecord] = []
     for ship in turn.ships:
-        if ship.turnkilled != 0 or ship.ownerid != player_id:
+        if not is_live_sighting(ship) or ship.ownerid != player_id:
             continue
         option_set = _observed_build_option_set_from_ship(
             ship,
