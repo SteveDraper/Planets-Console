@@ -16,6 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import pytest
+from api.analytics.export_context import TurnFetchOutcome
 from api.analytics.export_turn_fill import DependencyChainFillError
 from api.analytics.export_types import ExportScope
 from api.compute import ComputeOrchestrator, ComputeRequest, build_compute_registry
@@ -53,12 +54,12 @@ class _Chain:
     failing_turns: set[int] = field(default_factory=set)
     root_registrations: list[object] = field(default_factory=list)
 
-    def ensure_turn(self, turn_number: int) -> TurnInfo | None:
+    def ensure_turn(self, turn_number: int) -> TurnFetchOutcome:
         self.fetch_threads.append(threading.current_thread().name)
         if turn_number in self.failing_turns:
-            return None
+            return TurnFetchOutcome.FAILED
         self.turns[turn_number] = clone_turn_at(self.sample_turn, turn_number)
-        return self.turns[turn_number]
+        return TurnFetchOutcome.STORED
 
     def store_every_turn(self) -> None:
         for turn_number in HOLES:

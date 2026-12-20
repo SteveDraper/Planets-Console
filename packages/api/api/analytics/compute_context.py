@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from api.analytics.export_context import (
     AnalyticQueryContext,
+    EnsureTurn,
     backfill_earlier_turns_disabled,
     make_analytic_query_context,
 )
@@ -55,7 +56,7 @@ def make_analytic_compute_context(
     perspective: int,
     load_turn: Callable[[int], TurnInfo | None] | None = None,
     export_services: Mapping[str, object] | None = None,
-    ensure_turn: Callable[[int], TurnInfo | None] | None = None,
+    ensure_turn: EnsureTurn | None = None,
     read_backfill_earlier_turns: Callable[[int], bool] | None = None,
     storage: StorageBackend | None = None,
 ) -> AnalyticComputeContext:
@@ -90,7 +91,7 @@ def invoke_analytic_compute(
     perspective: int,
     load_turn: Callable[[int], TurnInfo | None] | None = None,
     export_services: Mapping[str, object] | None = None,
-    ensure_turn: Callable[[int], TurnInfo | None] | None = None,
+    ensure_turn: EnsureTurn | None = None,
     read_backfill_earlier_turns: Callable[[int], bool] | None = None,
     storage: StorageBackend | None = None,
 ) -> dict:

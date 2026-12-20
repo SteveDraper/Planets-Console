@@ -7,6 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from api.analytics.export_context import TurnFetchOutcome
 from api.analytics.export_types import EnsureDependency
 from api.analytics.homeworld_locator.baseline_ensure import materialize_homeworld_candidate_view
 from api.analytics.homeworld_locator.compute_orchestration import (
@@ -385,8 +386,8 @@ def test_export_ensure_autofetches_missing_intermediate_turns(persistence, monke
                     player.id,
                     final_fleet_ledger(player.id),
                 )
-            return turn_two
-        return None
+            return TurnFetchOutcome.STORED
+        return TurnFetchOutcome.FAILED
 
     services = _services(persistence, turns)
     persistence.put_baseline(
@@ -446,8 +447,8 @@ def test_export_ensure_reports_fetch_failure_after_partial_autofetch(persistence
     def ensure_turn(turn_number: int):
         if turn_number == 2:
             turns[2] = turn_two
-            return turn_two
-        return None  # turn 3 fetch fails
+            return TurnFetchOutcome.STORED
+        return TurnFetchOutcome.FAILED  # turn 3 fetch fails
 
     services = _services(persistence, turns)
     persistence.put_baseline(
@@ -618,7 +619,7 @@ def test_export_ensure_ignores_holes_below_an_already_refined_prior_turn(persist
 
     def ensure_turn(turn_number: int):
         fetch_calls.append(turn_number)
-        return None
+        return TurnFetchOutcome.FAILED
 
     services = _services(persistence, turns)
     persistence.put_baseline(

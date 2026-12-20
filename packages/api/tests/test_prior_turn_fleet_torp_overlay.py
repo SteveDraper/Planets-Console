@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 
-from api.analytics.export_context import make_analytic_query_context
+from api.analytics.export_context import TurnFetchOutcome, make_analytic_query_context
 from api.analytics.fleet.chain import (
     ensure_fleet_baseline_for_player,
 )
@@ -497,8 +497,8 @@ def test_background_warm_submits_orchestrator_background_requests(
         capture_submit,
     )
 
-    def ensure_turn(turn_number: int):
-        return fleet_services.load_turn(turn_number)
+    def ensure_turn(turn_number: int) -> TurnFetchOutcome:
+        return TurnFetchOutcome.STORED
 
     ctx = _warm_query_context(host_turn, fleet_services, ensure_turn=ensure_turn)
     schedule_background_prior_turn_fleet_warm(

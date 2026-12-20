@@ -18,6 +18,7 @@ from functools import partial
 import pytest
 from api.analytics.export_context import (
     AnalyticQueryContext,
+    TurnFetchOutcome,
     backfill_earlier_turns_disabled,
     make_analytic_query_context,
 )
@@ -388,13 +389,12 @@ def test_a_released_homeworld_baseline_reads_stored_turns_only(
     sample_turn, close_background_lane_at_teardown
 ):
     late = replace(sample_turn, settings=replace(sample_turn.settings, turn=111))
-    turn_one = replace(sample_turn, settings=replace(sample_turn.settings, turn=1))
     turns = {111: late}
     fetched_turns: list[int] = []
 
-    def ensure_turn(turn_number: int):
+    def ensure_turn(turn_number: int) -> TurnFetchOutcome:
         fetched_turns.append(turn_number)
-        return turn_one
+        return TurnFetchOutcome.STORED
 
     services = build_ephemeral_homeworld_services(
         persistence=HomeworldLocatorPersistenceService(MemoryAssetBackend(initial={})),

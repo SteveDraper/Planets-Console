@@ -6,7 +6,8 @@ best-effort fetch of that turn when it is not stored
 repeating: a failed fetch is remembered per shell (game, perspective) until the
 game's stored info is next written, and a fetch is marked in flight from its
 start (inline) or its post (to the background lane) until it ends, so a shell
-has at most one fetch at a time. A deferred submit is never recorded here.
+has at most one fetch at a time. A deferred submit, or a fetch whose login
+cannot fetch turns, is never recorded here.
 
 The failures are a bounded LRU, so an evicted failure only allows one more
 attempt. An in-flight mark is always cleared, by the fetch that ends or by the

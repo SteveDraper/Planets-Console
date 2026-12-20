@@ -14,6 +14,7 @@ import threading
 from dataclasses import dataclass, field, replace
 
 import pytest
+from api.analytics.export_context import TurnFetchOutcome
 from api.analytics.export_turn_fill import fetch_opening_turn_if_required
 from api.analytics.export_types import ExportScope
 from api.analytics.exports.registry import merge_export_registry
@@ -54,7 +55,8 @@ class _Shell:
     attempts: OpeningTurnAttempts
     accelerated_turns: int
     fetches: list[tuple[int, str]] = field(default_factory=list)
-    is_failing: bool = False
+    refused_outcome: TurnFetchOutcome | None = None
+    """What the hook reports instead of storing the turn (None stores it)."""
     forced_roots: list[bool] = field(default_factory=list)
 
     @property
@@ -65,14 +67,14 @@ class _Shell:
     def perspective(self) -> int:
         return self.request.scope.perspective
 
-    def ensure_turn(self, turn_number: int) -> TurnInfo | None:
+    def ensure_turn(self, turn_number: int) -> TurnFetchOutcome:
         self.fetches.append((turn_number, threading.current_thread().name))
-        if self.is_failing:
-            return None
+        if self.refused_outcome is not None:
+            return self.refused_outcome
         self.turns[turn_number] = _turn_at(
             self.sample_turn, turn_number, accelerated_turns=self.accelerated_turns
         )
-        return self.turns[turn_number]
+        return TurnFetchOutcome.STORED
 
     def submit(self) -> None:
         self.orchestrator.submit(self.request)
@@ -219,7 +221,7 @@ def test_an_inline_fetch_in_flight_makes_a_second_thread_skip(shell):
     release = threading.Event()
     real_ensure_turn = shell.ensure_turn
 
-    def blocking_ensure_turn(turn_number: int) -> TurnInfo | None:
+    def blocking_ensure_turn(turn_number: int) -> TurnFetchOutcome:
         entered.set()
         assert release.wait(timeout=LANE_FILL_WAIT_SECONDS)
         return real_ensure_turn(turn_number)
@@ -319,7 +321,7 @@ def test_a_stored_turn_one_is_not_fetched(shell):
 
 
 def test_a_failed_fetch_is_remembered_until_the_game_info_is_written(shell):
-    shell.is_failing = True
+    shell.refused_outcome = TurnFetchOutcome.FAILED
     with shell.orchestrator.permit_opening_turn_fetch():
         shell.submit()
         shell.orchestrator.submit(replace(shell.request, force_fresh=True))
@@ -335,12 +337,40 @@ def test_a_failed_fetch_is_remembered_until_the_game_info_is_written(shell):
 
 
 def test_a_failed_lane_fetch_is_remembered_and_clears_its_mark(shell):
-    shell.is_failing = True
+    shell.refused_outcome = TurnFetchOutcome.FAILED
 
     shell.submit()
     shell.drain_lane()
 
     assert shell.attempts.opening_turn_failed(shell.game_id, shell.perspective)
+    assert not shell.is_in_flight()
+
+
+def test_a_login_that_cannot_fetch_defers_and_the_next_submit_fetches(shell):
+    shell.refused_outcome = TurnFetchOutcome.MISSING_LOGIN
+    with shell.orchestrator.permit_opening_turn_fetch():
+        shell.submit()
+
+    assert shell.fetches == [(1, threading.current_thread().name)]
+    assert not shell.attempts.opening_turn_failed(shell.game_id, shell.perspective)
+    assert not shell.is_in_flight()
+
+    shell.refused_outcome = None
+    with shell.orchestrator.permit_opening_turn_fetch():
+        shell.orchestrator.submit(replace(shell.request, force_fresh=True))
+
+    assert len(shell.fetches) == 2
+    assert 1 in shell.turns
+
+
+def test_a_lane_fetch_whose_login_cannot_fetch_is_not_remembered(shell):
+    shell.refused_outcome = TurnFetchOutcome.MISSING_LOGIN
+
+    shell.submit()
+    shell.drain_lane()
+
+    assert shell.fetches == [(1, BACKGROUND_LANE_THREAD_NAME)]
+    assert not shell.attempts.opening_turn_failed(shell.game_id, shell.perspective)
     assert not shell.is_in_flight()
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from enum import Enum
 from typing import Any, TypeVar
 
 from api.analytics.export_dependency_walk import (
@@ -32,6 +33,21 @@ from api.storage.base import StorageBackend
 T = TypeVar("T")
 
 INLINE_ENSURE_MAX_MISSING_STEPS = 5
+
+
+class TurnFetchOutcome(Enum):
+    """What one call of the login-backed turn-fetch hook (``ensure_turn``) did."""
+
+    STORED = "stored"
+    """The turn is stored: it already was, or the fetch stored it."""
+    MISSING_LOGIN = "missing_login"
+    """The login has no usable account API key: none is stored, or Planets.nu rejected it."""
+    FAILED = "failed"
+    """Planets.nu, the stored read-back, or local I/O failed."""
+
+
+EnsureTurn = Callable[[int], TurnFetchOutcome]
+"""Login-backed hook that loads one missing turn from Planets.nu into storage."""
 
 
 def _missing_backfill_earlier_turns_reader(game_id: int) -> bool:
@@ -77,7 +93,7 @@ class AnalyticQueryContext:
     export_registry: Mapping[str, AnalyticExportCatalog]
     enforce_inline_ensure_threshold: bool = True
     export_services: Mapping[str, object] = field(default_factory=dict)
-    ensure_turn: Callable[[int], TurnInfo | None] | None = None
+    ensure_turn: EnsureTurn | None = None
     """Login-backed hook to load a missing TurnInfo into storage (None skips auto-fetch)."""
     opening_turn_attempts: OpeningTurnAttempts | None = None
     """The process record of opening-turn fetches (None, or no ``ensure_turn``, skips them)."""
@@ -553,7 +569,7 @@ def make_analytic_query_context(
     export_registry: Mapping[str, AnalyticExportCatalog] | None = None,
     enforce_inline_ensure_threshold: bool = True,
     export_services: Mapping[str, object] | None = None,
-    ensure_turn: Callable[[int], TurnInfo | None] | None = None,
+    ensure_turn: EnsureTurn | None = None,
     opening_turn_attempts: OpeningTurnAttempts | None = None,
     read_backfill_earlier_turns: Callable[[int], bool] | None = None,
     storage: StorageBackend | None = None,

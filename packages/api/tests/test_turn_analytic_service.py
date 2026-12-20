@@ -5,13 +5,18 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from api.analytics.export_context import TurnFetchOutcome
 from api.compute.orchestrator import ComputeOrchestrator
 from api.compute.runtime import peek_compute_orchestrator
 from api.compute.scope import ComputeScope
 from api.compute.scope_node_view import ScopeNodeView
 from api.compute.submission_open import SubmissionOpen
 from api.concepts.ship_id_holds import opening_starter_evidence_lookup, ship_id_census_lookup
-from api.errors import NotFoundError
+from api.errors import (
+    LoginCredentialsRequiredError,
+    NotFoundError,
+    UpstreamPlanetsError,
+)
 from api.services.opening_turn_attempts import OpeningTurnAttempts
 from api.services.stack import build_analytic_state_services, build_service_stack
 from api.services.turn_analytic_service import TurnAnalyticService
@@ -301,6 +306,39 @@ class TestTurnAnalytics:
             before_fetch=lambda: None,
         )
         assert fetched == [2]
+
+    @pytest.mark.parametrize(
+        ("raised", "outcome"),
+        [
+            (None, TurnFetchOutcome.STORED),
+            (LoginCredentialsRequiredError("no stored key"), TurnFetchOutcome.MISSING_LOGIN),
+            (UpstreamPlanetsError("loadturn failed"), TurnFetchOutcome.FAILED),
+            (NotFoundError("read-back missing"), TurnFetchOutcome.FAILED),
+            (OSError("disk"), TurnFetchOutcome.FAILED),
+        ],
+        ids=["stored", "missing_login", "upstream", "not_found", "os_error"],
+    )
+    def test_the_turn_fetch_hook_reports_its_outcome(self, sample_turn, raised, outcome):
+        class _LoadingTurns(_StoredTurns):
+            def ensure_turn_loaded(self, game_id, perspective, turn_number, params, planets):
+                del game_id, perspective, turn_number, params, planets
+                if raised is not None:
+                    raise raised
+                return sample_turn
+
+        svc = TurnAnalyticService(
+            _LoadingTurns({111: sample_turn}),  # type: ignore[arg-type]
+            build_analytic_state_services(
+                MemoryAssetBackend(initial={}),
+                stored_turn_facts=SettingsOnlyTurnFacts(NO_STORED_TURNS),
+            ),
+            orchestrator=peek_compute_orchestrator,
+            planets_client_factory=object,
+        )
+        _turn, ctx = svc._build_analytic_query_context(628580, 1, 111, username="captain")
+
+        assert ctx.ensure_turn is not None
+        assert ctx.ensure_turn(110) is outcome
 
     def test_scores_row_inference_blocks_on_prior_turn_fleet_ensure(self, sample_turn, monkeypatch):
         """The row endpoint runs the fleet ensure when the prior-turn ledger is not final."""

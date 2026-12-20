@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 import pytest
+from api.analytics.export_context import TurnFetchOutcome
 from api.analytics.export_turn_fill import (
     fill_missing_dependency_chain_turns,
     missing_dependency_chain_turns,
@@ -42,7 +43,7 @@ def test_fill_reports_contiguous_chain_without_fetching(sample_turn):
     fill = fill_missing_dependency_chain_turns(
         ctx,
         _scope(ctx, 3),
-        ensure_turn=lambda turn_number: fetched.append(turn_number) or turns.get(turn_number),
+        ensure_turn=lambda turn_number: fetched.append(turn_number) or TurnFetchOutcome.STORED,
         before_fetch=_fetch_permitted,
     )
 
@@ -70,10 +71,10 @@ def test_fill_fetches_every_hole_below_the_scope_turn(sample_turn):
     ctx = make_fixture_query_context(turns[4], stored_turns=turns)
     requested: list[int] = []
 
-    def ensure_turn(turn_number: int) -> TurnInfo | None:
+    def ensure_turn(turn_number: int) -> TurnFetchOutcome:
         requested.append(turn_number)
         turns[turn_number] = clone_turn_at(sample_turn, turn_number)
-        return turns[turn_number]
+        return TurnFetchOutcome.STORED
 
     fill = fill_missing_dependency_chain_turns(
         ctx, _scope(ctx, 4), ensure_turn=ensure_turn, before_fetch=_fetch_permitted
@@ -85,17 +86,18 @@ def test_fill_fetches_every_hole_below_the_scope_turn(sample_turn):
     assert fill.auto_fetch_unavailable is False
 
 
-def test_fill_stops_at_the_first_fetch_failure(sample_turn):
+@pytest.mark.parametrize("outcome", [TurnFetchOutcome.FAILED, TurnFetchOutcome.MISSING_LOGIN])
+def test_fill_stops_at_the_first_turn_not_stored(sample_turn, outcome):
     turns = {1: clone_turn_at(sample_turn, 1), 5: clone_turn_at(sample_turn, 5)}
     ctx = make_fixture_query_context(turns[5], stored_turns=turns)
     requested: list[int] = []
 
-    def ensure_turn(turn_number: int) -> TurnInfo | None:
+    def ensure_turn(turn_number: int) -> TurnFetchOutcome:
         requested.append(turn_number)
         if turn_number != 2:
-            return None
+            return outcome
         turns[turn_number] = clone_turn_at(sample_turn, turn_number)
-        return turns[turn_number]
+        return TurnFetchOutcome.STORED
 
     fill = fill_missing_dependency_chain_turns(
         ctx, _scope(ctx, 5), ensure_turn=ensure_turn, before_fetch=_fetch_permitted
@@ -120,10 +122,10 @@ def test_before_fetch_runs_once_after_the_holes_are_found_and_before_the_first_f
     ctx = make_fixture_query_context(turns[4], stored_turns=turns)
     events: list[object] = []
 
-    def ensure_turn(turn_number: int) -> TurnInfo | None:
+    def ensure_turn(turn_number: int) -> TurnFetchOutcome:
         events.append(turn_number)
         turns[turn_number] = clone_turn_at(sample_turn, turn_number)
-        return turns[turn_number]
+        return TurnFetchOutcome.STORED
 
     fill_missing_dependency_chain_turns(
         ctx,
@@ -149,7 +151,7 @@ def test_before_fetch_is_not_called_when_nothing_would_be_fetched(sample_turn, s
     fill_missing_dependency_chain_turns(
         ctx,
         _scope(ctx, 3),
-        ensure_turn=turns.get if has_hook else None,
+        ensure_turn=(lambda turn_number: TurnFetchOutcome.STORED) if has_hook else None,
         before_fetch=_refuse_fetch,
     )
 
@@ -159,11 +161,15 @@ def test_a_raising_before_fetch_propagates_with_nothing_fetched(sample_turn):
     ctx = make_fixture_query_context(turns[3], stored_turns=turns)
     requested: list[int] = []
 
+    def ensure_turn(turn_number: int) -> TurnFetchOutcome:
+        requested.append(turn_number)
+        return TurnFetchOutcome.STORED
+
     with pytest.raises(_FetchRefused):
         fill_missing_dependency_chain_turns(
             ctx,
             _scope(ctx, 3),
-            ensure_turn=lambda turn_number: requested.append(turn_number),
+            ensure_turn=ensure_turn,
             before_fetch=_refuse_fetch,
         )
 
@@ -231,10 +237,10 @@ def test_prepare_force_root_controls_fill_on_satisfied_root(
     player_id = first_player_id(sample_turn)
     requested: list[int] = []
 
-    def ensure_turn(turn_number: int) -> TurnInfo | None:
+    def ensure_turn(turn_number: int) -> TurnFetchOutcome:
         requested.append(turn_number)
         turns[turn_number] = clone_turn_at(sample_turn, turn_number)
-        return turns[turn_number]
+        return TurnFetchOutcome.STORED
 
     ctx = _fleet_prepare_context(turns)
     ctx.ensure_turn = ensure_turn
@@ -272,10 +278,10 @@ def test_prepare_fetches_holes_then_fleet_walk_succeeds(sample_turn):
     player_id = first_player_id(sample_turn)
     requested: list[int] = []
 
-    def ensure_turn(turn_number: int) -> TurnInfo | None:
+    def ensure_turn(turn_number: int) -> TurnFetchOutcome:
         requested.append(turn_number)
         turns[turn_number] = clone_turn_at(sample_turn, turn_number)
-        return turns[turn_number]
+        return TurnFetchOutcome.STORED
 
     ctx = _fleet_prepare_context(turns)
     ctx.ensure_turn = ensure_turn
@@ -324,10 +330,10 @@ def test_prepare_uses_ctx_ensure_turn_when_argument_omitted(sample_turn):
     turns = {1: clone_turn_at(sample_turn, 1), 3: clone_turn_at(sample_turn, 3)}
     requested: list[int] = []
 
-    def ensure_turn(turn_number: int) -> TurnInfo | None:
+    def ensure_turn(turn_number: int) -> TurnFetchOutcome:
         requested.append(turn_number)
         turns[turn_number] = clone_turn_at(sample_turn, turn_number)
-        return turns[turn_number]
+        return TurnFetchOutcome.STORED
 
     ctx = _fleet_prepare_context(turns)
     ctx.ensure_turn = ensure_turn
@@ -385,11 +391,11 @@ def _walk_reporting(*reasons):
 
 
 def _fetch_until(turns: dict[int, TurnInfo], sample_turn, failing_turn: int):
-    def ensure_turn(turn_number: int) -> TurnInfo | None:
+    def ensure_turn(turn_number: int) -> TurnFetchOutcome:
         if turn_number == failing_turn:
-            return None
+            return TurnFetchOutcome.FAILED
         turns[turn_number] = clone_turn_at(sample_turn, turn_number)
-        return turns[turn_number]
+        return TurnFetchOutcome.STORED
 
     return ensure_turn
 
