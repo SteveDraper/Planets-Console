@@ -10,13 +10,12 @@ from dataclasses import replace
 
 from api.analytics.fleet.chain import (
     advance_snapshot_to_turn,
-    apply_fleet_turn_delta,
     ensure_fleet_baseline,
 )
 from api.analytics.fleet.inferred_acquisition_ingest import (
     BuildPlaceholderAcquisition,
     StartingInventoryAcquisition,
-    ingest_turn_inferred_acquisitions,
+    ingest_player_inferred_acquisitions,
     scoreboard_acquisition,
 )
 from api.analytics.fleet.types import FleetFieldKnown, FleetShipRecord, FleetShipRecordFields
@@ -26,7 +25,7 @@ from tests.fixtures.military_score_inference import (
     score_with_cleared_columns,
     turn_with_scoreboard,
 )
-from tests.fleet_fixtures import ledger_for_player
+from tests.fleet_fixtures import fleet_turn_context, ledger_for_player, terminal_fleet_snapshot
 
 _STARTER_HULL_ID = 16
 _STARTER_ENGINE_ID = 9
@@ -118,9 +117,8 @@ def _is_build_placeholder(record, *, shell_turn: int, ship_class: str) -> bool:
 
 
 def _ingest(sample_turn, turn):
-    return ingest_turn_inferred_acquisitions(
-        ensure_fleet_baseline(sample_turn.game.id, 1, turn),
-        turn,
+    return terminal_fleet_snapshot(
+        ensure_fleet_baseline(sample_turn.game.id, 1, turn), fleet_turn_context(turn)
     )
 
 
@@ -186,9 +184,9 @@ def test_opening_reveal_turn1_sighting_fills_the_starting_freighter(sample_turn)
         capitalships=0,
         ships=(ship,),
     )
-    carried = apply_fleet_turn_delta(
+    carried = terminal_fleet_snapshot(
         ensure_fleet_baseline(sample_turn.game.id, 1, turn1),
-        turn1,
+        fleet_turn_context(turn1),
     )
     turn2 = _opening_turn(
         sample_turn,
@@ -197,14 +195,14 @@ def test_opening_reveal_turn1_sighting_fills_the_starting_freighter(sample_turn)
         capitalships=1,
         ships=(),
     )
-    snapshot = ingest_turn_inferred_acquisitions(
+    snapshot = terminal_fleet_snapshot(
         advance_snapshot_to_turn(
             carried,
             turn2,
             game_id=sample_turn.game.id,
             perspective=1,
         ),
-        turn2,
+        fleet_turn_context(turn2),
     )
     ledger = ledger_for_player(snapshot, _OWNER_ID)
 
@@ -234,9 +232,13 @@ def test_accelerated_first_reliable_built_turn_one_freighter_still_seeds(sample_
         )
     )
 
-    ingest_turn_inferred_acquisitions(snapshot, turn)
+    snapshot = terminal_fleet_snapshot(snapshot, fleet_turn_context(turn))
 
-    starters = [record for record in ledger.records if _is_starting_freighter(record, shell_turn=3)]
+    starters = [
+        record
+        for record in ledger_for_player(snapshot, _OWNER_ID).records
+        if _is_starting_freighter(record, shell_turn=3)
+    ]
     assert len(starters) == 1
     assert starters[0].record_id != "window-mdsf"
 
@@ -249,7 +251,9 @@ def test_opening_reveal_reingest_keeps_one_starter_and_one_placeholder(sample_tu
         (record.record_id, [event.event_id for event in record.events]) for record in ledger.records
     ]
 
-    ingest_turn_inferred_acquisitions(snapshot, turn)
+    ingest_player_inferred_acquisitions(
+        ledger, turn, game_id=snapshot.game_id, perspective=snapshot.perspective
+    )
 
     after = [
         (record.record_id, [event.event_id for event in record.events]) for record in ledger.records
@@ -276,9 +280,9 @@ def test_opening_reveal_horwasp_sighted_mdsf_does_not_seed_a_second_starter(samp
         race_id=HORWASP_RACE_ID,
         ships=(ship,),
     )
-    carried = apply_fleet_turn_delta(
+    carried = terminal_fleet_snapshot(
         ensure_fleet_baseline(sample_turn.game.id, 1, turn1),
-        turn1,
+        fleet_turn_context(turn1),
     )
     turn2 = _opening_turn(
         sample_turn,
@@ -289,14 +293,14 @@ def test_opening_reveal_horwasp_sighted_mdsf_does_not_seed_a_second_starter(samp
         race_id=HORWASP_RACE_ID,
         ships=(),
     )
-    snapshot = ingest_turn_inferred_acquisitions(
+    snapshot = terminal_fleet_snapshot(
         advance_snapshot_to_turn(
             carried,
             turn2,
             game_id=sample_turn.game.id,
             perspective=1,
         ),
-        turn2,
+        fleet_turn_context(turn2),
     )
     ledger = ledger_for_player(snapshot, _OWNER_ID)
 

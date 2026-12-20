@@ -20,7 +20,6 @@ from api.analytics.fleet.fleet_table_stream_scheduler import (
     reset_fleet_table_stream_scheduler_for_tests,
 )
 from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
-from api.analytics.fleet.injected_services import FleetComputeServices
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.fleet.types import FleetMaterializationProvenance, PersistedFleetLedger
 from api.analytics.military_score_inference.prior_mining.mine_stock import (
@@ -39,6 +38,7 @@ from api_test_support.export_chain_test_fixtures import (
 )
 from api_test_support.fleet_compute_services_helpers import (
     build_ephemeral_fleet_compute_services,
+    fleet_compute_services_over_turns,
     turn_chain_through,
 )
 
@@ -213,7 +213,7 @@ def test_all_cached_replay_keeps_stream_open_for_evidence_invalidation_integrati
     def load_turn(turn: int):
         return stored_turns.get(turn)
 
-    services = FleetComputeServices(
+    services = fleet_compute_services_over_turns(
         persistence=fleet_persistence,
         game_id=628580,
         perspective=1,
@@ -393,7 +393,7 @@ def test_evidence_invalidation_reschedules_player_on_open_stream_integration(
     def load_turn(turn: int):
         return stored_turns.get(turn)
 
-    services = FleetComputeServices(
+    services = fleet_compute_services_over_turns(
         persistence=fleet_persistence,
         game_id=628580,
         perspective=1,
@@ -564,7 +564,7 @@ def test_scores_evidence_invalidation_rematerializes_orchestrator_completed_flee
     def load_turn(turn: int):
         return stored_turns.get(turn)
 
-    services = FleetComputeServices(
+    services = fleet_compute_services_over_turns(
         persistence=fleet_persistence,
         game_id=628580,
         perspective=1,

@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from functools import partial
 
 import pytest
-from api.analytics.export_context import AnalyticQueryContext
+from api.analytics.export_context import AnalyticQueryContext, TurnFetchOutcome
 from api.analytics.fleet.constants import ANALYTIC_ID as FLEET_ANALYTIC_ID
 from api.analytics.fleet.constants import FLEET_MATERIALIZATION_VERSION
 from api.analytics.fleet.ledger_persisted_event import FleetLedgerPersistedEvent
@@ -80,12 +80,14 @@ class _Fetches:
     missing: dict[int, object]
     threads: list[str] = field(default_factory=list)
 
-    def ensure_turn(self, turn_number: int):
+    def ensure_turn(self, turn_number: int) -> TurnFetchOutcome:
         self.threads.append(threading.current_thread().name)
         turn = self.missing.pop(turn_number, None)
         if turn is not None:
             self.stored[turn_number] = turn
-        return self.stored.get(turn_number)
+        if turn_number in self.stored:
+            return TurnFetchOutcome.STORED
+        return TurnFetchOutcome.FAILED
 
 
 @dataclass(frozen=True)

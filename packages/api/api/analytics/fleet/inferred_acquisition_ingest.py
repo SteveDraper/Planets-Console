@@ -21,7 +21,6 @@ from api.analytics.fleet.types import (
     FleetShipClass,
     FleetShipRecord,
     FleetShipRecordFields,
-    FleetTurnSnapshot,
 )
 from api.concepts.accelerated_scoreboard import (
     HOMEBASE_STARTING_FREIGHTER_ENGINE_ID,
@@ -60,24 +59,6 @@ class BuildPlaceholderAcquisition:
 
 
 ScoreboardAcquisition = StartingInventoryAcquisition | BuildPlaceholderAcquisition
-
-
-def ingest_turn_inferred_acquisitions(
-    snapshot: FleetTurnSnapshot,
-    turn: TurnInfo,
-    *,
-    inference_materialization: FleetInferenceMaterialization | None = None,
-) -> FleetTurnSnapshot:
-    """Create scoreboard placeholders and optionally refine them from held solutions."""
-    for ledger in snapshot.players:
-        ingest_player_inferred_acquisitions(
-            ledger,
-            turn,
-            game_id=snapshot.game_id,
-            perspective=snapshot.perspective,
-            inference_materialization=inference_materialization,
-        )
-    return snapshot
 
 
 def ingest_player_inferred_acquisitions(
@@ -355,6 +336,21 @@ def scoreboard_acquisition(
             continue
         acquisition = _acquisition_from_payload(event.payload)
         if acquisition is not None:
+            return acquisition
+    return None
+
+
+def starting_inventory_acquisition(record: FleetShipRecord) -> StartingInventoryAcquisition | None:
+    """The homeworld starting ship a ``scoreboard_delta`` seed event records, on any shell turn.
+
+    Seeds keep their shell turn's event, so a row seeded on an earlier shell turn
+    (a late joiner's first row included) still decodes here.
+    """
+    for event in record.events:
+        if event.kind != "scoreboard_delta":
+            continue
+        acquisition = _acquisition_from_payload(event.payload)
+        if isinstance(acquisition, StartingInventoryAcquisition):
             return acquisition
     return None
 

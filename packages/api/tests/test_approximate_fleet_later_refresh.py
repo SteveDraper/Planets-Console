@@ -16,6 +16,7 @@ from api.compute.scope import ComputeScope
 from api.compute.scope_node_view import ScopeNodeView, ScopeNodeViews
 from api.compute.submission_open import SubmissionOpen
 from api_test_support.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
+from api_test_support.fleet_compute_services_helpers import fleet_turn_reads_over
 
 from tests.test_approximate_fleet import (
     _bind,
@@ -82,7 +83,7 @@ def test_later_refresh_skips_put_when_ensure_final_lands_during_rebuild(monkeypa
         services.perspective,
         player_id,
         turn5,
-        load_turn=services.load_turn,
+        turns=services,
         scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
@@ -143,7 +144,7 @@ def test_refresh_does_no_work_when_saved_turn_meets_the_stop() -> None:
             player_id=1,
             saved_turn=saved_turn,
             player_invalidation_generation=0,
-            load_turn=load_turn,
+            turns=fleet_turn_reads_over(load_turn),
             inference_materialization=None,
             stop_after_turn=stop_after_turn,
             is_pending_on_walk_hop=_never_pending_on_walk_hop,
@@ -219,7 +220,7 @@ def test_living_save_with_no_walk_replaces_every_later_approximate_file() -> Non
         services.perspective,
         player_id,
         turn5,
-        load_turn=services.load_turn,
+        turns=services,
         scope_views=_NodeViews({}),
     )
 
@@ -253,7 +254,7 @@ def test_refresh_stops_at_the_first_pending_on_walk_hop(
             services.perspective,
             player_id,
         ),
-        load_turn=services.load_turn,
+        turns=services,
         inference_materialization=None,
         stop_after_turn=None,
         is_pending_on_walk_hop=pending_on_walk_hop_predicate(
@@ -310,7 +311,7 @@ def test_refresh_put_does_not_replace_an_ensure_final_ledger_stored_after_its_ch
             services.perspective,
             player_id,
         ),
-        load_turn=services.load_turn,
+        turns=services,
         inference_materialization=None,
         stop_after_turn=None,
         is_pending_on_walk_hop=_never_pending_on_walk_hop,

@@ -11,21 +11,33 @@ same one to the fill and the plan. Orchestrator ``submit`` / ``ensure_scopes`` c
 :func:`prepare_dependency_chain_turns` **before** acquiring the orchestrator
 lock so loadturn I/O never runs under that lock. ``plan_compute_dag`` only
 walks already-stored turns.
+
+Apart from the chain, a submit whose root reaches a catalog that sets
+``requires_opening_turn`` makes one best-effort fetch of turn 1 of an accelerated
+game (:func:`fetch_opening_turn_if_required`), first, before the chain fill.
 """
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal
+from functools import partial
+from typing import Literal, Protocol
 
-from api.analytics.export_dependency_walk import ensure_dependency_turn_floor
+from api.analytics.export_context import AnalyticQueryContext, EnsureTurn, TurnFetchOutcome
+from api.analytics.export_dependency_walk import (
+    ensure_dependency_turn_floor,
+    export_catalog_closure,
+    settings_for_ensure_scope,
+)
 from api.analytics.export_types import ExportScope, UnavailableReason
+from api.concepts.accelerated_scoreboard import first_reliable_accelerated_scoreboard_turn
+from api.concepts.ship_id_holds import OPENING_TURN
 from api.errors import ValidationError
-from api.models.game import TurnInfo
+from api.services.opening_turn_attempts import OpeningTurnAttempts
 
-if TYPE_CHECKING:
-    from api.analytics.export_context import AnalyticQueryContext
+logger = logging.getLogger(__name__)
 
 SIGN_IN_TO_FILL_CHAIN_GUIDANCE = "(sign in to auto-fetch missing turns for the evidence chain)"
 """Guidance appended when an evidence-chain turn is missing and no login can fetch it."""
@@ -60,14 +72,14 @@ def fill_missing_dependency_chain_turns(
     ctx: AnalyticQueryContext,
     scope: ExportScope,
     *,
-    ensure_turn: Callable[[int], TurnInfo | None] | None,
+    ensure_turn: EnsureTurn | None,
     before_fetch: Callable[[], None],
 ) -> DependencyChainTurnFill:
     """Auto-fetch each missing turn below ``scope.turn`` via ``ensure_turn``.
 
     When a login-backed ``ensure_turn`` hook is present, fetch every hole from
     Planets.nu into storage so the ensure walk can continue. Stops at the first
-    fetch failure.
+    turn that is not stored afterwards, whatever the hook's outcome.
 
     ``before_fetch`` is called once, after the holes are worked out and before
     the first ``ensure_turn``, and only when there are holes and a hook to
@@ -106,7 +118,10 @@ def fill_missing_dependency_chain_turns(
     before_fetch()
     fetched: list[int] = []
     for turn_number in missing:
-        if ensure_turn(turn_number) is None or ctx.load_turn(turn_number) is None:
+        if (
+            ensure_turn(turn_number) is not TurnFetchOutcome.STORED
+            or ctx.load_turn(turn_number) is None
+        ):
             return DependencyChainTurnFill(
                 fetched_turns=tuple(fetched),
                 still_missing=turn_number,
@@ -238,3 +253,124 @@ def prepare_dependency_chain_turns(
         if unavailable is None:
             return
     raise _walk_unavailable_error(ctx, scope, unavailable)
+
+
+class OpeningTurnFetchLane(Protocol):
+    """Where an opening-turn fetch may run: inline on this thread, or posted to the lane.
+
+    The compute orchestrator satisfies it.
+    """
+
+    def may_fetch_opening_turn(self) -> bool:
+        """Whether this thread may fetch the opening turn inline."""
+        ...
+
+    def post_opening_turn_fetch(
+        self, fetch: Callable[[], None], *, on_not_run: Callable[[], None]
+    ) -> None:
+        """Run ``fetch`` on the background lane once no root plan is open on this thread.
+
+        ``on_not_run`` runs instead when the post is dropped or refused.
+        """
+        ...
+
+
+def fetch_opening_turn_if_required(
+    ctx: AnalyticQueryContext,
+    analytic_id: str,
+    scope: ExportScope,
+    lane: OpeningTurnFetchLane,
+) -> bool:
+    """Fetch turn 1 of an accelerated game when the root's closure reads it; True when stored here.
+
+    Fires when some analytic in the static catalog closure of ``analytic_id``
+    (:func:`export_catalog_closure`) sets ``requires_opening_turn``, the game is
+    accelerated, turn 1 is not stored, and no failed fetch of it is remembered
+    (``ctx.opening_turn_attempts``). With no ``ctx.ensure_turn`` (no login) or no
+    record it does nothing.
+
+    Each fetch takes the record's in-flight mark for the shell first, so a shell
+    has one fetch at a time; a submit that finds the mark taken returns False.
+    It fetches inline only where ``lane.may_fetch_opening_turn()``; anywhere else it
+    posts one lane fetch and returns False. A submit that returns False proceeds
+    without turn 1, and the turn write rebuilds the ledgers that would have read
+    it. A fetch that does not store turn 1 is remembered as failed, unless the
+    hook reports a login that cannot fetch turns (a defer); a failed fetch never
+    raises.
+    """
+    ensure_turn = ctx.ensure_turn
+    attempts = ctx.opening_turn_attempts
+    if ensure_turn is None or attempts is None:
+        return False
+    if not _needs_opening_turn(ctx, analytic_id, scope, attempts):
+        return False
+    if not attempts.begin_fetch(scope.game_id, scope.perspective):
+        return False
+    fetch = partial(_fetch_opening_turn_then_end_mark, ctx, scope, ensure_turn, attempts)
+    if lane.may_fetch_opening_turn():
+        return fetch()
+    lane.post_opening_turn_fetch(
+        fetch, on_not_run=partial(attempts.end_fetch, scope.game_id, scope.perspective)
+    )
+    return False
+
+
+def _needs_opening_turn(
+    ctx: AnalyticQueryContext,
+    analytic_id: str,
+    scope: ExportScope,
+    attempts: OpeningTurnAttempts,
+) -> bool:
+    registry = ctx.export_registry
+    if not any(
+        catalog.requires_opening_turn
+        for closure_id in export_catalog_closure(registry, analytic_id)
+        if (catalog := registry.get(closure_id)) is not None
+    ):
+        return False
+    settings = settings_for_ensure_scope(ctx, scope)
+    if settings is None or first_reliable_accelerated_scoreboard_turn(settings) is None:
+        return False
+    if ctx.load_turn(OPENING_TURN) is not None:
+        return False
+    return not attempts.opening_turn_failed(scope.game_id, scope.perspective)
+
+
+def _fetch_opening_turn(
+    ctx: AnalyticQueryContext,
+    scope: ExportScope,
+    ensure_turn: EnsureTurn,
+    attempts: OpeningTurnAttempts,
+) -> bool:
+    """Fetch turn 1; True when it is stored afterwards, else remember a failure.
+
+    Whether the fetch stored turn 1 is read back from storage, so a fetch that
+    raises after its write (a failed turn-stored invalidation) still counts. A
+    login that cannot fetch turns is a defer, not a failure: the next submit
+    after the user signs in fetches again.
+    """
+    try:
+        outcome = ensure_turn(OPENING_TURN)
+    except Exception:
+        logger.exception(
+            "Opening-turn fetch failed for game %s perspective %s", scope.game_id, scope.perspective
+        )
+        outcome = TurnFetchOutcome.FAILED
+    if ctx.load_turn(OPENING_TURN) is not None:
+        return True
+    if outcome is not TurnFetchOutcome.MISSING_LOGIN:
+        attempts.record_opening_turn_failure(scope.game_id, scope.perspective)
+    return False
+
+
+def _fetch_opening_turn_then_end_mark(
+    ctx: AnalyticQueryContext,
+    scope: ExportScope,
+    ensure_turn: EnsureTurn,
+    attempts: OpeningTurnAttempts,
+) -> bool:
+    """Run one marked opening-turn fetch, inline or on the lane, then clear its in-flight mark."""
+    try:
+        return _fetch_opening_turn(ctx, scope, ensure_turn, attempts)
+    finally:
+        attempts.end_fetch(scope.game_id, scope.perspective)

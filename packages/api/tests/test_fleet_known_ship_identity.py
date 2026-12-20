@@ -10,7 +10,6 @@ from api.analytics.fleet.known_ship_identity import (
     active_row_with_known_ship_id,
     hull_admits,
     known_id_transfer_agreement,
-    observed_built_turn,
     ship_identity_agreement,
 )
 from api.analytics.fleet.types import (
@@ -78,11 +77,6 @@ def test_active_row_with_known_ship_id_skips_retired_and_unknown_rows() -> None:
 
     assert active_row_with_known_ship_id(ledger, SHIP_ID) is active
     assert active_row_with_known_ship_id(ledger, 99) is None
-
-
-@pytest.mark.parametrize(("turn", "expected"), [(0, None), (7, 7)])
-def test_observed_built_turn(turn: int, expected: int | None) -> None:
-    assert observed_built_turn(_sighting(built_turn=turn)) == expected
 
 
 @pytest.mark.parametrize(

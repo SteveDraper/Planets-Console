@@ -2,7 +2,7 @@
 
 Both harnesses run the real service stack on a memory backend with a fake
 Planets.nu client, so every turn a fill fetches goes through
-``TurnLoadService.ensure_turn_loaded`` and the stack's turn-stored hook. Fetch
+``TurnLoadService.ensure_turn_stored`` and the stack's turn-stored hook. Fetch
 nesting is counted as 1 plus the hook frames active on the fetching thread.
 """
 
@@ -170,7 +170,7 @@ class StoredGame:
 
     def store_turn_outside_any_root_plan(self, turn_number: int) -> None:
         """Store a turn the way Load all and the MCP turn-ensure do."""
-        self.stack.turns.ensure_turn_loaded(
+        self.stack.turns.ensure_turn_stored(
             GAME_ID,
             PERSPECTIVE,
             turn_number,

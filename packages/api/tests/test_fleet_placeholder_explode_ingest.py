@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from api.analytics.fleet.chain import apply_fleet_turn_delta, ensure_fleet_baseline
+from api.analytics.fleet.chain import ensure_fleet_baseline
 from api.analytics.fleet.types import FleetFieldUnknown
 from api.analytics.military_score_inference.post_unsat_placeholders import (
     UNKNOWN_MILITARY_SHIP_PLACEHOLDER_ID,
@@ -20,7 +20,12 @@ from api.services.inference_row_persistence_service import InferenceRowPersisten
 from api.storage.memory_asset import MemoryAssetBackend
 from api_test_support.export_chain_test_fixtures import stored_rows_inference_materialization
 
-from tests.fleet_fixtures import ledger_for_player, single_ship_turn
+from tests.fleet_fixtures import (
+    fleet_turn_context,
+    ledger_for_player,
+    single_ship_turn,
+    terminal_fleet_snapshot,
+)
 
 _ENVELOPE_MIN_2X = 232
 _ENVELOPE_MAX_2X = 2180
@@ -93,9 +98,9 @@ def _ingest_with_persist_placeholders(
             unexplained_military_delta_2x=22,
         ),
     )
-    snapshot = apply_fleet_turn_delta(
+    snapshot = terminal_fleet_snapshot(
         ensure_fleet_baseline(628580, 1, turn),
-        turn,
+        fleet_turn_context(turn),
         inference_materialization=stored_rows_inference_materialization(turn, persistence),
     )
     return ledger_for_player(snapshot, 8)

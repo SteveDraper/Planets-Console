@@ -276,7 +276,7 @@ def _readmit_shells(orchestrator: ComputeOrchestrator, shells: list[_LiveShell])
             continue
         scope = shell.compute_scope
         try:
-            with orchestrator.permit_turn_fetch():
+            with orchestrator.permit_turn_fetch(), orchestrator.permit_opening_turn_fetch():
                 shell.stream.controller.readmit_player(scope.player_id)
         except Exception:
             logger.exception(

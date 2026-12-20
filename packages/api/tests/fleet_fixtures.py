@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+from api.analytics.fleet.approximate_fleet import terminal_fleet_ledger
 from api.analytics.fleet.disposition import ExactSetPinEvidence, retirable_record, retire_record
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.fleet.serialization import fleet_acquisition_ledger_to_json
 from api.analytics.fleet.storage_migration import upgrade_legacy_fleet_turn_document
+from api.analytics.fleet.turn_context import BoundFleetTurnReads, FleetTurnContext
 from api.analytics.fleet.types import (
     FleetAcquisitionLedger,
     FleetEvidenceEvent,
@@ -24,8 +28,12 @@ from api.analytics.fleet.types import (
     FleetTurnSnapshot,
     PersistedFleetLedger,
 )
+from api.concepts.ship_id_holds import OpeningStarterEvidence, ShipIdCensus
 from api.models.game import TurnInfo
 from api.serialization.turn import turn_info_from_json
+
+if TYPE_CHECKING:
+    from api.analytics.fleet.held_solutions import FleetInferenceMaterialization
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
 
@@ -147,6 +155,29 @@ def ledger_for_player(snapshot: FleetTurnSnapshot, player_id: int) -> FleetAcqui
     raise AssertionError(f"missing player ledger {player_id}")
 
 
+def terminal_fleet_snapshot(
+    snapshot: FleetTurnSnapshot,
+    turn_context: FleetTurnContext,
+    *,
+    inference_materialization: FleetInferenceMaterialization | None = None,
+) -> FleetTurnSnapshot:
+    """Every ledger of ``snapshot`` replaced by its terminal ledger at the context's shell turn."""
+    return replace(
+        snapshot,
+        turn=turn_context.turn.settings.turn,
+        players=[
+            terminal_fleet_ledger(
+                ledger,
+                turn_context,
+                game_id=snapshot.game_id,
+                perspective=snapshot.perspective,
+                inference_materialization=inference_materialization,
+            )
+            for ledger in snapshot.players
+        ],
+    )
+
+
 def final_fleet_ledger(player_id: int) -> PersistedFleetLedger:
     """An empty ensure-final ledger of one player."""
     return PersistedFleetLedger(
@@ -202,4 +233,26 @@ def unobserved_placeholder(
                 },
             )
         ],
+    )
+
+
+def fleet_turn_context(
+    turn: TurnInfo,
+    *,
+    censuses: Mapping[int, ShipIdCensus] | None = None,
+    opening_starter_evidence: OpeningStarterEvidence | None = None,
+) -> FleetTurnContext:
+    """The fleet turn context for shell turn ``turn``.
+
+    Its ship id holds read only ``censuses`` (none by default) and
+    ``opening_starter_evidence`` (none by default).
+    """
+    stored_censuses = dict(censuses or {})
+    return FleetTurnContext.build(
+        turn,
+        BoundFleetTurnReads(
+            load_turn={turn.settings.turn: turn}.get,
+            ship_id_census=stored_censuses.get,
+            opening_starter_evidence=lambda: opening_starter_evidence,
+        ),
     )

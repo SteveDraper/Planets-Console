@@ -62,7 +62,7 @@ class _RecordingScores:
             raise _InjectedFailure(name)
 
     def plan_turn_write(self, write: TurnWrite) -> ScoresTurnWritePlan:
-        return ScoresTurnWritePlan(write=write, host_turns=(111, 110), lookup_failure=None)
+        return ScoresTurnWritePlan(write=write, host_turns=(111, 110))
 
     def invalidate_for_turn_write(
         self, plan: ScoresTurnWritePlan, failures: FailureCollector

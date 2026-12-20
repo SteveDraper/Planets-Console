@@ -16,7 +16,7 @@ from api.analytics.fleet.types import (
 from api.models.game import TurnInfo
 from api.models.player import ScoreChangeSource
 
-from tests.fleet_fixtures import single_ship_turn, unobserved_placeholder
+from tests.fleet_fixtures import fleet_turn_context, single_ship_turn, unobserved_placeholder
 
 PLAYER_ID = 8
 _HULL_BY_CLASS: dict[FleetShipClass, int] = {"warship": 1, "freighter": 15}
@@ -73,7 +73,7 @@ def _prior(ship_class: FleetShipClass) -> FleetAcquisitionLedger:
 def _terminal(prior: FleetAcquisitionLedger, turn: TurnInfo) -> FleetAcquisitionLedger:
     return terminal_fleet_ledger(
         prior,
-        turn,
+        fleet_turn_context(turn),
         game_id=turn.game.id,
         perspective=PLAYER_ID,
         inference_materialization=None,

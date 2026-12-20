@@ -10,7 +10,6 @@ from api.analytics.evidence_gap import EvidenceGapKind
 from api.analytics.export_context import make_analytic_query_context
 from api.analytics.export_types import ExportScope
 from api.analytics.fleet.constants import FLEET_MATERIALIZATION_VERSION
-from api.analytics.fleet.injected_services import FleetComputeServices
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.fleet.serialization import fleet_evidence_mark_to_json
 from api.analytics.fleet.types import FleetEvidenceMark, PersistedFleetLedger
@@ -48,6 +47,7 @@ from api_test_support.export_chain_test_fixtures import (
     SettingsOnlyTurnFacts,
     fixed_turn_settings,
 )
+from api_test_support.fleet_compute_services_helpers import fleet_compute_services_over_turns
 
 from tests.fleet_fixtures import final_fleet_ledger
 from tests.inference_observation_helpers import reported_row_observation
@@ -105,7 +105,7 @@ def _query_context(turn, *, fleet_persistence, persistence):
         game_id=GAME_ID,
         perspective=1,
         export_services={
-            "fleet": FleetComputeServices(
+            "fleet": fleet_compute_services_over_turns(
                 persistence=fleet_persistence,
                 game_id=GAME_ID,
                 perspective=1,

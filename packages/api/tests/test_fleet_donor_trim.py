@@ -6,7 +6,6 @@ from dataclasses import replace
 
 import pytest
 from api.analytics.fleet.donor_trim import apply_donor_trim
-from api.analytics.fleet.turn_context import FleetTurnContext
 from api.analytics.fleet.types import (
     DONOR_TRIM_EVENT_SOURCE,
     FleetAcquisitionLedger,
@@ -21,7 +20,7 @@ from api.analytics.fleet.types import (
 from api.models.game import TurnInfo
 from api.models.ship import Ship
 
-from tests.fleet_fixtures import single_ship_turn
+from tests.fleet_fixtures import fleet_turn_context, single_ship_turn
 
 PLAYER_ID = 8
 RECIPIENT_ID = 3
@@ -66,7 +65,7 @@ def _known_row(
 
 def _trim(records: list[FleetShipRecord], turn: TurnInfo) -> FleetAcquisitionLedger:
     ledger = FleetAcquisitionLedger(player_id=PLAYER_ID, records=records)
-    apply_donor_trim(ledger, FleetTurnContext.from_turn(turn))
+    apply_donor_trim(ledger, fleet_turn_context(turn))
     return ledger
 
 

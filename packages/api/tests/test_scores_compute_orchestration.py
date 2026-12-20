@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import pytest
 from api.analytics.export_context import (
+    TurnFetchOutcome,
     backfill_earlier_turns_disabled,
     make_analytic_query_context,
 )
@@ -1487,8 +1488,10 @@ def test_stream_query_context_plans_prior_turn_fleet_dependency(
         scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
-    def ensure_turn(turn_number: int):
-        return turns.get(turn_number)
+    def ensure_turn(turn_number: int) -> TurnFetchOutcome:
+        if turn_number in turns:
+            return TurnFetchOutcome.STORED
+        return TurnFetchOutcome.FAILED
 
     leader_ctx = make_analytic_query_context(
         host_turn,

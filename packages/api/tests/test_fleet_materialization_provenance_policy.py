@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -12,7 +13,9 @@ from api.analytics.fleet.materialization_provenance import (
 from api.analytics.fleet.turn_context import FleetTurnContext
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 from api_test_support.export_chain_test_fixtures import fixed_turn_settings
+from api_test_support.fleet_compute_services_helpers import fleet_turn_reads_over
 
+from tests.fleet_fixtures import fleet_turn_context
 from tests.scores_exports_helpers import (
     GAME_ID,
     first_player_id,
@@ -29,7 +32,11 @@ def _turn_context() -> FleetTurnContext:
     turn = MagicMock()
     turn.scores = []
     turn.settings.acceleratedturns = 0
-    return FleetTurnContext(turn=turn, max_ship_id_bound=100)
+    return replace(fleet_turn_context(turn), max_ship_id_bound=100)
+
+
+def _load_only_turn_two(turn_number: int):
+    return MagicMock() if turn_number == 2 else None
 
 
 def _resolve(**overrides):
@@ -40,7 +47,7 @@ def _resolve(**overrides):
         "player_id": 8,
         "game_id": 628580,
         "perspective": 1,
-        "load_turn": lambda turn_number: MagicMock() if turn_number == 2 else None,
+        "turns": fleet_turn_reads_over(_load_only_turn_two),
         "inference_materialization": MagicMock(),
     }
     defaults.update(overrides)
@@ -88,7 +95,7 @@ def test_scheduler_row_run_does_not_close_turn_evidence(sample_turn):
         inference=FleetInferenceSupport(scores_services=scores_services),
         load_turn=load_turn,
     )
-    turn_context = FleetTurnContext(turn=sample_turn, max_ship_id_bound=100)
+    turn_context = replace(fleet_turn_context(sample_turn), max_ship_id_bound=100)
 
     provenance = resolve_fleet_materialization_provenance(
         materialize_turn=turn_number,
@@ -97,7 +104,7 @@ def test_scheduler_row_run_does_not_close_turn_evidence(sample_turn):
         player_id=player_id,
         game_id=GAME_ID,
         perspective=perspective_id,
-        load_turn=load_turn,
+        turns=fleet_turn_reads_over(load_turn),
         inference_materialization=inference_materialization,
     )
 
@@ -117,6 +124,6 @@ def test_missing_inference_materialization_closes_turn_evidence_at_turn_gt_one()
 
 
 def test_missing_rst_at_materialize_turn_closes_turn_evidence():
-    provenance = _resolve(load_turn=lambda _turn_number: None)
+    provenance = _resolve(turns=fleet_turn_reads_over(lambda _turn_number: None))
 
     assert provenance.turn_evidence_at_n is False

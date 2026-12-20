@@ -37,7 +37,6 @@ from api.analytics.export_context import make_analytic_query_context
 from api.analytics.export_types import ExportScope
 from api.analytics.fleet.constants import ANALYTIC_ID as FLEET_ANALYTIC_ID
 from api.analytics.fleet.evidence import fleet_ledger_is_ensure_final
-from api.analytics.fleet.injected_services import FleetComputeServices
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.fleet.serialization import (
     fleet_evidence_mark_from_json,
@@ -74,6 +73,7 @@ from api.services.stored_turn_info_reader import StoredTurnInfoReader
 from api.storage.base import StorageBackend
 from api.storage_factory import clear_backend_cache
 from api_test_support.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
+from api_test_support.fleet_compute_services_helpers import fleet_compute_services_over_turns
 
 from tests.inference_corpus.storage_loader import configure_file_storage
 from tests.inference_observation_helpers import reported_row_observation
@@ -269,7 +269,7 @@ def reproduce_admit_ship_outlier(
             perspective=perspective,
             load_turn=load_scoreboard_turn,
             export_services={
-                FLEET_ANALYTIC_ID: FleetComputeServices(
+                FLEET_ANALYTIC_ID: fleet_compute_services_over_turns(
                     persistence=FleetSnapshotPersistenceService(storage),
                     game_id=game_id,
                     perspective=perspective,

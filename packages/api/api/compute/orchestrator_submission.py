@@ -9,7 +9,10 @@ from enum import Enum
 from typing import TYPE_CHECKING
 
 from api.analytics.export_context import AnalyticQueryContext
-from api.analytics.export_turn_fill import prepare_dependency_chain_turns
+from api.analytics.export_turn_fill import (
+    fetch_opening_turn_if_required,
+    prepare_dependency_chain_turns,
+)
 from api.compute.dag import PlannedComputeNode, plan_compute_dag
 from api.compute.errors import (
     ComputeRequesterEndedError,
@@ -338,17 +341,25 @@ class OrchestratorSubmissionMixin:
     ) -> PreparedRoot:
         """Fill ``request``'s chain turns; return it as a ``PreparedRoot`` with the plan's open.
 
-        Runs while ``root_plan`` is open and outside the orchestrator lock. A
-        fill that must fetch on a thread that may not raises
+        Runs while ``root_plan`` is open and outside the orchestrator lock. The
+        best-effort opening-turn fetch runs first, whatever the walk would
+        return (``fetch_opening_turn_if_required``); when it stores turn 1 the
+        turn write has deleted the root's ledgers, so the walk is forced. A
+        chain fill that must fetch on a thread that may not raises
         ``ChainFillDeferredError`` (``require_turn_fetch_permit``).
         """
         planned_request = replace(request, submission_open=root_plan.submission_open)
         bundle = planned_request.resolved_bundle()
         if bundle is not None:
+            ctx = bundle.query_context
+            analytic_id = planned_request.scope.analytic_id
+            scope = compute_scope_to_export_scope(planned_request.scope)
+            if fetch_opening_turn_if_required(ctx, analytic_id, scope, self):
+                force_root = True
             prepare_dependency_chain_turns(
-                bundle.query_context,
-                planned_request.scope.analytic_id,
-                compute_scope_to_export_scope(planned_request.scope),
+                ctx,
+                analytic_id,
+                scope,
                 force_root=force_root,
                 backfill_earlier_turns=planned_request.submission_open.backfill_earlier_turns,
                 before_fetch=self._observers.require_turn_fetch_permit,

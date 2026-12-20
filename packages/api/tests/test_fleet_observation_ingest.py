@@ -5,8 +5,7 @@ from __future__ import annotations
 import copy
 from dataclasses import replace
 
-from api.analytics.fleet.chain import apply_fleet_turn_delta, ensure_fleet_baseline
-from api.analytics.fleet.observation_ingest import ingest_turn_ship_observations
+from api.analytics.fleet.chain import ensure_fleet_baseline
 from api.analytics.fleet.scoreboard_counts import compute_max_ship_id_bound
 from api.analytics.fleet.serialization import append_fleet_evidence_event
 from api.analytics.fleet.types import (
@@ -23,14 +22,19 @@ from api.analytics.fleet.types import (
 )
 from api.concepts.ship_limit import total_reported_ships
 
-from tests.fleet_fixtures import ledger_for_player, single_ship_turn
+from tests.fleet_fixtures import (
+    fleet_turn_context,
+    ledger_for_player,
+    single_ship_turn,
+    terminal_fleet_snapshot,
+)
 
 
 def test_new_sighting_creates_observed_ship_row():
     turn = single_ship_turn(turn_number=1, ship_id=42, owner_id=8, x=1000, y=2000)
     snapshot = ensure_fleet_baseline(628580, 1, turn)
 
-    result = ingest_turn_ship_observations(snapshot, turn)
+    result = terminal_fleet_snapshot(snapshot, fleet_turn_context(turn))
 
     ledger = ledger_for_player(result, 8)
     assert len(ledger.records) == 1
@@ -64,7 +68,9 @@ def test_new_sighting_creates_observed_ship_row():
 def test_repeat_sighting_refreshes_confirmed_build_option_set():
     turn_one = single_ship_turn(turn_number=1, ship_id=42, owner_id=8, x=1000, y=2000)
     # Full-information rematch replaces inferred alternates with the confirmed fit.
-    snapshot = ingest_turn_ship_observations(ensure_fleet_baseline(628580, 8, turn_one), turn_one)
+    snapshot = terminal_fleet_snapshot(
+        ensure_fleet_baseline(628580, 8, turn_one), fleet_turn_context(turn_one)
+    )
     record = ledger_for_player(snapshot, 8).records[0]
     record.build_option_sets = [
         FleetBuildOptionSet(label="stale inferred", beam_count=1, launcher_count=1),
@@ -77,7 +83,7 @@ def test_repeat_sighting_refreshes_confirmed_build_option_set():
         turn_two,
         scores=[replace(score, turn=2) for score in turn_two.scores],
     )
-    result = ingest_turn_ship_observations(snapshot, turn_two)
+    result = terminal_fleet_snapshot(snapshot, fleet_turn_context(turn_two))
 
     refreshed = ledger_for_player(result, 8).records[0]
     assert refreshed.build_option_sets == [
@@ -95,7 +101,9 @@ def test_repeat_sighting_refreshes_confirmed_build_option_set():
 
 def test_repeat_sighting_appends_events_and_updates_position():
     turn_one = single_ship_turn(turn_number=1, ship_id=42, owner_id=8, x=1000, y=2000)
-    snapshot = ingest_turn_ship_observations(ensure_fleet_baseline(628580, 1, turn_one), turn_one)
+    snapshot = terminal_fleet_snapshot(
+        ensure_fleet_baseline(628580, 1, turn_one), fleet_turn_context(turn_one)
+    )
     record_id = ledger_for_player(snapshot, 8).records[0].record_id
 
     turn_two = single_ship_turn(turn_number=2, ship_id=42, owner_id=8, x=1100, y=2100)
@@ -103,7 +111,7 @@ def test_repeat_sighting_appends_events_and_updates_position():
         turn_two,
         scores=[replace(score, turn=2) for score in turn_two.scores],
     )
-    result = ingest_turn_ship_observations(snapshot, turn_two)
+    result = terminal_fleet_snapshot(snapshot, fleet_turn_context(turn_two))
 
     record = ledger_for_player(result, 8).records[0]
     assert record.record_id == record_id
@@ -132,7 +140,7 @@ def test_events_are_append_only():
         )
     )
 
-    result = ingest_turn_ship_observations(snapshot, turn)
+    result = terminal_fleet_snapshot(snapshot, fleet_turn_context(turn))
 
     record = next(
         rec for rec in ledger_for_player(result, 8).records if rec.record_id == "seed-rec"
@@ -144,9 +152,9 @@ def test_events_are_append_only():
 
 def test_turn_one_sightings_seed_ledger_without_game_start_inventory():
     turn = single_ship_turn(turn_number=1, ship_id=7, owner_id=8, x=500, y=600)
-    snapshot = apply_fleet_turn_delta(
+    snapshot = terminal_fleet_snapshot(
         ensure_fleet_baseline(628580, 1, turn),
-        turn,
+        fleet_turn_context(turn),
     )
 
     ledger = ledger_for_player(snapshot, 8)
@@ -165,7 +173,7 @@ def test_id_bound_skipped_when_scores_missing():
         )
     )
 
-    result = ingest_turn_ship_observations(snapshot, current_turn)
+    result = terminal_fleet_snapshot(snapshot, fleet_turn_context(current_turn))
 
     placeholder = next(
         rec
@@ -215,7 +223,7 @@ def test_id_bound_tightens_for_unmatched_rows_when_counts_known():
         )
     )
 
-    result = ingest_turn_ship_observations(snapshot, current_turn)
+    result = terminal_fleet_snapshot(snapshot, fleet_turn_context(current_turn))
 
     placeholder = next(
         rec
@@ -252,7 +260,7 @@ def test_bounded_placeholder_absorbs_matching_sighting():
         )
     )
 
-    result = ingest_turn_ship_observations(snapshot, current_turn)
+    result = terminal_fleet_snapshot(snapshot, fleet_turn_context(current_turn))
 
     ledger = ledger_for_player(result, 8)
     assert len(ledger.records) == 1
@@ -315,7 +323,7 @@ def test_id_bounds_applied_before_observation_match():
         )
     )
 
-    result = ingest_turn_ship_observations(snapshot, current_turn)
+    result = terminal_fleet_snapshot(snapshot, fleet_turn_context(current_turn))
 
     record = next(
         rec
@@ -343,14 +351,16 @@ def test_compute_max_ship_id_bound_uses_scoreboard_totals(sample_turn):
 
 def test_alibi_applies_after_recorded_count_decrease_and_later_sighting():
     turn_one = single_ship_turn(turn_number=1, ship_id=42, owner_id=8, x=1000, y=2000)
-    snapshot = ingest_turn_ship_observations(ensure_fleet_baseline(628580, 1, turn_one), turn_one)
+    snapshot = terminal_fleet_snapshot(
+        ensure_fleet_baseline(628580, 1, turn_one), fleet_turn_context(turn_one)
+    )
     record = ledger_for_player(snapshot, 8).records[0]
     record.qualifiers = FleetRowQualifiers(
         possibly_lost=FleetPossiblyLost(since_turn=5, source="scoreboard"),
     )
 
     turn_six = single_ship_turn(turn_number=6, ship_id=42, owner_id=8, x=1000, y=2000)
-    result = ingest_turn_ship_observations(snapshot, turn_six)
+    result = terminal_fleet_snapshot(snapshot, fleet_turn_context(turn_six))
 
     updated = ledger_for_player(result, 8).records[0]
     assert updated.qualifiers.alibi is not None
@@ -365,7 +375,9 @@ def test_killed_ships_are_ignored():
     killed_ship = replace(killed_ship, turnkilled=1)
     turn = replace(turn, ships=[killed_ship])
 
-    result = ingest_turn_ship_observations(ensure_fleet_baseline(628580, 1, turn), turn)
+    result = terminal_fleet_snapshot(
+        ensure_fleet_baseline(628580, 1, turn), fleet_turn_context(turn)
+    )
 
     assert ledger_for_player(result, 8).records == []
 
@@ -384,7 +396,9 @@ def test_full_information_sighting_locks_all_components_including_zero_weapons()
     )
     turn = replace(turn, ships=[ship])
 
-    result = ingest_turn_ship_observations(ensure_fleet_baseline(628580, 8, turn), turn)
+    result = terminal_fleet_snapshot(
+        ensure_fleet_baseline(628580, 8, turn), fleet_turn_context(turn)
+    )
 
     record = ledger_for_player(result, 8).records[0]
     assert record.fields.hull == FleetFieldKnown(value=13)
@@ -418,7 +432,9 @@ def test_partial_sighting_does_not_lock_fog_zero_weapons():
     turn = replace(turn, ships=[ship])
 
     # Perspective 1 observing player 8's ship -- partial information.
-    result = ingest_turn_ship_observations(ensure_fleet_baseline(628580, 1, turn), turn)
+    result = terminal_fleet_snapshot(
+        ensure_fleet_baseline(628580, 1, turn), fleet_turn_context(turn)
+    )
 
     record = ledger_for_player(result, 8).records[0]
     assert record.fields.ship_id == FleetFieldKnown(value=42)
@@ -492,7 +508,7 @@ def test_partial_sighting_merges_compatible_inferred_option_sets():
         )
     )
 
-    result = ingest_turn_ship_observations(snapshot, turn)
+    result = terminal_fleet_snapshot(snapshot, fleet_turn_context(turn))
 
     record = ledger_for_player(result, 8).records[0]
     assert record.record_id == "placeholder-warship"
@@ -535,7 +551,7 @@ def test_alibi_from_scoreboard_delta_event_on_record():
     )
     snapshot.players[0].records.append(record)
 
-    result = ingest_turn_ship_observations(snapshot, turn_five)
+    result = terminal_fleet_snapshot(snapshot, fleet_turn_context(turn_five))
 
     updated = next(
         rec for rec in ledger_for_player(result, 8).records if rec.record_id == "tracked"
@@ -564,7 +580,7 @@ def test_alibi_uses_latest_scoreboard_decrease_before_sighting():
         )
     snapshot.players[0].records.append(record)
 
-    result = ingest_turn_ship_observations(snapshot, turn_six)
+    result = terminal_fleet_snapshot(snapshot, fleet_turn_context(turn_six))
 
     updated = next(
         rec for rec in ledger_for_player(result, 8).records if rec.record_id == "tracked"

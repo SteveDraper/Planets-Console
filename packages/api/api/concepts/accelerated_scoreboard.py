@@ -158,6 +158,17 @@ def is_first_reliable_scoreboard_turn(turn_number: int, settings: GameSettings) 
     return accelerated > 0 and turn_number == accelerated
 
 
+def board_totals_readable_for_starting_holds(settings: GameSettings, turn_number: int) -> bool:
+    """Whether a turn's scoreboard totals may be read to follow starting-ship holds.
+
+    Not on an unreliable accelerated turn (a micro-host snapshot), and not on turn 1
+    of a game without an accelerated start, whose board is all zeros.
+    """
+    if is_unreliable_accelerated_scoreboard_turn(turn_number, settings):
+        return False
+    return not (turn_number == 1 and accelerated_turn_count(settings) == 0)
+
+
 def is_non_accelerated_opening_reveal(turn_number: int, settings: GameSettings) -> bool:
     """True on turn 2 of a game with no accelerated start.
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from api.analytics.fleet.approximate_fleet import terminal_fleet_ledger
-from api.analytics.fleet.chain import apply_fleet_turn_delta, ensure_fleet_baseline
+from api.analytics.fleet.chain import ensure_fleet_baseline
 from api.analytics.fleet.scoreboard_departures import unretired_drops
 from api.analytics.fleet.types import (
     SCORES_INFERENCE_EVENT_SOURCE,
@@ -50,7 +50,13 @@ from api.storage.memory_asset import MemoryAssetBackend
 from api_test_support.export_chain_test_fixtures import stored_rows_inference_materialization
 
 from tests.fixtures.military_score_inference import _observation
-from tests.fleet_fixtures import ledger_for_player, single_ship_turn, unobserved_placeholder
+from tests.fleet_fixtures import (
+    fleet_turn_context,
+    ledger_for_player,
+    single_ship_turn,
+    terminal_fleet_snapshot,
+    unobserved_placeholder,
+)
 
 _GAME_ID = 628580
 _PERSPECTIVE = 1
@@ -134,9 +140,9 @@ def _apply_fleet(
 ):
     snapshot = ensure_fleet_baseline(_GAME_ID, _PERSPECTIVE, turn)
     ledger_for_player(snapshot, _OWNER_ID).records.extend(prior_records)
-    return apply_fleet_turn_delta(
+    return terminal_fleet_snapshot(
         snapshot,
-        turn,
+        fleet_turn_context(turn),
         inference_materialization=stored_rows_inference_materialization(turn, persistence),
     )
 
@@ -165,7 +171,7 @@ def test_terminal_exact_set_pins_on_a_loss_turn_charge_that_turn():
 
     ledger = terminal_fleet_ledger(
         prior,
-        turn,
+        fleet_turn_context(turn),
         game_id=_GAME_ID,
         perspective=_PERSPECTIVE,
         inference_materialization=stored_rows_inference_materialization(turn, persistence),
@@ -208,7 +214,7 @@ def test_pin_on_a_loss_turn_brings_the_collapse_cap_back_to_implied():
 
     ledger = terminal_fleet_ledger(
         prior,
-        turn,
+        fleet_turn_context(turn),
         game_id=_GAME_ID,
         perspective=_PERSPECTIVE,
         inference_materialization=stored_rows_inference_materialization(turn, persistence),
@@ -246,7 +252,7 @@ def test_pin_lost_row_sighted_under_another_owner_the_same_turn_stays_lost():
 
     ledger = terminal_fleet_ledger(
         FleetAcquisitionLedger(player_id=_OWNER_ID, records=[pinned]),
-        turn,
+        fleet_turn_context(turn),
         game_id=_GAME_ID,
         perspective=_PERSPECTIVE,
         inference_materialization=stored_rows_inference_materialization(turn, persistence),

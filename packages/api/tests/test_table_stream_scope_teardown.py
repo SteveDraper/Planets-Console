@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -11,7 +12,6 @@ from api.analytics.fleet.fleet_table_stream_scheduler import (
     FleetTableStreamScheduler,
     reset_fleet_table_stream_scheduler_for_tests,
 )
-from api.analytics.fleet.injected_services import FleetComputeServices
 from api.analytics.military_score_inference.inference_scheduler import (
     InferenceRowScheduler,
     reset_inference_row_scheduler_for_tests,
@@ -364,14 +364,7 @@ def test_fleet_lost_ownership_mid_connect_releases_scope_for_reconnect(
         perspective=1,
         scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
-    services = FleetComputeServices(
-        persistence=persistence,
-        game_id=services.game_id,
-        perspective=services.perspective,
-        load_turn=services.load_turn,
-        inference_materialization=services.inference_materialization,
-        scope_views=PROCESS_SCOPE_NODE_VIEWS,
-    )
+    services = replace(services, persistence=persistence)
     player_ids = tuple(player.id for player in list(iter_turn_players(sample_turn))[:3])
     for player_id in player_ids:
         persistence.put_ledger(

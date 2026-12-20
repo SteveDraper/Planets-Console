@@ -7,7 +7,6 @@ from collections.abc import Callable
 from typing import Any
 
 from api.analytics.export_types import ExportScope
-from api.analytics.fleet.injected_services import FleetComputeServices
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService, PutLedgerResult
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.turn_roster import iter_turn_players
@@ -18,6 +17,7 @@ from api_test_support.export_chain_test_fixtures import (
     PROCESS_SCOPE_NODE_VIEWS,
     export_chain_query_context,
 )
+from api_test_support.fleet_compute_services_helpers import fleet_compute_services_over_turns
 
 from tests.fleet_exports_helpers import host_turn_at
 from tests.scores_exports_helpers import GAME_ID, first_player_id, perspective, put_persisted_row
@@ -136,7 +136,7 @@ def ensure_fleet_export_gap_fill_context(
         stored_turns=stored_turns,
     )
     fleet_services = ctx.export_services["fleet"]
-    ctx.export_services["fleet"] = FleetComputeServices(
+    ctx.export_services["fleet"] = fleet_compute_services_over_turns(
         persistence=fleet_persistence,
         game_id=GAME_ID,
         perspective=persp,

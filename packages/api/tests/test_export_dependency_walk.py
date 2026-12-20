@@ -2,11 +2,20 @@
 
 from __future__ import annotations
 
-from api.analytics.export_dependency_walk import walk_dependency_tree
+import pytest
+from api.analytics.export_dependency_walk import export_catalog_closure, walk_dependency_tree
 from api.analytics.export_types import EnsureDependency, ExportScope
 from api.analytics.exports.catalog import AnalyticExportCatalog
+from api.analytics.exports.registry import EXPORT_REGISTRY
+from api.analytics.fleet.constants import ANALYTIC_ID as FLEET_ANALYTIC_ID
+from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 
-from tests.fixtures.export_framework.harness import first_player_id, make_fixture_query_context
+from tests.fixtures.export_framework.cycle_exports import CYCLE_A_ID, CYCLE_B_ID
+from tests.fixtures.export_framework.harness import (
+    CYCLE_FIXTURE_EXPORT_REGISTRY,
+    first_player_id,
+    make_fixture_query_context,
+)
 
 
 def _catalog(
@@ -252,3 +261,59 @@ def test_satisfied_scope_ends_the_walk_unless_its_catalog_rewalks(sample_turn):
 
     assert result.missing_steps == []
     assert result.pending_ensure == []
+
+
+# --- the static catalog closure ---
+
+
+def test_the_closure_holds_the_root_and_every_static_dependency_once_through_a_cycle():
+    assert export_catalog_closure(CYCLE_FIXTURE_EXPORT_REGISTRY, CYCLE_A_ID) == {
+        CYCLE_A_ID,
+        CYCLE_B_ID,
+    }
+
+
+def test_an_id_with_no_catalog_is_its_own_closure():
+    assert export_catalog_closure(EXPORT_REGISTRY, "no-such-analytic") == {"no-such-analytic"}
+
+
+@pytest.mark.parametrize("root_analytic_id", [FLEET_ANALYTIC_ID, SCORES_ANALYTIC_ID])
+def test_fleet_and_scores_roots_reach_the_only_catalog_that_reads_the_opening_turn(
+    root_analytic_id,
+):
+    reads_opening_turn = {
+        analytic_id
+        for analytic_id, catalog in EXPORT_REGISTRY.items()
+        if catalog.requires_opening_turn
+    }
+
+    assert reads_opening_turn == {FLEET_ANALYTIC_ID}
+    assert FLEET_ANALYTIC_ID in export_catalog_closure(EXPORT_REGISTRY, root_analytic_id)
+
+
+@pytest.mark.parametrize("backfill_earlier_turns", [False, True])
+def test_every_catalogs_scope_edges_are_a_subset_of_its_static_edges(
+    sample_turn, backfill_earlier_turns
+):
+    ctx = make_fixture_query_context(sample_turn, registry=EXPORT_REGISTRY)
+    turn_number = sample_turn.settings.turn
+    player_ids = [None, *sorted({score.ownerid for score in sample_turn.scores})]
+    scopes = [
+        ExportScope(
+            game_id=ctx.game_id, perspective=ctx.perspective, turn=turn, player_id=player_id
+        )
+        for turn in (turn_number, turn_number + 1)
+        for player_id in player_ids
+    ]
+    dynamic_catalogs = [
+        catalog for catalog in EXPORT_REGISTRY.values() if catalog.ensure_dependencies_for
+    ]
+
+    assert dynamic_catalogs
+    for catalog in dynamic_catalogs:
+        static_edges = set(catalog.ensure_dependencies)
+        for scope in scopes:
+            edges = catalog.applicable_ensure_dependencies(
+                ctx, scope, backfill_earlier_turns=backfill_earlier_turns
+            )
+            assert set(edges) <= static_edges, (catalog.analytic_id, scope)

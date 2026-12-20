@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from api.analytics.export_context import TurnFetchOutcome
 from api.analytics.export_types import ExportScope
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.homeworld_locator.baseline_ensure import (
@@ -64,6 +65,7 @@ from api.concepts.homeworld_layout import (
 from api.errors import ValidationError
 from api.models.game import TurnInfo
 from api.serialization.turn import turn_info_from_json
+from api.services.opening_turn_attempts import OpeningTurnAttempts
 from api.services.stack import build_analytic_state_services
 from api.services.stored_turn_info_reader import StoredTurnInfoReader
 from api.services.turn_analytic_service import TurnAnalyticService
@@ -501,9 +503,9 @@ def test_baseline_reads_stored_turns_only(persistence, sample_turn) -> None:
     turn_one = replace(sample_turn, settings=replace(sample_turn.settings, turn=1))
     ensure_calls: list[int] = []
 
-    def ensure_turn(turn_number: int) -> TurnInfo | None:
+    def ensure_turn(turn_number: int) -> TurnFetchOutcome:
         ensure_calls.append(turn_number)
-        return turn_one
+        return TurnFetchOutcome.STORED
 
     turns = {111: late}
     services = _services(persistence, turns)
@@ -533,7 +535,6 @@ def test_turn_analytic_service_wires_ensure_turn_when_username_set(
     from api.analytics.homeworld_locator.constants import ANALYTIC_ID
 
     late = replace(sample_turn, settings=replace(sample_turn.settings, turn=111))
-    turn_one = replace(sample_turn, settings=replace(sample_turn.settings, turn=1))
     ensure_calls: list[tuple[int, str]] = []
 
     class _Turns:
@@ -544,10 +545,18 @@ def test_turn_analytic_service_wires_ensure_turn_when_username_set(
         def list_stored_turn_numbers(self, game_id, perspective):
             return [111]
 
-        def ensure_turn_loaded(self, game_id, perspective, turn_number, params, planets):
+        def ship_id_census(self, game_id, perspective, turn_number):
+            return None
+
+        def opening_starter_evidence(self, game_id, perspective):
+            return None
+
+        opening_turn_attempts = OpeningTurnAttempts()
+
+        def ensure_turn_stored(self, game_id, perspective, turn_number, params, planets):
             ensure_calls.append((turn_number, params.username))
             assert planets is not None
-            return turn_one
+            return True
 
     class _FakePlanets:
         @staticmethod
@@ -585,8 +594,7 @@ def test_turn_analytic_service_wires_ensure_turn_when_username_set(
     assert not hasattr(homeworld, "ensure_turn")
     ctx_ensure_turn = captured["ctx_ensure_turn"]
     assert ctx_ensure_turn is not None
-    ensured = ctx_ensure_turn(1)
-    assert ensured is turn_one
+    assert ctx_ensure_turn(1) is TurnFetchOutcome.STORED
     assert ensure_calls == [(1, "captain")]
     fleet = captured["export_services"]["fleet"]
     assert not hasattr(fleet, "ensure_turn")

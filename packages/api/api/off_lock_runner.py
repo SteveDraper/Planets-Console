@@ -73,11 +73,14 @@ class OffLockRunner:
         self._is_closed = False
         self._thread: threading.Thread | None = None
 
-    def post(self, work: Callable[[], None]) -> None:
+    def post(
+        self, work: Callable[[], None], *, on_refused: Callable[[], None] | None = None
+    ) -> None:
         """Queue ``work`` for the runner thread. Reentrant; never waits on posted work.
 
         After ``close`` the work is refused: it never runs, and the refusal is
-        logged through ``run_contained`` under the runner's label.
+        logged through ``run_contained`` under the runner's label. ``on_refused``,
+        when given, then runs on the caller, contained.
         """
         with self._state:
             is_accepted = not self._is_closed
@@ -86,6 +89,8 @@ class OffLockRunner:
                 self._items.put(work)
         if not is_accepted:
             run_contained(partial(self._refuse, work), self._label)
+            if on_refused is not None:
+                run_contained(on_refused, "Refused off-lock runner work")
 
     def ensure_started(self) -> None:
         """Start the runner thread unless one is alive or the runner is closed.

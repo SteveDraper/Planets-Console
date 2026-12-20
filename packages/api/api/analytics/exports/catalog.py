@@ -60,6 +60,11 @@ class AnalyticExportCatalog:
     # dependencies that backfill would still redo (a stored scoreboard row is
     # not fleet ensure-final). Off: a satisfied scope ends the walk.
     backfill_rewalks_satisfied_scope: bool = False
+    # Set when this analytic reads turn 1 of an accelerated game when it is
+    # stored, without requiring it. A submit whose root reaches this catalog
+    # through static ``ensure_dependencies`` (``export_catalog_closure``) makes
+    # one best-effort fetch of turn 1 (``fetch_opening_turn_if_required``).
+    requires_opening_turn: bool = False
 
     def applicable_ensure_dependencies(
         self,

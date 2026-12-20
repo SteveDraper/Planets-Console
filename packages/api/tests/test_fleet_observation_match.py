@@ -6,9 +6,6 @@ from dataclasses import replace
 
 from api.analytics.fleet.chain import ensure_fleet_baseline
 from api.analytics.fleet.field_constraints import record_has_direct_observation
-from api.analytics.fleet.observation_ingest import (
-    ingest_turn_ship_observations,
-)
 from api.analytics.fleet.types import (
     FleetBuildOptionSet,
     FleetEvidenceEvent,
@@ -20,7 +17,13 @@ from api.analytics.fleet.types import (
     FleetShipRecordFields,
 )
 
-from tests.fleet_fixtures import ledger_for_player, single_ship_turn
+from tests.fleet_fixtures import (
+    fleet_turn_context,
+    ledger_for_player,
+    single_ship_turn,
+    terminal_fleet_snapshot,
+)
+from tests.ship_id_holds_fixtures import sighting_census
 
 
 def test_exact_known_ship_id_skips_option_set_arbitration():
@@ -62,7 +65,7 @@ def test_exact_known_ship_id_skips_option_set_arbitration():
         )
     )
 
-    result = ingest_turn_ship_observations(snapshot, turn)
+    result = terminal_fleet_snapshot(snapshot, fleet_turn_context(turn))
 
     ledger = ledger_for_player(result, 8)
     known = next(rec for rec in ledger.records if rec.record_id == "known-row")
@@ -105,7 +108,7 @@ def test_highest_solution_rank_weight_wins_among_id_bound_candidates():
         ]
     )
 
-    result = ingest_turn_ship_observations(snapshot, turn)
+    result = terminal_fleet_snapshot(snapshot, fleet_turn_context(turn))
 
     ledger = ledger_for_player(result, 8)
     winner = next(rec for rec in ledger.records if rec.record_id == "high-weight")
@@ -149,7 +152,7 @@ def test_equal_rank_weight_prefers_earliest_built_turn_then_ledger_order():
         ]
     )
 
-    result = ingest_turn_ship_observations(snapshot, turn)
+    result = terminal_fleet_snapshot(snapshot, fleet_turn_context(turn))
 
     winner = next(
         rec for rec in ledger_for_player(result, 8).records if rec.record_id == "earlier-built"
@@ -190,7 +193,7 @@ def test_equal_rank_weight_and_built_turn_uses_ledger_order():
         ]
     )
 
-    result = ingest_turn_ship_observations(snapshot, turn)
+    result = terminal_fleet_snapshot(snapshot, fleet_turn_context(turn))
 
     winner = next(
         rec for rec in ledger_for_player(result, 8).records if rec.record_id == "first-in-ledger"
@@ -251,7 +254,7 @@ def test_incompatible_option_sets_create_new_observed_row():
         )
     )
 
-    result = ingest_turn_ship_observations(snapshot, turn)
+    result = terminal_fleet_snapshot(snapshot, fleet_turn_context(turn))
 
     ledger = ledger_for_player(result, 8)
     assert len(ledger.records) == 2
@@ -277,7 +280,7 @@ def test_empty_option_sets_are_not_in_match_pool():
         )
     )
 
-    result = ingest_turn_ship_observations(snapshot, turn)
+    result = terminal_fleet_snapshot(snapshot, fleet_turn_context(turn))
 
     ledger = ledger_for_player(result, 8)
     assert len(ledger.records) == 2
@@ -322,7 +325,7 @@ def test_generic_freighter_hull_sentinel_matches_freighter_observation():
         )
     )
 
-    result = ingest_turn_ship_observations(snapshot, turn)
+    result = terminal_fleet_snapshot(snapshot, fleet_turn_context(turn))
 
     record = ledger_for_player(result, 8).records[0]
     assert record.record_id == "generic-freighter"
@@ -362,7 +365,7 @@ def test_generic_freighter_does_not_match_military_hull_for_non_fed():
         )
     )
 
-    result = ingest_turn_ship_observations(snapshot, turn)
+    result = terminal_fleet_snapshot(snapshot, fleet_turn_context(turn))
 
     ledger = ledger_for_player(result, 8)
     assert len(ledger.records) == 2
@@ -422,7 +425,7 @@ def test_fed_prefers_standard_match_over_generic_freighter_refit_fallback():
         ]
     )
 
-    result = ingest_turn_ship_observations(snapshot, turn)
+    result = terminal_fleet_snapshot(snapshot, fleet_turn_context(turn))
 
     winner = next(
         rec for rec in ledger_for_player(result, 1).records if rec.record_id == "standard-lcc"
@@ -466,7 +469,7 @@ def test_fed_refit_fallback_matches_military_when_only_generic_freighter_candida
         )
     )
 
-    result = ingest_turn_ship_observations(snapshot, turn)
+    result = terminal_fleet_snapshot(snapshot, fleet_turn_context(turn))
 
     record = next(
         rec for rec in ledger_for_player(result, 1).records if rec.record_id == "fed-refit"
@@ -543,7 +546,7 @@ def test_homeworld_mdsf_transwarp_preferred_over_generic_freighter():
         ]
     )
 
-    result = ingest_turn_ship_observations(snapshot, turn)
+    result = terminal_fleet_snapshot(snapshot, fleet_turn_context(turn))
 
     winner = next(
         rec for rec in ledger_for_player(result, 8).records if rec.record_id == "homeworld-mdsf"
@@ -587,7 +590,7 @@ def test_equal_rank_weight_orders_options_built_turn_by_its_latest_turn():
         ]
     )
 
-    result = ingest_turn_ship_observations(snapshot, turn)
+    result = terminal_fleet_snapshot(snapshot, fleet_turn_context(turn))
 
     winner = next(
         rec for rec in ledger_for_player(result, 8).records if rec.record_id == "known-two"
@@ -627,7 +630,7 @@ def test_options_built_turn_wins_over_later_known_built_turn():
         ]
     )
 
-    result = ingest_turn_ship_observations(snapshot, turn)
+    result = terminal_fleet_snapshot(snapshot, fleet_turn_context(turn))
 
     winner = next(
         rec for rec in ledger_for_player(result, 8).records if rec.record_id == "window-options"
@@ -635,3 +638,82 @@ def test_options_built_turn_wins_over_later_known_built_turn():
     match_event = next(event for event in winner.events if event.kind == "option_set_match")
     assert winner.fields.ship_id == FleetFieldKnown(9)
     assert match_event.payload["tieBreak"] == "built_turn"
+
+
+# Turn 6 shows a freighter on ship id 42, so no hull-13 ship built by turn 6 holds 42.
+FREIGHTER_ON_42_AT_TURN_6 = {6: sighting_census((42, 15, 0))}
+
+
+def _turn_10_sighting_ship_42():
+    turn = single_ship_turn(turn_number=10, ship_id=42, owner_id=8, x=200, y=200)
+    return turn, ensure_fleet_baseline(628580, 1, turn)
+
+
+def _unlinked_hull_13_row(record_id: str, *, built_turn: int, weight: int) -> FleetShipRecord:
+    return FleetShipRecord(
+        record_id=record_id,
+        fields=FleetShipRecordFields(
+            ship_id=FleetFieldBounded(operator="lte", value=50),
+            built_turn=FleetFieldKnown(built_turn),
+        ),
+        build_option_sets=[FleetBuildOptionSet(hull_id=13, solution_rank_weight=weight)],
+    )
+
+
+def test_id_hold_removes_earlier_builds_from_the_candidate_pool():
+    turn, snapshot = _turn_10_sighting_ship_42()
+    snapshot.players[0].records.extend(
+        [
+            _unlinked_hull_13_row("built-by-turn-5", built_turn=5, weight=999),
+            _unlinked_hull_13_row("built-turn-8", built_turn=8, weight=1),
+        ]
+    )
+
+    result = terminal_fleet_snapshot(
+        snapshot, fleet_turn_context(turn, censuses=FREIGHTER_ON_42_AT_TURN_6)
+    )
+
+    ledger = ledger_for_player(result, 8)
+    earlier = next(rec for rec in ledger.records if rec.record_id == "built-by-turn-5")
+    later = next(rec for rec in ledger.records if rec.record_id == "built-turn-8")
+    assert not record_has_direct_observation(earlier)
+    assert later.fields.ship_id == FleetFieldKnown(42)
+    match = next(event for event in later.events if event.kind == "option_set_match")
+    assert match.payload["candidateSetSize"] == 1
+    assert match.payload["otherHolderTurn"] == 6
+    assert match.payload["excludedByIdHold"] == 1
+
+
+def test_option_set_match_without_id_hold_exclusions_carries_no_hold_fields():
+    turn, snapshot = _turn_10_sighting_ship_42()
+    snapshot.players[0].records.append(
+        _unlinked_hull_13_row("built-by-turn-5", built_turn=5, weight=999)
+    )
+
+    result = terminal_fleet_snapshot(snapshot, fleet_turn_context(turn))
+
+    row = next(
+        rec for rec in ledger_for_player(result, 8).records if rec.record_id == "built-by-turn-5"
+    )
+    match = next(event for event in row.events if event.kind == "option_set_match")
+    assert "otherHolderTurn" not in match.payload
+    assert "excludedByIdHold" not in match.payload
+
+
+def test_new_observed_row_records_the_id_hold_that_removed_every_candidate():
+    turn, snapshot = _turn_10_sighting_ship_42()
+    snapshot.players[0].records.append(
+        _unlinked_hull_13_row("built-by-turn-5", built_turn=5, weight=999)
+    )
+
+    result = terminal_fleet_snapshot(
+        snapshot, fleet_turn_context(turn, censuses=FREIGHTER_ON_42_AT_TURN_6)
+    )
+
+    ledger = ledger_for_player(result, 8)
+    earlier = next(rec for rec in ledger.records if rec.record_id == "built-by-turn-5")
+    assert not record_has_direct_observation(earlier)
+    observed = next(rec for rec in ledger.records if rec.fields.ship_id == FleetFieldKnown(42))
+    sighting = next(event for event in observed.events if event.kind == "sighting")
+    assert sighting.payload["otherHolderTurn"] == 6
+    assert sighting.payload["excludedByIdHold"] == 1

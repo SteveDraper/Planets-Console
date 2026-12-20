@@ -38,11 +38,13 @@ from api.concepts.accelerated_scoreboard_split import (
 from api.exceptions import FleetLedgerInvariantError
 from api.models.game import TurnInfo
 from api.models.player import Score, ScoreChangeSource
+from api_test_support.fleet_compute_services_helpers import fleet_turn_reads_over
 
 from tests.fixtures.military_score_inference import (
     score_with_cleared_columns,
     turn_with_scoreboard,
 )
+from tests.fleet_fixtures import fleet_turn_context
 
 PLAYER_ID = 7
 _SOURCE: FleetRetirementSource = "scores.inference"
@@ -335,7 +337,7 @@ def test_ledger_with_no_departures_has_no_unretired_drops() -> None:
 def _terminal(prior: FleetAcquisitionLedger, turn: TurnInfo) -> FleetAcquisitionLedger:
     return terminal_fleet_ledger(
         prior,
-        turn,
+        fleet_turn_context(turn),
         game_id=turn.game.id,
         perspective=turn.player.id,
         inference_materialization=None,
@@ -360,7 +362,9 @@ def test_approximate_turn_then_terminal_next_turn_keeps_the_approximate_entry(
     turn6 = _board(sample_turn, 6, freighterchange=-1)
 
     approximate = approximate_fleet_ledger(
-        FleetAcquisitionLedger(player_id=PLAYER_ID), turn5, perspective=turn5.player.id
+        FleetAcquisitionLedger(player_id=PLAYER_ID),
+        fleet_turn_context(turn5),
+        perspective=turn5.player.id,
     )
     terminal = _terminal(approximate, turn6)
 
@@ -372,21 +376,21 @@ def test_approximate_turn_then_terminal_next_turn_keeps_the_approximate_entry(
 
 
 def test_chain_carries_every_entry_forward(sample_turn) -> None:
-    turns = {
+    boards = {
         4: _board(sample_turn, 4, shipchange=-1),
         5: _board(sample_turn, 5),
         6: _board(sample_turn, 6, freighterchange=-2),
     }
     ledger = FleetAcquisitionLedger(player_id=PLAYER_ID)
-    for turn_number, turn in turns.items():
+    for turn_number, turn in boards.items():
         ledger, _ = fleet_ledger_after_prior(
             ledger,
-            turn,
+            fleet_turn_context(turn),
             prior_is_ensure_final=True,
             game_id=turn.game.id,
             perspective=turn.player.id,
             player_id=PLAYER_ID,
-            load_turn=turns.get,
+            turns=fleet_turn_reads_over(boards.get),
             inference_materialization=None,
         )
         assert [entry.scoreboard_turn for entry in ledger.scoreboard_departures] == [

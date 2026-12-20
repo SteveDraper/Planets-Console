@@ -8,7 +8,12 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from api.analytics import TurnAnalyticsOptions
 from api.analytics.compute_context import AnalyticComputeContext
-from api.analytics.export_context import AnalyticQueryContext, make_analytic_query_context
+from api.analytics.export_context import (
+    AnalyticQueryContext,
+    EnsureTurn,
+    TurnFetchOutcome,
+    make_analytic_query_context,
+)
 from api.analytics.fleet import ANALYTIC_ID as FLEET_ANALYTIC_ID
 from api.analytics.fleet.held_solutions import FleetInferenceMaterialization, FleetInferenceSupport
 from api.analytics.fleet.injected_services import FleetComputeServices
@@ -146,7 +151,8 @@ class TurnAnalyticService:
         """Build the shared query context for all in-process compute callers.
 
         ``username`` wires ``ctx.ensure_turn`` (login-backed loadturn). Empty
-        skips auto-fetch. Compute-service bundles do not carry this hook.
+        skips auto-fetch, the opening-turn fetch included. Compute-service
+        bundles do not carry this hook.
         """
         turn = self._turns.get_turn_info(game_id, perspective, turn_number)
         ctx = make_analytic_query_context(
@@ -158,6 +164,7 @@ class TurnAnalyticService:
             export_registry=export_registry,
             export_services=self._turn_export_services(game_id, perspective),
             ensure_turn=self._ensure_turn_loader(game_id, perspective, username),
+            opening_turn_attempts=self._turns.opening_turn_attempts,
             storage=self._storage,
         )
         return turn, ctx
@@ -259,24 +266,27 @@ class TurnAnalyticService:
         game_id: int,
         perspective: int,
         username: str,
-    ) -> Callable[[int], TurnInfo | None] | None:
+    ) -> EnsureTurn | None:
         """Build a turn-ensure hook when a turn-load username credential is present."""
         trimmed = username.strip()
         if not trimmed:
             return None
 
-        def ensure_turn(turn_number: int) -> TurnInfo | None:
-            """Load missing turn via stored account API key; None when credentials/upstream fail."""
+        def ensure_turn(turn_number: int) -> TurnFetchOutcome:
+            """Store a missing turn via the login's stored account API key, decoding nothing."""
             try:
-                return self._turns.ensure_turn_loaded(
+                self._turns.ensure_turn_stored(
                     game_id,
                     perspective,
                     turn_number,
                     RefreshGameInfoParams(username=trimmed),
                     self._planets_client_factory(),
                 )
-            except LoginCredentialsRequiredError, UpstreamPlanetsError, NotFoundError, OSError:
-                return None
+            except LoginCredentialsRequiredError:
+                return TurnFetchOutcome.MISSING_LOGIN
+            except UpstreamPlanetsError, NotFoundError, OSError:
+                return TurnFetchOutcome.FAILED
+            return TurnFetchOutcome.STORED
 
         return ensure_turn
 
@@ -314,6 +324,10 @@ class TurnAnalyticService:
             perspective=perspective,
             load_turn=load_turn,
             scope_views=self._scope_views,
+            ship_id_census=partial(self._turns.ship_id_census, game_id, perspective),
+            opening_starter_evidence=partial(
+                self._turns.opening_starter_evidence, game_id, perspective
+            ),
             inference_materialization=FleetInferenceMaterialization(
                 inference=FleetInferenceSupport(scores_services=scores_services),
                 load_turn=load_turn,

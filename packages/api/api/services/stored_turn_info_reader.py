@@ -39,22 +39,36 @@ turn, whose normalization may have read the written one. The next read decodes
 afresh, and a fill that overlaps the drop is not cached. A turn that is not
 stored raises ``NotFoundError`` and is never cached.
 
+Two compact facts derived from visible stored turns are cached apart from the
+``TurnInfo`` cache: each turn's ``ShipIdCensus`` and each shell's
+``OpeningStarterEvidence`` (from its turn 1). Their fills reuse a cached
+``TurnInfo`` or else decode without normalizing (a census reads only the turn's
+own totals and ships), and install nothing in the ``TurnInfo`` cache, so a scan
+over many earlier turns does not evict the turns in active use. A turn write
+drops that turn's census, and the shell's evidence when the turn is turn 1.
+
+The reader also owns the process's ``OpeningTurnAttempts``: the failed and
+in-flight best-effort fetches of each shell's turn 1.
+
 The backfill defaults come from a bounded LRU of each game's stored settings.
 Every write of a game's stored info is reported through
 :meth:`StoredTurnInfoReader.record_game_info_write`, which drops that game's
-defaults, accelerated-start facts, decoded turns and turn headers, so nothing
-derived from the old info outlives the write.
+defaults, accelerated-start facts, decoded turns, censuses, opening evidence and
+turn headers, so nothing derived from the old info outlives the write, and the
+game's failed opening-turn fetches, so the next submit tries again.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from typing import Protocol
 
 from dacite.exceptions import DaciteError, MissingValueError
 
 from api.analytics.persistence_paths import game_storage_prefix, perspective_turns_prefix
+from api.analytics.turn_roster import iter_turn_players
 from api.concepts.accelerated_scoreboard import (
     is_first_reliable_scoreboard_turn,
     prior_chain_turn,
@@ -65,11 +79,19 @@ from api.concepts.accelerated_start_turns import (
     superseded_pre_host_turn,
 )
 from api.concepts.scoreboard_deltas import board_depends_on_prior, normalize_scoreboard
+from api.concepts.ship_id_holds import (
+    OPENING_TURN,
+    OpeningStarterEvidence,
+    ShipIdCensus,
+    opening_starter_evidence_lookup,
+    ship_id_census_lookup,
+)
 from api.errors import CoreAPIError, NotFoundError, ValidationError
 from api.lru_cache import ReadThroughLruCache
 from api.models.game import GameSettings, TurnInfo
 from api.serialization.codecs import dataclass_deserialization_detail
 from api.serialization.turn import turn_info_from_json
+from api.services.opening_turn_attempts import OpeningTurnAttempts
 from api.services.storage_json import require_dict
 from api.services.stored_game_info import read_stored_game_info
 from api.storage.base import StorageBackend
@@ -79,8 +101,13 @@ from api.storage.operations import list_int_segments, list_segments
 _HEADER_CACHE_MAXSIZE = 4096
 # Stored game-info settings, and accelerated-start facts, of the games in active use.
 _GAME_CACHE_MAXSIZE = 64
+# Ship id censuses of every turn of a few dozen shells; about 5 KB each at id 1235.
+_CENSUS_CACHE_MAXSIZE = 4096
+# Opening starter evidence of the shells (game, perspective) in active use.
+_SHELL_CACHE_MAXSIZE = 256
 
 StoredTurnKey = tuple[int, int, int]  # (game_id, perspective, turn)
+ShellKey = tuple[int, int]  # (game_id, perspective)
 
 
 class TurnInfoReadThroughCache(Protocol):
@@ -130,6 +157,10 @@ class StoredTurnFacts(Protocol):
         """Owners of the stored turn's scoreboard rows; empty when it is not stored."""
         ...
 
+    def roster_player_ids(self, game_id: int, perspective: int, turn_number: int) -> frozenset[int]:
+        """Ids of the stored turn's players, its own player included; empty when not stored."""
+        ...
+
 
 @dataclass(frozen=True)
 class AcceleratedStartFacts:
@@ -172,6 +203,18 @@ class StoredTurnInfoReader:
         self._header_by_turn: ReadThroughLruCache[StoredTurnKey, StoredTurnHeader] = (
             ReadThroughLruCache(_HEADER_CACHE_MAXSIZE)
         )
+        self._census_by_turn: ReadThroughLruCache[StoredTurnKey, ShipIdCensus] = (
+            ReadThroughLruCache(_CENSUS_CACHE_MAXSIZE)
+        )
+        self._opening_evidence_by_shell: ReadThroughLruCache[ShellKey, OpeningStarterEvidence] = (
+            ReadThroughLruCache(_SHELL_CACHE_MAXSIZE)
+        )
+        self._opening_turn_attempts = OpeningTurnAttempts()
+
+    @property
+    def opening_turn_attempts(self) -> OpeningTurnAttempts:
+        """This process's record of best-effort opening-turn fetches."""
+        return self._opening_turn_attempts
 
     def _game_settings_defaults(self, game_id: int) -> dict | None:
         """Settings from stored game info, used to backfill historical turn snapshots.
@@ -309,14 +352,31 @@ class StoredTurnInfoReader:
             )
         return turn
 
+    def _visible_turn_without_install(
+        self, game_id: int, perspective: int, turn_number: int
+    ) -> TurnInfo | None:
+        """The visible stored turn's own totals and ships; None when not stored or hidden.
+
+        A cached turn is reused (normalization never changes totals or ships); a miss
+        decodes without normalizing and installs nothing. A stored turn that does not
+        decode raises.
+        """
+        cache = self._turn_info_cache
+        if cache is not None:
+            cached = cache.peek(game_id, perspective, turn_number)
+            if cached is not None:
+                return cached
+        try:
+            return self._load_visible_turn(game_id, perspective, turn_number)
+        except NotFoundError:
+            return None
+
     def _load_raw_prior_turn(
         self, game_id: int, perspective: int, settings: GameSettings
     ) -> TurnInfo | None:
         """The stored prior chain turn of a normalizing board, read raw; None when not stored.
 
-        A cached turn is reused (normalization never changes totals); a miss decodes
-        without normalizing and installs nothing, so a run of omitting boards never
-        recurses. A stored prior that does not decode raises.
+        Read without installing anything, so a run of omitting boards never recurses.
         """
         prior_turn_number = prior_chain_turn(settings, settings.turn)
         if prior_turn_number is None:
@@ -324,15 +384,7 @@ class StoredTurnInfoReader:
                 f"Turn {settings.turn} of game {game_id} perspective {perspective} has no "
                 "prior chain turn to normalize its scoreboard against."
             )
-        cache = self._turn_info_cache
-        if cache is not None:
-            cached = cache.peek(game_id, perspective, prior_turn_number)
-            if cached is not None:
-                return cached
-        try:
-            return self._load_visible_turn(game_id, perspective, prior_turn_number)
-        except NotFoundError:
-            return None
+        return self._visible_turn_without_install(game_id, perspective, prior_turn_number)
 
     def _load_normalized_turn(self, game_id: int, perspective: int, turn_number: int) -> TurnInfo:
         """The visible stored turn with its scoreboard normalized against the raw prior."""
@@ -352,6 +404,34 @@ class StoredTurnInfoReader:
             turn_number,
             lambda: self._load_normalized_turn(game_id, perspective, turn_number),
         )
+
+    def ship_id_census(
+        self, game_id: int, perspective: int, turn_number: int
+    ) -> ShipIdCensus | None:
+        """The visible stored turn's ship id census; None when not stored or hidden.
+
+        Cached until that turn or the game's info is written; a fill that overlaps
+        such a write is returned but not cached, and a turn not visible is not cached.
+        """
+        census = ship_id_census_lookup(
+            partial(self._visible_turn_without_install, game_id, perspective)
+        )
+        return self._census_by_turn.get_or_load(
+            (game_id, perspective, turn_number), partial(census, turn_number)
+        )
+
+    def opening_starter_evidence(
+        self, game_id: int, perspective: int
+    ) -> OpeningStarterEvidence | None:
+        """The shell's opening starter evidence from its stored turn 1; None when not stored.
+
+        Cached until turn 1 or the game's info is written, with the same fill rules
+        as :meth:`ship_id_census`, so a long chain decodes turn 1 once.
+        """
+        evidence = opening_starter_evidence_lookup(
+            partial(self._visible_turn_without_install, game_id, perspective)
+        )
+        return self._opening_evidence_by_shell.get_or_load((game_id, perspective), evidence)
 
     def board_depends_on_prior(self, game_id: int, perspective: int, turn_number: int) -> bool:
         """True when the stored turn's raw board is normalized against its prior turn.
@@ -376,6 +456,14 @@ class StoredTurnInfoReader:
         except NotFoundError:
             return frozenset()
         return frozenset(score.ownerid for score in turn.scores)
+
+    def roster_player_ids(self, game_id: int, perspective: int, turn_number: int) -> frozenset[int]:
+        """Ids of the stored turn's players, hidden or not; empty when not stored."""
+        try:
+            turn = self._decode_stored_turn(game_id, perspective, turn_number)
+        except NotFoundError:
+            return frozenset()
+        return frozenset(player.id for player in iter_turn_players(turn))
 
     def settings(self, game_id: int, perspective: int, turn_number: int) -> GameSettings:
         """One stored turn's settings, hidden or not, cached until that turn is written again.
@@ -426,27 +514,36 @@ class StoredTurnInfoReader:
     def record_turn_write(self, game_id: int, perspective: int, turn_number: int) -> None:
         """Bring the caches up to date with a turn document just written to storage.
 
-        Drops the decoded turn, its header entry and the decoded next turn, whose
-        normalization may have read the replaced document. Nothing is installed and
-        nothing is decoded, so this cannot fail; the next read decodes afresh.
+        Drops the decoded turn and the decoded next turn, whose normalization may
+        have read the replaced document, then the turn's census (which reads only
+        its own document), the shell's opening evidence when the turn is turn 1, and
+        the turn's header entry. Nothing is installed and nothing is decoded, so this
+        cannot fail; the next read decodes afresh.
         """
         cache = self._turn_info_cache
         if cache is not None:
             cache.drop(game_id, perspective, turn_number)
             cache.drop(game_id, perspective, turn_number + 1)
+        self._census_by_turn.drop((game_id, perspective, turn_number))
+        if turn_number == OPENING_TURN:
+            self._opening_evidence_by_shell.drop((game_id, perspective))
         self._header_by_turn.drop((game_id, perspective, turn_number))
 
     def record_game_info_write(self, game_id: int) -> None:
         """Bring the caches up to date with the game's stored info just written.
 
         Drops the game's settings defaults and accelerated-start facts first, then
-        its decoded turns, then its turn headers: a fill that starts after a drop
+        its decoded turns, then its censuses and opening evidence (whose visibility
+        depends on the info), then its turn headers: a fill that starts after a drop
         reads through the caches already dropped, and a fill that overlaps a drop
-        is not cached.
+        is not cached. The game's failed opening-turn fetches are forgotten last.
         """
         self._settings_defaults_by_game.drop(game_id)
         self._accelerated_start_facts_by_game.drop(game_id)
         cache = self._turn_info_cache
         if cache is not None:
             cache.drop_game(game_id)
+        self._census_by_turn.drop_where(lambda key: key[0] == game_id)
+        self._opening_evidence_by_shell.drop_where(lambda key: key[0] == game_id)
         self._header_by_turn.drop_where(lambda key: key[0] == game_id)
+        self._opening_turn_attempts.drop_game(game_id)

@@ -153,6 +153,27 @@ def test_an_on_walk_readmit_may_fetch_turns_on_its_own_thread(sample_turn, monke
     assert [record for record in caplog.records if record.levelno >= logging.ERROR] == []
 
 
+def test_an_on_walk_readmit_may_fetch_the_opening_turn_inline(sample_turn, monkeypatch):
+    host, ctx = context_at_turn(sample_turn, 10)
+    enable_backfill_earlier_turns(ctx)
+    player_id = roster_player_ids(host)[0]
+    stream = _attach_fleet_stream(host, ctx, [player_id])
+    orchestrator = bare_orchestrator()
+    may_fetch: list[bool] = []
+
+    def readmit_player(_player_id: int) -> None:
+        may_fetch.append(orchestrator.may_fetch_opening_turn())
+
+    monkeypatch.setattr(stream, "readmit_player", readmit_player)
+    try:
+        wait_for_readmits(submit_on_walks_for_live_streams(ctx.game_id, orchestrator=orchestrator))
+    finally:
+        reset_fleet_table_stream_registry_for_tests()
+
+    assert may_fetch == [True]
+    assert not orchestrator.may_fetch_opening_turn()
+
+
 def test_a_slow_player_holds_neither_the_caller_nor_another_player(sample_turn, monkeypatch):
     host, ctx = context_at_turn(sample_turn, 10)
     enable_backfill_earlier_turns(ctx)

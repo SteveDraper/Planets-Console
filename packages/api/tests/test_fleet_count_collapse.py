@@ -10,9 +10,7 @@ from api.analytics.fleet.count_collapse import apply_fleet_count_collapse
 from api.analytics.fleet.field_constraints import record_has_direct_observation
 from api.analytics.fleet.observation_ingest import (
     apply_id_bounds_then_observations,
-    ingest_turn_ship_observations,
 )
-from api.analytics.fleet.turn_context import FleetTurnContext
 from api.analytics.fleet.types import (
     FleetAcquisitionLedger,
     FleetBuildOptionSet,
@@ -29,7 +27,13 @@ from api.concepts.hulls import hull_is_freighter
 from api.models.game import TurnInfo
 from api.models.player import Score
 
-from tests.fleet_fixtures import ledger_for_player, single_ship_turn
+from tests.fleet_fixtures import (
+    fleet_turn_context,
+    ledger_for_player,
+    single_ship_turn,
+    terminal_fleet_snapshot,
+)
+from tests.ship_id_holds_fixtures import sighting_census
 
 PLAYER_ID = 8
 WARSHIP_HULL_ID = 1
@@ -165,7 +169,7 @@ def test_happy_path_collapses_four_absorbables_onto_four_survivors():
     survivors = [_survivor_row(f"sur-{ship_id}", ship_id) for ship_id in (100, 101, 102, 103)]
     ledger = _ledger_with_records(turn, absorbables + survivors)
 
-    apply_fleet_count_collapse(ledger, turn)
+    apply_fleet_count_collapse(ledger, fleet_turn_context(turn))
 
     active = [record for record in ledger.records if record.disposition == "active"]
     merged = [record for record in ledger.records if record.disposition == "merged"]
@@ -210,7 +214,7 @@ def test_soft_inheritance_copies_built_turn_and_option_sets():
     survivor = _survivor_row("survivor", 40)
     ledger = _ledger_with_records(turn, [absorbable, survivor])
 
-    apply_fleet_count_collapse(ledger, turn)
+    apply_fleet_count_collapse(ledger, fleet_turn_context(turn))
 
     assert absorbable.disposition == "merged"
     assert survivor.disposition == "active"
@@ -246,7 +250,7 @@ def test_most_constrained_absorbable_collapses_first():
     survivor = _survivor_row("survivor", 40)
     ledger = _ledger_with_records(turn, [tight, loose, survivor])
 
-    apply_fleet_count_collapse(ledger, turn)
+    apply_fleet_count_collapse(ledger, fleet_turn_context(turn))
 
     assert tight.disposition == "merged"
     assert tight.fields.ship_id == FleetFieldKnown(40)
@@ -273,7 +277,7 @@ def test_fully_unknown_absorbable_collapses_onto_survivor():
     survivor = _survivor_row("survivor", 77)
     ledger = _ledger_with_records(turn, [absorbable, survivor])
 
-    apply_fleet_count_collapse(ledger, turn)
+    apply_fleet_count_collapse(ledger, fleet_turn_context(turn))
 
     assert absorbable.disposition == "merged"
     assert absorbable.fields.ship_id == FleetFieldKnown(77)
@@ -307,7 +311,7 @@ def test_bounded_preferred_over_fully_unknown_absorbable():
     survivor = _survivor_row("survivor", 40)
     ledger = _ledger_with_records(turn, [unknown, bounded, survivor])
 
-    apply_fleet_count_collapse(ledger, turn)
+    apply_fleet_count_collapse(ledger, fleet_turn_context(turn))
 
     assert bounded.disposition == "merged"
     assert bounded.fields.ship_id == FleetFieldKnown(40)
@@ -334,7 +338,7 @@ def test_survivor_pick_uses_lowest_compatible_ship_id():
     survivors = [_survivor_row("sur-30", 30), _survivor_row("sur-20", 20)]
     ledger = _ledger_with_records(turn, [absorbable, *survivors])
 
-    apply_fleet_count_collapse(ledger, turn)
+    apply_fleet_count_collapse(ledger, fleet_turn_context(turn))
 
     assert absorbable.disposition == "merged"
     assert absorbable.fields.ship_id == FleetFieldKnown(20)
@@ -372,7 +376,7 @@ def test_cross_class_absorbable_does_not_merge_onto_other_class_survivor():
         [warship_absorbable, freighter_absorbable, warship_survivor, freighter_survivor],
     )
 
-    apply_fleet_count_collapse(ledger, turn)
+    apply_fleet_count_collapse(ledger, fleet_turn_context(turn))
 
     assert warship_absorbable.disposition == "merged"
     assert warship_absorbable.fields.ship_id == FleetFieldKnown(50)
@@ -401,7 +405,7 @@ def test_id_gate_blocks_incompatible_survivor():
     survivor = _survivor_row("survivor", 90)
     ledger = _ledger_with_records(turn, [absorbable, survivor])
 
-    apply_fleet_count_collapse(ledger, turn)
+    apply_fleet_count_collapse(ledger, fleet_turn_context(turn))
 
     assert absorbable.disposition == "active"
     assert survivor.disposition == "active"
@@ -421,7 +425,7 @@ def test_missing_score_is_no_op():
     survivors = [_survivor_row("sur-1", 100), _survivor_row("sur-2", 101)]
     ledger = _ledger_with_records(turn, absorbables + survivors)
 
-    apply_fleet_count_collapse(ledger, turn)
+    apply_fleet_count_collapse(ledger, fleet_turn_context(turn))
 
     assert all(record.disposition == "active" for record in ledger.records)
 
@@ -443,7 +447,7 @@ def test_residual_over_count_without_absorbables_leaves_rows_active():
     ]
     ledger = _ledger_with_records(turn, survivors)
 
-    apply_fleet_count_collapse(ledger, turn)
+    apply_fleet_count_collapse(ledger, fleet_turn_context(turn))
 
     assert len([record for record in ledger.records if record.disposition == "active"]) == 3
     assert ledger.discrepancy is None
@@ -487,7 +491,7 @@ def test_observation_match_preferred_over_count_collapse():
         ]
     )
 
-    result = ingest_turn_ship_observations(snapshot, turn)
+    result = terminal_fleet_snapshot(snapshot, fleet_turn_context(turn))
 
     ledger = ledger_for_player(result, PLAYER_ID)
     winner = next(rec for rec in ledger.records if rec.record_id == "high-weight")
@@ -521,7 +525,7 @@ def test_apply_id_bounds_then_observations_runs_collapse_after_match():
     )
     survivor = _survivor_row("survivor", 1)
     ledger = _ledger_with_records(turn, [absorbable, survivor])
-    context = FleetTurnContext.from_turn(turn)
+    context = fleet_turn_context(turn)
 
     apply_id_bounds_then_observations(ledger, context, perspective=PLAYER_ID)
 
@@ -549,7 +553,7 @@ def test_soft_inheritance_copies_options_built_turn():
     survivor = _survivor_row("survivor", 40)
     ledger = _ledger_with_records(turn, [absorbable, survivor])
 
-    apply_fleet_count_collapse(ledger, turn)
+    apply_fleet_count_collapse(ledger, fleet_turn_context(turn))
 
     assert absorbable.disposition == "merged"
     assert survivor.fields.built_turn == FleetFieldOptions(values=(2, 3, 4))
@@ -580,7 +584,60 @@ def test_equal_tightness_absorbables_order_options_by_latest_built_turn():
     survivor = _survivor_row("survivor", 40)
     ledger = _ledger_with_records(turn, [known_four, window, survivor])
 
-    apply_fleet_count_collapse(ledger, turn)
+    apply_fleet_count_collapse(ledger, fleet_turn_context(turn))
 
     assert window.disposition == "merged"
     assert known_four.disposition == "active"
+
+
+def _turn_10_with_one_warship() -> TurnInfo:
+    turn_number = 10
+    turn = single_ship_turn(turn_number=turn_number, ship_id=99, owner_id=PLAYER_ID, x=0, y=0)
+    return _turn_with_player_score(
+        turn, owner_id=PLAYER_ID, turn_number=turn_number, capitalships=1, freighters=0
+    )
+
+
+# Turn 6 shows a freighter on ship id 40, so no warship built by turn 6 holds 40.
+FREIGHTER_ON_40_AT_TURN_6 = {6: sighting_census((40, FREIGHTER_HULL_ID, 0))}
+
+
+def test_id_hold_rules_a_survivor_out_of_a_collapse_pair():
+    turn = _turn_10_with_one_warship()
+    absorbable = _absorbable_row(
+        "absorb", turn=5, ship_class="warship", built_turn=FleetFieldKnown(5)
+    )
+    survivors = [_survivor_row("sur-40", 40), _survivor_row("sur-41", 41)]
+    ledger = _ledger_with_records(turn, [absorbable, *survivors])
+
+    apply_fleet_count_collapse(ledger, fleet_turn_context(turn, censuses=FREIGHTER_ON_40_AT_TURN_6))
+
+    assert absorbable.disposition == "merged"
+    assert absorbable.fields.ship_id == FleetFieldKnown(41)
+    collapse = next(event for event in absorbable.events if event.kind == "count_collapse")
+    assert collapse.payload["candidateSetSize"] == 1
+
+
+def test_unknown_absorbable_merges_unless_the_id_hold_rules_it_out():
+    turn = _turn_10_with_one_warship()
+    context = fleet_turn_context(turn, censuses=FREIGHTER_ON_40_AT_TURN_6)
+    unknown_built_turn = _absorbable_row(
+        "unknown-built-turn", turn=5, ship_class="warship", ship_id=FleetFieldUnknown()
+    )
+    built_by_turn_5 = _absorbable_row(
+        "built-by-turn-5",
+        turn=5,
+        ship_class="warship",
+        ship_id=FleetFieldUnknown(),
+        built_turn=FleetFieldKnown(5),
+    )
+    merging = _ledger_with_records(turn, [unknown_built_turn, _survivor_row("sur-40", 40)])
+    ruled_out = _ledger_with_records(turn, [built_by_turn_5, _survivor_row("sur-40", 40)])
+
+    apply_fleet_count_collapse(merging, context)
+    apply_fleet_count_collapse(ruled_out, context)
+
+    assert unknown_built_turn.disposition == "merged"
+    assert unknown_built_turn.fields.ship_id == FleetFieldKnown(40)
+    assert built_by_turn_5.disposition == "active"
+    assert built_by_turn_5.fields.ship_id == FleetFieldUnknown()

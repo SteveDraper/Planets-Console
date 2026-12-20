@@ -25,7 +25,6 @@ from api.analytics.fleet.fleet_table_stream_scheduler import (
     reset_fleet_table_stream_scheduler_for_tests,
 )
 from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
-from api.analytics.fleet.injected_services import FleetComputeServices
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.fleet.table_wire import fleet_acquisition_ledger_to_table_wire
 from api.analytics.fleet.types import FleetMaterializationProvenance, PersistedFleetLedger
@@ -42,7 +41,10 @@ from api_test_support.export_chain_test_fixtures import (
     memory_fleet_persistence,
     turn_settings_from,
 )
-from api_test_support.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
+from api_test_support.fleet_compute_services_helpers import (
+    build_ephemeral_fleet_compute_services,
+    fleet_compute_services_over_turns,
+)
 
 from tests.fleet_fixtures import put_non_final_snapshot
 from tests.fleet_table_stream_test_helpers import (
@@ -735,7 +737,7 @@ def test_orchestrator_node_complete_emits_complete_after_progress_when_session_c
         root_scope=scope,
         progress_tracker=progress_tracker,
         binding=listener_stream_binding(
-            FleetComputeServices(
+            fleet_compute_services_over_turns(
                 persistence=persistence,
                 game_id=628580,
                 perspective=1,
@@ -818,7 +820,7 @@ def test_orchestrator_empty_complete_reloads_final_ledger_from_persistence(
         turn=112,
         player_id=player_id,
     )
-    fleet_services = FleetComputeServices(
+    fleet_services = fleet_compute_services_over_turns(
         persistence=persistence,
         game_id=628580,
         perspective=1,
@@ -965,7 +967,7 @@ def test_concurrent_multi_player_materialization_completes(
 
     reset_compute_worker_pool_for_tests(worker_count=2)
     scheduler = make_fleet_table_stream_scheduler()
-    services = FleetComputeServices(
+    services = fleet_compute_services_over_turns(
         persistence=persistence,
         game_id=628580,
         perspective=1,

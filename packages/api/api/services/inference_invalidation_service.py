@@ -30,7 +30,11 @@ from api.callback_containment import ContainmentLabel, FailureCollector, run_con
 from api.compute.in_flight_settle import PlayerWork
 from api.compute.orchestrator import ComputeOrchestrator
 from api.compute.scope import ComputeScope
-from api.concepts.accelerated_scoreboard import prior_chain_turn
+from api.concepts.accelerated_scoreboard import (
+    first_reliable_accelerated_scoreboard_turn,
+    prior_chain_turn,
+)
+from api.concepts.ship_id_holds import OPENING_TURN
 from api.models.turn_write import TurnWrite
 from api.services.evidence_bump import (
     BumpRecompute,
@@ -105,18 +109,35 @@ class ScoresTurnWritePlan:
     """The scores host turns one stored turn invalidates, computed once for the whole fan-out.
 
     ``host_turns`` are always W and W-1 (from 1); W+1 joins them when board
-    W+1 depends on W, or as the fail-safe when that lookup failed
-    (``lookup_failure``, raised by the fan-out once it has run).
+    W+1 depends on W, or as the fail-safe when that lookup failed.
+    ``bumps_roster_for_opening_turn`` marks a write of turn 1 in an accelerated
+    game, or of turn 1 whose settings lookup failed (the fail-safe): fleet reads
+    turn 1 there without requiring it, so every roster player's in-flight fleet
+    work is stale. ``lookup_failures`` holds the failed lookups, raised by the
+    fan-out once it has run.
     """
 
     write: TurnWrite
     host_turns: tuple[int, ...]
-    lookup_failure: Exception | None
+    lookup_failures: tuple[Exception, ...] = ()
+    bumps_roster_for_opening_turn: bool = False
 
     @property
     def widens_to_next_turn(self) -> bool:
         """True when the plan includes host turn W+1."""
         return self.write.turn_number + 1 in self.host_turns
+
+
+def _contained_lookup[T](
+    lookup: Callable[[], T], label: ContainmentLabel, failures: list[Exception]
+) -> T | None:
+    """Run ``lookup`` contained; its value, or None with its failure added to ``failures``."""
+    found: list[T] = []
+    failure = run_contained(lambda: found.append(lookup()), label)
+    if failure is not None:
+        failures.append(failure)
+        return None
+    return found[0]
 
 
 def _no_process_orchestrator() -> ComputeOrchestrator | None:
@@ -238,33 +259,58 @@ class InferenceInvalidationService:
         that board's change columns are derived from W, so a row admitted on it
         before W was stored is stale. A failed lookup is logged and kept on the
         plan, and widens the plan to W+1 as a fail-safe.
+
+        A write of turn 1 also reads its stored settings: in an accelerated game,
+        or when that lookup failed, the plan bumps the roster
+        (``bumps_roster_for_opening_turn``).
         """
         turn_number = write.turn_number
         host_turns = [host_turn for host_turn in (turn_number, turn_number - 1) if host_turn >= 1]
-        depends: list[bool] = []
-        lookup_failure = run_contained(
-            lambda: depends.append(
-                self._stored_turn_facts.board_depends_on_prior(
-                    write.game_id, write.perspective, turn_number + 1
-                )
+        failures: list[Exception] = []
+        depends = _contained_lookup(
+            partial(
+                self._stored_turn_facts.board_depends_on_prior,
+                write.game_id,
+                write.perspective,
+                turn_number + 1,
             ),
             "Turn-stored prior-dependence lookup",
+            failures,
         )
-        if lookup_failure is not None or depends[0]:
+        if depends is None or depends:
             host_turns.append(turn_number + 1)
+        bumps_roster = False
+        if turn_number == OPENING_TURN:
+            accelerated = _contained_lookup(
+                partial(self._is_accelerated, write),
+                "Turn-stored opening-turn settings lookup",
+                failures,
+            )
+            bumps_roster = accelerated is None or accelerated
         return ScoresTurnWritePlan(
-            write=write, host_turns=tuple(host_turns), lookup_failure=lookup_failure
+            write=write,
+            host_turns=tuple(host_turns),
+            lookup_failures=tuple(failures),
+            bumps_roster_for_opening_turn=bumps_roster,
         )
+
+    def _is_accelerated(self, write: TurnWrite) -> bool:
+        """Whether the written turn's stored settings start the game accelerated."""
+        settings = self._stored_turn_facts.settings(
+            write.game_id, write.perspective, write.turn_number
+        )
+        return first_reliable_accelerated_scoreboard_turn(settings) is not None
 
     def invalidate_for_turn_write(
         self, plan: ScoresTurnWritePlan, failures: FailureCollector
     ) -> tuple[WakeTarget, ...]:
         """Make everything stored turn W invalidates stale, and say which live rows to wake.
 
-        In order: the widened plan's epoch bump, the scores rows and their
-        cascade, the scores cancel, then the fleet ledgers at W and later. The
-        cancel comes before the ledger delete, so no fleet work planned after
-        the delete can close from a stale scores write of a cancelled run.
+        In order: the opening-turn roster bump, the widened plan's epoch bump,
+        the scores rows and their cascade, the scores cancel, then the fleet
+        ledgers at W and later. The cancel comes before the ledger delete, so
+        no fleet work planned after the delete can close from a stale scores
+        write of a cancelled run.
 
         Only a widened plan bumps: for every owner on boards W and W+1
         (``StoredTurnFacts.board_owner_ids``), the player epoch (which
@@ -274,6 +320,15 @@ class InferenceInvalidationService:
         board W+1 either lands before the bump and is deleted, or is refused by
         its epoch guard. A plan that did not widen bumps nothing, so ordinary
         writes do not abort in-flight fleet work.
+
+        A plan that ``bumps_roster_for_opening_turn`` first bumps the player
+        epoch alone (no turn generation) of every roster player: the players of
+        stored turn 1 (``StoredTurnFacts.roster_player_ids``) and the owners on
+        boards 1 and 2. That covers a player with no stored ledger, whom the
+        ledger delete does not bump: its in-flight fleet put, built without
+        turn 1, is refused by its stale epoch and re-run by the wake and the
+        stale-epoch requeue. A failed roster lookup goes to ``failures``, and the
+        bump still runs over the players the other lookups read.
 
         The rows at the plan's host turns are then deleted, and
         :meth:`cascade_superseded` runs on every row that went, the rows of a
@@ -285,7 +340,10 @@ class InferenceInvalidationService:
         another failed.
         """
         write = plan.write
-        failures.record(plan.lookup_failure)
+        for lookup_failure in plan.lookup_failures:
+            failures.record(lookup_failure)
+        if plan.bumps_roster_for_opening_turn:
+            self._bump_roster_for_opening_turn(write, failures)
         if plan.widens_to_next_turn:
             failures.run(
                 partial(self._bump_for_widened_turn_write, write), "Turn-stored fleet epoch bump"
@@ -305,6 +363,28 @@ class InferenceInvalidationService:
         return cascade_wake + self._delete_fleet_ledgers_from(
             write.game_id, write.perspective, write.turn_number, failures
         )
+
+    def _bump_roster_for_opening_turn(self, write: TurnWrite, failures: FailureCollector) -> None:
+        """Bump the player epoch of every roster player of turns 1 and 2, each lookup contained."""
+        fleet = self._fleet_persistence
+        if fleet is None:
+            return
+        facts = self._stored_turn_facts
+        game_id, perspective = write.game_id, write.perspective
+        roster: set[int] = set()
+        lookups = (
+            partial(facts.roster_player_ids, game_id, perspective, OPENING_TURN),
+            partial(facts.board_owner_ids, game_id, perspective, OPENING_TURN),
+            partial(facts.board_owner_ids, game_id, perspective, OPENING_TURN + 1),
+        )
+        for lookup in lookups:
+            failures.run(lambda lookup=lookup: roster.update(lookup()), "Turn-stored roster lookup")
+
+        def bump_roster() -> None:
+            for player_id in sorted(roster):
+                fleet.bump_player_and_turn_invalidations(game_id, perspective, player_id, ())
+
+        failures.run(bump_roster, "Turn-stored roster epoch bump")
 
     def _bump_for_widened_turn_write(self, write: TurnWrite) -> None:
         """Bump the player epoch and the turn generation at W of each owner on boards W and W+1."""

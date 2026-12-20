@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import pytest
 from api.analytics.export_context import make_analytic_query_context
-from api.analytics.fleet.injected_services import FleetComputeServices
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.fleet.serialization import fleet_evidence_mark_to_json
 from api.analytics.fleet.types import FleetEvidenceMark
@@ -34,6 +33,7 @@ from api_test_support.export_chain_test_fixtures import (
     PROCESS_SCOPE_NODE_VIEWS,
     fixed_turn_settings,
 )
+from api_test_support.fleet_compute_services_helpers import fleet_compute_services_over_turns
 
 from tests.scores_exports_helpers import (
     GAME_ID,
@@ -165,7 +165,7 @@ def _context_with_marks(
         game_id=GAME_ID,
         perspective=sample_turn.player.id,
         export_services={
-            "fleet": FleetComputeServices(
+            "fleet": fleet_compute_services_over_turns(
                 persistence=fleet_persistence,
                 game_id=GAME_ID,
                 perspective=sample_turn.player.id,

@@ -55,7 +55,7 @@ def _fleet_snapshot_for_scope(
                 services.perspective,
                 scope.player_id,
                 resolved_turn,
-                load_turn=services.load_turn,
+                turns=services,
                 scope_views=services.scope_views,
                 inference_materialization=services.inference_materialization,
                 query_context=ctx,
@@ -72,7 +72,7 @@ def _fleet_snapshot_for_scope(
             services.game_id,
             services.perspective,
             resolved_turn,
-            load_turn=services.load_turn,
+            turns=services,
             scope_views=services.scope_views,
             inference_materialization=services.inference_materialization,
             query_context=ctx,
@@ -211,4 +211,6 @@ EXPORT_CATALOG = AnalyticExportCatalog(
     materialize_export_tree=materialize_fleet_export_tree,
     is_persisted=is_fleet_export_persisted,
     is_ensure_satisfied=is_fleet_export_ensure_satisfied,
+    # The owner-known starting-ship holds read turn 1's opening starter evidence.
+    requires_opening_turn=True,
 )

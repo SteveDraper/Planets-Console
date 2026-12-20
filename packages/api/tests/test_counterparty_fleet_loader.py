@@ -16,6 +16,7 @@ from api.analytics.fleet.types import (
 from api.analytics.options import TurnAnalyticsOptions
 from api.storage.memory_asset import MemoryAssetBackend
 from api_test_support.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
+from api_test_support.fleet_compute_services_helpers import fleet_compute_services_over_turns
 
 from tests.fleet_fixtures import retire_ledger_record
 
@@ -41,7 +42,7 @@ def _query_context(services: FleetComputeServices | None) -> AnalyticQueryContex
 
 
 def _services(persistence: FleetSnapshotPersistenceService) -> FleetComputeServices:
-    return FleetComputeServices(
+    return fleet_compute_services_over_turns(
         persistence=persistence,
         game_id=GAME_ID,
         perspective=PERSPECTIVE,

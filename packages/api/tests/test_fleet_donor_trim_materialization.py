@@ -32,7 +32,7 @@ from api.services.inference_row_persistence_service import InferenceRowPersisten
 from api.storage.memory_asset import MemoryAssetBackend
 from api_test_support.export_chain_test_fixtures import stored_rows_inference_materialization
 
-from tests.fleet_fixtures import single_ship_turn
+from tests.fleet_fixtures import fleet_turn_context, single_ship_turn
 from tests.scores_exports_helpers import ship_build_wire
 
 DONOR_ID = 8
@@ -137,7 +137,7 @@ def _terminal(
 ) -> FleetAcquisitionLedger:
     return terminal_fleet_ledger(
         prior,
-        turn,
+        fleet_turn_context(turn),
         game_id=turn.game.id,
         perspective=perspective,
         inference_materialization=None,
@@ -235,7 +235,9 @@ def test_recycled_id_is_not_trimmed(sighting: Ship) -> None:
 def test_approximate_ledger_trims_and_its_discrepancy_clears() -> None:
     turn = _turn(GIFT_TURN, freighters={DONOR_ID: (1, -1)}, ships=[_gift_sighting()])
 
-    donor = approximate_fleet_ledger(_donor_prior(), turn, perspective=RECIPIENT_ID)
+    donor = approximate_fleet_ledger(
+        _donor_prior(), fleet_turn_context(turn), perspective=RECIPIENT_ID
+    )
 
     _assert_traded_on(_by_id(donor)["given"], turn=GIFT_TURN, charged=GIFT_TURN)
     assert donor.discrepancy is None
@@ -245,7 +247,7 @@ def test_terminal_replacement_of_an_approximate_turn_retires_once() -> None:
     turn = _turn(GIFT_TURN, freighters={DONOR_ID: (1, -1)}, ships=[_gift_sighting()])
     prior = _donor_prior()
 
-    approximate_fleet_ledger(prior, turn, perspective=RECIPIENT_ID)
+    approximate_fleet_ledger(prior, fleet_turn_context(turn), perspective=RECIPIENT_ID)
     given_in_prior = _by_id(prior)["given"]
     assert given_in_prior.disposition == "active"
     assert given_in_prior.retirement is None
@@ -328,7 +330,7 @@ def test_gift_back_adds_an_active_row_and_leaves_the_traded_row(
     after_gift = _terminal(_donor_prior(), gift_turn)
     after_return = terminal_fleet_ledger(
         after_gift,
-        return_turn,
+        fleet_turn_context(return_turn),
         game_id=return_turn.game.id,
         perspective=DONOR_ID,
         inference_materialization=(
@@ -363,7 +365,9 @@ def test_swap_that_nets_to_zero_retires_unbacked_and_leaves_the_ledger_one_short
 def test_untrimmed_gift_turn_shows_a_surplus() -> None:
     turn = _turn(GIFT_TURN, freighters={DONOR_ID: (1, -1)}, ships=[])
 
-    donor = approximate_fleet_ledger(_donor_prior(), turn, perspective=RECIPIENT_ID)
+    donor = approximate_fleet_ledger(
+        _donor_prior(), fleet_turn_context(turn), perspective=RECIPIENT_ID
+    )
 
     assert donor.discrepancy == FleetCountDiscrepancy(
         host_turn=GIFT_TURN, active_row_count=2, scoreboard_implied_count=1

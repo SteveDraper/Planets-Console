@@ -153,6 +153,21 @@ PostLockCallback = Callable[[], None]
 AfterRootPlansCallback = Callable[[], None]
 
 
+@dataclass(frozen=True)
+class HeldAfterRootPlans:
+    """Work held until the outermost root-plan block exits, and what to run if it is dropped."""
+
+    callback: AfterRootPlansCallback
+    on_dropped: Callable[[], None] | None
+
+
+def _report_dropped(held: Sequence[HeldAfterRootPlans]) -> None:
+    """Run the ``on_dropped`` of each held callback a root-plan block dropped, contained."""
+    for item in held:
+        if item.on_dropped is not None:
+            run_contained(item.on_dropped, "Dropped after-root-plans callback")
+
+
 def _call_each_contained[*Args](
     callbacks: Iterable[Callable[[*Args], None]],
     args: tuple[*Args],
@@ -176,7 +191,8 @@ class _DrainState(threading.local):
     ``root_plan_blocks`` counts open blocks, not plans (one block may hold
     several root plans open); ``held_after_root_plans`` is the work held
     until the outermost of them exits. ``turn_fetch_permits`` counts open
-    ``permit_turn_fetch`` blocks.
+    ``permit_turn_fetch`` blocks, and ``opening_turn_fetch_permits`` open
+    ``permit_opening_turn_fetch`` blocks.
     """
 
     def __init__(self) -> None:
@@ -184,8 +200,9 @@ class _DrainState(threading.local):
         self.steps_running = 0
         self.is_running_background_lane_item = False
         self.root_plan_blocks = 0
-        self.held_after_root_plans: list[AfterRootPlansCallback] = []
+        self.held_after_root_plans: list[HeldAfterRootPlans] = []
         self.turn_fetch_permits = 0
+        self.opening_turn_fetch_permits = 0
 
     def is_in_drain_or_step(self) -> bool:
         """Whether this thread is draining the post-lock queue or running a step."""
@@ -197,7 +214,20 @@ class _DrainState(threading.local):
         Only on a background lane item or under a turn-fetch permit, and
         never inside a drain or a step, even one nested under either.
         """
-        is_permitted = self.is_running_background_lane_item or self.turn_fetch_permits > 0
+        return self._is_permitted_outside_drain_or_step(self.turn_fetch_permits)
+
+    def may_fetch_opening_turn(self) -> bool:
+        """Whether an opening-turn fetch on this thread may run inline.
+
+        Stricter than :meth:`may_fetch_turns`: only on a background lane item or
+        under an opening-turn fetch permit, and never inside a drain or a step. A
+        blocking ensure's turn-fetch permit does not grant it.
+        """
+        return self._is_permitted_outside_drain_or_step(self.opening_turn_fetch_permits)
+
+    def _is_permitted_outside_drain_or_step(self, open_permits: int) -> bool:
+        """On a lane item or under an open permit, and not inside a drain or a step."""
+        is_permitted = self.is_running_background_lane_item or open_permits > 0
         return is_permitted and not self.is_in_drain_or_step()
 
 
@@ -268,6 +298,24 @@ class OrchestratorObservers:
         finally:
             state.turn_fetch_permits -= 1
 
+    @contextmanager
+    def permit_opening_turn_fetch(self) -> Iterator[None]:
+        """Let opening-turn fetches on this thread run inline, outside drains and steps.
+
+        Re-entrant, for this thread and this orchestrator only, for the ``with``
+        block (``_DrainState.may_fetch_opening_turn``).
+        """
+        state = self._drain_state
+        state.opening_turn_fetch_permits += 1
+        try:
+            yield
+        finally:
+            state.opening_turn_fetch_permits -= 1
+
+    def may_fetch_opening_turn(self) -> bool:
+        """Whether an opening-turn fetch on this thread may run inline."""
+        return self._drain_state.may_fetch_opening_turn()
+
     def require_turn_fetch_permit(self) -> None:
         """Raise ``ChainFillDeferredError`` unless this thread may fetch Planets.nu turns.
 
@@ -289,7 +337,8 @@ class OrchestratorObservers:
         first, then each callback in order, contained. A held callback that
         opens its own block runs that block's held work before the next one,
         so the order is depth-first. On any other ``BaseException`` the held
-        work is dropped: such an exit is process teardown. ``KeyboardInterrupt``
+        work is dropped, and the ``on_dropped`` of each held callback that has one
+        runs, contained: such an exit is process teardown. ``KeyboardInterrupt``
         is raised only on the main thread, and blocks run on request threadpool
         threads, the background lane, pool workers and fill threads;
         ``GeneratorExit`` cannot reach a block, because ``submit`` never yields
@@ -303,11 +352,13 @@ class OrchestratorObservers:
         except BaseException as error:
             held = self._leave_root_plan_block()
             if isinstance(error, Exception):
-                self._run_after_root_plans_now(held)
+                self._run_after_root_plans_now([item.callback for item in held])
+            else:
+                _report_dropped(held)
             raise
-        self._run_after_root_plans_now(self._leave_root_plan_block())
+        self._run_after_root_plans_now([item.callback for item in self._leave_root_plan_block()])
 
-    def _leave_root_plan_block(self) -> list[AfterRootPlansCallback]:
+    def _leave_root_plan_block(self) -> list[HeldAfterRootPlans]:
         """Close one block; return the held work when it was the outermost, else nothing."""
         state = self._drain_state
         state.root_plan_blocks -= 1
@@ -316,7 +367,12 @@ class OrchestratorObservers:
         held, state.held_after_root_plans = state.held_after_root_plans, []
         return held
 
-    def run_after_root_plans(self, callback: AfterRootPlansCallback) -> None:
+    def run_after_root_plans(
+        self,
+        callback: AfterRootPlansCallback,
+        *,
+        on_dropped: Callable[[], None] | None = None,
+    ) -> None:
         """Run ``callback`` once no root-plan block is open on this thread.
 
         With no block open it runs at once, after a drain, so callbacks
@@ -324,11 +380,12 @@ class OrchestratorObservers:
         active drain that drain returns at once and they run after it.
         Otherwise it is held for the outermost block's exit
         (:meth:`root_plan_block`), on this thread only. Either way a failure
-        is contained and logged, never raised to the caller.
+        is contained and logged, never raised to the caller. ``on_dropped`` runs
+        instead of a held ``callback`` that the outermost block drops.
         """
         state = self._drain_state
         if state.root_plan_blocks:
-            state.held_after_root_plans.append(callback)
+            state.held_after_root_plans.append(HeldAfterRootPlans(callback, on_dropped))
             return
         self._run_after_root_plans_now((callback,))
 

@@ -20,7 +20,7 @@ from api.analytics.fleet.observation_ingest import (
     apply_sightings_for_turn,
 )
 from api.analytics.fleet.scoreboard_departures import record_scoreboard_departures
-from api.analytics.fleet.turn_context import FleetTurnContext
+from api.analytics.fleet.turn_context import FleetTurnContext, FleetTurnReads
 from api.analytics.fleet.types import (
     FleetAcquisitionLedger,
     FleetCountDiscrepancy,
@@ -54,37 +54,34 @@ def start_turn_ledger(
 
 def approximate_fleet_ledger(
     prior_ledger: FleetAcquisitionLedger,
-    turn: TurnInfo,
+    turn_context: FleetTurnContext,
     *,
     perspective: int,
-    turn_context: FleetTurnContext | None = None,
 ) -> FleetAcquisitionLedger:
     """Prior copy plus this turn's departures and sightings (own-owner match and donor trim).
 
     No inferred acquisitions or count collapse.
     """
+    turn = turn_context.turn
     ledger = start_turn_ledger(prior_ledger, turn)
-    resolved_context = (
-        turn_context if turn_context is not None else FleetTurnContext.from_turn(turn)
-    )
-    tighten_inferred_ship_id_bounds_if_computable(ledger, resolved_context)
-    apply_sightings_for_turn(ledger, resolved_context, perspective=perspective)
+    tighten_inferred_ship_id_bounds_if_computable(ledger, turn_context)
+    apply_sightings_for_turn(ledger, turn_context, perspective=perspective)
     record_surplus_count_discrepancy(ledger, turn)
     return ledger
 
 
 def terminal_fleet_ledger(
     prior_ledger: FleetAcquisitionLedger,
-    turn: TurnInfo,
+    turn_context: FleetTurnContext,
     *,
     game_id: int,
     perspective: int,
     inference_materialization: FleetInferenceMaterialization | None,
-    turn_context: FleetTurnContext | None = None,
 ) -> FleetAcquisitionLedger:
     """Fold a terminal scoreboard into the prior, match sightings, then collapse."""
     from api.analytics.fleet.inferred_acquisition_ingest import ingest_player_inferred_acquisitions
 
+    turn = turn_context.turn
     ledger = start_turn_ledger(prior_ledger, turn)
     ingest_player_inferred_acquisitions(
         ledger,
@@ -93,12 +90,9 @@ def terminal_fleet_ledger(
         perspective=perspective,
         inference_materialization=inference_materialization,
     )
-    resolved_context = (
-        turn_context if turn_context is not None else FleetTurnContext.from_turn(turn)
-    )
     apply_id_bounds_then_observations(
         ledger,
-        resolved_context,
+        turn_context,
         perspective=perspective,
     )
     record_surplus_count_discrepancy(ledger, turn)
@@ -107,45 +101,39 @@ def terminal_fleet_ledger(
 
 def fleet_ledger_after_prior(
     prior_ledger: FleetAcquisitionLedger,
-    turn: TurnInfo,
+    turn_context: FleetTurnContext,
     *,
     prior_is_ensure_final: bool,
     game_id: int,
     perspective: int,
     player_id: int,
-    load_turn: Callable[[int], TurnInfo | None],
+    turns: FleetTurnReads,
     inference_materialization: FleetInferenceMaterialization | None,
-    turn_context: FleetTurnContext | None = None,
 ) -> tuple[FleetAcquisitionLedger, FleetMaterializationProvenance]:
     """Approximate copy, or the terminal replacement when this turn's scoreboard is closed."""
-    resolved_context = (
-        turn_context if turn_context is not None else FleetTurnContext.from_turn(turn)
-    )
     provenance = resolve_fleet_materialization_provenance(
-        materialize_turn=turn.settings.turn,
+        materialize_turn=turn_context.turn.settings.turn,
         prior_is_ensure_final=prior_is_ensure_final,
-        turn_context=resolved_context,
+        turn_context=turn_context,
         player_id=player_id,
         game_id=game_id,
         perspective=perspective,
-        load_turn=load_turn,
+        turns=turns,
         inference_materialization=inference_materialization,
     )
     if provenance.turn_evidence_at_n:
         ledger = terminal_fleet_ledger(
             prior_ledger,
-            turn,
+            turn_context,
             game_id=game_id,
             perspective=perspective,
             inference_materialization=inference_materialization,
-            turn_context=resolved_context,
         )
         return ledger, provenance
     ledger = approximate_fleet_ledger(
         prior_ledger,
-        turn,
+        turn_context,
         perspective=perspective,
-        turn_context=resolved_context,
     )
     return ledger, FleetMaterializationProvenance(
         turn_evidence_at_n=False,
@@ -211,7 +199,7 @@ def refresh_following_approximate_fleets(
     player_id: int,
     saved_turn: int,
     player_invalidation_generation: int,
-    load_turn: Callable[[int], TurnInfo | None],
+    turns: FleetTurnReads,
     inference_materialization: FleetInferenceMaterialization | None,
     stop_after_turn: int | None,
     is_pending_on_walk_hop: Callable[[int], bool],
@@ -272,7 +260,7 @@ def refresh_following_approximate_fleets(
             return
         if not epoch_matches() or target_stops_the_walk():
             return
-        turn = load_turn(next_turn)
+        turn = turns.load_turn(next_turn)
         if turn is None or fleet_player_eliminated_at_turn(turn, player_id):
             return
         prior = persistence.get_ledger(game_id, perspective, next_turn - 1, player_id)
@@ -287,12 +275,12 @@ def refresh_following_approximate_fleets(
         )
         ledger, provenance = fleet_ledger_after_prior(
             prior.ledger,
-            turn,
+            FleetTurnContext.build(turn, turns),
             prior_is_ensure_final=prior_is_ensure_final,
             game_id=game_id,
             perspective=perspective,
             player_id=player_id,
-            load_turn=load_turn,
+            turns=turns,
             inference_materialization=inference_materialization,
         )
         if not epoch_matches() or target_stops_the_walk():

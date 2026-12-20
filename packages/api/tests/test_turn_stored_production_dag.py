@@ -19,9 +19,12 @@ from dataclasses import dataclass
 import pytest
 from api.analytics.export_turn_fill import DependencyChainFillError
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
+from api.analytics.fleet.turn_context import FleetTurnContext
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 from api.analytics.scores.tier_row_run_registry import decide_scores_row_persist
 from api.compute import orchestrator_submission
+from api.concepts.ship_id_holds import OPENING_TURN
+from api.exceptions import DiscardedWorkRefused
 from api.services.evidence_bump import WakeTarget
 from api.services.inference_invalidation_service import (
     InferenceInvalidationService,
@@ -349,6 +352,59 @@ def test_fleet_work_the_wake_registers_is_not_refused(dag, monkeypatch):
     assert epoch_at_re_admit == [epoch_after]
     assert dag.orchestrator.nodes[prior_fleet_scope].state == "complete"
     assert dag.fleet.has_final_ledger(GAME_ID, PERSPECTIVE, prior_turn, dag.player_id)
+
+
+# --- Case 6: a turn-1 write during a first-time fleet put ---
+
+
+def test_a_first_fleet_put_refused_by_the_turn_one_roster_bump_reruns_with_turn_one(
+    dag, monkeypatch
+):
+    first_reliable_turn = dag.game.turns.sample_turn.settings.acceleratedturns
+    dag.game.forget_turns([OPENING_TURN])
+    # Only the write below stores turn 1: the submit's own opening-turn fetch is off.
+    dag.game.stack.turns.opening_turn_attempts.record_opening_turn_failure(GAME_ID, PERSPECTIVE)
+    assert dag.fleet.get_ledger(GAME_ID, PERSPECTIVE, first_reliable_turn, dag.player_id) is None
+    has_turn_one_at_build: list[bool] = []
+    real_build = FleetTurnContext.build.__func__
+
+    def build(cls, turn, turns) -> FleetTurnContext:
+        if turn.settings.turn == first_reliable_turn:
+            has_turn_one_at_build.append(turns.opening_starter_evidence() is not None)
+        return real_build(cls, turn, turns)
+
+    monkeypatch.setattr(FleetTurnContext, "build", classmethod(build))
+    put_outcomes: list[str] = []
+    real_put = FleetSnapshotPersistenceService.put_ledger
+
+    def put_ledger(self, game_id, perspective, turn_number, player_id, persisted, **kwargs):
+        is_first_put = player_id == dag.player_id and not put_outcomes
+        if is_first_put:
+            dag.game.store_turn_outside_any_root_plan(OPENING_TURN)
+        try:
+            stored = real_put(
+                self, game_id, perspective, turn_number, player_id, persisted, **kwargs
+            )
+        except DiscardedWorkRefused:
+            if player_id == dag.player_id:
+                put_outcomes.append("refused")
+            raise
+        if player_id == dag.player_id:
+            put_outcomes.append("stored")
+        return stored
+
+    monkeypatch.setattr(FleetSnapshotPersistenceService, "put_ledger", put_ledger)
+    fleet_scope = dag.scope("fleet", first_reliable_turn)
+
+    dag.orchestrator.submit(dag.request("fleet", first_reliable_turn))
+    dag.run_recorded()
+
+    assert put_outcomes[0] == "refused"
+    assert put_outcomes[-1] == "stored"
+    assert has_turn_one_at_build[0] is False
+    assert has_turn_one_at_build[-1] is True
+    assert dag.orchestrator.nodes[fleet_scope].state == "complete"
+    assert dag.fleet.has_final_ledger(GAME_ID, PERSPECTIVE, first_reliable_turn, dag.player_id)
 
 
 # --- Frame depth with the production catalogs ---

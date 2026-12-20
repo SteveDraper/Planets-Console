@@ -17,6 +17,7 @@ from api.analytics.military_score_inference.ship_inventory import (
     torpedo_load_delta_by_type,
 )
 from api.concepts.scoreboard_deltas import scoreboard_row_changes
+from api.concepts.ship_id_holds import is_live_sighting
 from api.models.game import TurnInfo
 from api.models.player import Score
 from api.models.ship import Ship
@@ -193,7 +194,9 @@ def _has_trade_capture_hint(
     new_ships: list[Ship],
 ) -> bool:
     case_prior_ids = {
-        ship.id for ship in merged.prior_ships if ship.ownerid == player_id and ship.turnkilled == 0
+        ship.id
+        for ship in merged.prior_ships
+        if ship.ownerid == player_id and is_live_sighting(ship)
     }
     for ship in new_ships:
         if ship.id in case_prior_ids:

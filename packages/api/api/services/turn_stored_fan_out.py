@@ -8,15 +8,19 @@ policy for that work:
    when stored board t+1 depends on t (its change columns are derived from
    t), or as a fail-safe when that lookup failed. Invalidate, cancel and the
    wake all use that plan, so they cannot disagree;
-2. the scores consumer invalidates: for a plan that includes t+1, the fleet
-   epochs a stale board t+1 fed are bumped first; then the planned scores
-   rows are deleted and the fleet ledgers they fed are cascaded (deleted with
-   their epochs bumped; a stored turn N or N+1 removes the first reliable row
-   N, whose backfill-turn ledgers go), the open streams' runs there are
-   cancelled (lifecycle CANCEL and a queued abort, which plans, submits and
-   drains nothing), and every fleet ledger stored at t or later is deleted
-   with its player's epochs bumped, so work the wake registers sees the
-   bumped epochs;
+2. the scores consumer invalidates: for a write of turn 1 in an accelerated
+   game, or one whose settings lookup failed (the fail-safe), every roster
+   player's fleet epoch is bumped first (the players of stored turn 1 and the
+   owners on boards 1 and 2), since fleet reads turn 1 there without requiring
+   it and a player with no stored ledger has no ledger delete to bump it; then,
+   for a plan that includes t+1, the fleet epochs a stale board t+1 fed are
+   bumped; then the planned scores rows are deleted and the fleet ledgers they
+   fed are cascaded (deleted with their epochs bumped; a stored turn N or N+1
+   removes the first reliable row N, whose backfill-turn ledgers go), the open
+   streams' runs there are cancelled (lifecycle CANCEL and a queued abort,
+   which plans, submits and drains nothing), and every fleet ledger stored at
+   t or later is deleted with its player's epochs bumped, so work the wake
+   registers sees the bumped epochs;
 3. every other invalidator runs (homeworld evidence);
 4. the scores re-admit, the only part that starts compute, runs with
    ``force_schedule`` through ``run_after_root_plans``: at once when no root
@@ -54,7 +58,7 @@ class ScoresTurnWriteConsumer(Protocol):
     """The scores consumer of a stored turn, split so only its re-admit is held.
 
     ``plan_turn_write`` never raises, and ``invalidate_for_turn_write`` puts
-    every failure, the plan's own lookup failure included, into ``failures``.
+    every failure, the plan's own lookup failures included, into ``failures``.
     """
 
     def plan_turn_write(self, write: TurnWrite) -> ScoresTurnWritePlan: ...

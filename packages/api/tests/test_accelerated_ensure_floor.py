@@ -45,6 +45,7 @@ from api_test_support.export_chain_test_fixtures import (
     enable_backfill_earlier_turns,
     export_chain_query_context,
 )
+from api_test_support.fleet_compute_services_helpers import fleet_turn_reads_over
 
 from tests.scores_exports_helpers import first_player_id
 
@@ -324,7 +325,7 @@ def test_fleet_seed_chain_starts_at_accelerated_floor_with_turn_two_hole(sample_
         turn4.player.id,
         player_id,
         turn4,
-        load_turn=load_turn,
+        turns=fleet_turn_reads_over(load_turn),
         inference_materialization=None,
         coherence=coherence,
         turn_context_cache={},
@@ -356,7 +357,7 @@ def test_leaf_materialize_rejects_multi_turn_gap_at_accelerated_floor(sample_tur
             turn4.player.id,
             player_id,
             turn4,
-            load_turn=stored.get,
+            turns=fleet_turn_reads_over(stored.get),
             inference_materialization=None,
             query_context=None,
             scope_views=PROCESS_SCOPE_NODE_VIEWS,

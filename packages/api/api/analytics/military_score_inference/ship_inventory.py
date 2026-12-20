@@ -10,6 +10,7 @@ from api.analytics.military_score_inference.ship_build_combos import (
     ship_build_combo_id,
 )
 from api.concepts.ship_build_military import ship_build_has_zero_military_score
+from api.concepts.ship_id_holds import is_live_sighting
 from api.concepts.turn_component_catalog import (
     beams_by_id,
     engines_by_id,
@@ -22,7 +23,7 @@ from api.models.ship import Ship
 
 
 def owned_active_ships(turn: TurnInfo, player_id: int) -> list[Ship]:
-    return [ship for ship in turn.ships if ship.ownerid == player_id and ship.turnkilled == 0]
+    return [ship for ship in turn.ships if ship.ownerid == player_id and is_live_sighting(ship)]
 
 
 def new_owned_ships(prior_turn: TurnInfo, score_turn: TurnInfo, player_id: int) -> list[Ship]:

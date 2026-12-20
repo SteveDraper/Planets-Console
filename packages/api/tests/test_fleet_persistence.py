@@ -37,6 +37,7 @@ from api.services.stack import build_service_stack
 from api.services.stored_turn_info_reader import StoredTurnInfoReader
 from api.storage.memory_asset import MemoryAssetBackend
 from api_test_support.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS, turn_settings_from
+from api_test_support.fleet_compute_services_helpers import fleet_turn_reads_over
 
 from tests.fleet_exports_helpers import host_turn_at
 from tests.fleet_fixtures import legacy_fleet_ledgers_document, put_non_final_snapshot
@@ -118,7 +119,7 @@ def test_turn_one_baseline_seeds_from_turn_one_sightings(persistence, load_turn,
         628580,
         1,
         turn_one,
-        load_turn=load_turn,
+        turns=fleet_turn_reads_over(load_turn),
         scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     assert snapshot.turn == 1
@@ -169,7 +170,7 @@ def test_chain_gap_fill_persists_intermediate_turn(persistence, load_turn, memor
         628580,
         1,
         turn_112,
-        load_turn=load_turn,
+        turns=fleet_turn_reads_over(load_turn),
         scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
@@ -202,7 +203,7 @@ def test_leaf_rejects_multi_turn_gap_without_final_prior(persistence, load_turn,
             1,
             turn_112.scores[0].ownerid,
             turn_112,
-            load_turn=load_turn,
+            turns=fleet_turn_reads_over(load_turn),
             scope_views=PROCESS_SCOPE_NODE_VIEWS,
         )
 
@@ -224,7 +225,7 @@ def test_chain_raises_when_intermediate_rst_missing(persistence, load_turn, memo
             628580,
             1,
             turn_112,
-            load_turn=load_turn,
+            turns=fleet_turn_reads_over(load_turn),
             scope_views=PROCESS_SCOPE_NODE_VIEWS,
         )
     assert persistence.get_snapshot(628580, 1, 112) is None
@@ -244,7 +245,7 @@ def test_seed_chain_implicit_turn_one_baseline_without_persisting_turn_one(
         628580,
         1,
         sample_turn,
-        load_turn=load_turn,
+        turns=fleet_turn_reads_over(load_turn),
         scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
@@ -270,7 +271,7 @@ def test_seed_chain_implicit_baseline_when_only_later_turn_rst_stored(
         628580,
         1,
         turn_three,
-        load_turn=load_turn,
+        turns=fleet_turn_reads_over(load_turn),
         scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
@@ -307,7 +308,7 @@ def test_leaf_materializes_turn_from_final_prior(persistence, load_turn, sample_
         628580,
         1,
         sample_turn,
-        load_turn=load_turn,
+        turns=fleet_turn_reads_over(load_turn),
         scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     assert snapshot.turn == 111
@@ -651,7 +652,7 @@ def test_inference_row_persisted_invalidates_cached_fleet_for_refinement(
         628580,
         1,
         turn,
-        load_turn=load_turn_fn,
+        turns=fleet_turn_reads_over(load_turn_fn),
         inference_materialization=inference_materialization,
         scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
@@ -712,7 +713,7 @@ def test_inference_row_persisted_invalidates_cached_fleet_for_refinement(
         628580,
         1,
         turn,
-        load_turn=load_turn_fn,
+        turns=fleet_turn_reads_over(load_turn_fn),
         inference_materialization=inference_materialization,
         scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
@@ -815,7 +816,7 @@ def test_gap_fill_aborts_on_concurrent_invalidation(persistence, load_turn, memo
                 628580,
                 1,
                 turn_112,
-                load_turn=load_turn,
+                turns=fleet_turn_reads_over(load_turn),
                 scope_views=PROCESS_SCOPE_NODE_VIEWS,
             )
         except BaseException as exc:
@@ -838,7 +839,7 @@ def test_gap_fill_aborts_on_concurrent_invalidation(persistence, load_turn, memo
         628580,
         1,
         turn_112,
-        load_turn=load_turn,
+        turns=fleet_turn_reads_over(load_turn),
         scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     assert snapshot.turn == 112
@@ -908,7 +909,7 @@ def test_gap_fill_does_not_persist_torn_tail_after_mid_chain_invalidation(persis
                 628580,
                 1,
                 turn_112,
-                load_turn=load_turn,
+                turns=fleet_turn_reads_over(load_turn),
                 scope_views=PROCESS_SCOPE_NODE_VIEWS,
             )
         except BaseException as exc:
@@ -933,7 +934,7 @@ def test_gap_fill_does_not_persist_torn_tail_after_mid_chain_invalidation(persis
         628580,
         1,
         turn_112,
-        load_turn=load_turn,
+        turns=fleet_turn_reads_over(load_turn),
         scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     assert snapshot.turn == 112
@@ -981,7 +982,7 @@ def test_gap_fill_aborts_on_mid_chain_invalidation_without_spin(persistence, loa
             628580,
             1,
             turn_111,
-            load_turn=load_turn,
+            turns=fleet_turn_reads_over(load_turn),
             scope_views=PROCESS_SCOPE_NODE_VIEWS,
         )
 
@@ -1031,7 +1032,7 @@ def test_gap_fill_succeeds_on_retry_after_invalidation_stops(persistence, load_t
             628580,
             1,
             turn_111,
-            load_turn=load_turn,
+            turns=fleet_turn_reads_over(load_turn),
             scope_views=PROCESS_SCOPE_NODE_VIEWS,
         )
 
@@ -1041,7 +1042,7 @@ def test_gap_fill_succeeds_on_retry_after_invalidation_stops(persistence, load_t
         628580,
         1,
         turn_111,
-        load_turn=load_turn,
+        turns=fleet_turn_reads_over(load_turn),
         scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
     assert snapshot.turn == 111
@@ -1134,7 +1135,7 @@ def test_gap_fill_returns_cached_snapshot_when_peer_finished_during_retries(pers
         628580,
         1,
         turn_111,
-        load_turn=load_turn,
+        turns=fleet_turn_reads_over(load_turn),
         scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
@@ -1191,7 +1192,7 @@ def test_chain_rewrites_generation_stale_anchor_through_later_turns(
         628580,
         1,
         turn_112,
-        load_turn=load_turn,
+        turns=fleet_turn_reads_over(load_turn),
         inference_materialization=inference_materialization,
         scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
@@ -1267,7 +1268,7 @@ def test_get_or_materialize_fleet_ledger_for_player_raises_on_epoch_abort(
                 perspective(sample_turn),
                 player_id,
                 host_turn,
-                load_turn=ctx.load_turn,
+                turns=fleet_turn_reads_over(ctx.load_turn),
                 scope_views=PROCESS_SCOPE_NODE_VIEWS,
             )
 
@@ -1378,7 +1379,7 @@ def test_stale_chain_anchor_skipped_during_gap_fill(persistence, load_turn, memo
         628580,
         1,
         turn_112,
-        load_turn=load_turn,
+        turns=fleet_turn_reads_over(load_turn),
         scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 

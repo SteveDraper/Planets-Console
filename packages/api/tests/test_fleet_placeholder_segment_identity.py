@@ -21,13 +21,12 @@ from api.analytics.fleet.id_bound_ingest import tighten_inferred_ship_id_bounds
 from api.analytics.fleet.inferred_acquisition_ingest import (
     BuildPlaceholderAcquisition,
     StartingInventoryAcquisition,
-    ingest_turn_inferred_acquisitions,
+    ingest_player_inferred_acquisitions,
     scoreboard_acquisition,
 )
 from api.analytics.fleet.inferred_acquisition_refine import (
     refine_player_inferred_acquisitions_from_scores,
 )
-from api.analytics.fleet.observation_ingest import ingest_turn_ship_observations
 from api.analytics.fleet.scoreboard_counts import (
     accelerated_start_ship_id_bound,
     compute_max_ship_id_bound,
@@ -57,7 +56,12 @@ from api.models.player import Score, ScoreChangeSource
 
 from tests import scoreboard_691384_fixtures as game_691384
 from tests.fixtures.military_score_inference import score_with_cleared_columns, turn_with_scoreboard
-from tests.fleet_fixtures import ledger_for_player, single_ship_turn
+from tests.fleet_fixtures import (
+    fleet_turn_context,
+    ledger_for_player,
+    single_ship_turn,
+    terminal_fleet_snapshot,
+)
 
 PLAYER_ID = 7
 GAME_ID = 628580
@@ -104,8 +108,8 @@ def _board(sample_turn: TurnInfo, *, turn_number: int, accelerated: int) -> tupl
 
 
 def _ingested_ledger(turn: TurnInfo) -> FleetAcquisitionLedger:
-    snapshot = ingest_turn_inferred_acquisitions(
-        ensure_fleet_baseline(GAME_ID, PERSPECTIVE, turn), turn
+    snapshot = terminal_fleet_snapshot(
+        ensure_fleet_baseline(GAME_ID, PERSPECTIVE, turn), fleet_turn_context(turn)
     )
     return ledger_for_player(snapshot, PLAYER_ID)
 
@@ -206,8 +210,9 @@ def test_turn_one_makes_no_placeholders(sample_turn, accelerated):
 
 def test_691384_player_8_accelerated_start_freighters_first_appear_on_turns_2_and_3():
     turn = game_691384.raw_turn_691384(game_691384.PRIOR_TURN)
-    snapshot = ingest_turn_inferred_acquisitions(
-        ensure_fleet_baseline(game_691384.GAME_ID, game_691384.PERSPECTIVE, turn), turn
+    snapshot = terminal_fleet_snapshot(
+        ensure_fleet_baseline(game_691384.GAME_ID, game_691384.PERSPECTIVE, turn),
+        fleet_turn_context(turn),
     )
     ledger = ledger_for_player(snapshot, 8)
 
@@ -219,8 +224,9 @@ def test_691384_player_8_accelerated_start_freighters_first_appear_on_turns_2_an
 
 def test_691384_accelerated_start_placeholders_bound_counts_rowless_player_4():
     turn = game_691384.raw_turn_691384(game_691384.PRIOR_TURN)
-    snapshot = ingest_turn_inferred_acquisitions(
-        ensure_fleet_baseline(game_691384.GAME_ID, game_691384.PERSPECTIVE, turn), turn
+    snapshot = terminal_fleet_snapshot(
+        ensure_fleet_baseline(game_691384.GAME_ID, game_691384.PERSPECTIVE, turn),
+        fleet_turn_context(turn),
     )
     ledger = ledger_for_player(snapshot, 8)
 
@@ -236,10 +242,11 @@ def test_691384_accelerated_start_placeholders_bound_counts_rowless_player_4():
 
 def test_five_turn_window_placeholders_hold_every_window_turn_once(sample_turn):
     turn, _ = _board(sample_turn, turn_number=5, accelerated=5)
-    snapshot = ensure_fleet_baseline(GAME_ID, PERSPECTIVE, turn)
-    ingest_turn_inferred_acquisitions(snapshot, turn)
-    ingest_turn_inferred_acquisitions(snapshot, turn)
+    snapshot = terminal_fleet_snapshot(
+        ensure_fleet_baseline(GAME_ID, PERSPECTIVE, turn), fleet_turn_context(turn)
+    )
     ledger = ledger_for_player(snapshot, PLAYER_ID)
+    ingest_player_inferred_acquisitions(ledger, turn, game_id=GAME_ID, perspective=PERSPECTIVE)
 
     window = FleetFieldOptions(values=(2, 3, 4))
     assert _segment_built_turns(ledger, shell_turn=5) == [
@@ -374,7 +381,7 @@ def test_foreign_sighting_keeps_the_window_placeholder_built_turn():
         )
     )
 
-    result = ingest_turn_ship_observations(snapshot, sighting_turn)
+    result = terminal_fleet_snapshot(snapshot, fleet_turn_context(sighting_turn))
 
     record = ledger_for_player(result, 8).records[0]
     assert record.fields.ship_id == FleetFieldKnown(9)
@@ -383,8 +390,8 @@ def test_foreign_sighting_keeps_the_window_placeholder_built_turn():
 
 def test_sighted_window_freighter_does_not_fill_a_late_joiner_starting_slot(sample_turn):
     opening, _ = _board(sample_turn, turn_number=3, accelerated=3)
-    snapshot = ingest_turn_inferred_acquisitions(
-        ensure_fleet_baseline(GAME_ID, PERSPECTIVE, opening), opening
+    snapshot = terminal_fleet_snapshot(
+        ensure_fleet_baseline(GAME_ID, PERSPECTIVE, opening), fleet_turn_context(opening)
     )
     ledger = ledger_for_player(snapshot, PLAYER_ID)
     for record in ledger.records:
@@ -406,11 +413,11 @@ def test_sighted_window_freighter_does_not_fill_a_late_joiner_starting_slot(samp
         sample_turn, turn_number=6, acceleratedturns=3, scores=[joined_row]
     )
 
-    ingest_turn_inferred_acquisitions(snapshot, joined)
+    snapshot = terminal_fleet_snapshot(snapshot, fleet_turn_context(joined))
 
     assert [
         acquisition
-        for record in ledger.records
+        for record in ledger_for_player(snapshot, PLAYER_ID).records
         if record.disposition == "active"
         and (acquisition := scoreboard_acquisition(record, 6)) is not None
     ] == [StartingInventoryAcquisition("freighter")]

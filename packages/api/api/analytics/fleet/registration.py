@@ -67,7 +67,7 @@ def materialize_fleet(ctx: AnalyticComputeContext) -> dict:
         services.game_id,
         services.perspective,
         ctx.turn,
-        load_turn=services.load_turn,
+        turns=services,
         scope_views=services.scope_views,
         inference_materialization=services.inference_materialization,
         query_context=ctx.exports,

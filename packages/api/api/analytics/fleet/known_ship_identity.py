@@ -17,6 +17,7 @@ from api.analytics.fleet.types import (
     FleetShipRecord,
     TransferBuiltTurnAgreement,
 )
+from api.concepts.ship_id_holds import observed_built_turn
 from api.exceptions import FleetLedgerInvariantError
 from api.models.ship import Ship
 
@@ -33,11 +34,6 @@ def active_row_with_known_ship_id(
         if record.disposition == "active" and known_ship_id_value(record) == ship_id:
             return record
     return None
-
-
-def observed_built_turn(ship: Ship) -> int | None:
-    """The sighted ship's built turn, or None when the turn file does not show it (0)."""
-    return ship.turn if ship.turn > 0 else None
 
 
 def hull_admits(record: FleetShipRecord, observed_hull_id: int) -> bool:

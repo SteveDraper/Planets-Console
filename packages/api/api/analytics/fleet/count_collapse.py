@@ -10,6 +10,7 @@ from api.analytics.fleet.field_constraints import (
     record_has_direct_observation,
     ship_id_matches_constraint,
 )
+from api.analytics.fleet.id_bound_ingest import claim_from_survivor, id_hold_admits
 from api.analytics.fleet.scoreboard_departures import unretired_drops
 from api.analytics.fleet.serialization import append_fleet_evidence_event
 from api.analytics.fleet.ship_class import (
@@ -17,6 +18,7 @@ from api.analytics.fleet.ship_class import (
     record_ship_class_from_known_hull,
     record_ship_class_from_scoreboard_delta,
 )
+from api.analytics.fleet.turn_context import FleetTurnContext
 from api.analytics.fleet.types import (
     FleetAcquisitionLedger,
     FleetEvidenceEvent,
@@ -27,8 +29,8 @@ from api.analytics.fleet.types import (
     FleetShipRecord,
 )
 from api.concepts.scoreboard_rows import current_turn_score_for_player
+from api.concepts.ship_id_holds import ShipIdClaim
 from api.models.components import Hull
-from api.models.game import TurnInfo
 from api.models.player import Score
 
 COUNT_COLLAPSE_SOURCE = "fleet.count_collapse"
@@ -38,7 +40,7 @@ AbsorbableShipId = FleetFieldUnknown | FleetFieldBounded
 
 def apply_fleet_count_collapse(
     ledger: FleetAcquisitionLedger,
-    turn: TurnInfo,
+    turn_context: FleetTurnContext,
 ) -> None:
     """Collapse surplus unobserved unknowns onto knowns per ship class. Mutates ledger.
 
@@ -46,6 +48,8 @@ def apply_fleet_count_collapse(
     departures, so a row that left on the board but is not yet retired is not
     merged into a survivor; only the surplus above that cap collapses.
     """
+    turn = turn_context.turn
+    holds = turn_context.ship_id_holds
     turn_number = turn.settings.turn
     hulls_by_id = {hull.id: hull for hull in turn.hulls}
     score = current_turn_score_for_player(turn, ledger.player_id)
@@ -68,23 +72,26 @@ def apply_fleet_count_collapse(
             if absorbable_ship_id is None:
                 continue
             absorbables.append((index, record, absorbable_ship_id))
-        survivors = [record for record in class_records if _is_survivor(record, hulls_by_id)]
         absorbables.sort(key=lambda item: _absorbable_sort_key(item[2], item[1], item[0]))
 
-        free_survivors = list(survivors)
+        free_survivors: list[tuple[FleetShipRecord, ShipIdClaim]] = [
+            (record, claim_from_survivor(record, turn_context, hulls_by_id))
+            for record in class_records
+            if _is_survivor(record, hulls_by_id)
+        ]
         absorbable_index = 0
         while surplus > 0 and absorbable_index < len(absorbables):
             _, absorbable, absorbable_ship_id = absorbables[absorbable_index]
             absorbable_index += 1
-            compatible: list[tuple[int, FleetShipRecord]] = [
-                (known_id, survivor)
-                for survivor in free_survivors
-                if (known_id := _known_ship_id(survivor)) is not None
-                and _ship_id_admits_survivor(absorbable_ship_id, known_id)
+            compatible = [
+                (survivor, claim)
+                for survivor, claim in free_survivors
+                if _ship_id_admits_survivor(absorbable_ship_id, claim.ship_id)
+                and id_hold_admits(absorbable, claim, holds)
             ]
             if not compatible:
                 continue
-            known_id, survivor = min(compatible, key=lambda item: item[0])
+            survivor, claim = min(compatible, key=lambda pair: pair[1].ship_id)
             candidate_set_size = len(compatible)
             surplus -= 1
             _collapse_one(
@@ -92,12 +99,12 @@ def apply_fleet_count_collapse(
                 survivor,
                 turn=turn_number,
                 ship_class=ship_class,
-                known_ship_id=known_id,
+                known_ship_id=claim.ship_id,
                 candidate_set_size=candidate_set_size,
                 remaining_surplus=surplus,
                 absorbable_ship_id=absorbable_ship_id,
             )
-            free_survivors.remove(survivor)
+            free_survivors = [pair for pair in free_survivors if pair[0] is not survivor]
 
 
 def _implied_count(score: Score, ship_class: FleetShipClass) -> int:

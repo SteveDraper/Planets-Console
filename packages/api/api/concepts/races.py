@@ -27,6 +27,15 @@ def is_horwasp(race_id: int) -> bool:
     return race_id == HORWASP_RACE_ID
 
 
+def receives_creation_starting_ship(race_id: int) -> bool:
+    """Whether a slot of this race starts with a creation starting ship (Horwasps do not).
+
+    Starting ships come with the homeworld when the game is created. Fleet seed
+    counts keep their own Horwasp baseline; this answers only what game creation hands out.
+    """
+    return not is_horwasp(race_id)
+
+
 def is_solar_federation(race_id: int) -> bool:
     """Solar Federation (raceid 1) -- Super Refit can arm unarmed military hulls later."""
     return race_id == SOLAR_FEDERATION_RACE_ID

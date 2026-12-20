@@ -16,7 +16,6 @@ from api.analytics.fleet.exports import ensure_fleet_export
 from api.analytics.fleet.fleet_table_stream_scheduler import (
     reset_fleet_table_stream_scheduler_for_tests,
 )
-from api.analytics.fleet.injected_services import FleetComputeServices
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.fleet.types import (
     FleetEvidenceMark,
@@ -32,6 +31,10 @@ from api_test_support.export_chain_test_fixtures import (
     PROCESS_SCOPE_NODE_VIEWS,
     SettingsOnlyTurnFacts,
     turn_settings_from,
+)
+from api_test_support.fleet_compute_services_helpers import (
+    fleet_compute_services_over_turns,
+    fleet_turn_reads_over,
 )
 
 from tests.fleet_player_scoped_gap_fill_helpers import (
@@ -114,7 +117,7 @@ def test_single_player_leaf_does_not_materialize_other_players(persistence, load
             1,
             player_p,
             turn_112,
-            load_turn=load_turn,
+            turns=fleet_turn_reads_over(load_turn),
             scope_views=PROCESS_SCOPE_NODE_VIEWS,
         )
 
@@ -125,7 +128,7 @@ def test_single_player_leaf_does_not_materialize_other_players(persistence, load
         1,
         player_p,
         turn_112,
-        load_turn=load_turn,
+        turns=fleet_turn_reads_over(load_turn),
         scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
@@ -188,7 +191,7 @@ def test_ensure_fleet_export_fills_two_turn_gap_without_other_players(
             scope.perspective,
             player_id,
             host_turn,
-            load_turn=ctx.load_turn,
+            turns=fleet_turn_reads_over(ctx.load_turn),
             scope_views=PROCESS_SCOPE_NODE_VIEWS,
         )
 
@@ -294,7 +297,7 @@ def test_per_player_cache_hit_does_not_require_roster_complete(persistence, load
         1,
         player_p,
         turn,
-        load_turn=load_turn,
+        turns=fleet_turn_reads_over(load_turn),
         scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
@@ -370,7 +373,7 @@ def test_per_player_prior_turn_materializes_while_other_scores_inference_in_prog
         1,
         player_p,
         turn_111,
-        load_turn=load_turn,
+        turns=fleet_turn_reads_over(load_turn),
         inference_materialization=inference_materialization,
         scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
@@ -415,7 +418,7 @@ def test_per_player_leaf_emits_scores_invalidation_for_player(
         1,
         player_p,
         turn_111,
-        load_turn=load_turn,
+        turns=fleet_turn_reads_over(load_turn),
         inference_materialization=inference_materialization,
         scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
@@ -438,7 +441,7 @@ def test_per_player_gap_start_independent(persistence, load_turn):
         1,
         player_p,
         turn_111,
-        load_turn=load_turn,
+        turns=fleet_turn_reads_over(load_turn),
         scope_views=PROCESS_SCOPE_NODE_VIEWS,
     )
 
@@ -453,13 +456,12 @@ def test_compute_fleet_fan_out_materializes_all_players_explicitly(persistence, 
     from api.analytics.compute_context import invoke_analytic_compute
     from api.analytics.fleet import materialize_fleet
     from api.analytics.fleet.chain import _materialize_fleet_ledger_chain_for_player
-    from api.analytics.fleet.injected_services import FleetComputeServices
 
     turn_111, turn_112 = require_turns(load_turn, 111, 112)
     roster_size = len(roster_ids(turn_112))
     seed_provenance_snapshot(persistence, load_turn, from_turn=111)
 
-    fleet_services = FleetComputeServices(
+    fleet_services = fleet_compute_services_over_turns(
         persistence=persistence,
         game_id=628580,
         perspective=1,
@@ -575,7 +577,7 @@ def test_gap_fill_stream_emits_incremental_ledger_updates_before_complete(
 
     reset_compute_worker_pool_for_tests(worker_count=1)
     scheduler = make_fleet_table_stream_scheduler()
-    services = FleetComputeServices(
+    services = fleet_compute_services_over_turns(
         persistence=persistence,
         game_id=628580,
         perspective=1,

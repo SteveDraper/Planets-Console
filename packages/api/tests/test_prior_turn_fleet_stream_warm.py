@@ -56,6 +56,7 @@ from api_test_support.export_chain_test_fixtures import (
     export_chain_query_context,
     turn_settings_from,
 )
+from api_test_support.fleet_compute_services_helpers import fleet_turn_reads_over
 
 from tests.fixtures.military_score_inference import prior_fleet_without_max_tech
 from tests.fleet_chain_test_turns import HOST_TURN
@@ -285,7 +286,7 @@ def _seed_prior_turn_fleet_with_belief_sets(
             ctx.game_id,
             ctx.perspective,
             prior_turn_obj,
-            load_turn=ctx.load_turn,
+            turns=fleet_turn_reads_over(ctx.load_turn),
             inference_materialization=fleet_services.inference_materialization,
             scope_views=PROCESS_SCOPE_NODE_VIEWS,
         )
