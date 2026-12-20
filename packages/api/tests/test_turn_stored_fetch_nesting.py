@@ -12,7 +12,7 @@ The harness:
 - a real orchestrator, installed as the process orchestrator before the scores
   stream binds, whose pool records steps and runs none;
 - the real service stack on a memory backend, with a fake Planets.nu client,
-  so every fetch goes through ``ensure_turn_loaded`` and the stack's hook;
+  so every fetch goes through ``ensure_turn_stored`` and the stack's turn-stored hook;
 - an open scores stream at the sample turn H, whose rows run on that
   orchestrator, planned as their root node alone;
 - the outer submits are the self-chained fixture analytic, which plans for

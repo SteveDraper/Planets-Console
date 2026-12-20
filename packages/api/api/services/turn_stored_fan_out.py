@@ -9,11 +9,12 @@ policy for that work:
    t), or as a fail-safe when that lookup failed. Invalidate, cancel and the
    wake all use that plan, so they cannot disagree;
 2. the scores consumer invalidates: for a write of turn 1 in an accelerated
-   game, every roster player's fleet epoch is bumped first (the players of
-   stored turn 1 and the owners on boards 1 and 2), since fleet reads turn 1
-   there without requiring it and a player with no stored ledger has no
-   ledger delete to bump it; then, for a plan that includes t+1, the fleet
-   epochs a stale board t+1 fed are bumped; then the planned scores
+   game, or one whose settings lookup failed (the fail-safe), every roster
+   player's fleet epoch is bumped first (the players of stored turn 1 and the
+   owners on boards 1 and 2), since fleet reads turn 1 there without requiring
+   it and a player with no stored ledger has no ledger delete to bump it; then,
+   for a plan that includes t+1, the fleet epochs a stale board t+1 fed are
+   bumped; then the planned scores
    rows are deleted and the fleet ledgers they fed are cascaded (deleted with
    their epochs bumped; a stored turn N or N+1 removes the first reliable row
    N, whose backfill-turn ledgers go), the open streams' runs there are
