@@ -60,10 +60,8 @@ def tighten_inferred_ship_id_bounds(
         match scoreboard_acquisition(record, shell_turn):
             case StartingInventoryAcquisition():
                 max_bound = global_homeworld_starting_ship_id_bound(turn) or None
-            case BuildPlaceholderAcquisition(segment_scoreboard_turn=segment_scoreboard_turn):
-                max_bound = max_ship_id_bound_for_build_placeholder(
-                    turn, segment_scoreboard_turn=segment_scoreboard_turn
-                )
+            case BuildPlaceholderAcquisition():
+                max_bound = max_ship_id_bound_for_build_placeholder(turn)
             case None:
                 continue
         if max_bound is None:

@@ -29,9 +29,9 @@ from api.analytics.fleet.inferred_acquisition_refine import (
 )
 from api.analytics.fleet.observation_ingest import ingest_turn_ship_observations
 from api.analytics.fleet.scoreboard_counts import (
+    accelerated_start_ship_id_bound,
     compute_max_ship_id_bound,
     global_homeworld_starting_ship_id_bound,
-    global_ship_count_at_synthetic_prior,
     max_ship_id_bound_for_build_placeholder,
 )
 from api.analytics.fleet.scoreboard_placeholder_targets import (
@@ -47,6 +47,7 @@ from api.analytics.fleet.types import (
     FleetShipRecord,
     FleetShipRecordFields,
 )
+from api.analytics.turn_roster import iter_turn_players
 from api.concepts.accelerated_scoreboard import (
     HOMEBASE_STARTING_FREIGHTER_HULL_ID,
     AppearanceTurns,
@@ -216,6 +217,23 @@ def test_691384_player_8_accelerated_start_freighters_first_appear_on_turns_2_an
     ]
 
 
+def test_691384_accelerated_start_placeholders_bound_counts_rowless_player_4():
+    turn = game_691384.raw_turn_691384(game_691384.PRIOR_TURN)
+    snapshot = ingest_turn_inferred_acquisitions(
+        ensure_fleet_baseline(game_691384.GAME_ID, game_691384.PERSPECTIVE, turn), turn
+    )
+    ledger = ledger_for_player(snapshot, 8)
+
+    tighten_inferred_ship_id_bounds(ledger, turn, shell_turn=3)
+
+    # Turn-3 rows sum to 29; player 4 has no row: 1 starting freighter + 2 builds.
+    assert accelerated_start_ship_id_bound(turn) == 29 + 3
+    placeholders = _build_placeholders(ledger, 3)
+    assert len(placeholders) == 2
+    for record, _ in placeholders:
+        assert record.fields.ship_id == FleetFieldBounded(operator="lte", value=32)
+
+
 def test_five_turn_window_placeholders_hold_every_window_turn_once(sample_turn):
     turn, _ = _board(sample_turn, turn_number=5, accelerated=5)
     snapshot = ensure_fleet_baseline(GAME_ID, PERSPECTIVE, turn)
@@ -237,23 +255,38 @@ def test_five_turn_window_placeholders_hold_every_window_turn_once(sample_turn):
 # --- id bounds ----------------------------------------------------------------
 
 
-def test_window_placeholders_take_the_synthetic_prior_id_bound(sample_turn):
+def test_first_reliable_bound_counts_each_rowless_player_at_its_accelerated_start_maximum(
+    sample_turn,
+):
     turn, _ = _board(sample_turn, turn_number=5, accelerated=5)
+    rowless_players = len(list(iter_turn_players(turn))) - 1
+    assert rowless_players > 0
 
-    assert max_ship_id_bound_for_build_placeholder(
-        turn, segment_scoreboard_turn=4
-    ) == global_ship_count_at_synthetic_prior(turn)
-    assert max_ship_id_bound_for_build_placeholder(
-        turn, segment_scoreboard_turn=5
-    ) == compute_max_ship_id_bound(turn)
+    # One starting freighter plus one build on each of host turns 1..4.
+    assert max_ship_id_bound_for_build_placeholder(turn) == (
+        compute_max_ship_id_bound(turn) + rowless_players * (1 + 4)
+    )
+
+
+def test_first_reliable_bound_is_the_turn_bound_when_every_player_has_a_row(sample_turn):
+    turn, row = _board(sample_turn, turn_number=5, accelerated=5)
+    rows = [replace(row, ownerid=player.id) for player in iter_turn_players(turn)]
+    turn = replace(turn, scores=tuple(rows))
+
+    assert max_ship_id_bound_for_build_placeholder(turn) == compute_max_ship_id_bound(turn)
+
+
+def test_first_reliable_bound_is_unknown_without_current_turn_rows(sample_turn):
+    turn, row = _board(sample_turn, turn_number=5, accelerated=5)
+    turn = replace(turn, scores=(replace(row, turn=4),))
+
+    assert max_ship_id_bound_for_build_placeholder(turn) is None
 
 
 def test_ordinary_placeholders_take_the_turn_id_bound(sample_turn):
     turn, _ = _board(sample_turn, turn_number=7, accelerated=0)
 
-    assert max_ship_id_bound_for_build_placeholder(
-        turn, segment_scoreboard_turn=7
-    ) == compute_max_ship_id_bound(turn)
+    assert max_ship_id_bound_for_build_placeholder(turn) == compute_max_ship_id_bound(turn)
 
 
 def test_id_bounds_follow_each_acquisition_kind(sample_turn):
@@ -262,13 +295,11 @@ def test_id_bounds_follow_each_acquisition_kind(sample_turn):
 
     tighten_inferred_ship_id_bounds(ledger, turn, shell_turn=5)
 
-    synthetic_prior = global_ship_count_at_synthetic_prior(turn)
-    reported = compute_max_ship_id_bound(turn)
-    assert synthetic_prior < reported
-    expected_bound = {4: synthetic_prior, 5: reported}
-    for record, acquisition in _build_placeholders(ledger, 5):
+    placeholders = _build_placeholders(ledger, 5)
+    assert {acquisition.segment_scoreboard_turn for _, acquisition in placeholders} == {4, 5}
+    for record, _ in placeholders:
         assert record.fields.ship_id == FleetFieldBounded(
-            operator="lte", value=expected_bound[acquisition.segment_scoreboard_turn]
+            operator="lte", value=max_ship_id_bound_for_build_placeholder(turn)
         )
     starting = [
         record
