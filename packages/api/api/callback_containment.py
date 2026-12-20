@@ -24,7 +24,11 @@ ContainmentLabel = Literal[
     "Hull mask bump",
     "Backfill earlier turns listener",
     "After-root-plans callback",
+    "Dropped after-root-plans callback",
     "Turn-stored prior-dependence lookup",
+    "Turn-stored opening-turn settings lookup",
+    "Turn-stored roster lookup",
+    "Turn-stored roster epoch bump",
     "Turn-stored fleet epoch bump",
     "Turn-stored scores invalidation",
     "Turn-stored scores cancel",
@@ -35,6 +39,7 @@ ContainmentLabel = Literal[
     "Table stream end",
     "Table stream admission attempt",
     "Background lane work",
+    "Refused off-lock runner work",
 ]
 
 

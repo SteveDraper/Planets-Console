@@ -211,4 +211,6 @@ EXPORT_CATALOG = AnalyticExportCatalog(
     materialize_export_tree=materialize_fleet_export_tree,
     is_persisted=is_fleet_export_persisted,
     is_ensure_satisfied=is_fleet_export_ensure_satisfied,
+    # The owner-known starting-ship holds read turn 1's opening starter evidence.
+    requires_opening_turn=True,
 )

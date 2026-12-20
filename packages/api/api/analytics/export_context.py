@@ -26,6 +26,7 @@ from api.analytics.exports.jsonpath import parse_jsonpath, resolve_jsonpath
 from api.analytics.options import TurnAnalyticsOptions
 from api.models.game import TurnInfo
 from api.serialization.backfill_earlier_turns import backfill_earlier_turns_reader
+from api.services.opening_turn_attempts import OpeningTurnAttempts
 from api.storage.base import StorageBackend
 
 T = TypeVar("T")
@@ -78,6 +79,8 @@ class AnalyticQueryContext:
     export_services: Mapping[str, object] = field(default_factory=dict)
     ensure_turn: Callable[[int], TurnInfo | None] | None = None
     """Login-backed hook to load a missing TurnInfo into storage (None skips auto-fetch)."""
+    opening_turn_attempts: OpeningTurnAttempts | None = None
+    """The process record of opening-turn fetches (None, or no ``ensure_turn``, skips them)."""
     read_backfill_earlier_turns: Callable[[int], bool] = _missing_backfill_earlier_turns_reader
     """Per-game Backfill earlier turns choice. Reading raises when no reader was supplied."""
     # Memo, materialized-tree, and ensure keys use ExportScope (and paths for
@@ -551,6 +554,7 @@ def make_analytic_query_context(
     enforce_inline_ensure_threshold: bool = True,
     export_services: Mapping[str, object] | None = None,
     ensure_turn: Callable[[int], TurnInfo | None] | None = None,
+    opening_turn_attempts: OpeningTurnAttempts | None = None,
     read_backfill_earlier_turns: Callable[[int], bool] | None = None,
     storage: StorageBackend | None = None,
 ) -> AnalyticQueryContext:
@@ -562,7 +566,9 @@ def make_analytic_query_context(
     storage viewpoint (REST, stream, seed) must pass that viewpoint.
 
     ``ensure_turn`` is the login-backed loadturn hook used by
-    ``prepare_dependency_chain_turns`` before compute DAG planning.
+    ``prepare_dependency_chain_turns`` before compute DAG planning, and
+    ``opening_turn_attempts`` the record ``fetch_opening_turn_if_required`` reads
+    and writes; the opening-turn fetch needs both.
 
     ``read_backfill_earlier_turns`` is the per-game choice. ``storage`` binds
     that reader to the game store when the caller has no reader yet. An
@@ -599,5 +605,6 @@ def make_analytic_query_context(
         enforce_inline_ensure_threshold=enforce_inline_ensure_threshold,
         export_services=export_services or {},
         ensure_turn=ensure_turn,
+        opening_turn_attempts=opening_turn_attempts,
         read_backfill_earlier_turns=resolved_backfill_reader,
     )

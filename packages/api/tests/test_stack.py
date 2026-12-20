@@ -14,13 +14,17 @@ from api.analytics.military_score_inference.inference_scheduler import (
     inference_row_scheduler_if_initialized,
     reset_inference_row_scheduler_for_tests,
 )
+from api.analytics.turn_roster import iter_turn_players
 from api.config import ApiConfig, set_config
+from api.exceptions import DiscardedWorkRefused
 from api.serialization.turn import turn_info_from_json
 from api.services.credential_service import CredentialService
 from api.services.game_service import GameService
 from api.services.stack import build_game_credential_services, build_service_stack
 from api.storage.memory_asset import MemoryAssetBackend
 from api.storage_factory import clear_backend_cache, get_process_service_stack, get_storage
+
+from tests.fleet_exports_helpers import partial_persisted_ledger
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
 
@@ -169,3 +173,44 @@ def test_scores_bundle_and_invalidation_read_settings_through_the_turn_reader():
     assert scores_settings(628580, 1, 111).acceleratedturns == accelerated + 7
     assert invalidation_settings(628580, 1, 111).acceleratedturns == accelerated + 7
     assert scores_settings == invalidation_settings == stack.turns._stored_turns.settings
+
+
+def test_a_turn_one_stored_from_the_header_refuses_a_roster_players_in_flight_fleet_put():
+    """The turn-write fan-out bumps a roster player that has no stored fleet ledger."""
+    with open(ASSETS_DIR / "turn_sample.json") as handle:
+        turn_rst = json.load(handle)
+    assert turn_rst["settings"]["acceleratedturns"] > 0
+    storage = MemoryAssetBackend(initial={})
+    storage.put("games/628580/1/turns/111", turn_rst)
+    stack = build_service_stack(storage)
+    opening_rst = copy.deepcopy(turn_rst)
+    opening_rst["settings"]["turn"] = 1
+    opening_turn = turn_info_from_json(opening_rst)
+    player_id = next(player.id for player in iter_turn_players(opening_turn))
+    fleet = stack.analytics._fleet_persistence
+    job_epoch = fleet.player_invalidation_generation(628580, 1, player_id)
+
+    stack.turns._store_turn_rst(628580, 1, 1, opening_rst, turn=opening_turn)
+
+    with pytest.raises(DiscardedWorkRefused):
+        fleet.put_ledger(
+            628580,
+            1,
+            111,
+            player_id,
+            partial_persisted_ledger(player_id),
+            expected_player_epoch=job_epoch,
+        )
+
+
+def test_query_contexts_read_the_turn_readers_opening_turn_attempts():
+    with open(ASSETS_DIR / "turn_sample.json") as handle:
+        turn_rst = json.load(handle)
+    storage = MemoryAssetBackend(initial={})
+    storage.put("games/628580/1/turns/111", turn_rst)
+    stack = build_service_stack(storage)
+
+    ctx = stack.analytics.export_query_context(628580, 1, 111)
+
+    assert ctx.opening_turn_attempts is stack.turns.opening_turn_attempts
+    assert stack.turns.opening_turn_attempts is stack.turns._stored_turns.opening_turn_attempts

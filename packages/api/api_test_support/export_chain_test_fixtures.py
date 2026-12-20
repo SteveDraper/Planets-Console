@@ -132,9 +132,10 @@ NO_STORED_TURNS: TurnSettingsReader = _no_stored_turns
 class SettingsOnlyTurnFacts:
     """Stored-turn facts over a settings reader, for tests whose turn writes never widen.
 
-    No board depends on its prior and no board has owners, so a turn write
-    invalidates host turns W and W-1 only and bumps no fleet epoch. A test of
-    the widening passes a ``StoredTurnInfoReader`` over its stored turns.
+    No board depends on its prior and no turn has owners or players, so a turn
+    write invalidates host turns W and W-1 only and bumps no fleet epoch. A test
+    of the widening or the opening-turn roster bump passes a
+    ``StoredTurnInfoReader`` over its stored turns.
     """
 
     read_settings: TurnSettingsReader
@@ -147,6 +148,10 @@ class SettingsOnlyTurnFacts:
         return False
 
     def board_owner_ids(self, game_id: int, perspective: int, turn_number: int) -> frozenset[int]:
+        del game_id, perspective, turn_number
+        return frozenset()
+
+    def roster_player_ids(self, game_id: int, perspective: int, turn_number: int) -> frozenset[int]:
         del game_id, perspective, turn_number
         return frozenset()
 

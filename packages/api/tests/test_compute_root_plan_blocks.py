@@ -132,6 +132,25 @@ def test_held_work_is_dropped_when_the_block_exits_by_an_interrupt():
     assert ran == ["next block"]
 
 
+def test_dropped_held_work_runs_its_on_dropped_and_run_work_does_not():
+    _condition, observers = _observers()
+    ran: list[str] = []
+
+    with pytest.raises(_BlockInterrupted):
+        with observers.root_plan_block():
+            observers.run_after_root_plans(
+                lambda: ran.append("dropped callback"), on_dropped=lambda: ran.append("on_dropped")
+            )
+            observers.run_after_root_plans(lambda: ran.append("no on_dropped"))
+            raise _BlockInterrupted
+
+    with observers.root_plan_block():
+        observers.run_after_root_plans(
+            lambda: ran.append("held"), on_dropped=lambda: ran.append("not dropped")
+        )
+    assert ran == ["on_dropped", "held"]
+
+
 def test_a_held_callback_that_opens_a_block_runs_its_own_held_work_first():
     _condition, observers = _observers()
     ran: list[str] = []

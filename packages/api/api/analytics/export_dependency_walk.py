@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, TypeVar
 
@@ -26,10 +26,11 @@ T = TypeVar("T")
 K = TypeVar("K")
 
 
-def _settings_for_ensure_scope(
+def settings_for_ensure_scope(
     ctx: AnalyticQueryContext,
     scope: ExportScope,
 ) -> GameSettings | None:
+    """The settings of the scope's turn, else of the ambient turn; None when neither is stored."""
     turn = ctx.load_turn(scope.turn)
     if turn is None:
         turn = ctx.load_turn(ctx.ambient_turn)
@@ -51,6 +52,30 @@ def walkable_export_catalog(
     return catalog
 
 
+def export_catalog_closure(
+    registry: Mapping[str, AnalyticExportCatalog],
+    root_analytic_id: str,
+) -> frozenset[str]:
+    """Analytic ids reachable from ``root_analytic_id`` through static ``ensure_dependencies``.
+
+    The root is included. Each catalog's ``ensure_dependencies_for`` returns a subset of
+    its static ``ensure_dependencies``, so the closure covers every scope's edges and
+    reads neither satisfaction nor stored turns; it can over-approximate the edges of
+    one scope. An id with no catalog in ``registry`` has no edges.
+    """
+    reached = {root_analytic_id}
+    frontier = [root_analytic_id]
+    while frontier:
+        catalog = registry.get(frontier.pop())
+        if catalog is None:
+            continue
+        for dependency in catalog.ensure_dependencies:
+            if dependency.analytic_id not in reached:
+                reached.add(dependency.analytic_id)
+                frontier.append(dependency.analytic_id)
+    return frozenset(reached)
+
+
 def ensure_dependency_turn_floor(
     ctx: AnalyticQueryContext,
     scope: ExportScope,
@@ -60,7 +85,7 @@ def ensure_dependency_turn_floor(
     Floor is a game-domain rule from settings + requesting scope turn -- not
     gated by analytic id.
     """
-    settings = _settings_for_ensure_scope(ctx, scope)
+    settings = settings_for_ensure_scope(ctx, scope)
     if settings is None:
         return 1
     return accelerated_ensure_floor(settings, scope.turn)

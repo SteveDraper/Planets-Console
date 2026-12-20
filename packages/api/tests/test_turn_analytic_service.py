@@ -12,6 +12,7 @@ from api.compute.scope_node_view import ScopeNodeView
 from api.compute.submission_open import SubmissionOpen
 from api.concepts.ship_id_holds import opening_starter_evidence_lookup, ship_id_census_lookup
 from api.errors import NotFoundError
+from api.services.opening_turn_attempts import OpeningTurnAttempts
 from api.services.stack import build_analytic_state_services, build_service_stack
 from api.services.turn_analytic_service import TurnAnalyticService
 from api.storage.memory_asset import MemoryAssetBackend
@@ -29,6 +30,7 @@ class _StoredTurns:
 
     def __init__(self, turns):
         self._turns = turns
+        self._attempts = OpeningTurnAttempts()
 
     def get_turn_info(self, game_id, perspective, turn_number):
         del game_id, perspective
@@ -48,6 +50,10 @@ class _StoredTurns:
     def opening_starter_evidence(self, game_id, perspective):
         del game_id, perspective
         return opening_starter_evidence_lookup(self._turns.get)()
+
+    @property
+    def opening_turn_attempts(self) -> OpeningTurnAttempts:
+        return self._attempts
 
 
 @pytest.fixture

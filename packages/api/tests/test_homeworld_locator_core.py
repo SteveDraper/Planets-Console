@@ -64,6 +64,7 @@ from api.concepts.homeworld_layout import (
 from api.errors import ValidationError
 from api.models.game import TurnInfo
 from api.serialization.turn import turn_info_from_json
+from api.services.opening_turn_attempts import OpeningTurnAttempts
 from api.services.stack import build_analytic_state_services
 from api.services.stored_turn_info_reader import StoredTurnInfoReader
 from api.services.turn_analytic_service import TurnAnalyticService
@@ -549,6 +550,8 @@ def test_turn_analytic_service_wires_ensure_turn_when_username_set(
 
         def opening_starter_evidence(self, game_id, perspective):
             return None
+
+        opening_turn_attempts = OpeningTurnAttempts()
 
         def ensure_turn_loaded(self, game_id, perspective, turn_number, params, planets):
             ensure_calls.append((turn_number, params.username))

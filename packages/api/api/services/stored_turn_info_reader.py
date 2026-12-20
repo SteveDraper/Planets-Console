@@ -47,11 +47,15 @@ own totals and ships), and install nothing in the ``TurnInfo`` cache, so a scan
 over many earlier turns does not evict the turns in active use. A turn write
 drops that turn's census, and the shell's evidence when the turn is turn 1.
 
+The reader also owns the process's ``OpeningTurnAttempts``: the failed and
+in-flight best-effort fetches of each shell's turn 1.
+
 The backfill defaults come from a bounded LRU of each game's stored settings.
 Every write of a game's stored info is reported through
 :meth:`StoredTurnInfoReader.record_game_info_write`, which drops that game's
 defaults, accelerated-start facts, decoded turns, censuses, opening evidence and
-turn headers, so nothing derived from the old info outlives the write.
+turn headers, so nothing derived from the old info outlives the write, and the
+game's failed opening-turn fetches, so the next submit tries again.
 """
 
 from __future__ import annotations
@@ -64,6 +68,7 @@ from typing import Protocol
 from dacite.exceptions import DaciteError, MissingValueError
 
 from api.analytics.persistence_paths import game_storage_prefix, perspective_turns_prefix
+from api.analytics.turn_roster import iter_turn_players
 from api.concepts.accelerated_scoreboard import (
     is_first_reliable_scoreboard_turn,
     prior_chain_turn,
@@ -86,6 +91,7 @@ from api.lru_cache import ReadThroughLruCache
 from api.models.game import GameSettings, TurnInfo
 from api.serialization.codecs import dataclass_deserialization_detail
 from api.serialization.turn import turn_info_from_json
+from api.services.opening_turn_attempts import OpeningTurnAttempts
 from api.services.storage_json import require_dict
 from api.services.stored_game_info import read_stored_game_info
 from api.storage.base import StorageBackend
@@ -151,6 +157,10 @@ class StoredTurnFacts(Protocol):
         """Owners of the stored turn's scoreboard rows; empty when it is not stored."""
         ...
 
+    def roster_player_ids(self, game_id: int, perspective: int, turn_number: int) -> frozenset[int]:
+        """Ids of the stored turn's players, its own player included; empty when not stored."""
+        ...
+
 
 @dataclass(frozen=True)
 class AcceleratedStartFacts:
@@ -199,6 +209,12 @@ class StoredTurnInfoReader:
         self._opening_evidence_by_shell: ReadThroughLruCache[ShellKey, OpeningStarterEvidence] = (
             ReadThroughLruCache(_SHELL_CACHE_MAXSIZE)
         )
+        self._opening_turn_attempts = OpeningTurnAttempts()
+
+    @property
+    def opening_turn_attempts(self) -> OpeningTurnAttempts:
+        """This process's record of best-effort opening-turn fetches."""
+        return self._opening_turn_attempts
 
     def _game_settings_defaults(self, game_id: int) -> dict | None:
         """Settings from stored game info, used to backfill historical turn snapshots.
@@ -441,6 +457,14 @@ class StoredTurnInfoReader:
             return frozenset()
         return frozenset(score.ownerid for score in turn.scores)
 
+    def roster_player_ids(self, game_id: int, perspective: int, turn_number: int) -> frozenset[int]:
+        """Ids of the stored turn's players, hidden or not; empty when not stored."""
+        try:
+            turn = self._decode_stored_turn(game_id, perspective, turn_number)
+        except NotFoundError:
+            return frozenset()
+        return frozenset(player.id for player in iter_turn_players(turn))
+
     def settings(self, game_id: int, perspective: int, turn_number: int) -> GameSettings:
         """One stored turn's settings, hidden or not, cached until that turn is written again.
 
@@ -512,7 +536,7 @@ class StoredTurnInfoReader:
         its decoded turns, then its censuses and opening evidence (whose visibility
         depends on the info), then its turn headers: a fill that starts after a drop
         reads through the caches already dropped, and a fill that overlaps a drop
-        is not cached.
+        is not cached. The game's failed opening-turn fetches are forgotten last.
         """
         self._settings_defaults_by_game.drop(game_id)
         self._accelerated_start_facts_by_game.drop(game_id)
@@ -522,3 +546,4 @@ class StoredTurnInfoReader:
         self._census_by_turn.drop_where(lambda key: key[0] == game_id)
         self._opening_evidence_by_shell.drop_where(lambda key: key[0] == game_id)
         self._header_by_turn.drop_where(lambda key: key[0] == game_id)
+        self._opening_turn_attempts.drop_game(game_id)

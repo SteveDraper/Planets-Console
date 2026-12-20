@@ -71,10 +71,13 @@ class OrchestratorBackgroundLaneMixin:
         raises ``NestedBlockingWaitError``, since it could wait on an item
         queued behind itself. After ``close_background_lane`` the post is
         refused, as a contained failure under the same label.
+
+        Opening-turn fetches follow a stricter rule: one runs inline only on a
+        top-level lane item or under ``permit_opening_turn_fetch``, never in a
+        drain or a step, and anywhere else it is posted here
+        (``post_opening_turn_fetch``).
         """
-        with self._condition:
-            self._observers.schedule_post_lock(partial(self._post_to_background_lane, work))
-        self._observers.drain_post_lock_callbacks()
+        self._schedule_lane_post(work, on_refused=None)
 
     def run_deferring_turn_fetch(
         self: ComputeOrchestrator,
@@ -126,6 +129,37 @@ class OrchestratorBackgroundLaneMixin:
         with self._observers.permit_turn_fetch():
             yield
 
+    @contextmanager
+    def permit_opening_turn_fetch(self: ComputeOrchestrator) -> Iterator[None]:
+        """Let opening-turn fetches on this thread run inline for the ``with`` block.
+
+        Only on-walk submit threads (``on_walk_live``) and tests take it, beside
+        ``permit_turn_fetch``. Inside a drain or a step it does not apply.
+        """
+        with self._observers.permit_opening_turn_fetch():
+            yield
+
+    def may_fetch_opening_turn(self: ComputeOrchestrator) -> bool:
+        """Whether an opening-turn fetch may run inline on this thread."""
+        return self._observers.may_fetch_opening_turn()
+
+    def post_opening_turn_fetch(
+        self: ComputeOrchestrator,
+        fetch: Callable[[], None],
+        *,
+        on_not_run: Callable[[], None],
+    ) -> None:
+        """Post ``fetch`` to the lane once no root plan is open on this thread.
+
+        The post goes through ``run_after_root_plans``, so nothing drains while
+        the root plan is open. ``on_not_run`` runs instead of ``fetch`` when the
+        root-plan block drops the held post or the closed lane refuses it.
+        """
+        self._observers.run_after_root_plans(
+            partial(self._schedule_lane_post, fetch, on_refused=on_not_run),
+            on_dropped=on_not_run,
+        )
+
     def drain_background_lane(self: ComputeOrchestrator, timeout: float) -> bool:
         """Wait up to ``timeout`` until no lane item is pending; return whether it went idle.
 
@@ -145,9 +179,31 @@ class OrchestratorBackgroundLaneMixin:
         """
         self._background_lane.close(timeout=timeout)
 
-    def _post_to_background_lane(self: ComputeOrchestrator, work: Callable[[], None]) -> None:
+    def _schedule_lane_post(
+        self: ComputeOrchestrator,
+        work: Callable[[], None],
+        *,
+        on_refused: Callable[[], None] | None,
+    ) -> None:
+        """Queue the post of ``work`` as a post-lock callback, then drain.
+
+        ``on_refused``, when given, runs where a closed lane refuses the post.
+        """
+        with self._condition:
+            self._observers.schedule_post_lock(
+                partial(self._post_to_background_lane, work, on_refused)
+            )
+        self._observers.drain_post_lock_callbacks()
+
+    def _post_to_background_lane(
+        self: ComputeOrchestrator,
+        work: Callable[[], None],
+        on_refused: Callable[[], None] | None,
+    ) -> None:
         """Post ``work`` and start the lane thread; runs as a post-lock callback, no lock held."""
-        self._background_lane.post(partial(self._run_background_lane_item, work))
+        self._background_lane.post(
+            partial(self._run_background_lane_item, work), on_refused=on_refused
+        )
         self._background_lane.ensure_started()
 
     def _run_background_lane_item(self: ComputeOrchestrator, work: Callable[[], None]) -> None:

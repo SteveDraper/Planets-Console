@@ -12,11 +12,6 @@ from api.analytics.fleet.chain import (
     get_or_materialize_fleet_snapshot,
 )
 from api.analytics.fleet.exports import EXPORT_CATALOG
-from api.analytics.fleet.types import (
-    FleetAcquisitionLedger,
-    FleetMaterializationProvenance,
-    PersistedFleetLedger,
-)
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.turn_roster import iter_turn_players
 from api.serialization.inference_row_persistence import PersistedInferenceRow
@@ -28,23 +23,17 @@ from api_test_support.export_chain_test_fixtures import (
 )
 from api_test_support.fleet_compute_services_helpers import fleet_turn_reads_over
 
-from tests.fleet_exports_helpers import host_turn_at, materialize_fleet_tree
+from tests.fleet_exports_helpers import (
+    host_turn_at,
+    materialize_fleet_tree,
+    partial_persisted_ledger,
+)
 from tests.scores_exports_helpers import (
     ensure_missing_step,
     first_player_id,
     perspective,
     put_persisted_row,
 )
-
-
-def _partial_persisted_ledger(player_id: int) -> PersistedFleetLedger:
-    return PersistedFleetLedger(
-        ledger=FleetAcquisitionLedger(player_id=player_id),
-        provenance=FleetMaterializationProvenance(
-            turn_evidence_at_n=True,
-            prior_ledger_at_n_minus_1=False,
-        ),
-    )
 
 
 def test_partial_fleet_ledger_is_not_ensure_satisfied(sample_turn, persistence):
@@ -62,7 +51,7 @@ def test_partial_fleet_ledger_is_not_ensure_satisfied(sample_turn, persistence):
         perspective(sample_turn),
         turn_number,
         player_id,
-        _partial_persisted_ledger(player_id),
+        partial_persisted_ledger(player_id),
     )
 
     scope = ExportScope(
@@ -99,7 +88,7 @@ def test_non_final_ledger_satisfies_observation_but_not_final_quality(
         perspective(sample_turn),
         turn_number,
         player_id,
-        _partial_persisted_ledger(player_id),
+        partial_persisted_ledger(player_id),
     )
     scope = ExportScope(
         game_id=GAME_ID,
@@ -147,7 +136,7 @@ def test_probe_fleet_at_8_lists_missing_scores_5_6_7_with_partial_ledgers(
         perspective(sample_turn),
         turn_number,
         player_id,
-        _partial_persisted_ledger(player_id),
+        partial_persisted_ledger(player_id),
     )
     put_persisted_row(
         persistence,
@@ -221,7 +210,7 @@ def test_get_or_materialize_fleet_snapshot_does_not_short_circuit_on_partial_cac
         perspective(sample_turn),
         turn_number,
         player_id,
-        _partial_persisted_ledger(player_id),
+        partial_persisted_ledger(player_id),
     )
 
     perspective_id = perspective(sample_turn)
@@ -303,7 +292,7 @@ def test_get_or_materialize_fleet_ledger_rematerializes_when_cached_partial(
         perspective(sample_turn),
         turn_number,
         player_id,
-        _partial_persisted_ledger(player_id),
+        partial_persisted_ledger(player_id),
     )
 
     materialize_calls = 0

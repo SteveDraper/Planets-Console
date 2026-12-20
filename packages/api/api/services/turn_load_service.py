@@ -18,6 +18,7 @@ from api.planets_nu import PlanetsNuClient
 from api.services.credential_service import CredentialService
 from api.services.game_service import GameService
 from api.services.load_all_archive import ArchiveTurnFile
+from api.services.opening_turn_attempts import OpeningTurnAttempts
 from api.services.stored_turn_info_reader import StoredTurnInfoReader, turn_store_key
 from api.storage.base import StorageBackend
 from api.transport.game_info_update import RefreshGameInfoParams
@@ -149,6 +150,11 @@ class TurnLoadService:
     ) -> OpeningStarterEvidence | None:
         """The shell's cached opening starter evidence; None when turn 1 is not stored."""
         return self._stored_turns.opening_starter_evidence(game_id, perspective)
+
+    @property
+    def opening_turn_attempts(self) -> OpeningTurnAttempts:
+        """The stored-turn reader's record of best-effort opening-turn fetches."""
+        return self._stored_turns.opening_turn_attempts
 
     def get_planet_from_turn(
         self, game_id: int, perspective: int, turn_number: int, planet_id: int

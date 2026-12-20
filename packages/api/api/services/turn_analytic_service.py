@@ -146,7 +146,8 @@ class TurnAnalyticService:
         """Build the shared query context for all in-process compute callers.
 
         ``username`` wires ``ctx.ensure_turn`` (login-backed loadturn). Empty
-        skips auto-fetch. Compute-service bundles do not carry this hook.
+        skips auto-fetch, the opening-turn fetch included. Compute-service
+        bundles do not carry this hook.
         """
         turn = self._turns.get_turn_info(game_id, perspective, turn_number)
         ctx = make_analytic_query_context(
@@ -158,6 +159,7 @@ class TurnAnalyticService:
             export_registry=export_registry,
             export_services=self._turn_export_services(game_id, perspective),
             ensure_turn=self._ensure_turn_loader(game_id, perspective, username),
+            opening_turn_attempts=self._turns.opening_turn_attempts,
             storage=self._storage,
         )
         return turn, ctx
