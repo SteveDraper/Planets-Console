@@ -23,7 +23,7 @@ packages/api/api/   # import as `api.*`
 ├── serialization/ # Explicit codecs for persistence of non-JSON-native field types
 ├── storage/      # StorageBackend protocol + implementations (see .claude/rules/storage.md)
 ├── storage_factory.py  # Process opener: production migrations + get_storage()
-├── config.py     # AppConfig dataclass + load_config() (see .claude/rules/python-tooling.md)
+├── config.py     # ApiConfig dataclass + get_config()/set_config() (see .claude/rules/python-tooling.md)
 └── app.py        # Core REST API FastAPI sub-app assembly — mounts API routers only
 ```
 
@@ -70,8 +70,8 @@ payload = system_to_json(obj)
 self._storage.put(f"systems/{obj.id}", payload)
 
 # Reading
-data = self._storage.get(f"systems/{id}")
-return system_from_json(data) if data else None
+data = self._storage.get(f"systems/{id}")  # raises NotFoundError if missing
+return system_from_json(data)
 ```
 
 The storage layer never sees dataclass types or codecs; services never let raw dicts leak beyond their own methods.
@@ -79,13 +79,13 @@ The storage layer never sees dataclass types or codecs; services never let raw d
 ## FastAPI Routers
 
 - One `APIRouter` per domain resource in `packages/api/api/routers/`
-- All routes use prefix `/api/v1/...`
+- Public paths start with `/api/v1/...`. The root app's mount adds `/api`, so routers declare `/v1/...`
 - Routers are registered in `packages/api/api/app.py` — no inline route handlers there
 - Routers call services; services call storage — routers do not touch storage directly
 
 ```python
 # packages/api/api/routers/systems.py
-router = APIRouter(prefix="/api/v1/systems", tags=["systems"])
+router = APIRouter(prefix="/v1/systems", tags=["systems"])
 
 @router.get("/{id}")
 def get_system(id: str, svc: SystemService = Depends(get_system_service)):
@@ -104,9 +104,9 @@ class SystemService:
     def __init__(self, storage: StorageBackend) -> None:
         self._storage = storage
 
-    def get(self, id: str) -> SolarSystem | None:
-        data = self._storage.get(f"systems/{id}")
-        return system_from_json(data) if data else None
+    def get(self, id: str) -> SolarSystem:
+        data = self._storage.get(f"systems/{id}")  # raises NotFoundError if missing
+        return system_from_json(data)
 ```
 
 ## Testing
@@ -118,7 +118,7 @@ class SystemService:
 
 ## Exceptions
 
-- See `.claude/rules/server-exceptions.md` for the exception hierarchy and HTTP handling rules. All exceptions raised by the Core API must inherit from `CoreAPIError` (in `api.errors`). The app registers a global exception handler via `make_http_exception_handler(CoreAPIError)`.
+- See `.claude/rules/server-exceptions.md` for the exception hierarchy and HTTP handling rules. All exceptions raised by the Core API must inherit from `CoreAPIError` (defined in `api.exceptions`, re-exported by `api.errors`). The app registers a global exception handler via `make_http_exception_handler(CoreAPIError)`.
 
 ## Layer Boundary Rules
 

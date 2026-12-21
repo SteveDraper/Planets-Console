@@ -25,23 +25,9 @@ requires-python = ">=3.14"
 
 ## Configuration (OmegaConf)
 
-- Config schema defined as a plain `@dataclass` — no Pydantic
-- Load with `OmegaConf.structured()`, merge overrides with `OmegaConf.merge()`
-- Convert to a dataclass instance before passing config out of the config module — never pass raw OmegaConf objects into application code
-
-```python
-@dataclass
-class AppConfig:
-    host: str = "0.0.0.0"
-    port: int = 8000
-    storage_root: str = "./.data"
-
-def load_config(path: str | None = None) -> AppConfig:
-    base = OmegaConf.structured(AppConfig)
-    if path:
-        base = OmegaConf.merge(base, OmegaConf.load(path))
-    return OmegaConf.to_object(base)
-```
+- Config schemas are plain dataclasses, no Pydantic: `RootConfig` and `ServerConfig` in `packages/server/server/config.py`, and each layer's own in its `config.py`
+- `load_config()` in `packages/server/server/config.py` reads the YAML with OmegaConf, applies `--config` overrides, and builds the dataclasses. The CLI hands the API and BFF their sections through `set_config()`
+- Never pass raw OmegaConf objects into application code
 
 ## CLI (Typer)
 

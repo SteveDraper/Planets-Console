@@ -15,7 +15,7 @@ Before planning work for a GitHub issue, look for its design note in the review 
 
 ## Structure plans in small, reviewable phases
 
-Break every plan into phases that each leave the code working and can be reviewed on their own. By default a ticket's phases land as one commit per phase on the ticket's branch, and the ticket ships as a single PR once all phases are done and reviewed. Use separate PRs only when the user asks. At the end of each phase, stop and discuss with the user:
+Break every plan into phases that each leave the code working and can be reviewed on their own. By default a ticket's phases land as one commit per phase on the ticket's branch, and the ticket ships as a single PR once all phases are done and reviewed. Use separate PRs only when the user asks. At the end of each phase, stop and discuss with the user, unless they have already approved running the phases in sequence (see "Communicate the plan before executing"):
 
 - Does this phase's commit stand on its own (`make test` passes, nothing half-wired)?
 - What does testing look like for this phase?
@@ -39,20 +39,19 @@ When working in a code path, leave it better than you found it. This is especial
 - Missing or stale docblocks on touched functions and classes
 - Dead code, unused imports, commented-out blocks in the modified file
 - Magic literals that should be named constants
-- Obvious defensive gaps (null checks, error handling) adjacent to the change
 - Formatting inconsistencies in touched lines
 
-Scope cleanup to the code path being modified -- don't expand into unrelated files. The goal is incremental improvement, not a full audit.
+Scope cleanup to the code path being modified -- don't expand into unrelated files. These small cleanups need no approval as long as they don't change behavior. The goal is incremental improvement, not a full audit.
 
 ## Surface existing issues during execution
 
-As you work through a plan, you will encounter existing bugs, tech debt, or design problems adjacent to your change. Don't silently work around them or fix them without discussion. For each one:
+As you work through a plan, you will encounter existing bugs, tech debt, or design problems adjacent to your change, including missing null checks or error handling. Don't silently work around them or fix them without discussion. For each one:
 
 1. Stop and describe what you found.
 2. Ask the user: fix it now (in this phase or a new phase), or create a ticket and move on?
 3. If ticketing: note it clearly in the PR description so it doesn't get lost.
 
-Never silently absorb scope. Every unplanned fix is a decision point.
+Never silently absorb scope. Apart from the cleanups listed above, every unplanned fix is a decision point.
 
 ## Consult existing documentation first
 
@@ -72,3 +71,5 @@ If the plan skips this, call that out and justify it. See `.claude/rules/impleme
 ## Communicate the plan before executing
 
 Before starting any phase, confirm the user has seen and approved the plan for that phase. Don't begin implementation while the plan is still being discussed. A plan that isn't agreed on is just a guess.
+
+When the user invokes `/implement_plan` or `/address` on a plan, that approves every phase in the scope they gave: run them in sequence without stopping between phases. Still stop for a blocker or a departure from the plan or its design note.
