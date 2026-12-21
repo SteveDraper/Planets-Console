@@ -20,6 +20,7 @@ from api.analytics.military_score_inference.public_scoreboard_pairing import (
     PairingSource,
     PublicScoreboardPairing,
     PublicScoreboardRow,
+    RowLattice,
     TransferBudget,
     public_scoreboard_row_from_observation,
     transfer_budget_for_row,
@@ -565,8 +566,12 @@ def _acquired_pairing_match(
 
 
 def test_combo_capacity_reserves_excess_in_not_max_of_peer_caps():
-    observation = _observation(warship_delta=4, starbases_owned=2)
-    this_budget = TransferBudget(implied_ships_built=2, net=4, excess_in=2, excess_out=0)
+    lattice = RowLattice(
+        warship_delta=4,
+        freighter_delta=0,
+        has_trade=False,
+        budget=TransferBudget(implied_ships_built=2, net=4, excess_in=2, excess_out=0),
+    )
     pairing = PublicScoreboardPairing(
         matches=(
             _acquired_pairing_match(player_id=1, source="pp_gap", warship=1, transfer_count=1),
@@ -576,10 +581,9 @@ def test_combo_capacity_reserves_excess_in_not_max_of_peer_caps():
         unmatched_freighter_drop=0,
     )
     _, _, reserved_warship, reserved_freighter, reserved_ships = ship_transfer_combo_capacity(
-        observation,
+        lattice,
         0,
         0,
-        this_budget=this_budget,
     )
     assert sum(match.transfer_count for match in pairing.matches) == 2
     assert max(match.transfer_count for match in pairing.matches) == 1
@@ -587,8 +591,12 @@ def test_combo_capacity_reserves_excess_in_not_max_of_peer_caps():
 
 
 def test_combo_capacity_raw_drop_does_not_reserve_when_excess_in_is_zero():
-    observation = _observation(warship_delta=2, starbases_owned=3)
-    this_budget = TransferBudget(implied_ships_built=None, net=2, excess_in=0, excess_out=0)
+    lattice = RowLattice(
+        warship_delta=2,
+        freighter_delta=0,
+        has_trade=False,
+        budget=TransferBudget(implied_ships_built=None, net=2, excess_in=0, excess_out=0),
+    )
     pairing = PublicScoreboardPairing(
         matches=(
             _acquired_pairing_match(player_id=1, source="raw_drop", warship=1),
@@ -598,10 +606,9 @@ def test_combo_capacity_raw_drop_does_not_reserve_when_excess_in_is_zero():
         unmatched_freighter_drop=0,
     )
     _, _, reserved_warship, reserved_freighter, reserved_ships = ship_transfer_combo_capacity(
-        observation,
+        lattice,
         0,
         0,
-        this_budget=this_budget,
     )
     assert sum(match.warship_delta for match in pairing.matches if match.family == "acquired") == 2
     assert (reserved_warship, reserved_freighter, reserved_ships) == (0, 0, 0)
@@ -616,19 +623,18 @@ def test_incoming_acquired_budget_encoding_table():
         ("excess_in_zero_warship", 1, 0, 0, (0, 0, 0), (0, 0, 0)),
     )
     for name, warship_delta, freighter_delta, excess_in, reserved, caps in cases:
-        row = PublicScoreboardRow(
-            player_id=1,
+        lattice = RowLattice(
             warship_delta=warship_delta,
             freighter_delta=freighter_delta,
-            military_delta_2x=40,
+            has_trade=False,
+            budget=TransferBudget(
+                implied_ships_built=None,
+                net=warship_delta + freighter_delta,
+                excess_in=excess_in,
+                excess_out=0,
+            ),
         )
-        this_budget = TransferBudget(
-            implied_ships_built=None,
-            net=warship_delta + freighter_delta,
-            excess_in=excess_in,
-            excess_out=0,
-        )
-        decided = incoming_acquired_budget(row, this_budget)
+        decided = incoming_acquired_budget(lattice)
         assert (
             decided.reserved_warships,
             decided.reserved_freighters,

@@ -1,4 +1,4 @@
-"""SAT admission from pin-fail, unknown-class outgoing leave, and unknown-class idle-dock."""
+"""SAT admission from pin-fail, unknown-class outgoing leave, and unknown-class lattice movement."""
 
 from __future__ import annotations
 
@@ -8,10 +8,7 @@ from api.analytics.fleet.types import FleetAcquisitionLedger
 from api.analytics.military_score_inference.actions import ActionCatalog
 from api.analytics.military_score_inference.analytic import _run_corpus_prebuilt_inference
 from api.analytics.military_score_inference.count_lattice import (
-    CountLatticeClassEvent,
-    CountLatticeSignal,
     DeparturePin,
-    count_lattice_signal,
     departure_pin,
 )
 from api.analytics.military_score_inference.inference_api_payload import (
@@ -47,6 +44,8 @@ from api.analytics.military_score_inference.policy_ladder_tier_step import (
 from api.analytics.military_score_inference.public_scoreboard_pairing import (
     PublicScoreboardPairing,
     PublicScoreboardRow,
+    RowLattice,
+    TransferBudget,
     classify_public_scoreboard_pairing,
     public_scoreboard_row_from_observation,
     transfer_budget_for_row,
@@ -114,11 +113,6 @@ def _pairing_and_idle_dock(observation, *, peer_rows=(), settings=None):
     return pairing, idle_dock
 
 
-def _signal(observation, *, peer_rows=(), settings=None):
-    pairing, idle_dock = _pairing_and_idle_dock(observation, peer_rows=peer_rows, settings=settings)
-    return count_lattice_signal(observation, pairing, idle_dock)
-
-
 def _pin(observation, records, this_turn_ships=(), *, hulls_by_id):
     return departure_pin(
         observation,
@@ -128,8 +122,22 @@ def _pin(observation, records, this_turn_ships=(), *, hulls_by_id):
     )
 
 
-def _admission(signal, pins, pairing=_EMPTY_PAIRING):
-    return military_sat_admission(signal, pins, pairing)
+def _lattice(*, warship=0, freighter=0, excess_in=0, excess_out=0) -> RowLattice:
+    return RowLattice(
+        warship_delta=warship,
+        freighter_delta=freighter,
+        has_trade=False,
+        budget=TransferBudget(
+            implied_ships_built=None,
+            net=warship + freighter,
+            excess_in=excess_in,
+            excess_out=excess_out,
+        ),
+    )
+
+
+def _admission(lattice, pins):
+    return military_sat_admission(lattice, pins, _EMPTY_PAIRING)
 
 
 def _resolve(observation, records, hulls_by_id, *, peer_rows=(), settings=None):
@@ -163,68 +171,50 @@ def _observation_from_row(row: PublicScoreboardRow) -> InferenceObservation:
     )
 
 
-def _warship_drop_signal() -> CountLatticeSignal:
-    return CountLatticeSignal(
-        events=(CountLatticeClassEvent(ship_class="warship", source="unmatched_drop", count=1),)
-    )
-
-
-def _freighter_drop_signal() -> CountLatticeSignal:
-    return CountLatticeSignal(
-        events=(CountLatticeClassEvent(ship_class="freighter", source="unmatched_drop", count=1),)
-    )
-
-
 def test_true_freighter_cannot_move_military():
     assert class_can_move_military("freighter") is False
     assert class_can_move_military("warship") is True
-    assert class_can_move_military(None) is True
 
 
-def test_quiet_turn_with_no_signal_admits_sat():
-    admission = _admission(CountLatticeSignal(events=()), pins=())
+def test_quiet_turn_admits_sat():
+    admission = _admission(_lattice(), pins=())
     assert admission.admitted is True
 
 
 def test_unpinned_warship_drop_refuses_sat():
     admission = _admission(
-        _warship_drop_signal(),
+        _lattice(warship=-1),
         (DeparturePin(kind="fail", ship_class="warship"),),
     )
     assert admission.admitted is False
     assert admission.refused_class == "warship"
 
 
-def test_pin_absence_on_warship_lattice_event_is_not_fail():
-    admission = _admission(_warship_drop_signal(), pins=())
+def test_pin_absence_on_a_warship_drop_is_not_fail():
+    admission = _admission(_lattice(warship=-1), pins=())
     assert admission.admitted is True
     assert admission.refused_class is None
 
 
-def test_unknown_class_idle_dock_signal_refuses_sat():
-    admission = _admission(
-        CountLatticeSignal(
-            events=(CountLatticeClassEvent(ship_class=None, source="idle_dock", count=1),)
-        ),
-        pins=(),
-    )
+def test_unknown_class_departure_refuses_sat():
+    admission = _admission(_lattice(excess_out=1), pins=())
     assert admission.admitted is False
     assert admission.refused_class is None
 
 
-def test_pinned_idle_dock_class_without_pin_fail_admits_sat():
-    admission = _admission(
-        CountLatticeSignal(
-            events=(CountLatticeClassEvent(ship_class="warship", source="idle_dock", count=1),)
-        ),
-        pins=(),
-    )
-    assert admission.admitted is True
+def test_unknown_class_arrival_refuses_sat():
+    admission = _admission(_lattice(warship=1, freighter=1, excess_in=1), pins=())
+    assert admission.admitted is False
+    assert admission.refused_class is None
+
+
+def test_known_class_arrival_admits_sat():
+    assert _admission(_lattice(warship=1, excess_in=1), pins=()).admitted is True
 
 
 def test_unpinned_freighter_only_drop_admits_sat():
     admission = _admission(
-        _freighter_drop_signal(),
+        _lattice(freighter=-1),
         (DeparturePin(kind="fail", ship_class="freighter"),),
     )
     assert admission.admitted is True
@@ -232,7 +222,7 @@ def test_unpinned_freighter_only_drop_admits_sat():
 
 def test_exact_set_warship_pin_admits_sat():
     admission = _admission(
-        _warship_drop_signal(),
+        _lattice(warship=-1),
         (DeparturePin(kind="exact_set", ship_class="warship", record_ids=("r1",)),),
     )
     assert admission.admitted is True
@@ -240,7 +230,7 @@ def test_exact_set_warship_pin_admits_sat():
 
 def test_spec_only_warship_pin_admits_sat():
     admission = _admission(
-        _warship_drop_signal(),
+        _lattice(warship=-1),
         (DeparturePin(kind="spec_only", ship_class="warship"),),
     )
     assert admission.admitted is True
@@ -248,40 +238,36 @@ def test_spec_only_warship_pin_admits_sat():
 
 def test_unique_fill_warship_drop_does_not_pin_and_refuses_sat(synthetic_catalog_context):
     observation = _observation(warship_delta=-1, freighter_delta=0, military_delta_2x=-40)
-    signal = _signal(observation)
     pins = _pin(
         observation,
         (_singleton_unknown_hull_warship(),),
         hulls_by_id=synthetic_catalog_context["hulls_by_id"],
     )
-    assert signal
     assert pins == (DeparturePin(kind="fail", ship_class="warship"),)
-    assert _admission(signal, pins).admitted is False
+    assert _admission(_lattice(warship=-1), pins).admitted is False
 
 
 def test_fan_without_envelopes_does_not_pin_and_refuses_sat(synthetic_catalog_context):
     observation = _observation(warship_delta=-1, freighter_delta=0, military_delta_2x=-40)
-    signal = _signal(observation)
     pins = _pin(
         observation,
         (_multi_hull_unknown_warship(),),
         hulls_by_id=synthetic_catalog_context["hulls_by_id"],
     )
     assert pins == (DeparturePin(kind="fail", ship_class="warship"),)
-    assert _admission(signal, pins).admitted is False
+    assert _admission(_lattice(warship=-1), pins).admitted is False
 
 
 def test_rst_known_exact_set_admits_sat(synthetic_catalog_context):
     record, _ = _known_warship_record(synthetic_catalog_context)
     observation = _observation(warship_delta=-1, freighter_delta=0, military_delta_2x=-40)
-    signal = _signal(observation)
     pins = _pin(
         observation,
         (record,),
         hulls_by_id=synthetic_catalog_context["hulls_by_id"],
     )
     assert pins[0].kind == "exact_set"
-    assert _admission(signal, pins).admitted is True
+    assert _admission(_lattice(warship=-1), pins).admitted is True
 
 
 def test_spec_only_identical_known_hulls_admit_sat(synthetic_catalog_context):
@@ -290,29 +276,26 @@ def test_spec_only_identical_known_hulls_admit_sat(synthetic_catalog_context):
         for index in range(10)
     )
     observation = _observation(warship_delta=-1, freighter_delta=0, military_delta_2x=-40)
-    signal = _signal(observation)
     pins = _pin(
         observation,
         records,
         hulls_by_id=synthetic_catalog_context["hulls_by_id"],
     )
     assert pins == (DeparturePin(kind="spec_only", ship_class="warship", record_ids=()),)
-    assert _admission(signal, pins).admitted is True
+    assert _admission(_lattice(warship=-1), pins).admitted is True
 
 
 def test_unpinned_freighter_drop_with_class_only_record_admits_sat(
     synthetic_catalog_context,
 ):
     observation = _observation(warship_delta=0, freighter_delta=-1, military_delta_2x=0)
-    signal = _signal(observation)
     pins = _pin(
         observation,
         (_class_only_freighter_record(),),
         hulls_by_id=synthetic_catalog_context["hulls_by_id"],
     )
-    assert any(event.ship_class == "freighter" for event in signal.events)
     assert pins == (DeparturePin(kind="fail", ship_class="freighter"),)
-    assert _admission(signal, pins).admitted is True
+    assert _admission(_lattice(freighter=-1), pins).admitted is True
 
 
 def test_resolve_admission_uses_pin_not_unique_fill(synthetic_catalog_context):
@@ -502,10 +485,6 @@ def test_known_class_acquired_warship_with_no_drop_admits_sat(synthetic_catalog_
         peer_rows=(peer,),
     )
     assert not any(pin.ship_class == "warship" for pin in admission.pins)
-    assert any(
-        event.source == "pairing" and event.ship_class == "warship"
-        for event in admission.signal.events
-    )
     assert admission.admitted is True
 
 
@@ -520,10 +499,6 @@ def test_class_flip_receiving_warship_admits_sat(synthetic_catalog_context):
         (_class_only_freighter_record(),),
         synthetic_catalog_context["hulls_by_id"],
         peer_rows=(peer,),
-    )
-    assert any(
-        event.source == "pairing" and event.ship_class == "warship"
-        for event in admission.signal.events
     )
     assert not any(pin.ship_class == "warship" for pin in admission.pins)
     assert any(pin.kind == "fail" and pin.ship_class == "freighter" for pin in admission.pins)
@@ -573,9 +548,6 @@ def test_count_flat_military_trade_admits_sat(synthetic_catalog_context):
         synthetic_catalog_context["hulls_by_id"],
         peer_rows=(peer,),
     )
-    assert any(
-        event.source == "pairing" and event.ship_class is None for event in admission.signal.events
-    )
     assert admission.pins == ()
     assert admission.admitted is True
 
@@ -604,10 +576,6 @@ def test_birds_row_unknown_class_idle_dock_refuses_sat(sample_turn, synthetic_ca
         (),
         synthetic_catalog_context["hulls_by_id"],
         settings=sample_turn.settings,
-    )
-    assert any(
-        event.source == "idle_dock" and event.ship_class is None
-        for event in admission.signal.events
     )
     assert admission.pins == ()
     assert admission.admitted is False

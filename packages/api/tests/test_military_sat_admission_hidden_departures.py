@@ -16,7 +16,6 @@ from api.analytics.fleet.types import (
 )
 from api.analytics.military_score_inference.actions import build_action_catalog_from_turn
 from api.analytics.military_score_inference.count_lattice import (
-    CountLatticeClassEvent,
     DeparturePin,
 )
 from api.analytics.military_score_inference.military_sat_admission import (
@@ -160,9 +159,24 @@ def test_class_flip_trade_peer_still_refuses_on_unknown_class_idle_dock():
         match.family == "trade" and match.counterparty_player_id == PEER_PLAYER_ID
         for match in pairing.matches
     )
-    assert CountLatticeClassEvent(ship_class=None, source="idle_dock", count=1) in (
-        admission.signal.events
+    assert admission.admitted is False
+    assert admission.refused_class is None
+
+
+def test_hidden_departure_on_a_freighter_drop_row_refuses_sat():
+    """0/-1 with one build: one departure is the visible freighter, the other is unseen."""
+    turn = _with_score_changes(_turn(), FED_PLAYER_ID, shipchange=0, freighterchange=-1)
+    admission = _admission(turn, (_freighter(),))
+    assert admission.admitted is False
+    assert admission.refused_class is None
+
+
+def test_arrival_beside_a_freighter_drop_refuses_sat():
+    """+2/-1 with no build and one arrival over the budget: the row's arrivals are undersized."""
+    turn = _with_score_changes(
+        _turn(), FED_PLAYER_ID, shipchange=2, freighterchange=-1, prioritypointchange=2
     )
+    admission = _admission(turn, (_freighter(),))
     assert admission.admitted is False
     assert admission.refused_class is None
 

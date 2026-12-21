@@ -49,18 +49,23 @@ def _observation(
     military_delta_2x: int = 1100,
     warship_delta: int = 1,
     freighter_delta: int = 0,
+    priority_point_delta: int | None = None,
     starbases_owned: int = 3,
     military_partition_slack_2x: int = 0,
     planet_delta: int = 0,
     starbase_delta: int = 0,
 ) -> InferenceObservation:
+    """Player 8's row. By default its idle-dock PP implies just the builds its columns show."""
+    if priority_point_delta is None:
+        visible_builds = max(0, warship_delta) + max(0, freighter_delta)
+        priority_point_delta = 2 * max(0, starbases_owned - visible_builds)
     return InferenceObservation(
         player_id=8,
         turn=111,
         military_delta_2x=military_delta_2x,
         warship_delta=warship_delta,
         freighter_delta=freighter_delta,
-        priority_point_delta=0,
+        priority_point_delta=priority_point_delta,
         starbases_owned=starbases_owned,
         is_after_ship_limit=False,
         military_partition_slack_2x=military_partition_slack_2x,

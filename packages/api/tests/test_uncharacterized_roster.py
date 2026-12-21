@@ -25,7 +25,6 @@ from api.analytics.military_score_inference.post_unsat_placeholders import (
     UNKNOWN_MILITARY_SHIP_PLACEHOLDER_ID,
 )
 from api.analytics.military_score_inference.public_scoreboard_pairing import (
-    PublicScoreboardPairing,
     classify_public_scoreboard_pairing,
     public_scoreboard_row_from_observation,
     transfer_budget_for_row,
@@ -266,9 +265,7 @@ def test_idle_dock_k1_net0_emits_both_lattice_signatures(sample_turn):
 def test_two_class_drop_with_hidden_departure_counts_only_hidden_in_signatures(
     sample_turn, synthetic_catalog_context
 ):
-    observation = _observation(
-        warship_delta=-1, freighter_delta=-1, military_delta_2x=-40, starbases_owned=1
-    )
+    observation = _idle_dock_observation(warship=-1, freighter=-1, built=1, military_2x=-40)
     product = _emit(
         observation,
         synthetic_catalog_context,
@@ -288,11 +285,73 @@ def test_two_class_drop_with_hidden_departure_counts_only_hidden_in_signatures(
     ]
 
 
-def test_gift_counterparty_on_placeholder_and_no_sat(sample_turn, synthetic_catalog_context):
-    observation = replace(
-        _observation(warship_delta=-1, freighter_delta=0, military_delta_2x=-40),
-        priority_point_delta=6,
+def _idle_dock_observation(*, warship: int, freighter: int, built: int, military_2x: int = -1000):
+    """A row on the idle-dock PP lattice with ``built`` ships built this turn."""
+    starbases = max(built, 1)
+    return _observation(
+        warship_delta=warship,
+        freighter_delta=freighter,
+        military_delta_2x=military_2x,
+        starbases_owned=starbases,
+        priority_point_delta=2 * (starbases - built),
     )
+
+
+@pytest.mark.parametrize(
+    ("warship", "freighter", "built"),
+    [(0, 0, 1), (0, -1, 1), (-1, 0, 1), (-1, -1, 1), (1, 0, 3), (1, -1, 3), (-2, 1, 3)],
+)
+def test_each_lattice_signature_closes_the_class_columns_and_the_build_count(
+    sample_turn, synthetic_catalog_context, warship, freighter, built
+):
+    product = _emit(
+        _idle_dock_observation(warship=warship, freighter=freighter, built=built),
+        synthetic_catalog_context,
+        settings=sample_turn.settings,
+    )
+    placeholder_builds = {"warship": 0, "freighter": 0}
+    for entry in product.placeholders:
+        is_warship = entry["id"] == UNKNOWN_MILITARY_SHIP_PLACEHOLDER_ID
+        placeholder_builds["warship" if is_warship else "freighter"] += entry["count"]
+    assert [entry.ship_class for entry in product.lattice_signatures] == ["warship", "freighter"]
+    for signature in product.lattice_signatures:
+        builds = dict(placeholder_builds)
+        builds[signature.ship_class] += signature.build.count
+        departures = {"warship": 0, "freighter": 0}
+        for departure in (*product.placeholder_departures, signature.departure):
+            departures[departure.ship_class] += departure.count
+        assert builds["warship"] - departures["warship"] == warship
+        assert builds["freighter"] - departures["freighter"] == freighter
+        assert sum(builds.values()) == built
+
+
+def test_unknown_loss_bound_allows_a_hidden_departure_to_be_a_warship(
+    sample_turn, synthetic_catalog_context
+):
+    product = _emit(
+        _idle_dock_observation(warship=0, freighter=-1, built=1),
+        synthetic_catalog_context,
+        records=(_envelope_warship(max_2x=200),),
+        settings=sample_turn.settings,
+    )
+    assert product.leftover == UnknownLossBoundLeftover(lower_bound_2x=800)
+
+
+def test_unknown_loss_bound_counts_a_traded_warship_and_the_hidden_departure(
+    sample_turn, synthetic_catalog_context
+):
+    product = _emit(
+        _idle_dock_observation(warship=-1, freighter=1, built=1),
+        synthetic_catalog_context,
+        records=(_envelope_warship(max_2x=200), _envelope_warship(max_2x=200)),
+        peer_rows=(_peer_row(3, warship=1, freighter=-1, military_2x=1000),),
+        settings=sample_turn.settings,
+    )
+    assert product.leftover == UnknownLossBoundLeftover(lower_bound_2x=600)
+
+
+def test_gift_counterparty_on_placeholder_and_no_sat(sample_turn, synthetic_catalog_context):
+    observation = _observation(warship_delta=-1, freighter_delta=0, military_delta_2x=-40)
     peer = _peer_row(3, warship=1, military_2x=40)
     pairing, idle_dock = _pairing_and_idle_dock(observation, peer_rows=(peer,))
     assert pairing.matches[0].family == "gift"
@@ -389,21 +448,9 @@ def test_unknown_military_ship_stays_positive_count(synthetic_catalog_context):
         for entry in drop.placeholders
     )
 
-    hidden_build = emit_uncharacterized_roster(
+    hidden_build = _emit(
         _observation(warship_delta=1, freighter_delta=0, military_delta_2x=40),
-        PublicScoreboardPairing(
-            matches=(),
-            unmatched_warship_drop=0,
-            unmatched_freighter_drop=0,
-        ),
-        None,
-        prior_ledger=FleetAcquisitionLedger(player_id=8, records=[]),
-        this_turn_ships=(),
-        hulls_by_id=synthetic_catalog_context["hulls_by_id"],
-        engines_by_id=synthetic_catalog_context["engines_by_id"],
-        beams_by_id=synthetic_catalog_context["beams_by_id"],
-        torpedos_by_id=synthetic_catalog_context["torpedos_by_id"],
-        buildable_hull_ids=synthetic_catalog_context["buildable_hull_ids"],
+        synthetic_catalog_context,
     )
     builds = [
         entry

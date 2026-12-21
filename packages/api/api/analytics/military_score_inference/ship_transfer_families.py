@@ -23,11 +23,11 @@ from api.analytics.military_score_inference.public_scoreboard_pairing import (
     PairingMatch,
     PublicScoreboardPairing,
     PublicScoreboardRow,
-    TransferBudget,
+    RowLattice,
     classify_public_scoreboard_pairing,
     public_scoreboard_row_from_observation,
+    row_lattice,
     transfer_budget_for_row,
-    unique_incoming_class,
 )
 from api.concepts.scoreboard_deltas import ReportedScoreboardDeltas, reported_scoreboard_deltas
 from api.models.components import Beam, Engine, Hull, Torpedo
@@ -111,31 +111,26 @@ class ShipTransferCatalogFragment:
 
 
 def ship_transfer_combo_capacity(
-    observation: InferenceObservation,
+    lattice: RowLattice,
     warship_decrease_capacity: int,
     freighter_decrease_capacity: int,
-    *,
-    this_budget: TransferBudget,
 ) -> tuple[int, int, int, int, int]:
     """Warship/freighter extra combo capacity and reserved incoming acquired counts.
 
     Extra combo slots are caller-supplied departure capacity when the class did
     not grow, so loss+replace (net 0) can still build. Incoming acquired counts
     are reserved out of the build bound so they are not explained as ship-build
-    combos. Reserved incoming is ``this_budget.excess_in`` (class-split when the
+    combos. Reserved incoming is the budget's ``excess_in`` (class-split when the
     receiver residual pins warship or freighter; unknown class reserves the
     total only). Pairing names counterparties; it does not size the reserve.
     """
     extra_warship = warship_decrease_capacity
     extra_freighter = freighter_decrease_capacity
-    if observation.warship_delta > 0:
+    if lattice.warship_delta > 0:
         extra_warship = 0
-    if observation.freighter_delta > 0:
+    if lattice.freighter_delta > 0:
         extra_freighter = 0
-    reserved = incoming_acquired_budget(
-        public_scoreboard_row_from_observation(observation),
-        this_budget,
-    )
+    reserved = incoming_acquired_budget(lattice)
     return (
         extra_warship,
         extra_freighter,
@@ -145,10 +140,7 @@ def ship_transfer_combo_capacity(
     )
 
 
-def incoming_acquired_budget(
-    this_row: PublicScoreboardRow,
-    this_budget: TransferBudget,
-) -> IncomingAcquiredBudget:
+def incoming_acquired_budget(lattice: RowLattice) -> IncomingAcquiredBudget:
     """One pin + ``excess_in`` decision for build reserves and solver caps.
 
     Idle-dock / dock-cap ``excess_in`` is the arrival budget. Class columns
@@ -156,7 +148,7 @@ def incoming_acquired_budget(
     class column (ints stay 0) and leaves class solver caps unconstrained.
     ``excess_in == 0`` forbids all acquired.
     """
-    ships = this_budget.excess_in
+    ships = lattice.budget.excess_in
     if ships == 0:
         return IncomingAcquiredBudget(
             reserved_warships=0,
@@ -166,7 +158,7 @@ def incoming_acquired_budget(
             acquired_freighter_cap=0,
             acquired_ship_cap=0,
         )
-    pinned = unique_incoming_class(this_row)
+    pinned = lattice.arrival_class()
     if pinned == "warship":
         return IncomingAcquiredBudget(
             reserved_warships=ships,
@@ -219,6 +211,7 @@ def build_ship_transfer_catalog_fragment(
         settings=settings,
         is_after_ship_limit=observation.is_after_ship_limit,
     )
+    lattice = row_lattice(this_row, this_budget, has_trade=pairing.has_trade)
     candidates = prior_fleet_decrease_candidates(
         prior_fleet_records,
         hulls_by_id=hulls_by_id,
@@ -239,12 +232,11 @@ def build_ship_transfer_catalog_fragment(
         candidates,
     )
     extra_warship, extra_freighter, *_ = ship_transfer_combo_capacity(
-        observation,
+        lattice,
         known_spec_warship_cap,
         known_spec_freighter_cap,
-        this_budget=this_budget,
     )
-    acquired = incoming_acquired_budget(this_row, this_budget)
+    acquired = incoming_acquired_budget(lattice)
     return ShipTransferCatalogFragment(
         actions=tuple(action for action in actions if action.upper_bound > 0),
         extra_warship_capacity=extra_warship,

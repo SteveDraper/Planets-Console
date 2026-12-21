@@ -1,8 +1,6 @@
-"""Count-lattice signal and departure pin (#486)."""
+"""Departure pin and fleet-alibi remainder sets."""
 
 from __future__ import annotations
-
-from dataclasses import replace
 
 from api.analytics.fleet.types import (
     FleetAcquisitionLedger,
@@ -12,30 +10,14 @@ from api.analytics.fleet.types import (
     FleetShipRecordFields,
 )
 from api.analytics.military_score_inference.count_lattice import (
-    CountLatticeClassEvent,
     DeparturePin,
-    class_drops_from_observation,
-    count_lattice_signal,
     departure_pin,
     record_has_known_spec,
     remainder_sets_after_alibi,
 )
-from api.analytics.military_score_inference.military_sat_admission import (
-    pairing_and_idle_dock_from_turn,
-)
-from api.analytics.military_score_inference.models import InferenceObservation
-from api.analytics.military_score_inference.public_scoreboard_pairing import (
-    PublicScoreboardRow,
-    classify_public_scoreboard_pairing,
-    public_scoreboard_row_from_observation,
-    transfer_budget_for_row,
-)
-from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 from api.models.ship import Ship
 
-from tests import scoreboard_691384_fixtures as game_691384
 from tests.fixtures.military_score_inference import _observation
-from tests.fixtures.pp_gap_transfer import birds_row
 from tests.fixtures.ship_transfer_families import (
     _known_warship_record,
     _multi_hull_unknown_warship,
@@ -45,22 +27,6 @@ from tests.fixtures.ship_transfer_families import (
 
 DIAMOND_FLAME_HULL_ID = 63
 PLAYER_ID = 8
-
-
-def _signal(observation, *, peer_rows=(), settings=None):
-    row = public_scoreboard_row_from_observation(observation)
-    pairing = classify_public_scoreboard_pairing(
-        row,
-        peer_rows,
-        settings=settings,
-        is_after_ship_limit=observation.is_after_ship_limit,
-    )
-    idle_dock = transfer_budget_for_row(
-        row,
-        settings=settings,
-        is_after_ship_limit=observation.is_after_ship_limit,
-    )
-    return count_lattice_signal(observation, pairing, idle_dock)
 
 
 def _ledger(*records: FleetShipRecord) -> FleetAcquisitionLedger:
@@ -158,88 +124,6 @@ def _pin(
         this_turn_ships,
         hulls_by_id=hulls_by_id,
     )
-
-
-def test_quiet_warship_delta_zero_unique_fill_is_not_count_lattice_signal():
-    """A last-turn unique-fill persist is not a count-lattice source."""
-    assert _singleton_unknown_hull_warship().build_option_sets
-    observation = _observation(warship_delta=0, freighter_delta=0, military_delta_2x=0)
-    signal = _signal(observation)
-    assert not signal
-    assert signal.events == ()
-
-
-def test_unmatched_warship_drop_is_count_lattice_signal():
-    observation = _observation(warship_delta=-1, freighter_delta=0, military_delta_2x=-40)
-    signal = _signal(observation)
-    assert signal
-    assert (
-        CountLatticeClassEvent(
-            ship_class="warship",
-            source="unmatched_drop",
-            count=1,
-        )
-        in signal.events
-    )
-
-
-def test_gift_pairing_is_count_lattice_signal():
-    observation = _observation(warship_delta=-1, freighter_delta=0, military_delta_2x=-40)
-    peer = PublicScoreboardRow(
-        player_id=3,
-        warship_delta=1,
-        freighter_delta=0,
-        military_delta_2x=40,
-    )
-    signal = _signal(observation, peer_rows=(peer,))
-    assert signal
-    assert any(
-        event.source == "pairing" and event.ship_class == "warship" for event in signal.events
-    )
-    assert not any(event.source == "unmatched_drop" for event in signal.events)
-
-
-def test_idle_dock_hidden_departure_is_count_lattice_signal(sample_turn):
-    row = birds_row()
-    observation = InferenceObservation(
-        player_id=row.player_id,
-        turn=15,
-        military_delta_2x=row.military_delta_2x,
-        warship_delta=row.warship_delta,
-        freighter_delta=row.freighter_delta,
-        priority_point_delta=row.priority_point_delta,
-        starbases_owned=row.starbases,
-        is_after_ship_limit=False,
-        planet_delta=row.planet_delta,
-        starbase_delta=row.starbase_delta,
-        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
-    )
-    signal = _signal(observation, settings=sample_turn.settings)
-    assert signal
-    assert any(event.source == "idle_dock" and event.count == 1 for event in signal.events)
-
-
-def test_visible_freighter_drop_is_the_only_idle_dock_departure_event():
-    """691384 turn 8 Fed: +1/-1 with one idle-dock build; the freighter drop is the departure."""
-    turn = game_691384.freighter_loss_turn_691384_with_player_1_components()
-    observation = game_691384.freighter_loss_observation_691384(turn)
-    pairing, idle_dock = pairing_and_idle_dock_from_turn(observation, turn)
-    signal = count_lattice_signal(observation, pairing, idle_dock)
-    assert signal.events == (
-        CountLatticeClassEvent(ship_class="freighter", source="unmatched_drop", count=1),
-    )
-
-
-def test_visible_idle_dock_build_without_departure_is_not_count_lattice_signal(sample_turn):
-    observation = _observation(
-        warship_delta=1,
-        freighter_delta=0,
-        military_delta_2x=40,
-        starbases_owned=1,
-    )
-    observation = replace(observation, priority_point_delta=0)
-    signal = _signal(observation, settings=sample_turn.settings)
-    assert not signal
 
 
 def test_rst_known_single_remainder_is_exact_set_pin(synthetic_catalog_context):
@@ -377,20 +261,12 @@ def test_unique_option_hull_id_cannot_unique_fill_into_a_pin(synthetic_catalog_c
     assert pins == (DeparturePin(kind="fail", ship_class="warship", record_ids=()),)
 
 
-def test_class_drops_from_observation_are_scoreboard_column_losses():
-    drops = class_drops_from_observation(
-        _observation(warship_delta=-2, freighter_delta=1, military_delta_2x=-80)
-    )
-    assert drops == {"warship": 2, "freighter": 0}
-
-
-def test_remainder_sets_honor_injected_class_drops(synthetic_catalog_context):
+def test_remainder_sets_carry_each_class_column_drop(synthetic_catalog_context):
     record, _ = _known_warship_record(synthetic_catalog_context)
     remainder_sets = remainder_sets_after_alibi(
-        PLAYER_ID,
+        _observation(warship_delta=-2, freighter_delta=1, military_delta_2x=-80),
         _ledger(record),
         (),
-        {"warship": 2, "freighter": 0},
         hulls_by_id=synthetic_catalog_context["hulls_by_id"],
     )
     by_class = {item.ship_class: item for item in remainder_sets}

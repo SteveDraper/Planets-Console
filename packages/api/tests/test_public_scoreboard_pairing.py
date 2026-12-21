@@ -1,4 +1,4 @@
-"""Public scoreboard pairing fingerprints for ship transfer families (#370)."""
+"""Public scoreboard pairing fingerprints and the row lattice for ship transfer families."""
 
 import pytest
 from api.analytics.military_score_inference.public_scoreboard_pairing import (
@@ -7,7 +7,7 @@ from api.analytics.military_score_inference.public_scoreboard_pairing import (
     PublicScoreboardRow,
     TransferFamily,
     classify_public_scoreboard_pairing,
-    hidden_departure_count,
+    row_lattice,
     transfer_budget_for_row,
 )
 from api.analytics.military_score_inference.ship_transfer_families import (
@@ -102,12 +102,80 @@ _HIDDEN_DEPARTURE_CASES = {
     _HIDDEN_DEPARTURE_CASES.values(),
     ids=_HIDDEN_DEPARTURE_CASES.keys(),
 )
-def test_hidden_departure_count_is_budget_departures_the_class_columns_do_not_show(
+def test_hidden_departures_are_budget_departures_the_class_columns_do_not_show(
     sample_turn, row, peers, expected
 ):
     pairing = classify_public_scoreboard_pairing(row, peers, settings=sample_turn.settings)
-    budget = transfer_budget_for_row(row, settings=sample_turn.settings, is_after_ship_limit=False)
-    assert hidden_departure_count(row, pairing, budget) == expected
+    lattice = _idle_dock_lattice(row, sample_turn.settings, has_trade=pairing.has_trade)
+    assert lattice.hidden_departures == expected
+
+
+def _idle_dock_lattice(row: PublicScoreboardRow, settings, *, has_trade: bool = False):
+    budget = transfer_budget_for_row(row, settings=settings, is_after_ship_limit=False)
+    return row_lattice(row, budget, has_trade=has_trade)
+
+
+def _departure_splits(warship: int, freighter: int, built: int) -> list[tuple[int, int]]:
+    """Every (warship, freighter) departure pair that closes both columns with no arrival."""
+    splits = []
+    for warships_built in range(built + 1):
+        warships_departed = warships_built - warship
+        freighters_departed = built - warships_built - freighter
+        if warships_departed >= 0 and freighters_departed >= 0:
+            splits.append((warships_departed, freighters_departed))
+    return splits
+
+
+@pytest.mark.parametrize("built", range(5))
+@pytest.mark.parametrize("freighter", range(-3, 4))
+@pytest.mark.parametrize("warship", range(-3, 4))
+def test_hidden_departures_match_every_split_of_the_builds(sample_turn, warship, freighter, built):
+    splits = _departure_splits(warship, freighter, built)
+    if not splits:
+        assert built < max(0, warship) + max(0, freighter)
+        return
+    lattice = _idle_dock_lattice(
+        _idle_dock_row(warship=warship, freighter=freighter, built=built), sample_turn.settings
+    )
+    visible_departures = max(0, -warship) + max(0, -freighter)
+    assert {sum(split) - visible_departures for split in splits} == {lattice.hidden_departures}
+    assert (len(splits) > 1) is lattice.has_unknown_class_departure
+
+
+@pytest.mark.parametrize(
+    ("warship", "freighter", "expected"),
+    [
+        (2, 0, "warship"),
+        (0, 2, "freighter"),
+        (2, 1, None),
+        (3, -1, None),
+        (-1, 3, None),
+    ],
+)
+def test_arrival_class_is_the_one_rising_class_beside_a_flat_column(
+    sample_turn, warship, freighter, expected
+):
+    row = _idle_dock_row(warship=warship, freighter=freighter, built=1)
+    lattice = _idle_dock_lattice(row, sample_turn.settings)
+    assert lattice.budget.excess_in > 0
+    assert lattice.arrival_class() == expected
+    assert lattice.has_unknown_class_arrival is (expected is None)
+
+
+def test_row_without_an_arrival_has_no_unknown_class_arrival(sample_turn):
+    lattice = _idle_dock_lattice(
+        _idle_dock_row(warship=1, freighter=1, built=2), sample_turn.settings
+    )
+    assert lattice.arrival_class() is None
+    assert not lattice.has_unknown_class_arrival
+
+
+def test_trade_leaves_the_column_drop_but_no_visible_departure(sample_turn):
+    row = _idle_dock_row(warship=1, freighter=-1, built=1)
+    lattice = _idle_dock_lattice(row, sample_turn.settings, has_trade=True)
+    assert lattice.column_drop("freighter") == 1
+    assert lattice.untraded_departures("freighter") == 0
+    assert lattice.column_drop("warship") == 0
 
 
 def test_unmatched_warship_drop_is_ship_loss_fingerprint():

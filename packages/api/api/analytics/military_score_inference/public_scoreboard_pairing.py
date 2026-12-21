@@ -98,7 +98,7 @@ class TransferBudget:
 
     ``excess_out`` is PP-only (dock cap cannot see a departure) and includes any
     departures the row's class columns already show as drops; the departures they
-    do not show are ``hidden_departure_count``. ``excess_in`` always includes the
+    do not show are ``RowLattice.hidden_departures``. ``excess_in`` always includes the
     dock-cap floor ``max(0, net - starbases)``.
     """
 
@@ -136,21 +136,90 @@ def transfer_budget_for_row(
     )
 
 
-def hidden_departure_count(
-    row: PublicScoreboardRow,
-    pairing: PublicScoreboardPairing,
-    budget: TransferBudget,
+def column_drop(
+    warship_delta: int,
+    freighter_delta: int,
+    ship_class: PinnedHullClass,
 ) -> int:
-    """Idle-dock departures the row's class columns do not show as a drop.
+    """Ships of one class the public count column shows as lost, trade or not."""
+    class_delta = warship_delta if ship_class == "warship" else freighter_delta
+    return max(0, -class_delta)
 
-    The raw column drops are the departures visible inside ``excess_out``, whether
-    pairing reads them as a loss or a gift. A trade hides an arrival in the raw
-    columns, so under a trade no drop is counted as visible.
+
+def sole_rising_class(warship_delta: int, freighter_delta: int) -> PinnedHullClass | None:
+    """The one class whose column rises, or None when both rise or either falls."""
+    if warship_delta > 0 and freighter_delta == 0:
+        return "warship"
+    if freighter_delta > 0 and warship_delta == 0:
+        return "freighter"
+    return None
+
+
+@dataclass(frozen=True)
+class RowLattice:
+    """Minimal-lattice count facts of one public scoreboard row.
+
+    Reads the row's class columns together with its idle-dock / dock-cap budget
+    and assumes no departure beyond ``budget.excess_out``.
     """
-    visible = 0
-    if not pairing.has_trade:
-        visible = max(0, -row.warship_delta) + max(0, -row.freighter_delta)
-    return max(0, budget.excess_out - visible)
+
+    warship_delta: int
+    freighter_delta: int
+    has_trade: bool
+    budget: TransferBudget
+
+    def column_drop(self, ship_class: PinnedHullClass) -> int:
+        return column_drop(self.warship_delta, self.freighter_delta, ship_class)
+
+    def untraded_departures(self, ship_class: PinnedHullClass) -> int:
+        """Departures the class column shows. A trade hides an arrival in the raw
+        columns, so under a trade no drop counts as visible."""
+        return 0 if self.has_trade else self.column_drop(ship_class)
+
+    @property
+    def hidden_departures(self) -> int:
+        """Idle-dock departures the class columns do not show as a drop.
+
+        Their class is never known: the builds can split between the classes in
+        more than one way, and each split hides a different mix of departures.
+        """
+        visible = self.untraded_departures("warship") + self.untraded_departures("freighter")
+        return max(0, self.budget.excess_out - visible)
+
+    def arrival_class(self) -> PinnedHullClass | None:
+        """Class of the row's ``excess_in`` arrivals, or None when not known.
+
+        A falling column gives None even when the other column alone rises:
+        ``excess_in`` then undercounts the arrivals by the size of the drop.
+        """
+        return sole_rising_class(self.warship_delta, self.freighter_delta)
+
+    @property
+    def has_unknown_class_departure(self) -> bool:
+        return self.hidden_departures > 0
+
+    @property
+    def has_unknown_class_arrival(self) -> bool:
+        """True when the budget needs an arrival and ``arrival_class`` is None.
+
+        Includes rows where both columns rise and every rise is an arrival,
+        although both classes are then determined.
+        """
+        return self.budget.excess_in > 0 and self.arrival_class() is None
+
+
+def row_lattice(
+    row: PublicScoreboardRow,
+    budget: TransferBudget,
+    *,
+    has_trade: bool,
+) -> RowLattice:
+    return RowLattice(
+        warship_delta=row.warship_delta,
+        freighter_delta=row.freighter_delta,
+        has_trade=has_trade,
+        budget=budget,
+    )
 
 
 def public_scoreboard_row_from_observation(
@@ -338,15 +407,6 @@ def _military_compatible_transfer(
     return this_m >= -slack and other_m <= slack and not (this_m > slack and abs(other_m) <= slack)
 
 
-def unique_incoming_class(row: PublicScoreboardRow) -> PinnedHullClass | None:
-    """Pin incoming hull class from the receiver residual when it is unique."""
-    if row.freighter_delta == 0 and row.warship_delta != 0:
-        return "warship"
-    if row.warship_delta == 0 and row.freighter_delta != 0:
-        return "freighter"
-    return None
-
-
 def _pp_gap_pairing_match(
     *,
     family: Literal["gift", "acquired"],
@@ -359,12 +419,8 @@ def _pp_gap_pairing_match(
     Pin class from the receiver residual when unique (acquired: this row; gift: the peer).
     Unknown class still pairs; class columns stay 0 and ``transfer_count`` carries the cap.
     """
-    if family == "acquired":
-        pinned = unique_incoming_class(this_row)
-        sign = 1
-    else:
-        pinned = unique_incoming_class(other)
-        sign = -1
+    receiver, sign = (this_row, 1) if family == "acquired" else (other, -1)
+    pinned = sole_rising_class(receiver.warship_delta, receiver.freighter_delta)
     if pinned == "warship":
         warship_delta, freighter_delta = sign * cap, 0
     elif pinned == "freighter":
