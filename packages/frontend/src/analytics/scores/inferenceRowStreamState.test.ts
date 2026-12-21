@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { EvidenceGapKind } from '../../api/evidenceGapSchema'
-import { inferenceStreamEventSchema } from '../../api/inferenceStreamEventSchema'
+import {
+  inferenceStreamEventSchema,
+  type DepartureReceiver,
+  type InferenceStreamEvent,
+} from '../../api/inferenceStreamEventSchema'
 import {
   initialRowStreamState,
   isRowStreamSettled,
@@ -382,6 +386,26 @@ describe('reduceRowStreamState', () => {
     expect(detail.unexplainedMilitaryDelta2x).toBeUndefined()
     expect(detail.latticeSignatures).toHaveLength(1)
     expect(detail.solutionCount).toBe(0)
+  })
+
+  it('shows the departure receivers of the latest paint, and none when it recorded none', () => {
+    const paint = (departureReceivers?: DepartureReceiver[]): InferenceStreamEvent => ({
+      type: 'complete',
+      status: 'exact',
+      displayStatus: 'success',
+      summary: 'Best: built warship',
+      solutionCount: 0,
+      isComplete: true,
+      ...(departureReceivers != null ? { departureReceivers } : {}),
+    })
+    const receivers: DepartureReceiver[] = [{ shipClass: 'warship', playerId: 5, maxCount: 1 }]
+
+    const populated = reduceRowStreamState(initialRowStreamState(), paint(receivers))
+    expect(rowDetailFromStreamState(4, populated).departureReceivers).toEqual(receivers)
+    const empty = reduceRowStreamState(populated, paint([]))
+    expect(rowDetailFromStreamState(4, empty).departureReceivers).toEqual([])
+    const absent = reduceRowStreamState(populated, paint())
+    expect(rowDetailFromStreamState(4, absent)).not.toHaveProperty('departureReceivers')
   })
 
   it('clears a prior point leftover alias when a later complete is bound leftover', () => {

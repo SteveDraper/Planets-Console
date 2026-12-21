@@ -230,6 +230,44 @@ describe('parseInferenceStreamEvent', () => {
     }
   })
 
+  it.each([
+    ['a populated list', [{ shipClass: 'warship', playerId: 5, maxCount: 1, sharedTotal: 1 }]],
+    ['an empty list', []],
+    ['no list', undefined],
+  ])('keeps %s of departure receivers', (_label, departureReceivers) => {
+    const event = parseInferenceStreamEvent(
+      JSON.stringify({
+        type: 'complete',
+        status: 'exact',
+        displayStatus: 'success',
+        summary: 'Best: built warship',
+        solutionCount: 0,
+        isComplete: true,
+        departureReceivers,
+      })
+    )
+    expect(event).toMatchObject({ type: 'complete' })
+    if (event?.type === 'complete') {
+      expect(event.departureReceivers).toEqual(departureReceivers)
+    }
+  })
+
+  it('rejects a departure receiver without a ship class', () => {
+    expect(() =>
+      parseInferenceStreamEvent(
+        JSON.stringify({
+          type: 'complete',
+          status: 'exact',
+          displayStatus: 'success',
+          summary: 'Best: built warship',
+          solutionCount: 0,
+          isComplete: true,
+          departureReceivers: [{ playerId: 5, maxCount: 1 }],
+        })
+      )
+    ).toThrow(/invalid shape/i)
+  })
+
   it('rejects a bound leftover encoded as a point leftover', () => {
     expect(() =>
       parseInferenceStreamEvent(

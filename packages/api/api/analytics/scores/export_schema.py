@@ -455,6 +455,33 @@ _PRODUCT_STATUS_SCHEMA: dict[str, Any] = {
     ),
 }
 
+_DEPARTURE_RECEIVER_ITEM_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "description": "One player that may have received this row's departures of one class.",
+    "properties": {
+        "shipClass": {
+            "type": "string",
+            "enum": ["warship", "freighter"],
+            "description": "Class of the departed ships.",
+        },
+        "playerId": {
+            "type": "integer",
+            "description": "Player that may have received them.",
+        },
+        "maxCount": {
+            "type": "integer",
+            "description": "Most ships of this class the player can have received.",
+        },
+        "sharedTotal": {
+            "type": "integer",
+            "description": (
+                "Most ships the player can have received across both classes. Omitted "
+                "when the per-class maxCount values are the only limit."
+            ),
+        },
+    },
+}
+
 EXPORT_VALUE_SCHEMA: dict[str, Any] = {
     "type": "object",
     "description": (
@@ -533,6 +560,16 @@ EXPORT_VALUE_SCHEMA: dict[str, Any] = {
                 "description": "One lattice signature pair.",
                 "additionalProperties": True,
             },
+        },
+        "departureReceivers": {
+            "type": "array",
+            "description": (
+                "Players that may have received the ships that left this row; being lost "
+                "is always the other explanation. An empty array means none were found. "
+                "Omitted when the row did not record them. Not exhaustive. Sibling of "
+                "$.solutions."
+            ),
+            "items": _DEPARTURE_RECEIVER_ITEM_SCHEMA,
         },
         "diagnostics": _DIAGNOSTICS_SCHEMA,
         "tierEmissions": {

@@ -35,11 +35,13 @@ from api.analytics.military_score_inference.public_scoreboard_pairing import (
     PublicScoreboardPairing,
     RowLattice,
     TransferBudget,
+    departure_receivers,
     public_scoreboard_row_from_observation,
     row_lattice,
 )
 from api.analytics.military_score_inference.ship_build_combos import GENERIC_FREIGHTER_COMBO_ID
 from api.analytics.military_score_inference.uncharacterized_roster_types import (
+    DepartureReceiver,
     LatticeSignature,
     PlaceholderBuild,
     PlaceholderDeparture,
@@ -65,6 +67,7 @@ class UncharacterizedRosterProduct:
     placeholder_departures: tuple[PlaceholderDeparture, ...]
     leftover: UnknownLossLeftover
     lattice_signatures: tuple[LatticeSignature, ...]
+    departure_receivers: tuple[DepartureReceiver, ...]
 
 
 def unknown_loss_bound_2x(observed_drop_2x: int, max_possible_lost_construction_2x: int) -> int:
@@ -129,6 +132,7 @@ def emit_uncharacterized_roster(
         placeholder_departures=_placeholder_departures(pairing),
         leftover=leftover,
         lattice_signatures=signatures,
+        departure_receivers=departure_receivers(pairing),
     )
 
 
@@ -146,6 +150,7 @@ def uncharacterized_roster_result(
         placeholder_departures=product.placeholder_departures,
         leftover=product.leftover,
         lattice_signatures=product.lattice_signatures,
+        departure_receivers=product.departure_receivers,
     )
 
 

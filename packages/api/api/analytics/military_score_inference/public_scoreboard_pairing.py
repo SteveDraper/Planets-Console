@@ -20,6 +20,7 @@ from api.analytics.military_score_inference.idle_dock_pp import (
     should_enforce_idle_dock_pp,
 )
 from api.analytics.military_score_inference.models import InferenceObservation
+from api.analytics.military_score_inference.uncharacterized_roster_types import DepartureReceiver
 from api.models.game import GameSettings
 
 TransferFamily = Literal["gift", "acquired"]
@@ -336,6 +337,21 @@ def classify_public_scoreboard_pairing(
         matches=tuple(matches),
         unmatched_warship_drop=_unmatched_drop(this_lattice, matches, "warship"),
         unmatched_freighter_drop=_unmatched_drop(this_lattice, matches, "freighter"),
+    )
+
+
+def departure_receivers(pairing: PublicScoreboardPairing) -> tuple[DepartureReceiver, ...]:
+    """Players that may have received this row's departures, per class, in match order."""
+    return tuple(
+        DepartureReceiver(
+            ship_class=ship_class,
+            player_id=gift.counterparty_player_id,
+            max_count=gift.limits.max_transfer(ship_class),
+            shared_total=gift.limits.total if gift.limits.is_total_shared else None,
+        )
+        for gift in pairing.transfers("gift")
+        for ship_class in HULL_CLASSES
+        if gift.limits.max_transfer(ship_class) > 0
     )
 
 

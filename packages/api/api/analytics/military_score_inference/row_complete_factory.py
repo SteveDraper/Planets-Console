@@ -25,6 +25,7 @@ from api.analytics.military_score_inference.policy_ladder import finalize_policy
 from api.analytics.military_score_inference.policy_ladder_state import PolicyLadderState
 from api.analytics.military_score_inference.solver import STATUS_STOPPED
 from api.models.game import TurnInfo
+from api.serialization.codecs import object_entries
 from api.transport.inference_stream import inference_complete_functional_fields
 
 
@@ -40,8 +41,6 @@ def row_complete_wire_payload_from_api_payload(
     host_turn_targets = host_turn_functional_targets_from_wire_list(payload.get("hostTurnTargets"))
     placeholders, unexplained = inference_complete_functional_fields(payload)
     leftover = payload.get("leftover")
-    lattice_signatures = payload.get("latticeSignatures")
-    departure_pins = payload.get("departurePins")
     return RowCompleteWirePayload(
         status=str(payload.get("status", "")),
         summary=str(payload.get("summary", "")),
@@ -53,16 +52,9 @@ def row_complete_wire_payload_from_api_payload(
         placeholders=placeholders,
         unexplained_military_delta_2x=unexplained,
         leftover=leftover if isinstance(leftover, dict) else None,
-        lattice_signatures=(
-            [entry for entry in lattice_signatures if isinstance(entry, dict)]
-            if isinstance(lattice_signatures, list)
-            else None
-        ),
-        departure_pins=(
-            [entry for entry in departure_pins if isinstance(entry, dict)]
-            if isinstance(departure_pins, list)
-            else None
-        ),
+        lattice_signatures=object_entries(payload.get("latticeSignatures")),
+        departure_pins=object_entries(payload.get("departurePins")),
+        departure_receivers=object_entries(payload.get("departureReceivers")),
     )
 
 
@@ -107,6 +99,7 @@ def build_row_complete_wire_payload(
             placeholder_departures=result.placeholder_departures,
             lattice_signatures=result.lattice_signatures,
             departure_pins=result.departure_pins,
+            departure_receivers=result.departure_receivers,
         )
     return row_complete_wire_payload_from_api_payload(
         payload,
@@ -175,6 +168,7 @@ def _stopped_wire_payload_from_base(
         leftover=base.wire_payload.leftover,
         lattice_signatures=base.wire_payload.lattice_signatures,
         departure_pins=base.wire_payload.departure_pins,
+        departure_receivers=base.wire_payload.departure_receivers,
     )
 
 
@@ -183,6 +177,7 @@ def _row_complete_stopped_from_base(base: RowComplete) -> RowComplete:
         status=STATUS_STOPPED,
         solutions=base.result.solutions,
         diagnostics={**base.result.diagnostics, "stopped_reason": "cancelled"},
+        departure_receivers=base.result.departure_receivers,
     )
     return RowComplete(
         result=stopped_result,
@@ -221,6 +216,7 @@ def row_complete_stopped(
         status=STATUS_STOPPED,
         solutions=(),
         diagnostics={"stopped_reason": "cancelled"},
+        departure_receivers=ladder_state.departure_receivers if ladder_state is not None else None,
     )
     return RowComplete(
         result=stopped_result,

@@ -1,7 +1,7 @@
 """Scores analytic integration for military score build inference."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from api.analytics.military_score_inference.actions import (
     DEFAULT_INFERENCE_TIME_LIMIT_SECONDS,
@@ -48,7 +48,8 @@ from api.analytics.military_score_inference.inference_target import (
     is_after_ship_limit,
 )
 from api.analytics.military_score_inference.military_sat_admission import (
-    military_sat_refusal_from_turn,
+    military_sat_admission_from_turn,
+    military_sat_refusal_from_pairing,
 )
 from api.analytics.military_score_inference.models import (
     InferenceObservation,
@@ -62,6 +63,7 @@ from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
 from api.analytics.military_score_inference.prior_turn_fleet_torp_overlay import (
     fleet_torp_input_status_diagnostics,
 )
+from api.analytics.military_score_inference.public_scoreboard_pairing import departure_receivers
 from api.analytics.military_score_inference.solver import (
     STATUS_INVALID_PROBLEM,
     STATUS_NO_EXACT_SOLUTION,
@@ -258,19 +260,22 @@ def _run_corpus_prebuilt_inference(
     turn: TurnInfo | None = None,
     prior_fleet: PriorTurnFleetTorpResolution | None = None,
 ) -> _SolveOutcome:
+    race_id = None
+    receivers = None
     if turn is not None:
-        refusal = military_sat_refusal_from_turn(
-            resolved_observation,
-            turn,
-            prior_fleet.records if prior_fleet is not None else (),
+        prior_fleet_records = prior_fleet.records if prior_fleet is not None else ()
+        admission, pairing, idle_dock = military_sat_admission_from_turn(
+            resolved_observation, turn, prior_fleet_records
         )
-        if refusal is not None:
+        if not admission.admitted:
+            refusal = military_sat_refusal_from_pairing(
+                resolved_observation, pairing, idle_dock, turn, prior_fleet_records
+            )
             return refusal, None, None, [], []
-    race_id = (
-        player_by_id(turn, resolved_observation.player_id).raceid if turn is not None else None
-    )
+        race_id = player_by_id(turn, resolved_observation.player_id).raceid
+        receivers = departure_receivers(pairing)
     problem = build_inference_problem(resolved_observation, catalog, race_id=race_id)
-    result = solve_inference_problem(problem)
+    result = replace(solve_inference_problem(problem), departure_receivers=receivers)
     return result, catalog, problem, [catalog.policy_step_id], []
 
 
@@ -329,6 +334,7 @@ def _run_solver_inference_path(
                         },
                     ),
                     observation=resolved_observation,
+                    departure_receivers=result.departure_receivers,
                 ),
                 observation=resolved_observation,
                 catalog=None,
@@ -469,12 +475,14 @@ def _run_accelerated_backfill_inference(
     solution_count_raw = segment_payload.get("solutionCount", 0)
     solution_count = solution_count_raw if isinstance(solution_count_raw, int) else 0
 
+    target = functional_host_turn_target_from_segment_payload(segment_payload)
     split_diagnostics = payload.get("diagnostics")
     accelerated_segments = (
         split_diagnostics.get("accelerated_segments")
         if isinstance(split_diagnostics, dict)
         else None
     )
+    receivers = target.product.departure_receivers
     return SolvedRun(
         payload={
             "status": segment_status,
@@ -482,11 +490,8 @@ def _run_accelerated_backfill_inference(
             "solutionCount": solution_count,
             "isComplete": segment_status != STATUS_TIME_LIMITED or solution_count == 0,
             "solutions": solutions_raw if isinstance(solutions_raw, list) else [],
-            "hostTurnTargets": [
-                host_turn_functional_target_to_wire_dict(
-                    functional_host_turn_target_from_segment_payload(segment_payload),
-                ),
-            ],
+            **({"departureReceivers": receivers} if receivers is not None else {}),
+            "hostTurnTargets": [host_turn_functional_target_to_wire_dict(target)],
             "diagnostics": build_inference_solver_diagnostics(
                 turn=turn.settings.turn,
                 observation=row_observation,

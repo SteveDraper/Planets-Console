@@ -9,6 +9,7 @@ Both paths share segment payload builders and terminal status aggregation here.
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 
 from api.analytics.military_score_inference.accelerated_segment_result import (
     AcceleratedSegmentResult,
@@ -191,18 +192,13 @@ def _accelerated_split_result(
     reported: InferenceResult,
     segment_payloads: list[dict[str, object]],
 ) -> InferenceResult:
-    return InferenceResult(
+    return replace(
+        reported,
         status=overall_status,
-        solutions=reported.solutions,
         diagnostics={
             **reported.diagnostics,
             "accelerated_segments": segment_payloads,
         },
-        placeholders=reported.placeholders,
-        placeholder_departures=reported.placeholder_departures,
-        leftover=reported.leftover,
-        lattice_signatures=reported.lattice_signatures,
-        departure_pins=reported.departure_pins,
     )
 
 
@@ -428,6 +424,7 @@ def build_accelerated_backfill_stream_row_complete(
             **target.result.diagnostics,
             "accelerated_segments": segment_payloads,
         },
+        departure_receivers=target.result.departure_receivers,
     )
     target_payload = target.payload
     segment_payloads_for_targets = [target_payload] if target_payload is not None else []

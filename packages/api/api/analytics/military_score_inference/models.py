@@ -13,6 +13,7 @@ from api.analytics.military_score_inference.military_score_window import (
     military_window_overshoot_cap_2x,
 )
 from api.analytics.military_score_inference.uncharacterized_roster_types import (
+    DepartureReceiver,
     ExactSetDeparturePin,
     LatticeSignature,
     PlaceholderDeparture,
@@ -462,3 +463,5 @@ class InferenceResult:
     leftover: UnknownLossLeftover | None = None
     lattice_signatures: tuple[LatticeSignature, ...] = ()
     departure_pins: tuple[ExactSetDeparturePin, ...] = ()
+    # Empty when the row's pairing gave no receivers; None when no pairing was held.
+    departure_receivers: tuple[DepartureReceiver, ...] | None = None

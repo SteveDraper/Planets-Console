@@ -30,6 +30,7 @@ from api.analytics.military_score_inference.tier_emission_ledger import (
     tier_emissions_from_wire_complete,
 )
 from api.models.game import TurnInfo
+from api.serialization.codecs import object_entries
 from api.transport.inference_stream import (
     inference_complete_event,
     inference_complete_functional_fields,
@@ -100,16 +101,9 @@ def inference_api_payload_to_wire_complete(
         placeholders=placeholders,
         unexplained_military_delta_2x=unexplained_military_delta_2x,
         leftover=payload.get("leftover") if isinstance(payload.get("leftover"), dict) else None,
-        lattice_signatures=(
-            [entry for entry in payload.get("latticeSignatures", []) if isinstance(entry, dict)]
-            if isinstance(payload.get("latticeSignatures"), list)
-            else None
-        ),
-        departure_pins=(
-            [entry for entry in payload.get("departurePins", []) if isinstance(entry, dict)]
-            if isinstance(payload.get("departurePins"), list)
-            else None
-        ),
+        lattice_signatures=object_entries(payload.get("latticeSignatures")),
+        departure_pins=object_entries(payload.get("departurePins")),
+        departure_receivers=object_entries(payload.get("departureReceivers")),
     )
 
 
@@ -142,6 +136,7 @@ def row_complete_to_complete_wire_event(
         leftover=payload.leftover,
         lattice_signatures=payload.lattice_signatures,
         departure_pins=payload.departure_pins,
+        departure_receivers=payload.departure_receivers,
     )
 
 

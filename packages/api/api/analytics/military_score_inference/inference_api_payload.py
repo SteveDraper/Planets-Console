@@ -44,14 +44,17 @@ from api.analytics.military_score_inference.uncharacterized_roster import (
     UNCHARACTERIZED_ROSTER_SUMMARY,
 )
 from api.analytics.military_score_inference.uncharacterized_roster_types import (
+    DepartureReceiver,
     ExactSetDeparturePin,
     LatticeSignature,
     PlaceholderDeparture,
     UnknownLossLeftover,
 )
 from api.models.game import TurnInfo
+from api.serialization.codecs import object_entries
 from api.serialization.uncharacterized_roster import (
     departure_pins_to_json,
+    departure_receivers_to_json,
     lattice_signature_to_json,
     leftover_to_json,
     placeholder_departure_to_json,
@@ -106,7 +109,7 @@ COMPLETE_INFERENCE_SEARCH_STATUSES = (
 
 @dataclass(frozen=True)
 class InferenceProductPayload:
-    """Product status, placeholders, leftover, lattice signatures, and exact-set pins."""
+    """Product status, placeholders, leftover, lattice signatures, pins, and receivers."""
 
     status: str | None = None
     placeholders: list[dict[str, object]] | None = None
@@ -114,6 +117,7 @@ class InferenceProductPayload:
     leftover: dict[str, object] | None = None
     lattice_signatures: list[dict[str, object]] | None = None
     departure_pins: list[dict[str, object]] | None = None
+    departure_receivers: list[dict[str, object]] | None = None
 
 
 def product_payload_fields(
@@ -124,6 +128,7 @@ def product_payload_fields(
     tagged_leftover: dict[str, object] | None = None,
     lattice_signatures: list[dict[str, object]] | None = None,
     departure_pins: list[dict[str, object]] | None = None,
+    departure_receivers: list[dict[str, object]] | None = None,
 ) -> InferenceProductPayload:
     """Return product fields for persist, stream, export, and host-turn targets.
 
@@ -133,7 +138,9 @@ def product_payload_fields(
     omitted, never a point leftover, and keeps tagged leftover and lattice
     signatures when provided. Other statuses omit leftover and omit
     placeholders unless the source already carried them. Exact-set
-    ``departurePins`` pass through whenever the source carried them.
+    ``departurePins`` pass through whenever the source carried them. So does
+    ``departureReceivers``, where an empty list means none were found and a missing
+    one means the row did not record them.
     """
     resolved_placeholders = placeholders
     if (
@@ -152,6 +159,7 @@ def product_payload_fields(
         leftover=tagged_leftover if is_roster else None,
         lattice_signatures=lattice_signatures if is_roster else None,
         departure_pins=departure_pins if departure_pins else None,
+        departure_receivers=departure_receivers,
     )
 
 
@@ -172,12 +180,6 @@ def product_payload_from_mapping(
     leftover_fallback: int | None = None,
 ) -> InferenceProductPayload:
     """Decode product slots from a wire or persistence mapping, then apply policy."""
-    raw_placeholders = data.get("placeholders")
-    placeholders = (
-        [entry for entry in raw_placeholders if isinstance(entry, dict)]
-        if isinstance(raw_placeholders, list)
-        else None
-    )
     leftover = _optional_point_leftover(
         data,
         "unexplainedMilitaryDelta2x",
@@ -193,19 +195,12 @@ def product_payload_from_mapping(
         raw_departure_pins = data.get("departure_pins")
     return product_payload_fields(
         status,
-        placeholders=placeholders,
+        placeholders=object_entries(data.get("placeholders")),
         leftover=leftover_source,
         tagged_leftover=tagged if isinstance(tagged, dict) else None,
-        lattice_signatures=(
-            [entry for entry in raw_signatures if isinstance(entry, dict)]
-            if isinstance(raw_signatures, list)
-            else None
-        ),
-        departure_pins=(
-            [entry for entry in raw_departure_pins if isinstance(entry, dict)]
-            if isinstance(raw_departure_pins, list)
-            else None
-        ),
+        lattice_signatures=object_entries(raw_signatures),
+        departure_pins=object_entries(raw_departure_pins),
+        departure_receivers=object_entries(data.get("departureReceivers")),
     )
 
 
@@ -227,6 +222,8 @@ def apply_product_payload_fields(
         payload[signatures_key] = product.lattice_signatures
     if product.departure_pins:
         payload["departurePins"] = product.departure_pins
+    if product.departure_receivers is not None:
+        payload["departureReceivers"] = product.departure_receivers
     return payload
 
 
@@ -256,6 +253,7 @@ def product_payload_from_result(
         tagged_leftover=tagged_leftover,
         lattice_signatures=signatures,
         departure_pins=departure_pins_to_json(result.departure_pins),
+        departure_receivers=_departure_receivers_wire(result.departure_receivers),
     )
 
 
@@ -334,6 +332,7 @@ def inference_result_to_api_payload(
         placeholder_departures=result.placeholder_departures,
         lattice_signatures=result.lattice_signatures,
         departure_pins=result.departure_pins,
+        departure_receivers=result.departure_receivers,
     )
 
 
@@ -447,6 +446,12 @@ def _uncharacterized_roster_wire_fields(
     return placeholders, leftover_wire, signatures_wire
 
 
+def _departure_receivers_wire(
+    receivers: tuple[DepartureReceiver, ...] | None,
+) -> list[dict[str, object]] | None:
+    return None if receivers is None else departure_receivers_to_json(receivers)
+
+
 def inference_api_payload(
     *,
     status: str,
@@ -461,6 +466,7 @@ def inference_api_payload(
     placeholder_departures: tuple[PlaceholderDeparture, ...] = (),
     lattice_signatures: tuple[LatticeSignature, ...] = (),
     departure_pins: tuple[ExactSetDeparturePin, ...] = (),
+    departure_receivers: tuple[DepartureReceiver, ...] | None = None,
 ) -> dict[str, object]:
     fleet_torp_input_status, fleet_torp_overlay_belief_set_torp_ids = (
         fleet_torp_complete_wire_fields_from_diagnostics(diagnostics)
@@ -487,6 +493,7 @@ def inference_api_payload(
         tagged_leftover=leftover_wire,
         lattice_signatures=signatures_wire,
         departure_pins=departure_pins_to_json(departure_pins),
+        departure_receivers=_departure_receivers_wire(departure_receivers),
     )
     payload: dict[str, object] = {
         "status": product.status,
