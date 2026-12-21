@@ -14,8 +14,7 @@ from api.analytics.military_score_inference.host_turn_targets import (
     host_turn_functional_target_to_wire_dict,
 )
 from api.analytics.military_score_inference.inference_accelerated import (
-    build_accelerated_backfill_stream_row_complete,
-    build_accelerated_split_stream_row_complete,
+    build_accelerated_segment_payload,
 )
 from api.analytics.military_score_inference.inference_api_payload import inference_api_payload
 from api.analytics.military_score_inference.models import InferenceResult
@@ -57,8 +56,11 @@ from api.transport.inference_stream_wire import inference_api_payload_to_wire_co
 
 from tests.accelerated_segment_helpers import (
     TWO_SEGMENTS,
+    accelerated_split_orchestration,
     batch_backfill_payload,
+    finished_row_complete,
     solved_segment,
+    window_backfill_orchestration,
 )
 from tests.fixtures.military_score_inference import (
     _observation,
@@ -310,22 +312,14 @@ def test_corpus_solve_carries_receivers_only_with_a_turn(
 def test_accelerated_rows_carry_their_segment_receivers(sample_turn, receivers):
     window, reported = TWO_SEGMENTS
     score = sample_turn.scores[0]
-    split = build_accelerated_split_stream_row_complete(
-        score,
-        sample_turn,
-        segment_solves=(
-            solved_segment(window, _exact_result(None)),
-            solved_segment(reported, _exact_result(receivers)),
-        ),
-        combined_time_limited=False,
+    split = finished_row_complete(
+        accelerated_split_orchestration(sample_turn, score),
+        solved_segment(window, _exact_result(None)),
+        solved_segment(reported, _exact_result(receivers)),
     )
-    backfill = build_accelerated_backfill_stream_row_complete(
-        score,
-        sample_turn,
-        target_host_turn=window.host_turn,
-        source_turn_number=3,
-        source_turn=sample_turn,
-        segment_solves=(solved_segment(window, _exact_result(receivers)),),
+    backfill = finished_row_complete(
+        window_backfill_orchestration(sample_turn, score),
+        solved_segment(window, _exact_result(receivers)),
     )
     for complete in (split, backfill):
         assert complete.result.departure_receivers == receivers
@@ -343,10 +337,12 @@ def test_batch_backfill_row_carries_its_segment_receivers(sample_turn, monkeypat
 
 
 @RECORDED_RECEIVERS
-def test_host_turn_target_keeps_receivers_in_storage_and_on_the_wire(receivers):
+def test_host_turn_target_keeps_receivers_in_storage_and_on_the_wire(sample_turn, receivers):
     window, _reported = TWO_SEGMENTS
     target = functional_host_turn_target_from_segment_payload(
-        solved_segment(window, _exact_result(receivers)).payload
+        build_accelerated_segment_payload(
+            solved_segment(window, _exact_result(receivers)), sample_turn
+        )
     )
     stored = host_turn_functional_target_to_persistence_dict(target)
     assert _receivers_entry(stored) == _wire(receivers)

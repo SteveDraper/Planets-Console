@@ -17,6 +17,7 @@ from api.analytics.military_score_inference.inference_api_payload import (
 )
 from api.analytics.military_score_inference.inference_row_runner import (
     InferenceTierJobCallbacks,
+    TierJobContinue,
     TierJobRowComplete,
     run_inference_tier_job,
 )
@@ -744,7 +745,9 @@ def test_stream_tier_job_surfaces_military_sat_refused_without_sat(sample_turn, 
     assert catalog_calls == []
 
 
-def test_stream_sat_refuse_does_not_continue_accelerated_segments(sample_turn, monkeypatch):
+def test_a_refused_window_is_recorded_and_the_row_continues_with_the_next_segment(
+    sample_turn, monkeypatch
+):
     sat_calls: list = []
     catalog_calls: list = []
     _patch_sat(monkeypatch, sat_calls)
@@ -785,13 +788,13 @@ def test_stream_sat_refuse_does_not_continue_accelerated_segments(sample_turn, m
     run = new_tier_row_run(session)
     run.ladder = replace(run.ladder, orchestration=orchestration)
     run.ladder = replace(run.ladder, ladder_state=new_ladder_state(session))
+    refused_state = run.ladder.ladder_state
     outcome = run_inference_tier_job(run, _quiet_tier_job_callbacks())
-    assert isinstance(outcome, TierJobRowComplete)
-    assert outcome.row_complete.result.status == STATUS_UNCHARACTERIZED_ROSTER
-    assert outcome.row_complete.result is run.ladder.ladder_state.refused_result
-    assert outcome.row_complete.result.leftover is not None
-    assert outcome.row_complete.wire_payload.is_complete is True
-    assert orchestration.segment_solves == []
+    assert isinstance(outcome, TierJobContinue)
+    (window,) = orchestration.segment_solves
+    assert window.result is refused_state.refused_result
+    assert orchestration.current_segment().segment_id == REPORTED_HOST_TURN_SEGMENT_ID
+    assert run.ladder.ladder_state.refused_result is None
     assert sat_calls == []
     assert catalog_calls == []
 

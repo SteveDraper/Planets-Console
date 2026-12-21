@@ -3,9 +3,6 @@
 from __future__ import annotations
 
 import pytest
-from api.analytics.military_score_inference.inference_accelerated import (
-    build_accelerated_backfill_stream_row_complete,
-)
 from api.analytics.military_score_inference.inference_api_payload import (
     FUNCTIONAL_LEFTOVER_STATUSES,
     INFERENCE_ADMISSION_SKIP_STATUSES,
@@ -38,7 +35,9 @@ from api.serialization.uncharacterized_roster import (
 from tests.accelerated_segment_helpers import (
     TWO_SEGMENTS,
     batch_backfill_payload,
+    finished_row_complete,
     solved_segment,
+    window_backfill_orchestration,
 )
 
 _ROSTER_LEFTOVER = {"kind": "unknown_loss_bound", "lowerBound2x": 800}
@@ -118,13 +117,9 @@ def test_product_payload_from_result_threads_departure_pins():
 
 def test_stream_backfill_row_keeps_its_segment_departure_pins(sample_turn):
     window, _reported = TWO_SEGMENTS
-    complete = build_accelerated_backfill_stream_row_complete(
-        sample_turn.scores[0],
-        sample_turn,
-        target_host_turn=window.host_turn,
-        source_turn_number=3,
-        source_turn=sample_turn,
-        segment_solves=(solved_segment(window, _PINNED_RESULT),),
+    complete = finished_row_complete(
+        window_backfill_orchestration(sample_turn, sample_turn.scores[0]),
+        solved_segment(window, _PINNED_RESULT),
     )
     assert complete.result.departure_pins == _PINS
     assert complete.wire_payload.departure_pins == departure_pins_to_json(_PINS)

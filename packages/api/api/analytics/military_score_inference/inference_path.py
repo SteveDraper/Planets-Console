@@ -44,6 +44,15 @@ class AcceleratedBackfillPath:
     def segments(self) -> tuple[AcceleratedInferenceSegment, ...]:
         return self.source.segments
 
+    @property
+    def row_segment(self) -> AcceleratedInferenceSegment:
+        """The segment the row shows: the one for its own host turn."""
+        return self.target_segment
+
+    def solve_row(self, _score: Score, _turn: TurnInfo) -> tuple[Score, TurnInfo]:
+        """The scoreboard row and turn the segments solve on."""
+        return self.source.source_score, self.source.source_turn
+
     def row_observation(self, score: Score, turn: TurnInfo) -> InferenceObservation:
         """The target segment's observation, on the row's own turn."""
         segment_observation = observation_from_accelerated_segment(
@@ -60,6 +69,15 @@ class AcceleratedSplitPath:
 
     deltas: ReportedScoreboardDeltas
     segments: tuple[AcceleratedInferenceSegment, ...]
+
+    @property
+    def row_segment(self) -> AcceleratedInferenceSegment:
+        """The segment the row shows: the reported host turn, which every split has."""
+        return next(segment for segment in self.segments if segment.is_streaming_target)
+
+    def solve_row(self, score: Score, turn: TurnInfo) -> tuple[Score, TurnInfo]:
+        """The scoreboard row and turn the segments solve on."""
+        return score, turn
 
     def row_observation(self, score: Score, turn: TurnInfo) -> InferenceObservation:
         return build_inference_observation(score, turn, self.deltas)

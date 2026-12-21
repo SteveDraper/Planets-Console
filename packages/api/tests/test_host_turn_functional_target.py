@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from api.analytics.military_score_inference.analytic import infer_military_score_build
 from api.analytics.military_score_inference.host_turn_targets import (
     HostTurnFunctionalTarget,
@@ -22,6 +23,7 @@ from api.analytics.military_score_inference.inference_api_payload import (
 from api.analytics.military_score_inference.models import InferenceResult
 from api.analytics.military_score_inference.solver import (
     STATUS_EXACT,
+    STATUS_INVALID_PROBLEM,
     STATUS_MODERATE_RESIDUAL,
     STATUS_NO_EXACT_SOLUTION,
     STATUS_TIME_LIMITED,
@@ -51,7 +53,7 @@ from api.serialization.inference_row_persistence import (
 from api.serialization.uncharacterized_roster import PLACEHOLDER_DEPARTURE_ID
 from api.transport.inference_stream_wire import inference_api_payload_to_wire_complete
 
-from tests.fixtures.military_score_inference import _observation
+from tests.accelerated_segment_helpers import solved_segment
 from tests.inference_corpus.fixtures import load_turn_fixture
 
 
@@ -448,30 +450,26 @@ def test_segment_payload_preserves_roster_leftover_and_signatures():
     assert wire["latticeSignatures"] == _ROSTER_SIGNATURES
 
 
-def test_accelerated_split_status_roster_segment_is_not_exact():
-    assert (
-        accelerated_split_status(
-            [{"status": STATUS_EXACT}, {"status": STATUS_UNCHARACTERIZED_ROSTER}],
-            False,
-        )
-        == STATUS_UNCHARACTERIZED_ROSTER
-    )
+@pytest.mark.parametrize(
+    ("window", "reported", "row"),
+    [
+        (STATUS_EXACT, STATUS_EXACT, STATUS_EXACT),
+        (STATUS_UNCHARACTERIZED_ROSTER, STATUS_EXACT, STATUS_EXACT),
+        (STATUS_UNCHARACTERIZED_ROSTER, STATUS_NO_EXACT_SOLUTION, STATUS_NO_EXACT_SOLUTION),
+        (STATUS_EXACT, STATUS_UNCHARACTERIZED_ROSTER, STATUS_UNCHARACTERIZED_ROSTER),
+        (STATUS_NO_EXACT_SOLUTION, STATUS_UNCHARACTERIZED_ROSTER, STATUS_UNCHARACTERIZED_ROSTER),
+        (STATUS_NO_EXACT_SOLUTION, STATUS_TIME_LIMITED, STATUS_NO_EXACT_SOLUTION),
+        (STATUS_INVALID_PROBLEM, STATUS_TIME_LIMITED, STATUS_INVALID_PROBLEM),
+        (STATUS_TIME_LIMITED, STATUS_EXACT, STATUS_TIME_LIMITED),
+    ],
+)
+def test_accelerated_split_status_takes_a_refusal_only_from_the_reported_segment(
+    window, reported, row
+):
+    assert accelerated_split_status(reported, [window, reported]) == row
 
 
-def test_accelerated_split_status_no_exact_still_wins_over_roster():
-    assert (
-        accelerated_split_status(
-            [
-                {"status": STATUS_NO_EXACT_SOLUTION},
-                {"status": STATUS_UNCHARACTERIZED_ROSTER},
-            ],
-            False,
-        )
-        == STATUS_NO_EXACT_SOLUTION
-    )
-
-
-def test_build_accelerated_segment_payload_includes_roster_product_fields():
+def test_build_accelerated_segment_payload_includes_roster_product_fields(sample_turn):
     segment = AcceleratedInferenceSegment(
         segment_id="reported-host-turn",
         host_turn=2,
@@ -501,14 +499,7 @@ def test_build_accelerated_segment_payload_includes_roster_product_fields():
             ),
         ),
     )
-    payload = build_accelerated_segment_payload(
-        segment,
-        _observation(military_delta_2x=40, warship_delta=-1),
-        result,
-        None,
-        policy_steps_attempted=["baseline"],
-        step_diagnostics=[],
-    )
+    payload = build_accelerated_segment_payload(solved_segment(segment, result), sample_turn)
     assert payload["status"] == STATUS_UNCHARACTERIZED_ROSTER
     assert "unexplainedMilitaryDelta2x" not in payload
     assert payload["leftover"] == _ROSTER_LEFTOVER

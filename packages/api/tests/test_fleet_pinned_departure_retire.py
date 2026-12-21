@@ -49,7 +49,7 @@ from api.services.inference_row_persistence_service import InferenceRowPersisten
 from api.storage.memory_asset import MemoryAssetBackend
 from api_test_support.export_chain_test_fixtures import stored_rows_inference_materialization
 
-from tests.fixtures.military_score_inference import _observation
+from tests.accelerated_segment_helpers import solved_segment
 from tests.fleet_fixtures import (
     fleet_turn_context,
     ledger_for_player,
@@ -314,19 +314,9 @@ def test_host_turn_target_named_pin_retires_fleet_row():
         freighter_delta=0,
         priority_point_delta=0,
     )
-    payload = build_accelerated_segment_payload(
-        segment,
-        _observation(military_delta_2x=-40, warship_delta=-1),
-        InferenceResult(
-            status=STATUS_EXACT,
-            solutions=(),
-            diagnostics={},
-            departure_pins=pins,
-        ),
-        None,
-        policy_steps_attempted=["baseline"],
-        step_diagnostics=[],
-    )
+    result = InferenceResult(status=STATUS_EXACT, solutions=(), diagnostics={}, departure_pins=pins)
+    fleet_turn = _turn_with_score_delta(shipchange=-1)
+    payload = build_accelerated_segment_payload(solved_segment(segment, result), fleet_turn)
     assert payload["departurePins"] == departure_pins_to_json(pins)
     target = functional_host_turn_target_from_segment_payload(payload)
     assert target.product.departure_pins == payload["departurePins"]
@@ -336,7 +326,7 @@ def test_host_turn_target_named_pin_retires_fleet_row():
         host_turn_targets=[target],
     )
     snapshot = _apply_fleet(
-        _turn_with_score_delta(shipchange=-1),
+        fleet_turn,
         prior_records=[_known_warship(record_id="r1")],
         persistence=persistence,
     )

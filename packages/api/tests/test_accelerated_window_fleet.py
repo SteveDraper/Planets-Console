@@ -14,7 +14,7 @@ from api.analytics.military_score_inference.accelerated_window_fleet import (
 )
 from api.analytics.military_score_inference.fleet_torp_overlay import FleetTorpOverlay
 from api.analytics.military_score_inference.inference_accelerated import (
-    run_accelerated_split_inference,
+    solve_accelerated_segments,
 )
 from api.analytics.military_score_inference.inference_stream_domain_events import RowComplete
 from api.analytics.military_score_inference.inference_stream_rows import build_inference_row_plan
@@ -28,6 +28,9 @@ from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
 )
 from api.analytics.military_score_inference.ship_build_combos import GENERIC_FREIGHTER_COMBO_ID
 from api.analytics.military_score_inference.solver import STATUS_EXACT
+from api.analytics.military_score_inference.uncharacterized_roster import (
+    STATUS_UNCHARACTERIZED_ROSTER,
+)
 from api.analytics.scores.compute_orchestration import run_scores_tier_solve
 from api.analytics.scores.tier_row_run_registry import (
     ClaimPrecedence,
@@ -73,6 +76,12 @@ def _warship(torp_id: int) -> InferenceSolutionShipBuild:
     )
 
 
+def _refused_window() -> AcceleratedSegmentResult:
+    solved = _solved_window()
+    refusal = InferenceResult(status=STATUS_UNCHARACTERIZED_ROSTER, solutions=(), diagnostics={})
+    return replace(solved, result=refusal)
+
+
 def _solved_window(
     *solutions: InferenceSolution, warship_delta: int = 1
 ) -> AcceleratedSegmentResult:
@@ -98,6 +107,7 @@ FREIGHTER = InferenceSolutionShipBuild(
     [
         pytest.param([], id="nothing solved"),
         pytest.param([_solved_window()], id="window without solutions"),
+        pytest.param([_refused_window()], id="refused window"),
         pytest.param([_solved_window(_solution(0, FREIGHTER))], id="only freighters built"),
         pytest.param(
             [_solved_window(_solution(0, _warship(4)), warship_delta=0)], id="no warship gained"
@@ -206,7 +216,7 @@ def _batch_segment_prior_fleets(
         "api.analytics.military_score_inference.policy_ladder.run_policy_ladder_tier_step",
         tier_step,
     )
-    run_accelerated_split_inference(
+    solve_accelerated_segments(
         _row_score(ladder.sample_turn, ladder.player_id),
         ladder.sample_turn,
         SPLIT_SEGMENTS,

@@ -259,19 +259,62 @@ def product_payload_from_result(
     )
 
 
-def inference_result_to_api_payload(
+def _solve_leftover_and_placeholders(
     result: InferenceResult,
-    catalog: ActionCatalog,
+    catalog: ActionCatalog | None,
     observation: InferenceObservation,
     turn: TurnInfo,
-    problem: InferenceProblem,
+    *,
+    resolved_mask: ResolvedHullCatalogMask | None,
+) -> tuple[int | None, list[dict[str, object]] | None]:
+    """The military a solve leaves unexplained, and what might explain it.
+
+    A mine-score row with a near solution leaves that solution's overshoot and needs
+    no placeholders. Every other leftover status leaves the whole observed change.
+    """
+    if result.status not in FUNCTIONAL_LEFTOVER_STATUSES:
+        return None, None
+    if result.status == STATUS_MINE_SCORE_RESIDUAL and result.solutions and catalog is not None:
+        overshoot_2x = leftover_military_2x(
+            result.solutions[0], observation, catalog_score_lookups(catalog)
+        )
+        return overshoot_2x, []
+    placeholders = post_unsat_placeholders_from_turn(observation, turn, resolved_mask=resolved_mask)
+    return observation.military_delta_2x, placeholders
+
+
+def product_payload_from_solve(
+    result: InferenceResult,
+    catalog: ActionCatalog | None,
+    observation: InferenceObservation,
+    turn: TurnInfo,
+    *,
+    resolved_mask: ResolvedHullCatalogMask | None = None,
+) -> InferenceProductPayload:
+    """The product fields a row shows for this solve, without the rest of its payload."""
+    leftover_2x, placeholders = _solve_leftover_and_placeholders(
+        result, catalog, observation, turn, resolved_mask=resolved_mask
+    )
+    return product_payload_from_result(result, leftover=leftover_2x, placeholders=placeholders)
+
+
+def inference_result_to_api_payload(
+    result: InferenceResult,
+    catalog: ActionCatalog | None,
+    observation: InferenceObservation,
+    turn: TurnInfo,
+    problem: InferenceProblem | None,
     *,
     policy_steps_attempted: list[str] | None = None,
     step_diagnostics: list[dict[str, object]] | None = None,
     extra_diagnostics: dict[str, object] | None = None,
     resolved_mask: ResolvedHullCatalogMask | None = None,
 ) -> dict[str, object]:
-    """Shape a solver result into the Core scores row inference object."""
+    """Shape a solver result into the Core scores row inference object.
+
+    ``catalog`` and ``problem`` are None for a row refused before a catalog was built.
+    ``turn`` is the turn the row solved on; ``observation`` names the turn it is shown on.
+    """
     from api.analytics.military_score_inference.analytic import (
         build_inference_solver_diagnostics,
     )
@@ -281,41 +324,22 @@ def inference_result_to_api_payload(
         **result.diagnostics,
     }
     diagnostics = build_inference_solver_diagnostics(
-        turn=turn.settings.turn,
+        turn=observation.turn,
         observation=observation,
         problem=problem,
         catalog=catalog,
         turn_info=turn,
         solver=solver_diagnostics,
         extra={
-            "policy_steps_attempted": policy_steps_attempted or [catalog.policy_step_id],
+            "policy_steps_attempted": policy_steps_attempted
+            or ([catalog.policy_step_id] if catalog is not None else []),
             "policy_step_attempts": step_diagnostics or [],
             **(extra_diagnostics or {}),
         },
     )
-    leftover_2x = _functional_leftover_2x(
-        result.status,
-        observation,
-        rank1_overshoot_2x=(
-            leftover_military_2x(
-                result.solutions[0],
-                observation,
-                catalog_score_lookups(catalog),
-            )
-            if result.status == STATUS_MINE_SCORE_RESIDUAL and result.solutions
-            else None
-        ),
+    leftover_2x, placeholders = _solve_leftover_and_placeholders(
+        result, catalog, observation, turn, resolved_mask=resolved_mask
     )
-    placeholders = None
-    if result.status in FUNCTIONAL_LEFTOVER_STATUSES:
-        if result.status == STATUS_MINE_SCORE_RESIDUAL and result.solutions:
-            placeholders = []
-        else:
-            placeholders = post_unsat_placeholders_from_turn(
-                observation,
-                turn,
-                resolved_mask=resolved_mask,
-            )
     return inference_api_payload(
         result,
         summary=format_inference_summary(
@@ -333,14 +357,8 @@ def inference_result_to_api_payload(
 def _functional_leftover_2x(
     status: str,
     observation: InferenceObservation | None,
-    *,
-    rank1_overshoot_2x: int | None = None,
 ) -> int | None:
-    if status not in FUNCTIONAL_LEFTOVER_STATUSES:
-        return None
-    if status == STATUS_MINE_SCORE_RESIDUAL and rank1_overshoot_2x is not None:
-        return rank1_overshoot_2x
-    if observation is None:
+    if status not in FUNCTIONAL_LEFTOVER_STATUSES or observation is None:
         return None
     return observation.military_delta_2x
 
@@ -482,19 +500,7 @@ def inference_api_payload(
         # keep streaming until a durable stop/persist path closes the row.
         # Uncharacterized roster is a closed product (no in-flight solution events).
         "isComplete": _inference_row_is_complete(status, solutions),
-        "solutions": (
-            [
-                _serialize_solution_with_arithmetic(
-                    observation,
-                    catalog,
-                    solution,
-                    assign_intervals_to_observed_slack=status != STATUS_MINE_SCORE_RESIDUAL,
-                )
-                for solution in solutions
-            ]
-            if observation is not None and catalog is not None
-            else [serialize_solution_without_arithmetic(solution) for solution in solutions]
-        ),
+        "solutions": result_solutions_payload(result, observation, catalog),
         "diagnostics": diagnostics,
     }
     apply_product_payload_fields(payload, product)
@@ -508,6 +514,25 @@ def inference_api_payload(
         if tier_emissions:
             payload["tierEmissions"] = tier_emissions
     return payload
+
+
+def result_solutions_payload(
+    result: InferenceResult,
+    observation: InferenceObservation | None,
+    catalog: ActionCatalog | None,
+) -> list[dict[str, object]]:
+    """The result's solutions in order, with score arithmetic when a catalog prices them."""
+    if observation is None or catalog is None:
+        return [serialize_solution_without_arithmetic(solution) for solution in result.solutions]
+    return [
+        _serialize_solution_with_arithmetic(
+            observation,
+            catalog,
+            solution,
+            assign_intervals_to_observed_slack=result.status != STATUS_MINE_SCORE_RESIDUAL,
+        )
+        for solution in result.solutions
+    ]
 
 
 def _serialize_solution_actions(

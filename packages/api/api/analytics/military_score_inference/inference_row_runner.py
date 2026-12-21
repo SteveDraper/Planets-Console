@@ -25,7 +25,6 @@ from api.analytics.military_score_inference.prior_turn_fleet_torp_overlay import
 from api.analytics.military_score_inference.row_complete_factory import (
     row_complete_from_ladder_finalize,
     row_complete_stopped,
-    row_complete_with_summary,
 )
 from api.analytics.military_score_inference.row_run import RowRun
 from api.analytics.military_score_inference.search_effort import stream_row_search_effort
@@ -118,10 +117,6 @@ def _outcome_after_ladder_complete(
     observation: InferenceObservation,
     turn: TurnInfo,
 ) -> TierJobOutcome:
-    if state.refused_result is not None:
-        result, *_ = finalize_policy_ladder_result(state, observation, turn)
-        return TierJobRowComplete(row_complete=row_complete_with_summary(result))
-
     if orchestration is not None:
         segment_row_complete = orchestration.finish_ladder_segment(state, observation, turn)
         if segment_row_complete is None:

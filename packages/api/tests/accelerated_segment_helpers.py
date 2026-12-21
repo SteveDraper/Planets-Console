@@ -11,13 +11,11 @@ from api.analytics.military_score_inference.accelerated_segment_result import (
     AcceleratedSegmentResult,
 )
 from api.analytics.military_score_inference.actions import ActionCatalog, build_inference_problem
-from api.analytics.military_score_inference.inference_accelerated import (
-    build_accelerated_segment_payload,
-)
 from api.analytics.military_score_inference.inference_path import (
     AcceleratedBackfillPath,
     AcceleratedSplitPath,
 )
+from api.analytics.military_score_inference.inference_stream_domain_events import RowComplete
 from api.analytics.military_score_inference.inference_stream_orchestration import (
     InferenceStreamOrchestration,
 )
@@ -118,35 +116,33 @@ def solved_segment(
         problem=build_inference_problem(observation, catalog),
         policy_steps_attempted=[],
         step_diagnostics=[],
-        payload=build_accelerated_segment_payload(
-            segment,
-            observation,
-            result,
-            catalog,
-            policy_steps_attempted=[],
-            step_diagnostics=[],
-        ),
     )
+
+
+def finished_row_complete(
+    orchestration: InferenceStreamOrchestration, *solves: AcceleratedSegmentResult
+) -> RowComplete:
+    """The stream terminal of ``orchestration`` once ``solves`` are its solved segments."""
+    orchestration.segment_solves.extend(solves)
+    orchestration.current_segment_index = len(orchestration.segments)
+    row_complete = orchestration.exhausted_segments_row_complete()
+    assert row_complete is not None
+    return row_complete
+
+
+def window_backfill_orchestration(turn: TurnInfo, score: Score) -> InferenceStreamOrchestration:
+    """A backfill row showing the accel window of ``TWO_SEGMENTS``."""
+    source = AcceleratedBackfillSource(
+        source_turn_number=3, source_turn=turn, source_score=score, segments=TWO_SEGMENTS
+    )
+    return backfill_orchestration(turn, score, source, target_host_turn=TWO_SEGMENTS[0].host_turn)
 
 
 def batch_backfill_payload(
     monkeypatch: pytest.MonkeyPatch, turn: TurnInfo, solved: AcceleratedSegmentResult
 ) -> dict[str, object]:
-    """The batch row backfilled from ``solved``, one of ``TWO_SEGMENTS``, without solving."""
+    """The batch row backfilled from ``solved``, the window of ``TWO_SEGMENTS``, without solving."""
     score = turn.scores[0]
-    host_turn = solved.segment.host_turn
-    source = AcceleratedBackfillSource(
-        source_turn_number=3, source_turn=turn, source_score=score, segments=TWO_SEGMENTS
-    )
-    path = backfill_orchestration(turn, score, source, target_host_turn=host_turn).path
-    monkeypatch.setattr(
-        analytic,
-        "run_accelerated_split_inference",
-        lambda *_args, **_kwargs: (
-            {"diagnostics": {"accelerated_segments": [solved.payload]}},
-            solved.observation,
-            solved.catalog,
-            {host_turn: (solved.observation, solved.catalog)},
-        ),
-    )
-    return analytic._run_accelerated_backfill_inference(score, turn, path).payload
+    path = window_backfill_orchestration(turn, score).path
+    monkeypatch.setattr(analytic, "solve_accelerated_segments", lambda *_args, **_kwargs: (solved,))
+    return analytic._run_accelerated_inference(score, turn, path).payload

@@ -15,15 +15,9 @@ from api.analytics.military_score_inference.hopeless_classifier import (
 )
 from api.analytics.military_score_inference.hull_catalog_mask import ResolvedHullCatalogMask
 from api.analytics.military_score_inference.inference_accelerated import (
-    build_accelerated_backfill_stream_row_complete,
-    build_accelerated_segment_payload,
-    build_accelerated_split_stream_row_complete,
+    accelerated_row,
 )
-from api.analytics.military_score_inference.inference_path import (
-    AcceleratedBackfillPath,
-    AcceleratedPath,
-    AcceleratedSplitPath,
-)
+from api.analytics.military_score_inference.inference_path import AcceleratedPath
 from api.analytics.military_score_inference.inference_stream_domain_events import RowComplete
 from api.analytics.military_score_inference.inference_stream_session import (
     InferenceRowStreamSession,
@@ -38,11 +32,13 @@ from api.analytics.military_score_inference.models import (
 )
 from api.analytics.military_score_inference.policy_ladder import finalize_policy_ladder_result
 from api.analytics.military_score_inference.policy_ladder_state import PolicyLadderState
-from api.analytics.military_score_inference.row_complete_factory import row_complete_stopped
+from api.analytics.military_score_inference.row_complete_factory import (
+    row_complete_stopped,
+    row_complete_wire_payload_from_api_payload,
+)
 from api.analytics.military_score_inference.ship_first_overshoot import (
     resolve_ship_first_overshoot_plan,
 )
-from api.analytics.military_score_inference.solver import STATUS_TIME_LIMITED
 from api.analytics.military_score_inference.tier_policy import resolve_tier_policies
 from api.concepts.accelerated_scoreboard_split import AcceleratedInferenceSegment
 from api.models.game import TurnInfo
@@ -125,7 +121,6 @@ class InferenceStreamOrchestration:
     row_turn: TurnInfo
     current_segment_index: int = 0
     segment_solves: list[AcceleratedSegmentResult] = field(default_factory=list)
-    combined_time_limited: bool = False
     resolved_mask: ResolvedHullCatalogMask | None = None
 
     @property
@@ -134,19 +129,13 @@ class InferenceStreamOrchestration:
 
     @property
     def solve_score(self) -> Score:
-        match self.path:
-            case AcceleratedSplitPath():
-                return self.row_score
-            case AcceleratedBackfillPath(source=source):
-                return source.source_score
+        score, _ = self.path.solve_row(self.row_score, self.row_turn)
+        return score
 
     @property
     def solve_turn(self) -> TurnInfo:
-        match self.path:
-            case AcceleratedSplitPath():
-                return self.row_turn
-            case AcceleratedBackfillPath(source=source):
-                return source.source_turn
+        _, turn = self.path.solve_row(self.row_score, self.row_turn)
+        return turn
 
     def restarted(self) -> InferenceStreamOrchestration:
         """A copy with no segment solved yet: same path, row score and row turn."""
@@ -154,13 +143,8 @@ class InferenceStreamOrchestration:
             self,
             current_segment_index=0,
             segment_solves=[],
-            combined_time_limited=False,
             resolved_mask=None,
         )
-
-    @property
-    def segment_payloads(self) -> list[dict[str, object]]:
-        return [segment.payload for segment in self.segment_solves if segment.payload is not None]
 
     def current_segment(self) -> AcceleratedInferenceSegment | None:
         if self.current_segment_index >= len(self.segments):
@@ -205,14 +189,6 @@ class InferenceStreamOrchestration:
         segment = self.current_segment()
         if segment is None:
             return
-        payload = build_accelerated_segment_payload(
-            segment,
-            observation,
-            result,
-            catalog,
-            policy_steps_attempted=policy_steps_attempted,
-            step_diagnostics=step_diagnostics,
-        )
         self.segment_solves.append(
             AcceleratedSegmentResult(
                 segment=segment,
@@ -222,37 +198,25 @@ class InferenceStreamOrchestration:
                 problem=problem,
                 policy_steps_attempted=policy_steps_attempted,
                 step_diagnostics=step_diagnostics,
-                payload=payload,
             )
         )
-        if result.status == STATUS_TIME_LIMITED:
-            self.combined_time_limited = True
         self.current_segment_index += 1
 
     def has_more_segments(self) -> bool:
         return self.current_segment_index < len(self.segments)
 
     def _accelerated_stream_row_complete(self) -> RowComplete:
-        segment_solves = tuple(self.segment_solves)
-        match self.path:
-            case AcceleratedBackfillPath(source=source, target_segment=target_segment):
-                return build_accelerated_backfill_stream_row_complete(
-                    self.row_score,
-                    self.row_turn,
-                    target_host_turn=target_segment.host_turn,
-                    source_turn_number=source.source_turn_number,
-                    source_turn=source.source_turn,
-                    segment_solves=segment_solves,
-                    resolved_mask=self.resolved_mask,
-                )
-            case AcceleratedSplitPath():
-                return build_accelerated_split_stream_row_complete(
-                    self.row_score,
-                    self.row_turn,
-                    segment_solves=segment_solves,
-                    combined_time_limited=self.combined_time_limited,
-                    resolved_mask=self.resolved_mask,
-                )
+        row = accelerated_row(
+            self.path,
+            self.row_score,
+            self.row_turn,
+            self.segment_solves,
+            resolved_mask=self.resolved_mask,
+        )
+        return RowComplete(
+            result=row.result,
+            wire_payload=row_complete_wire_payload_from_api_payload(row.payload),
+        )
 
     def record_ladder_segment_complete(
         self,
@@ -295,7 +259,11 @@ class InferenceStreamOrchestration:
         observation: InferenceObservation,
         turn: TurnInfo,
     ) -> RowComplete:
-        if ladder_state.catalog is not None:
+        """The stopped row, keeping the current segment once admission has judged it.
+
+        So a stopped row shows its own segment's product, never another one's.
+        """
+        if ladder_state.scoreboard_pairing is not None:
             self.record_ladder_segment_complete(ladder_state, observation, turn)
         if self.segment_solves:
             return row_complete_stopped(base=self._accelerated_stream_row_complete())

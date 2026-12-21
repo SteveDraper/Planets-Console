@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from api.analytics.military_score_inference.actions import ActionCatalog
 from api.analytics.military_score_inference.host_turn_targets import (
     host_turn_functional_targets_from_wire_list,
@@ -116,8 +118,8 @@ def row_complete_with_summary(
 
 def row_complete_from_ladder_finalize(
     result: InferenceResult,
-    catalog: ActionCatalog,
-    problem: InferenceProblem,
+    catalog: ActionCatalog | None,
+    problem: InferenceProblem | None,
     policy_steps_attempted: list[str],
     step_diagnostics: list[dict[str, object]],
     *,
@@ -166,11 +168,10 @@ def _stopped_wire_payload_from_base(
 
 
 def _row_complete_stopped_from_base(base: RowComplete) -> RowComplete:
-    stopped_result = InferenceResult(
+    stopped_result = replace(
+        base.result,
         status=STATUS_STOPPED,
-        solutions=base.result.solutions,
         diagnostics={**base.result.diagnostics, "stopped_reason": "cancelled"},
-        departure_receivers=base.result.departure_receivers,
     )
     return RowComplete(
         result=stopped_result,

@@ -6,9 +6,6 @@ from dataclasses import replace
 
 import pytest
 from api.analytics.military_score_inference.hull_catalog_mask import ResolvedHullCatalogMask
-from api.analytics.military_score_inference.inference_accelerated import (
-    build_accelerated_backfill_stream_row_complete,
-)
 from api.analytics.military_score_inference.inference_admission import (
     admission_skip_for_status,
 )
@@ -35,6 +32,7 @@ from api.analytics.military_score_inference.inference_stream_session import (
 )
 from api.analytics.military_score_inference.inference_target import AcceleratedBackfillSource
 from api.analytics.military_score_inference.models import (
+    InferenceResult,
     InferenceSolution,
     InferenceSolutionAction,
 )
@@ -51,8 +49,12 @@ from api.transport.inference_stream_wire import (
 )
 
 from tests.accelerated_segment_helpers import (
+    TWO_SEGMENTS,
     accelerated_split_orchestration,
     backfill_orchestration,
+    finished_row_complete,
+    solved_segment,
+    window_backfill_orchestration,
 )
 from tests.inference_observation_helpers import reported_row_observation
 
@@ -190,8 +192,6 @@ def _admit_one_solution_during_a_tier(
         from api.analytics.military_score_inference.actions import build_inference_problem
 
         problem = build_inference_problem(_observation, _catalog, max_solutions=1)
-        from api.analytics.military_score_inference.models import InferenceResult
-
         return (
             InferenceResult(
                 status=STATUS_EXACT,
@@ -371,13 +371,12 @@ def test_segment_continuation_keeps_the_ladder_state_mask_and_scores_epoch(
 
 def test_accelerated_backfill_unavailable_stream_skip_has_no_diagnostics(sample_turn) -> None:
     score = next(row for row in sample_turn.scores if row.ownerid != sample_turn.player.id)
-    complete = build_accelerated_backfill_stream_row_complete(
-        score,
-        sample_turn,
-        target_host_turn=1,
-        source_turn_number=3,
-        source_turn=sample_turn,
-        segment_solves=(),
+    _window, reported = TWO_SEGMENTS
+    complete = finished_row_complete(
+        window_backfill_orchestration(sample_turn, score),
+        solved_segment(
+            reported, InferenceResult(status=STATUS_EXACT, solutions=(), diagnostics={})
+        ),
     )
     skip = admission_skip_for_status(STATUS_NO_PRIOR_TURN)
     assert complete.wire_payload.status == skip.status

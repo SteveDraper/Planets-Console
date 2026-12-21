@@ -33,7 +33,6 @@ def test_a_rebuild_records_its_scores_epoch(sample_turn):
 def test_a_restarted_orchestration_clears_progress_and_keeps_its_segments(sample_turn):
     orchestration = accelerated_split_orchestration(sample_turn, sample_turn.scores[0])
     orchestration.current_segment_index = 1
-    orchestration.combined_time_limited = True
     orchestration.segment_solves.append(object())  # type: ignore[arg-type]
     orchestration.resolved_mask = object()  # type: ignore[assignment]
 
@@ -42,7 +41,6 @@ def test_a_restarted_orchestration_clears_progress_and_keeps_its_segments(sample
     assert restarted is not orchestration
     assert restarted.current_segment_index == 0
     assert restarted.segment_solves == []
-    assert restarted.combined_time_limited is False
     assert restarted.resolved_mask is None
     assert restarted.segments == orchestration.segments
     assert restarted.path is orchestration.path
