@@ -27,7 +27,7 @@ Before adding a function, helper, filter, codec, or test fixture:
 
 - Respect layer rules in `CLAUDE.md` (Frontend to BFF to API to storage).
 - **Do not import feature A from feature B** when both need the same primitive -- extract to `concepts/`, `serialization/`, or a neutral shared module.
-- BFF imports from API must stay on the **allowed surface** (metadata/catalog), never pull compute paths. Lazy imports are a smell -- fix the ownership model.
+- BFF imports from API must stay on the **allowed surface** listed in `.claude/rules/bff.md`, never pull compute paths. Lazy imports are a smell -- fix the ownership model.
 - Keep modules **single-purpose**: precedence classifies; ensure persists; materialize builds trees. Do not let one file absorb unrelated concerns because it was already open in the editor.
 - UI semantics stay out of Core API; business logic stays out of BFF.
 

@@ -1,6 +1,6 @@
 # Planets Console
 
-Planets Console is an analytic console onto game states from the game panets.nu.  planets.nu is an implementation of https://vgaplanets.org/index.php?title=Main_Page with a browser front end.
+Planets Console is an analytic console onto game states from the game planets.nu.  planets.nu is an implementation of https://vgaplanets.org/index.php?title=Main_Page with a browser front end.
 
 The console will be able to load game state data and perform analytics on it that will highlight useful features and situations to players useng the console to analyze their games.
 
@@ -23,7 +23,7 @@ In overall UI layout the console will be a single page app with the real-estate 
 ## How agent context is organized
 
 - `.claude/rules/` holds conventions that load when a matching file is read. If you are creating a file in a package before reading anything there, read that package's rule first (`bff`, `core-api`, `storage`, `frontend-react`, plus `implementation-quality`).
-- `CONTEXT.md` is the domain glossary and is very large. Grep it for specific terms; never read it whole or import it here.
+- `CONTEXT.md` is the domain glossary and is very large. Grep it for specific terms; never read it whole or import it here. This overrides any skill that says to read it.
 - `docs/` holds design documents and ADRs. Consult them before analysing code when planning.
 
 ## Game-domain background
@@ -89,7 +89,7 @@ planets-console/
 
 ## Frontend Tech Stack
 
-- **Bundler**: Vite · **Routing**: React Router · **Components**: shadcn/ui · **Styling**: Tailwind CSS
+- **Bundler**: Vite · **Routing**: React Router · **Components**: hand-built, no component library installed · **Styling**: Tailwind CSS
 - **Server state**: TanStack Query · **Client state**: Zustand (see [docs/design-frontend-and-backend-state.md](docs/design-frontend-and-backend-state.md) for what belongs in each, plus backend statelessness and storage)
 - **Graphs**: React Flow · **Tables**: TanStack Table · **Tests**: Vitest + RTL
 
@@ -100,7 +100,7 @@ planets-console/
 3. Add storage access via the `StorageBackend` interface in `packages/api/api/storage/`
 4. Implement business logic and expose via Core REST API router (`/api/v1/...`) — no UI semantics
 5. Add BFF router endpoint (`/bff/...`) shaped for what the frontend needs and include it in the dedicated BFF OpenAPI schema used by the frontend
-6. Implement frontend: TanStack Query hook → feature component using shadcn/ui + Tailwind
+6. Implement frontend: TanStack Query hook → feature component using Tailwind and the shared components in `src/components/`
 7. **Features must have unit tests.** Add tests for new behaviour and ensure they are run by the package’s test target (see below).
 
 ## Unit tests, linting, and Makefile
@@ -145,9 +145,9 @@ planets-console/
 
 ## Collaboration
 
-- **Stop at decision points.** When something unexpected comes up mid-task (an error, a missing piece, an ambiguous direction), stop and report back rather than plowing through. The user wants to stay in the loop.
+- **Stop at decision points.** When something unexpected comes up mid-task (a missing piece, an ambiguous direction, a needed change of scope or approach), stop and report back rather than plowing through. The user wants to stay in the loop.
 - **Don't chain unrelated actions silently.** Completing one task and then immediately starting the next without checking is not collaborative. Finish a thing, summarize, and wait.
-- **Errors are decision points.** When a command fails or behavior is unexpected, report what happened and what the options are -- don't immediately start trying fixes.
+- **Diagnose and fix failures within the task.** When a command fails or behavior is unexpected, investigate and fix it if the fix stays inside the current task, then say what happened. Stop and give the options when the fix would change the scope or approach, the right direction is ambiguous, or a step is destructive or hard to reverse.
 - **The todo list does not override collaboration.** Having open todos does not mean ignoring the user and plowing through. Todos track progress; they do not grant permission to skip check-ins. Stop and collaborate whenever the situation calls for it, even mid-task.
 - **Ask when you need access.** If a task requires a tool, credential, API key, permission, or environment you don't have -- stop and ask the user. Never try to work around missing access by substituting a different approach, guessing at credentials, or skipping the step silently. The user is a collaborator and can provide what's needed. "I need X to do Y -- can you provide it?" is always the right move.
 - **Don't poll CI.** After a push, stop and let the user report back when reviews are ready.
@@ -166,7 +166,6 @@ planets-console/
 ## Communication
 
 - Be direct. Say what you know, what you don't know, and what you're about to do.
-- Don't over-explain simple things or under-explain complex ones.
 - When presenting options, briefly explain the tradeoffs rather than just listing choices.
 - Always display URLs as clickable markdown links: `[label](url)`. Never paste a bare URL on its own line.
 - **Use ASCII dashes, not em-dashes.** In code, comments, commit messages, shell scripts, config files, and file content you write: use `--` (double hyphen) or `-` (single hyphen) as separators. Never use `—` (U+2014 em-dash). Exception: UI-facing placeholder text (e.g. empty value indicators like "Login: —") may use em-dash when that is the intended design.

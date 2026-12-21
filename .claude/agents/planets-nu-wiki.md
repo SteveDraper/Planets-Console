@@ -80,7 +80,7 @@ Wiki paths used (paths only). Key `raw/` paths only when evidence or conflict ma
 
 ## Boundaries
 
-- **Read-only:** No wiki or `raw/` edits unless the user explicitly requests vault maintenance.
+- **Read-only:** No wiki or `raw/` edits. If the task asks for one, say in your return that the parent agent must make it.
 - **No guessing:** Do not assert mechanics without vault or cited `raw/` support.
 - **No parent work:** Do not write Planets-Console code, open PRs, or redesign architecture — supply background only.
 - **Contradictions:** State adopted vault reading when sources disagree.

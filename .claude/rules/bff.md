@@ -10,13 +10,14 @@ The BFF aggregates and reshapes responses from the Core REST API into shapes con
 ## Router Conventions
 
 - One `APIRouter` per domain resource in `packages/bff/bff/routers/`
-- All routes use prefix `/bff/...`
+- Public paths start with `/bff/...`, which the root app's mount adds. Declare routers without it; `app.py` passes the resource prefix to `include_router`
 - Registered in `packages/bff/bff/app.py`, which assembles the BFF FastAPI sub-app
 - The frontend codegen source is a **dedicated BFF-only OpenAPI schema endpoint**, for example `/bff/openapi.json`, rather than the whole application's `/openapi.json`
 
 ```python
 # packages/bff/bff/routers/systems.py
-router = APIRouter(prefix="/bff/systems", tags=["bff-systems"])
+router = APIRouter()
+# in bff/app.py: app.include_router(systems.router, prefix="/systems", tags=["systems"])
 
 @router.get("/{id}")
 def get_system_view(id: str, svc: SystemService = Depends(get_system_service)):
@@ -44,7 +45,15 @@ The BFF may reuse upstream domain dataclasses only when they already match the f
 
 - **No business logic** — the BFF may filter, aggregate, and rename fields, but must not compute derived state that belongs in the domain model
 - **No direct storage access** — the BFF calls Core REST API services; it never touches `StorageBackend`
-- **Allowed Core REST API import surface** — import from `api.services` for business services; import from `api.errors` for `PlanetsConsoleError` and `make_http_exception_handler` only. Do not import from `models/`, `storage/`, or serialization internals
+- **Allowed Core REST API import surface** — this list is the one definition; other rules point here:
+  - `api.services` for business services, and `api.storage_factory.get_process_service_stack` to obtain the shared service stack
+  - `api.handlers` for turn-scoped route logic shared by Core and the BFF
+  - `api.transport` for request and response models, and `api.models` for types
+  - `api.errors` for exception classes and `make_http_exception_handler`
+  - `api.diagnostics` for request diagnostics
+  - `api.analytics.catalog` for analytic metadata, and `api.analytics.fleet.table_wire` for fleet table wire shaping
+  - `api.planets_nu.PlanetsNuClient` for constructing the client passed to services
+  - Do not import `api.storage`, `api.serialization`, `api.compute`, `api.concepts`, or any other `api.analytics` module
 
 ## OpenAPI Spec & Type Codegen
 
