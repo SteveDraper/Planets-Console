@@ -155,10 +155,7 @@ def test_class_flip_trade_peer_still_refuses_on_unknown_class_idle_dock():
     admission, pairing, _idle_dock = military_sat_admission_from_turn(
         observation, turn, (_freighter(),)
     )
-    assert any(
-        match.family == "trade" and match.counterparty_player_id == PEER_PLAYER_ID
-        for match in pairing.matches
-    )
+    assert [trade.counterparty_player_id for trade in pairing.trades] == [PEER_PLAYER_ID]
     assert admission.admitted is False
     assert admission.refused_class is None
 
@@ -206,12 +203,12 @@ def test_mirror_warship_drop_with_one_known_spec_warship_admits_on_exact_set():
     assert admission.admitted is True
 
 
-def test_pp_gap_gift_to_warship_pinned_peer_offers_gift_and_freighter_loss():
+def test_peer_that_gained_a_warship_is_no_receiver_of_a_freighter_departure():
     turn = _with_peer(_turn(), shipchange=1, freighterchange=0, militarychange=1)
     records = (_known_spec_nebula("nebula"), _freighter())
     assert _admission(turn, records).admitted is True
     action_ids = _catalog_action_ids(turn, records)
-    assert _has_action(action_ids, f"{GIFT_ACTION_PREFIX}warship:to:{PEER_PLAYER_ID}:")
+    assert not _has_action(action_ids, GIFT_ACTION_PREFIX)
     assert _has_action(action_ids, f"{SHIP_LOSS_ACTION_PREFIX}freighter:")
 
 
@@ -222,3 +219,12 @@ def test_pp_gap_gift_to_freighter_pinned_peer_offers_gift_but_no_freighter_loss(
     action_ids = _catalog_action_ids(turn, records)
     assert _has_action(action_ids, f"{GIFT_ACTION_PREFIX}freighter:to:{PEER_PLAYER_ID}:")
     assert not _has_action(action_ids, f"{SHIP_LOSS_ACTION_PREFIX}freighter:")
+
+
+def test_pp_gap_gift_to_peer_up_in_both_columns_is_admitted_as_a_freighter_gift():
+    turn = _with_peer(_turn(), shipchange=1, freighterchange=1, militarychange=1)
+    records = (_known_spec_nebula("nebula"), _freighter())
+    assert _admission(turn, records).admitted is True
+    action_ids = _catalog_action_ids(turn, records)
+    assert _has_action(action_ids, f"{GIFT_ACTION_PREFIX}freighter:to:{PEER_PLAYER_ID}:")
+    assert not _has_action(action_ids, f"{GIFT_ACTION_PREFIX}warship:")

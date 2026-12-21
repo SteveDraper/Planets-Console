@@ -31,6 +31,7 @@ from api.analytics.military_score_inference.prior_fleet_decrease_candidates impo
     option_set_envelope_2x,
 )
 from api.analytics.military_score_inference.public_scoreboard_pairing import (
+    HULL_CLASSES,
     PublicScoreboardPairing,
     RowLattice,
     TransferBudget,
@@ -185,27 +186,19 @@ def _placeholder_departures(
     known class, so they are on the lattice signatures.
     """
     departures: list[PlaceholderDeparture] = []
-    for match in pairing.matches:
-        if match.family != "gift":
+    for gift in pairing.transfers("gift"):
+        if gift.limits.is_total_shared:
             continue
-        if match.is_unpinned_class_choice():
-            continue
-        if match.warship_delta < 0:
-            departures.append(
-                PlaceholderDeparture(
-                    ship_class="warship",
-                    count=-match.warship_delta,
-                    counterparty_player_id=match.counterparty_player_id,
+        for ship_class in HULL_CLASSES:
+            count = gift.limits.max_transfer(ship_class)
+            if count > 0:
+                departures.append(
+                    PlaceholderDeparture(
+                        ship_class=ship_class,
+                        count=count,
+                        counterparty_player_id=gift.counterparty_player_id,
+                    )
                 )
-            )
-        if match.freighter_delta < 0:
-            departures.append(
-                PlaceholderDeparture(
-                    ship_class="freighter",
-                    count=-match.freighter_delta,
-                    counterparty_player_id=match.counterparty_player_id,
-                )
-            )
     unmatched_drops: tuple[tuple[FleetShipClass, int], ...] = (
         ("warship", pairing.unmatched_warship_drop),
         ("freighter", pairing.unmatched_freighter_drop),
@@ -264,9 +257,9 @@ def _lattice_signatures(
 
 
 def _unknown_class_gift_counterparty(pairing: PublicScoreboardPairing) -> int | None:
-    for match in pairing.matches:
-        if match.family == "gift" and match.is_unpinned_class_choice():
-            return match.counterparty_player_id
+    for gift in pairing.transfers("gift"):
+        if gift.limits.is_total_shared:
+            return gift.counterparty_player_id
     return None
 
 

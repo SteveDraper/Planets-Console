@@ -354,20 +354,19 @@ def test_exact_set_pin_persist_names_record_ids_lost_and_traded():
         persistable_departure_pins,
     )
     from api.analytics.military_score_inference.public_scoreboard_pairing import (
-        PairingMatch,
         PublicScoreboardPairing,
+        TransferLimits,
+        TransferMatch,
     )
 
     pairing = PublicScoreboardPairing(
         matches=(
-            PairingMatch(
+            TransferMatch(
                 family="gift",
+                source="raw_drop",
                 counterparty_player_id=5,
-                warship_delta=-1,
-                freighter_delta=0,
                 counterparty_military_delta_2x=40,
-                transfer_count=1,
-                pinned_class="warship",
+                limits=TransferLimits(warship_max=1, freighter_max=0, total=1),
             ),
         ),
         unmatched_warship_drop=1,

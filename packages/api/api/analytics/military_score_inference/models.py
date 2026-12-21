@@ -245,7 +245,7 @@ class CandidateAction:
     # Prior-fleet departure group identity shared across loss/gift/trade families;
     # None for actions that do not consume a prior-fleet record.
     prior_group_key: str | None = None
-    # Set when warship and freighter are exclusive alternatives for one transfer.
+    # Set when warship and freighter are exclusive alternatives for one gift.
     exclusive_class_group: str | None = None
 
 

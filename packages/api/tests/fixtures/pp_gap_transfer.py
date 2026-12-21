@@ -47,8 +47,7 @@ def _row(
     )
 
 
-def privateer_observation() -> InferenceObservation:
-    row = privateer_row()
+def _observation(row: PublicScoreboardRow) -> InferenceObservation:
     return InferenceObservation(
         player_id=row.player_id,
         turn=15,
@@ -62,6 +61,10 @@ def privateer_observation() -> InferenceObservation:
         starbase_delta=row.starbase_delta,
         scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
     )
+
+
+def privateer_observation() -> InferenceObservation:
+    return _observation(privateer_row())
 
 
 def privateer_row() -> PublicScoreboardRow:
@@ -114,19 +117,33 @@ def mixed_residual_receiver_row() -> PublicScoreboardRow:
 
 
 def mixed_residual_receiver_observation() -> InferenceObservation:
-    row = mixed_residual_receiver_row()
-    return InferenceObservation(
-        player_id=row.player_id,
-        turn=15,
-        military_delta_2x=row.military_delta_2x,
-        warship_delta=row.warship_delta,
-        freighter_delta=row.freighter_delta,
-        priority_point_delta=row.priority_point_delta,
-        starbases_owned=row.starbases,
-        is_after_ship_limit=False,
-        planet_delta=row.planet_delta,
-        starbase_delta=row.starbase_delta,
-        scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
+    return _observation(mixed_residual_receiver_row())
+
+
+def off_lattice_receiver_observation() -> InferenceObservation:
+    """663307 turn 28 player 9: both columns rise, off the idle-dock lattice, under the dock cap."""
+    return _observation(
+        _row(
+            9,
+            warship=2,
+            freighter=1,
+            military_change_1x=12724,
+            starbases=4,
+            priority_point_delta=-30,
+        )
+    )
+
+
+def both_class_donor_row() -> PublicScoreboardRow:
+    """663307 turn 28 player 7: both columns fall by one."""
+    return _row(
+        7,
+        warship=-1,
+        freighter=-1,
+        military_change_1x=-4754,
+        starbases=7,
+        priority_point_delta=0,
+        planet_delta=4,
     )
 
 

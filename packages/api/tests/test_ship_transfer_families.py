@@ -16,12 +16,13 @@ from api.analytics.military_score_inference.models import (
     candidate_action_has_military_interval,
 )
 from api.analytics.military_score_inference.public_scoreboard_pairing import (
-    PairingMatch,
     PairingSource,
     PublicScoreboardPairing,
     PublicScoreboardRow,
     RowLattice,
     TransferBudget,
+    TransferLimits,
+    TransferMatch,
     public_scoreboard_row_from_observation,
     transfer_budget_for_row,
 )
@@ -43,8 +44,10 @@ from tests.fixtures.military_score_inference import _observation
 from tests.fixtures.pp_gap_transfer import (
     BIRDS_PLAYER_ID,
     FEDERATION_PLAYER_ID,
+    both_class_donor_row,
     federation_row,
     mixed_residual_receiver_observation,
+    off_lattice_receiver_observation,
     privateer_observation,
     privateer_peer_rows,
 )
@@ -484,7 +487,7 @@ def test_pp_gap_catalog_emits_no_acquired_when_no_peer_excess_out(
     assert fragment.reserved_incoming_ships == this_budget.excess_in
 
 
-def test_pp_gap_unknown_class_catalog_is_exclusive_not_two_reserved_columns(
+def test_pp_gap_unknown_class_catalog_shares_one_ship_cap_between_class_actions(
     sample_turn, synthetic_catalog_context
 ):
     observation = mixed_residual_receiver_observation()
@@ -509,8 +512,6 @@ def test_pp_gap_unknown_class_catalog_is_exclusive_not_two_reserved_columns(
     assert all(
         action.score_delta_2x_max == observation.military_delta_2x for action in warship_choices
     )
-    assert len({action.exclusive_class_group for action in acquired}) == 1
-    assert all(action.exclusive_class_group is not None for action in acquired)
     this_budget = transfer_budget_for_row(
         public_scoreboard_row_from_observation(observation),
         settings=sample_turn.settings,
@@ -523,6 +524,25 @@ def test_pp_gap_unknown_class_catalog_is_exclusive_not_two_reserved_columns(
     assert fragment.acquired_warship_cap is None
     assert fragment.acquired_freighter_cap is None
     assert fragment.acquired_ship_cap == this_budget.excess_in
+
+
+def test_raw_donor_of_both_classes_gives_per_class_actions_the_ship_cap_forbids(
+    sample_turn, synthetic_catalog_context
+):
+    fragment = build_ship_transfer_catalog_fragment(
+        off_lattice_receiver_observation(),
+        peer_rows=(both_class_donor_row(),),
+        prior_fleet_records=(),
+        settings=sample_turn.settings,
+        **_transfer_catalog_kwargs(synthetic_catalog_context),
+    )
+    acquired = [
+        action for action in fragment.actions if action.id.startswith(ACQUIRED_SHIP_ACTION_PREFIX)
+    ]
+    assert [
+        (action.warship_delta, action.freighter_delta, action.upper_bound) for action in acquired
+    ] == [(1, 0, 1), (0, 1, 1)]
+    assert fragment.acquired_ship_cap == 0
 
 
 def test_pp_gap_unpinned_gift_catalog_keeps_two_warship_groups(
@@ -549,19 +569,13 @@ def _acquired_pairing_match(
     *,
     player_id: int,
     source: PairingSource,
-    warship: int = 0,
-    freighter: int = 0,
-    transfer_count: int = 0,
-) -> PairingMatch:
-    return PairingMatch(
+) -> TransferMatch:
+    return TransferMatch(
         family="acquired",
-        counterparty_player_id=player_id,
-        warship_delta=warship,
-        freighter_delta=freighter,
-        counterparty_military_delta_2x=-40,
         source=source,
-        transfer_count=transfer_count,
-        pinned_class="warship" if warship and not freighter else None,
+        counterparty_player_id=player_id,
+        counterparty_military_delta_2x=-40,
+        limits=TransferLimits(warship_max=1, freighter_max=0, total=1),
     )
 
 
@@ -574,8 +588,8 @@ def test_combo_capacity_reserves_excess_in_not_max_of_peer_caps():
     )
     pairing = PublicScoreboardPairing(
         matches=(
-            _acquired_pairing_match(player_id=1, source="pp_gap", warship=1, transfer_count=1),
-            _acquired_pairing_match(player_id=3, source="pp_gap", warship=1, transfer_count=1),
+            _acquired_pairing_match(player_id=1, source="pp_gap"),
+            _acquired_pairing_match(player_id=3, source="pp_gap"),
         ),
         unmatched_warship_drop=0,
         unmatched_freighter_drop=0,
@@ -585,8 +599,7 @@ def test_combo_capacity_reserves_excess_in_not_max_of_peer_caps():
         0,
         0,
     )
-    assert sum(match.transfer_count for match in pairing.matches) == 2
-    assert max(match.transfer_count for match in pairing.matches) == 1
+    assert [match.limits.total for match in pairing.matches] == [1, 1]
     assert (reserved_warship, reserved_freighter, reserved_ships) == (2, 0, 2)
 
 
@@ -599,8 +612,8 @@ def test_combo_capacity_raw_drop_does_not_reserve_when_excess_in_is_zero():
     )
     pairing = PublicScoreboardPairing(
         matches=(
-            _acquired_pairing_match(player_id=1, source="raw_drop", warship=1),
-            _acquired_pairing_match(player_id=3, source="raw_drop", warship=1),
+            _acquired_pairing_match(player_id=1, source="raw_drop"),
+            _acquired_pairing_match(player_id=3, source="raw_drop"),
         ),
         unmatched_warship_drop=0,
         unmatched_freighter_drop=0,
@@ -610,7 +623,7 @@ def test_combo_capacity_raw_drop_does_not_reserve_when_excess_in_is_zero():
         0,
         0,
     )
-    assert sum(match.warship_delta for match in pairing.matches if match.family == "acquired") == 2
+    assert [match.limits.total for match in pairing.matches] == [1, 1]
     assert (reserved_warship, reserved_freighter, reserved_ships) == (0, 0, 0)
 
 

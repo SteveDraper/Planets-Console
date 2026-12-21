@@ -22,9 +22,10 @@ from api.analytics.military_score_inference.idle_dock_pp import (
 from api.analytics.military_score_inference.models import InferenceObservation
 from api.models.game import GameSettings
 
-TransferFamily = Literal["gift", "trade", "acquired"]
+TransferFamily = Literal["gift", "acquired"]
 PairingSource = Literal["raw_drop", "pp_gap"]
 PinnedHullClass = Literal["warship", "freighter"]
+HULL_CLASSES: tuple[PinnedHullClass, ...] = ("warship", "freighter")
 
 # Each row's public military score is floored independently, so a single row's
 # ``militarychange`` can be off by one 2x unit; a two-row comparison accumulates
@@ -51,25 +52,46 @@ class PublicScoreboardRow:
 
 
 @dataclass(frozen=True)
-class PairingMatch:
-    family: TransferFamily
+class TradeMatch:
+    """Count-flat swap with a counterparty, as this row's signed column changes."""
+
     counterparty_player_id: int
     warship_delta: int
     freighter_delta: int
-    counterparty_military_delta_2x: int
-    source: PairingSource = "raw_drop"
-    transfer_count: int = 0
-    pinned_class: PinnedHullClass | None = None
 
-    def is_unpinned_class_choice(self) -> bool:
-        """True when hull class is unknown: one transfer, exclusive class alternatives."""
-        return (
-            self.family in ("gift", "acquired")
-            and self.pinned_class is None
-            and self.transfer_count > 0
-            and self.warship_delta == 0
-            and self.freighter_delta == 0
-        )
+
+@dataclass(frozen=True)
+class TransferLimits:
+    """At most this many ships of each class, and at most ``total`` together."""
+
+    warship_max: int
+    freighter_max: int
+    total: int
+
+    def max_transfer(self, ship_class: PinnedHullClass) -> int:
+        return self.warship_max if ship_class == "warship" else self.freighter_max
+
+    @property
+    def is_total_shared(self) -> bool:
+        """True when the classes compete for ``total``, so the class split is not known."""
+        return self.total < self.warship_max + self.freighter_max
+
+
+_NO_TRANSFER = TransferLimits(warship_max=0, freighter_max=0, total=0)
+
+
+@dataclass(frozen=True)
+class TransferMatch:
+    """One-way ownership change: ``gift`` leaves this row, ``acquired`` joins it."""
+
+    family: TransferFamily
+    source: PairingSource
+    counterparty_player_id: int
+    counterparty_military_delta_2x: int
+    limits: TransferLimits
+
+
+PairingMatch = TradeMatch | TransferMatch
 
 
 @dataclass(frozen=True)
@@ -79,17 +101,24 @@ class PublicScoreboardPairing:
     unmatched_freighter_drop: int
 
     @property
+    def trades(self) -> tuple[TradeMatch, ...]:
+        return tuple(match for match in self.matches if isinstance(match, TradeMatch))
+
+    @property
     def has_trade(self) -> bool:
         """True when any match is a trade (class-flip or count-flat).
 
         The raw class columns then hide an arrival, so no drop is unmatched and
         none of the visible drops counts against the idle-dock departure excess.
         """
-        return _has_trade(self.matches)
+        return bool(self.trades)
 
-
-def _has_trade(matches: Iterable[PairingMatch]) -> bool:
-    return any(match.family == "trade" for match in matches)
+    def transfers(self, family: TransferFamily) -> tuple[TransferMatch, ...]:
+        return tuple(
+            match
+            for match in self.matches
+            if isinstance(match, TransferMatch) and match.family == family
+        )
 
 
 @dataclass(frozen=True)
@@ -146,15 +175,6 @@ def column_drop(
     return max(0, -class_delta)
 
 
-def sole_rising_class(warship_delta: int, freighter_delta: int) -> PinnedHullClass | None:
-    """The one class whose column rises, or None when both rise or either falls."""
-    if warship_delta > 0 and freighter_delta == 0:
-        return "warship"
-    if freighter_delta > 0 and warship_delta == 0:
-        return "freighter"
-    return None
-
-
 @dataclass(frozen=True)
 class RowLattice:
     """Minimal-lattice count facts of one public scoreboard row.
@@ -183,8 +203,47 @@ class RowLattice:
         Their class is never known: the builds can split between the classes in
         more than one way, and each split hides a different mix of departures.
         """
-        visible = self.untraded_departures("warship") + self.untraded_departures("freighter")
-        return max(0, self.budget.excess_out - visible)
+        return max(0, self.budget.excess_out - self._visible_departures)
+
+    @property
+    def _visible_departures(self) -> int:
+        return sum(self.untraded_departures(ship_class) for ship_class in HULL_CLASSES)
+
+    @property
+    def total_departures(self) -> int:
+        return self._visible_departures + self.hidden_departures
+
+    def max_departures(self, ship_class: PinnedHullClass) -> int:
+        """Most ships of one class that can have left: each hidden one can be either class."""
+        return self.untraded_departures(ship_class) + self.hidden_departures
+
+    @property
+    def departing_classes(self) -> frozenset[PinnedHullClass]:
+        return frozenset(
+            ship_class for ship_class in HULL_CLASSES if self.max_departures(ship_class) > 0
+        )
+
+    @property
+    def total_arrivals(self) -> int:
+        """Ships the rising columns show beyond the row's own builds, when those are known.
+
+        Zero under a trade, whose rise is the traded ship.
+        """
+        if self.has_trade:
+            return 0
+        rise = max(0, self.warship_delta) + max(0, self.freighter_delta)
+        return max(0, rise - (self.budget.implied_ships_built or 0))
+
+    def max_arrivals(self, ship_class: PinnedHullClass) -> int:
+        class_delta = self.warship_delta if ship_class == "warship" else self.freighter_delta
+        return min(max(0, class_delta), self.total_arrivals)
+
+    @property
+    def arrival_classes(self) -> frozenset[PinnedHullClass]:
+        """Classes that can have arrived, including the rising one beside a falling column."""
+        return frozenset(
+            ship_class for ship_class in HULL_CLASSES if self.max_arrivals(ship_class) > 0
+        )
 
     def arrival_class(self) -> PinnedHullClass | None:
         """Class of the row's ``excess_in`` arrivals, or None when not known.
@@ -192,7 +251,11 @@ class RowLattice:
         A falling column gives None even when the other column alone rises:
         ``excess_in`` then undercounts the arrivals by the size of the drop.
         """
-        return sole_rising_class(self.warship_delta, self.freighter_delta)
+        if self.warship_delta > 0 and self.freighter_delta == 0:
+            return "warship"
+        if self.freighter_delta > 0 and self.warship_delta == 0:
+            return "freighter"
+        return None
 
     @property
     def has_unknown_class_departure(self) -> bool:
@@ -244,56 +307,119 @@ def classify_public_scoreboard_pairing(
     settings: GameSettings | None = None,
     is_after_ship_limit: bool = False,
 ) -> PublicScoreboardPairing:
-    """Classify gift / trade / acquired matches and unmatched count drops."""
-    this_budget = transfer_budget_for_row(
-        this_row,
-        settings=settings,
-        is_after_ship_limit=is_after_ship_limit,
-    )
-    matches: list[PairingMatch] = []
-    for other in other_rows:
-        if other.player_id == this_row.player_id:
-            continue
-        other_budget = transfer_budget_for_row(
-            other,
-            settings=settings,
-            is_after_ship_limit=is_after_ship_limit,
-        )
-        trade = _trade_match(this_row, other)
-        if trade is not None:
-            matches.append(trade)
-            continue
-        gift = _gift_match(this_row, other)
-        if gift is None:
-            gift = _pp_gap_family_match("gift", this_row, other, this_budget, other_budget)
-        if gift is not None:
-            matches.append(gift)
-            continue
-        acquired = _acquired_match(this_row, other)
-        if acquired is None:
-            acquired = _pp_gap_family_match("acquired", this_row, other, this_budget, other_budget)
-        if acquired is not None:
-            matches.append(acquired)
+    """Classify gift / trade / acquired matches and unmatched count drops.
 
-    gifted_warships = sum(
-        -match.warship_delta
-        for match in matches
-        if match.family == "gift" and match.warship_delta < 0
-    )
-    gifted_freighters = sum(
-        -match.freighter_delta
-        for match in matches
-        if match.family == "gift" and match.freighter_delta < 0
-    )
-    unmatched_warship_drop = max(0, -this_row.warship_delta - gifted_warships)
-    unmatched_freighter_drop = max(0, -this_row.freighter_delta - gifted_freighters)
-    if _has_trade(matches):
-        unmatched_warship_drop = 0
-        unmatched_freighter_drop = 0
+    Trades are matched first on every row, because a row's lattice depends on
+    whether it traded, and a transfer is limited by both rows' lattices.
+    """
+    rows = (this_row, *(row for row in other_rows if row.player_id != this_row.player_id))
+    lattices = {
+        row.player_id: row_lattice(
+            row,
+            transfer_budget_for_row(
+                row, settings=settings, is_after_ship_limit=is_after_ship_limit
+            ),
+            has_trade=bool(row_trade_matches(row, rows)),
+        )
+        for row in rows
+    }
+    this_lattice = lattices[this_row.player_id]
+    trades = {trade.counterparty_player_id: trade for trade in row_trade_matches(this_row, rows)}
+    matches: list[PairingMatch] = []
+    for other in rows[1:]:
+        match = trades.get(other.player_id) or _peer_transfer_match(
+            this_row, other, this_lattice, lattices[other.player_id]
+        )
+        if match is not None:
+            matches.append(match)
     return PublicScoreboardPairing(
         matches=tuple(matches),
-        unmatched_warship_drop=unmatched_warship_drop,
-        unmatched_freighter_drop=unmatched_freighter_drop,
+        unmatched_warship_drop=_unmatched_drop(this_lattice, matches, "warship"),
+        unmatched_freighter_drop=_unmatched_drop(this_lattice, matches, "freighter"),
+    )
+
+
+def _unmatched_drop(
+    lattice: RowLattice,
+    matches: Iterable[PairingMatch],
+    ship_class: PinnedHullClass,
+) -> int:
+    """Visible departures of one class that no gift of known class covers."""
+    gifted = sum(
+        match.limits.max_transfer(ship_class)
+        for match in matches
+        if isinstance(match, TransferMatch)
+        and match.family == "gift"
+        and not match.limits.is_total_shared
+    )
+    return max(0, lattice.untraded_departures(ship_class) - gifted)
+
+
+def row_trade_matches(
+    row: PublicScoreboardRow,
+    rows: Iterable[PublicScoreboardRow],
+) -> tuple[TradeMatch, ...]:
+    """``row``'s trades with every other row in ``rows``, in their order."""
+    trades = (_trade_match(row, other) for other in rows if other.player_id != row.player_id)
+    return tuple(trade for trade in trades if trade is not None)
+
+
+def _peer_transfer_match(
+    this_row: PublicScoreboardRow,
+    other: PublicScoreboardRow,
+    this_lattice: RowLattice,
+    other_lattice: RowLattice,
+) -> TransferMatch | None:
+    """First proposal both rows' classes allow: gift before acquired, raw before PP-gap."""
+    proposals: tuple[tuple[TransferFamily, PairingSource, TransferLimits], ...] = (
+        ("gift", "raw_drop", _raw_gift_limits(this_row, other)),
+        ("gift", "pp_gap", _pp_gap_limits(donor=this_lattice, receiver=other_lattice)),
+        ("acquired", "raw_drop", _raw_acquired_limits(this_row, other)),
+        ("acquired", "pp_gap", _pp_gap_limits(donor=other_lattice, receiver=this_lattice)),
+    )
+    for family, source, proposed in proposals:
+        donor, receiver = (
+            (this_lattice, other_lattice) if family == "gift" else (other_lattice, this_lattice)
+        )
+        limits = _transfer_class_limits(proposed, donor=donor, receiver=receiver)
+        if limits.total > 0:
+            return TransferMatch(
+                family=family,
+                source=source,
+                counterparty_player_id=other.player_id,
+                counterparty_military_delta_2x=other.military_delta_2x,
+                limits=limits,
+            )
+    return None
+
+
+def _transfer_class_limits(
+    proposed: TransferLimits,
+    *,
+    donor: RowLattice,
+    receiver: RowLattice,
+) -> TransferLimits:
+    """Proposed limits narrowed to classes that can leave the donor and join the receiver.
+
+    A transfer keeps its class, so a pair with no such class has a zero total.
+    """
+    class_max = {
+        ship_class: min(
+            proposed.max_transfer(ship_class),
+            donor.max_departures(ship_class),
+            receiver.max_arrivals(ship_class),
+        )
+        for ship_class in donor.departing_classes & receiver.arrival_classes
+    }
+    return TransferLimits(
+        warship_max=class_max.get("warship", 0),
+        freighter_max=class_max.get("freighter", 0),
+        total=min(
+            proposed.total,
+            sum(class_max.values()),
+            donor.total_departures,
+            receiver.total_arrivals,
+        ),
     )
 
 
@@ -301,7 +427,7 @@ def _net_ship_delta(row: PublicScoreboardRow) -> int:
     return row.warship_delta + row.freighter_delta
 
 
-def _trade_match(this_row: PublicScoreboardRow, other: PublicScoreboardRow) -> PairingMatch | None:
+def _trade_match(this_row: PublicScoreboardRow, other: PublicScoreboardRow) -> TradeMatch | None:
     """Count-flat swap: military swap and/or warship↔freighter column flip."""
     this_net = _net_ship_delta(this_row)
     other_net = _net_ship_delta(other)
@@ -325,61 +451,54 @@ def _trade_match(this_row: PublicScoreboardRow, other: PublicScoreboardRow) -> P
     )
     if not class_flip and not military_swap:
         return None
-    return PairingMatch(
-        family="trade",
+    return TradeMatch(
         counterparty_player_id=other.player_id,
         warship_delta=this_row.warship_delta,
         freighter_delta=this_row.freighter_delta,
-        counterparty_military_delta_2x=other.military_delta_2x,
     )
 
 
-def _gift_match(
+def _raw_gift_limits(
     this_row: PublicScoreboardRow,
     other: PublicScoreboardRow,
-) -> PairingMatch | None:
+) -> TransferLimits:
     """Outgoing count drop with a compatible +count / +military on another row."""
-    if _net_ship_delta(this_row) >= 0:
-        return None
-    warship_out = this_row.warship_delta < 0 and other.warship_delta > 0
-    freighter_out = this_row.freighter_delta < 0 and other.freighter_delta > 0
-    if not warship_out and not freighter_out:
-        return None
-    if not _military_compatible_transfer(this_row, other, outgoing=True):
-        return None
-    return PairingMatch(
-        family="gift",
-        counterparty_player_id=other.player_id,
-        warship_delta=(-min(-this_row.warship_delta, other.warship_delta) if warship_out else 0),
-        freighter_delta=(
-            -min(-this_row.freighter_delta, other.freighter_delta) if freighter_out else 0
-        ),
-        counterparty_military_delta_2x=other.military_delta_2x,
-    )
+    if _net_ship_delta(this_row) >= 0 or not _military_compatible_transfer(
+        this_row, other, outgoing=True
+    ):
+        return _NO_TRANSFER
+    return _complementary_drop_limits(donor=this_row, receiver=other)
 
 
-def _acquired_match(
+def _raw_acquired_limits(
     this_row: PublicScoreboardRow,
     other: PublicScoreboardRow,
-) -> PairingMatch | None:
+) -> TransferLimits:
     """Incoming count with a compatible drop on another row -- not a ship build combo."""
-    if _net_ship_delta(this_row) <= 0:
-        return None
-    warship_in = this_row.warship_delta > 0 and other.warship_delta < 0
-    freighter_in = this_row.freighter_delta > 0 and other.freighter_delta < 0
-    if not warship_in and not freighter_in:
-        return None
-    if not _military_compatible_transfer(this_row, other, outgoing=False):
-        return None
-    return PairingMatch(
-        family="acquired",
-        counterparty_player_id=other.player_id,
-        warship_delta=(min(this_row.warship_delta, -other.warship_delta) if warship_in else 0),
-        freighter_delta=(
-            min(this_row.freighter_delta, -other.freighter_delta) if freighter_in else 0
-        ),
-        counterparty_military_delta_2x=other.military_delta_2x,
+    if _net_ship_delta(this_row) <= 0 or not _military_compatible_transfer(
+        this_row, other, outgoing=False
+    ):
+        return _NO_TRANSFER
+    return _complementary_drop_limits(donor=other, receiver=this_row)
+
+
+def _complementary_drop_limits(
+    *,
+    donor: PublicScoreboardRow,
+    receiver: PublicScoreboardRow,
+) -> TransferLimits:
+    """Ships of each class that fall on the donor and rise on the receiver."""
+    warships = max(0, min(-donor.warship_delta, receiver.warship_delta))
+    freighters = max(0, min(-donor.freighter_delta, receiver.freighter_delta))
+    return TransferLimits(
+        warship_max=warships, freighter_max=freighters, total=warships + freighters
     )
+
+
+def _pp_gap_limits(*, donor: RowLattice, receiver: RowLattice) -> TransferLimits:
+    """Ships the donor's and receiver's PP-gap / dock-cap budgets share, of either class."""
+    count = min(donor.budget.excess_out, receiver.budget.excess_in)
+    return TransferLimits(warship_max=count, freighter_max=count, total=count)
 
 
 def _military_compatible_transfer(
@@ -405,57 +524,3 @@ def _military_compatible_transfer(
             and not (this_m < -slack and abs(other_m) <= slack)
         )
     return this_m >= -slack and other_m <= slack and not (this_m > slack and abs(other_m) <= slack)
-
-
-def _pp_gap_pairing_match(
-    *,
-    family: Literal["gift", "acquired"],
-    this_row: PublicScoreboardRow,
-    other: PublicScoreboardRow,
-    cap: int,
-) -> PairingMatch:
-    """One PP-gap transfer: count plus optional pinned class, never two additive columns.
-
-    Pin class from the receiver residual when unique (acquired: this row; gift: the peer).
-    Unknown class still pairs; class columns stay 0 and ``transfer_count`` carries the cap.
-    """
-    receiver, sign = (this_row, 1) if family == "acquired" else (other, -1)
-    pinned = sole_rising_class(receiver.warship_delta, receiver.freighter_delta)
-    if pinned == "warship":
-        warship_delta, freighter_delta = sign * cap, 0
-    elif pinned == "freighter":
-        warship_delta, freighter_delta = 0, sign * cap
-    else:
-        warship_delta, freighter_delta = 0, 0
-    return PairingMatch(
-        family=family,
-        counterparty_player_id=other.player_id,
-        warship_delta=warship_delta,
-        freighter_delta=freighter_delta,
-        counterparty_military_delta_2x=other.military_delta_2x,
-        source="pp_gap",
-        transfer_count=cap,
-        pinned_class=pinned,
-    )
-
-
-def _pp_gap_family_match(
-    family: Literal["gift", "acquired"],
-    this_row: PublicScoreboardRow,
-    other: PublicScoreboardRow,
-    this_budget: TransferBudget,
-    other_budget: TransferBudget,
-) -> PairingMatch | None:
-    """PP-gap / dock-cap budget pair: one transfer, gift or acquired."""
-    if family == "gift":
-        this_excess, peer_excess = this_budget.excess_out, other_budget.excess_in
-    else:
-        this_excess, peer_excess = this_budget.excess_in, other_budget.excess_out
-    if this_excess <= 0 or peer_excess <= 0:
-        return None
-    return _pp_gap_pairing_match(
-        family=family,
-        this_row=this_row,
-        other=other,
-        cap=min(this_excess, peer_excess),
-    )

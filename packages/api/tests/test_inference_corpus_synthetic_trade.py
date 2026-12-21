@@ -177,22 +177,22 @@ def test_synthetic_trade_pairing_classifies_both_disjoint_pairs():
     swap_left, pairing_1 = _pairing_for_player(1, score_turn)
     assert swap_left.warship_delta == 0
     assert swap_left.freighter_delta == 0
-    assert [match.family for match in pairing_1.matches] == ["trade"]
-    assert pairing_1.matches[0].counterparty_player_id == 2
+    assert pairing_1.matches == pairing_1.trades
+    assert [trade.counterparty_player_id for trade in pairing_1.trades] == [2]
 
     _, pairing_2 = _pairing_for_player(2, score_turn)
-    assert [match.family for match in pairing_2.matches] == ["trade"]
-    assert pairing_2.matches[0].counterparty_player_id == 1
+    assert pairing_2.matches == pairing_2.trades
+    assert [trade.counterparty_player_id for trade in pairing_2.trades] == [1]
 
     flip_left, pairing_3 = _pairing_for_player(3, score_turn)
     assert flip_left.warship_delta == 1
     assert flip_left.freighter_delta == -1
-    assert [match.family for match in pairing_3.matches] == ["trade"]
-    assert pairing_3.matches[0].counterparty_player_id == 4
+    assert pairing_3.matches == pairing_3.trades
+    assert [trade.counterparty_player_id for trade in pairing_3.trades] == [4]
 
     _, pairing_4 = _pairing_for_player(4, score_turn)
-    assert [match.family for match in pairing_4.matches] == ["trade"]
-    assert pairing_4.matches[0].counterparty_player_id == 3
+    assert pairing_4.matches == pairing_4.trades
+    assert [trade.counterparty_player_id for trade in pairing_4.trades] == [3]
 
     _, pairing_idle = _pairing_for_player(5, score_turn)
     assert pairing_idle.matches == ()

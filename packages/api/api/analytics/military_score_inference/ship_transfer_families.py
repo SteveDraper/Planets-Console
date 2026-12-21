@@ -20,10 +20,12 @@ from api.analytics.military_score_inference.prior_fleet_decrease_candidates impo
     prior_fleet_decrease_candidates,
 )
 from api.analytics.military_score_inference.public_scoreboard_pairing import (
-    PairingMatch,
+    HULL_CLASSES,
     PublicScoreboardPairing,
     PublicScoreboardRow,
     RowLattice,
+    TradeMatch,
+    TransferMatch,
     classify_public_scoreboard_pairing,
     public_scoreboard_row_from_observation,
     row_lattice,
@@ -120,9 +122,9 @@ def ship_transfer_combo_capacity(
     Extra combo slots are caller-supplied departure capacity when the class did
     not grow, so loss+replace (net 0) can still build. Incoming acquired counts
     are reserved out of the build bound so they are not explained as ship-build
-    combos. Reserved incoming is the budget's ``excess_in`` (class-split when the
-    receiver residual pins warship or freighter; unknown class reserves the
-    total only). Pairing names counterparties; it does not size the reserve.
+    combos. Reserved incoming is the budget's ``excess_in`` (class-split when
+    ``RowLattice.arrival_class`` is known; unknown class reserves the total
+    only). Pairing names counterparties; it does not size the reserve.
     """
     extra_warship = warship_decrease_capacity
     extra_freighter = freighter_decrease_capacity
@@ -144,7 +146,7 @@ def incoming_acquired_budget(lattice: RowLattice) -> IncomingAcquiredBudget:
     """One pin + ``excess_in`` decision for build reserves and solver caps.
 
     Idle-dock / dock-cap ``excess_in`` is the arrival budget. Class columns
-    follow the receiver residual when unique. Unknown class reserves neither
+    follow ``RowLattice.arrival_class``. Unknown class reserves neither
     class column (ints stay 0) and leaves class solver caps unconstrained.
     ``excess_in == 0`` forbids all acquired.
     """
@@ -270,7 +272,7 @@ def _prior_departure_group_caps(
     """Record count per departure group, shared across loss/gift/trade families."""
     return {
         _prior_group_key(ship_class, kind, min_2x, max_2x): len(group)
-        for ship_class in ("warship", "freighter")
+        for ship_class in HULL_CLASSES
         for (kind, min_2x, max_2x), group in _group_candidates(candidates, ship_class).items()
     }
 
@@ -396,13 +398,12 @@ def _gift_actions(
     candidates: tuple[PriorFleetDecreaseCandidate, ...],
 ) -> list[CandidateAction]:
     actions: list[CandidateAction] = []
-    for match in pairing.matches:
-        if match.family != "gift":
-            continue
+    for match in pairing.transfers("gift"):
         exclusive_group = (
-            f"gift:{match.counterparty_player_id}" if match.is_unpinned_class_choice() else None
+            f"gift:{match.counterparty_player_id}" if match.limits.is_total_shared else None
         )
-        for ship_class, needed in _gift_class_counts(match):
+        for ship_class in HULL_CLASSES:
+            max_transfer = match.limits.max_transfer(ship_class)
             grouped = _group_candidates(candidates, ship_class)
             for (kind, min_2x, max_2x), group in grouped.items():
                 actions.append(
@@ -415,7 +416,7 @@ def _gift_actions(
                         min_2x=min_2x,
                         max_2x=max_2x,
                         ship_class=ship_class,
-                        upper_bound=min(needed, len(group)),
+                        upper_bound=min(max_transfer, len(group)),
                         counterparty_player_id=match.counterparty_player_id,
                         exclusive_class_group=exclusive_group,
                     )
@@ -429,9 +430,7 @@ def _trade_actions(
     observation: InferenceObservation,
 ) -> list[CandidateAction]:
     actions: list[CandidateAction] = []
-    for match in pairing.matches:
-        if match.family != "trade":
-            continue
+    for match in pairing.trades:
         if match.warship_delta == 0 and match.freighter_delta == 0:
             swap = _same_class_swap_action(match, candidates, observation)
             if swap is not None:
@@ -472,7 +471,7 @@ def _trade_actions(
 
 
 def _same_class_swap_action(
-    match: PairingMatch,
+    match: TradeMatch,
     candidates: tuple[PriorFleetDecreaseCandidate, ...],
     observation: InferenceObservation,
 ) -> CandidateAction | None:
@@ -500,7 +499,7 @@ def _same_class_swap_action(
     )
 
 
-def _incoming_military_envelope(match: PairingMatch, this_military_delta_2x: int) -> int:
+def _incoming_military_envelope(match: TransferMatch, this_military_delta_2x: int) -> int:
     """Catalog incoming military keyed on pairing source.
 
     Raw-drop uses the counterparty's public drop. PP-gap uses this row's
@@ -526,105 +525,36 @@ def _incoming_military_bounds(incoming_military_2x: int) -> tuple[int, int | Non
     return 0, 0, incoming_military_2x
 
 
-def _freighter_acquisition_military() -> tuple[int, None, None]:
-    """An acquired freighter contributes no military score."""
-    return 0, None, None
-
-
-def _gift_class_counts(match: PairingMatch) -> tuple[tuple[FleetShipClass, int], ...]:
-    """Outgoing class counts for one gift match. Unknown class yields both alternatives."""
-    if match.is_unpinned_class_choice():
-        return (("warship", match.transfer_count), ("freighter", match.transfer_count))
-    counts: list[tuple[FleetShipClass, int]] = []
-    if match.warship_delta < 0:
-        counts.append(("warship", -match.warship_delta))
-    if match.freighter_delta < 0:
-        counts.append(("freighter", -match.freighter_delta))
-    return tuple(counts)
-
-
-def _acquired_class_action(
-    match: PairingMatch,
-    *,
-    ship_class: FleetShipClass,
-    upper_bound: int,
-    point: int,
-    min_2x: int | None,
-    max_2x: int | None,
-    exclusive_class_group: str | None,
-) -> CandidateAction:
-    return CandidateAction(
-        id=f"{ACQUIRED_SHIP_ACTION_PREFIX}{ship_class}:from:{match.counterparty_player_id}",
-        label=f"Acquired {ship_class} from player {match.counterparty_player_id}",
-        score_delta_2x=point,
-        warship_delta=1 if ship_class == "warship" else 0,
-        freighter_delta=1 if ship_class == "freighter" else 0,
-        score_delta_2x_min=min_2x,
-        score_delta_2x_max=max_2x,
-        counterparty_player_id=match.counterparty_player_id,
-        exclusive_class_group=exclusive_class_group,
-        upper_bound=upper_bound,
-    )
-
-
 def _acquired_actions(
     pairing: PublicScoreboardPairing,
     this_military_delta_2x: int,
 ) -> list[CandidateAction]:
+    """One action per donor and class; ``acquired_ship_cap`` bounds the classes together."""
     actions: list[CandidateAction] = []
-    for match in pairing.matches:
-        if match.family != "acquired":
-            continue
+    for match in pairing.transfers("acquired"):
         incoming_military = _incoming_military_envelope(match, this_military_delta_2x)
-        warship_point, warship_min, warship_max = _incoming_military_bounds(incoming_military)
-        freighter_point, freighter_min, freighter_max = _freighter_acquisition_military()
-        if match.is_unpinned_class_choice():
-            group = f"acquired:{match.counterparty_player_id}"
-            actions.append(
-                _acquired_class_action(
-                    match,
-                    ship_class="warship",
-                    upper_bound=match.transfer_count,
-                    point=warship_point,
-                    min_2x=warship_min,
-                    max_2x=warship_max,
-                    exclusive_class_group=group,
-                )
+        for ship_class in HULL_CLASSES:
+            max_transfer = match.limits.max_transfer(ship_class)
+            if max_transfer == 0:
+                continue
+            is_warship = ship_class == "warship"
+            point, min_2x, max_2x = (
+                _incoming_military_bounds(incoming_military) if is_warship else (0, None, None)
             )
             actions.append(
-                _acquired_class_action(
-                    match,
-                    ship_class="freighter",
-                    upper_bound=match.transfer_count,
-                    point=freighter_point,
-                    min_2x=freighter_min,
-                    max_2x=freighter_max,
-                    exclusive_class_group=group,
-                )
-            )
-            continue
-        if match.warship_delta > 0:
-            actions.append(
-                _acquired_class_action(
-                    match,
-                    ship_class="warship",
-                    upper_bound=match.warship_delta,
-                    point=warship_point,
-                    min_2x=warship_min,
-                    max_2x=warship_max,
-                    exclusive_class_group=None,
-                )
-            )
-        if match.freighter_delta > 0:
-            actions.append(
-                _acquired_class_action(
-                    match,
-                    ship_class="freighter",
-                    upper_bound=match.freighter_delta,
-                    point=freighter_point,
-                    min_2x=freighter_min,
-                    max_2x=freighter_max,
-                    exclusive_class_group=None,
+                CandidateAction(
+                    id=(
+                        f"{ACQUIRED_SHIP_ACTION_PREFIX}{ship_class}:from:"
+                        f"{match.counterparty_player_id}"
+                    ),
+                    label=f"Acquired {ship_class} from player {match.counterparty_player_id}",
+                    score_delta_2x=point,
+                    warship_delta=1 if is_warship else 0,
+                    freighter_delta=0 if is_warship else 1,
+                    score_delta_2x_min=min_2x,
+                    score_delta_2x_max=max_2x,
+                    counterparty_player_id=match.counterparty_player_id,
+                    upper_bound=max_transfer,
                 )
             )
     return actions

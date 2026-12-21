@@ -406,8 +406,7 @@ def _add_acquired_incoming_caps(
 
     Several counterparties are alternative signatures for the same arrival.
     A solution pairs with one matching donor; it does not consume every
-    ``excess_out`` peer. Unknown class is exclusive alternatives, not two
-    additive class columns. ``None`` skips a cap; ``0`` hard-disallows that
+    ``excess_out`` peer. ``None`` skips a cap; ``0`` hard-disallows that
     bucket; ``N`` caps the acquired count at N.
     """
     _add_acquired_total_cap(model, problem, action_count_vars)

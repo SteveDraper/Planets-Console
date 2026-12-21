@@ -319,7 +319,7 @@ def _unpinned_pp_gap_two_ship_gift_fragment(
     """PP-gap gift of 2 unknown-class ships with two distinct warship groups.
 
     Giver: idle-dock k=3, net +1 warship → excess_out=2. Receiver both class
-    columns nonzero with excess_in=2, so the gift stays unpinned (transfer_count=2).
+    columns nonzero with excess_in=2, so the gift is 2 ships of either class.
     """
     first, first_military = _known_warship_record(
         synthetic_catalog_context,

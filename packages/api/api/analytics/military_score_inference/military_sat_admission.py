@@ -1,9 +1,8 @@
 """SAT admission for pinned vs uncharacterized departure.
 
 Refuse military SAT when a departure pin fails on a class that can move
-military, when an unknown-class outgoing pairing leave is unpinned, or when
-the ``RowLattice`` has a departure or an arrival of unknown class. Every hidden
-departure is one, so a visible class drop that covers the idle-dock budget is
+military, or when the ``RowLattice`` has a departure or an arrival of unknown
+class. Every hidden departure is one, so a visible class drop that covers the idle-dock budget is
 judged by its own class and pin. Pin absence on a class that did not drop is
 not a fail. True-freighter unpin still admits SAT. Case-2 emit (placeholders,
 leftover, lattice signatures) is ``uncharacterized_roster``. Persist, stream,
@@ -27,7 +26,6 @@ from api.analytics.military_score_inference.count_lattice import (
 )
 from api.analytics.military_score_inference.models import InferenceObservation, InferenceResult
 from api.analytics.military_score_inference.public_scoreboard_pairing import (
-    PairingMatch,
     PublicScoreboardPairing,
     RowLattice,
     TransferBudget,
@@ -63,21 +61,15 @@ def class_can_move_military(ship_class: FleetShipClass) -> bool:
     return ship_class != "freighter"
 
 
-def _is_unknown_class_outgoing_leave(match: PairingMatch) -> bool:
-    """True for a PP-gap gift whose hull class is not pinned on either column."""
-    return match.family == "gift" and match.is_unpinned_class_choice()
-
-
 def military_sat_admission(
     lattice: RowLattice,
     pins: tuple[DeparturePin, ...],
-    pairing: PublicScoreboardPairing,
 ) -> MilitarySatAdmission:
     """Admit SAT unless a military-moving class is unpinned.
 
     Pin fail on a class that can move military refuses with that class. A
-    departure, arrival or outgoing pairing leave of unknown class could be a
-    warship, so it refuses with no class. Pin absence on a class that did not
+    departure or arrival of unknown class could be a warship, so it refuses with
+    no class. Pin absence on a class that did not
     drop is not a fail. Unique-fill and prior-fleet decrease candidates are not
     this gate.
     """
@@ -85,9 +77,7 @@ def military_sat_admission(
         if pin.kind == "fail" and class_can_move_military(pin.ship_class):
             return MilitarySatAdmission(admitted=False, pins=pins, refused_class=pin.ship_class)
     has_unknown_class_movement = (
-        lattice.has_unknown_class_departure
-        or lattice.has_unknown_class_arrival
-        or any(_is_unknown_class_outgoing_leave(match) for match in pairing.matches)
+        lattice.has_unknown_class_departure or lattice.has_unknown_class_arrival
     )
     return MilitarySatAdmission(admitted=not has_unknown_class_movement, pins=pins)
 
@@ -112,7 +102,7 @@ def resolve_military_sat_admission(
         this_turn_ships,
         hulls_by_id=hulls_by_id,
     )
-    return military_sat_admission(lattice, pins, pairing)
+    return military_sat_admission(lattice, pins)
 
 
 def pairing_and_idle_dock_from_turn(

@@ -9,7 +9,10 @@ from __future__ import annotations
 from api.analytics.fleet.types import FleetShipClass
 from api.analytics.military_score_inference.count_lattice import DeparturePin
 from api.analytics.military_score_inference.public_scoreboard_pairing import (
+    PairingMatch,
     PublicScoreboardPairing,
+    TradeMatch,
+    column_drop,
 )
 from api.analytics.military_score_inference.uncharacterized_roster_types import (
     ExactSetDeparturePin,
@@ -74,9 +77,14 @@ def _traded_counterparties(
 ) -> list[int]:
     counterparties: list[int] = []
     for match in pairing.matches:
-        if match.family not in ("gift", "trade"):
-            continue
-        class_delta = match.warship_delta if ship_class == "warship" else match.freighter_delta
-        count = -class_delta if class_delta < 0 else 0
-        counterparties.extend([match.counterparty_player_id] * count)
+        counterparties.extend([match.counterparty_player_id] * _outgoing_count(match, ship_class))
     return counterparties
+
+
+def _outgoing_count(match: PairingMatch, ship_class: FleetShipClass) -> int:
+    """Ships of one class this match takes off the row; 0 when the class is not known."""
+    if isinstance(match, TradeMatch):
+        return column_drop(match.warship_delta, match.freighter_delta, ship_class)
+    if match.family != "gift" or match.limits.is_total_shared:
+        return 0
+    return match.limits.max_transfer(ship_class)

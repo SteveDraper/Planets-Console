@@ -160,6 +160,7 @@ def _payload_from_result(result: InferenceResult) -> dict[str, object]:
 
 
 def _peer_score(sample_turn, *, ownerid: int, shipchange: int, militarychange: int):
+    """A peer row with no starbases, so none of its count change is its own build."""
     return replace(
         sample_turn.scores[0],
         ownerid=ownerid,
@@ -168,6 +169,8 @@ def _peer_score(sample_turn, *, ownerid: int, shipchange: int, militarychange: i
         militarychange=militarychange,
         planetchange=0,
         starbasechange=0,
+        starbases=0,
+        prioritypointchange=0,
     )
 
 
