@@ -32,6 +32,7 @@ from api.analytics.military_score_inference.inference_admission import (
 from api.analytics.military_score_inference.inference_api_payload import (
     STATUS_NO_PRIOR_TURN,
     STATUS_SOLVER_ERROR,
+    apply_product_payload_fields,
     format_inference_summary,
     inference_api_payload,
     inference_result_to_api_payload,
@@ -287,9 +288,8 @@ def _solver_error_inference_result(
 ) -> SolvedRun:
     return SolvedRun(
         payload=inference_api_payload(
-            status=STATUS_SOLVER_ERROR,
+            InferenceResult(status=STATUS_SOLVER_ERROR, solutions=(), diagnostics={}),
             summary="Build inference failed",
-            solutions=(),
             diagnostics=build_inference_solver_diagnostics(
                 turn=turn.settings.turn,
                 observation=resolved_observation,
@@ -319,9 +319,8 @@ def _run_solver_inference_path(
         if solve_catalog is None or problem is None:
             return SolvedRun(
                 payload=inference_api_payload(
-                    status=result.status,
+                    result,
                     summary=format_inference_summary(result),
-                    solutions=result.solutions,
                     diagnostics=build_inference_solver_diagnostics(
                         turn=turn.settings.turn,
                         observation=resolved_observation,
@@ -334,7 +333,6 @@ def _run_solver_inference_path(
                         },
                     ),
                     observation=resolved_observation,
-                    departure_receivers=result.departure_receivers,
                 ),
                 observation=resolved_observation,
                 catalog=None,
@@ -482,30 +480,29 @@ def _run_accelerated_backfill_inference(
         if isinstance(split_diagnostics, dict)
         else None
     )
-    receivers = target.product.departure_receivers
+    row_payload: dict[str, object] = {
+        "status": segment_status,
+        "summary": _summary_from_segment_payload(segment_payload),
+        "solutionCount": solution_count,
+        "isComplete": segment_status != STATUS_TIME_LIMITED or solution_count == 0,
+        "solutions": solutions_raw if isinstance(solutions_raw, list) else [],
+        "hostTurnTargets": [host_turn_functional_target_to_wire_dict(target)],
+        "diagnostics": build_inference_solver_diagnostics(
+            turn=turn.settings.turn,
+            observation=row_observation,
+            catalog=segment_catalog,
+            turn_info=backfill_source.source_turn,
+            extra={
+                "accelerated_backfill": True,
+                "accelerated_backfill_source_turn": backfill_source.source_turn_number,
+                "accelerated_backfill_host_turn": target_host_turn,
+                "accelerated_backfill_segment_id": segment_payload.get("segmentId"),
+                "accelerated_segments": accelerated_segments,
+            },
+        ),
+    }
     return SolvedRun(
-        payload={
-            "status": segment_status,
-            "summary": _summary_from_segment_payload(segment_payload),
-            "solutionCount": solution_count,
-            "isComplete": segment_status != STATUS_TIME_LIMITED or solution_count == 0,
-            "solutions": solutions_raw if isinstance(solutions_raw, list) else [],
-            **({"departureReceivers": receivers} if receivers is not None else {}),
-            "hostTurnTargets": [host_turn_functional_target_to_wire_dict(target)],
-            "diagnostics": build_inference_solver_diagnostics(
-                turn=turn.settings.turn,
-                observation=row_observation,
-                catalog=segment_catalog,
-                turn_info=backfill_source.source_turn,
-                extra={
-                    "accelerated_backfill": True,
-                    "accelerated_backfill_source_turn": backfill_source.source_turn_number,
-                    "accelerated_backfill_host_turn": target_host_turn,
-                    "accelerated_backfill_segment_id": segment_payload.get("segmentId"),
-                    "accelerated_segments": accelerated_segments,
-                },
-            ),
-        },
+        payload=apply_product_payload_fields(row_payload, target.product),
         observation=row_observation,
         catalog=segment_catalog,
     )

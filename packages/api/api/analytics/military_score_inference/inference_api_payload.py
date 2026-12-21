@@ -45,7 +45,6 @@ from api.analytics.military_score_inference.uncharacterized_roster import (
 )
 from api.analytics.military_score_inference.uncharacterized_roster_types import (
     DepartureReceiver,
-    ExactSetDeparturePin,
     LatticeSignature,
     PlaceholderDeparture,
     UnknownLossLeftover,
@@ -233,7 +232,10 @@ def product_payload_from_result(
     leftover: int | None = None,
     placeholders: list[dict[str, object]] | None = None,
 ) -> InferenceProductPayload:
-    """Encode roster leftover/signatures from a solver result, then apply policy."""
+    """Encode a solver result's product fields, then apply policy.
+
+    Every result payload takes its product from here.
+    """
     resolved_placeholders = placeholders
     if resolved_placeholders is None and result.placeholders:
         resolved_placeholders = list(result.placeholders)
@@ -314,25 +316,17 @@ def inference_result_to_api_payload(
                 turn,
                 resolved_mask=resolved_mask,
             )
-    if result.status == STATUS_UNCHARACTERIZED_ROSTER:
-        placeholders = list(result.placeholders)
     return inference_api_payload(
-        status=result.status,
+        result,
         summary=format_inference_summary(
             result,
             unexplained_military_delta_2x=leftover_2x,
         ),
-        solutions=result.solutions,
         diagnostics=diagnostics,
         observation=observation,
         catalog=catalog,
         placeholders=placeholders,
         unexplained_military_delta_2x=leftover_2x,
-        leftover=result.leftover,
-        placeholder_departures=result.placeholder_departures,
-        lattice_signatures=result.lattice_signatures,
-        departure_pins=result.departure_pins,
-        departure_receivers=result.departure_receivers,
     )
 
 
@@ -453,21 +447,22 @@ def _departure_receivers_wire(
 
 
 def inference_api_payload(
+    result: InferenceResult,
     *,
-    status: str,
     summary: str,
-    solutions: tuple[InferenceSolution, ...],
     diagnostics: dict[str, object],
     observation: InferenceObservation | None = None,
     catalog: ActionCatalog | None = None,
     placeholders: list[dict[str, object]] | None = None,
     unexplained_military_delta_2x: int | None = None,
-    leftover: UnknownLossLeftover | None = None,
-    placeholder_departures: tuple[PlaceholderDeparture, ...] = (),
-    lattice_signatures: tuple[LatticeSignature, ...] = (),
-    departure_pins: tuple[ExactSetDeparturePin, ...] = (),
-    departure_receivers: tuple[DepartureReceiver, ...] | None = None,
 ) -> dict[str, object]:
+    """Shape a result into the row payload; the result's product needs no catalog.
+
+    ``summary`` gives way to the leftover summary on statuses that have one, and
+    ``diagnostics`` is what the payload shows, which can be more than the result holds.
+    """
+    status = result.status
+    solutions = result.solutions
     fleet_torp_input_status, fleet_torp_overlay_belief_set_torp_ids = (
         fleet_torp_complete_wire_fields_from_diagnostics(diagnostics)
     )
@@ -477,24 +472,7 @@ def inference_api_payload(
         else _functional_leftover_2x(status, observation)
     )
     leftover_summary = _functional_leftover_status_summary(status, leftover_2x)
-    leftover_wire: dict[str, object] | None = None
-    signatures_wire: list[dict[str, object]] | None = None
-    if status == STATUS_UNCHARACTERIZED_ROSTER:
-        placeholders, leftover_wire, signatures_wire = _uncharacterized_roster_wire_fields(
-            leftover,
-            placeholder_departures,
-            lattice_signatures,
-            placeholders,
-        )
-    product = product_payload_fields(
-        status,
-        leftover=leftover_2x,
-        placeholders=placeholders,
-        tagged_leftover=leftover_wire,
-        lattice_signatures=signatures_wire,
-        departure_pins=departure_pins_to_json(departure_pins),
-        departure_receivers=_departure_receivers_wire(departure_receivers),
-    )
+    product = product_payload_from_result(result, leftover=leftover_2x, placeholders=placeholders)
     payload: dict[str, object] = {
         "status": product.status,
         "summary": leftover_summary if leftover_summary is not None else summary,

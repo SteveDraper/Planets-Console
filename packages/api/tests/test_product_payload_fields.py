@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import pytest
+from api.analytics.military_score_inference.inference_accelerated import (
+    build_accelerated_backfill_stream_row_complete,
+)
 from api.analytics.military_score_inference.inference_api_payload import (
     FUNCTIONAL_LEFTOVER_STATUSES,
     INFERENCE_ADMISSION_SKIP_STATUSES,
@@ -20,13 +23,38 @@ from api.analytics.military_score_inference.uncharacterized_roster import (
 from api.analytics.military_score_inference.uncharacterized_roster_types import (
     ExactSetDeparturePin,
     ExactSetPinRecord,
+    LatticeSignature,
+    PlaceholderBuild,
+    PlaceholderDeparture,
+    UnknownLossBoundLeftover,
 )
-from api.serialization.uncharacterized_roster import departure_pins_to_json
+from api.serialization.uncharacterized_roster import (
+    departure_pins_to_json,
+    lattice_signature_to_json,
+    leftover_to_json,
+    placeholder_departure_to_json,
+)
+
+from tests.accelerated_segment_helpers import (
+    TWO_SEGMENTS,
+    batch_backfill_payload,
+    solved_segment,
+)
 
 _ROSTER_LEFTOVER = {"kind": "unknown_loss_bound", "lowerBound2x": 800}
 _ROSTER_SIGNATURES = [
     {"shipClass": "warship", "build": {"id": "unknown_military_ship", "count": 1}}
 ]
+
+_PINS = (
+    ExactSetDeparturePin(
+        ship_class="warship",
+        records=(ExactSetPinRecord(record_id="r1", disposition="lost"),),
+    ),
+)
+_PINNED_RESULT = InferenceResult(
+    status=STATUS_EXACT, solutions=(), diagnostics={}, departure_pins=_PINS
+)
 
 
 @pytest.mark.parametrize("status", sorted(INFERENCE_ADMISSION_SKIP_STATUSES))
@@ -84,21 +112,54 @@ def test_exact_keeps_departure_pins_when_source_carries_them():
 
 
 def test_product_payload_from_result_threads_departure_pins():
-    pins = (
-        ExactSetDeparturePin(
-            ship_class="warship",
-            records=(ExactSetPinRecord(record_id="r1", disposition="lost"),),
-        ),
+    product = product_payload_from_result(_PINNED_RESULT)
+    assert product.departure_pins == departure_pins_to_json(_PINS)
+
+
+def test_stream_backfill_row_keeps_its_segment_departure_pins(sample_turn):
+    window, _reported = TWO_SEGMENTS
+    complete = build_accelerated_backfill_stream_row_complete(
+        sample_turn.scores[0],
+        sample_turn,
+        target_host_turn=window.host_turn,
+        source_turn_number=3,
+        source_turn=sample_turn,
+        segment_solves=(solved_segment(window, _PINNED_RESULT),),
     )
-    product = product_payload_from_result(
-        InferenceResult(
-            status=STATUS_EXACT,
-            solutions=(),
-            diagnostics={},
-            departure_pins=pins,
-        )
+    assert complete.result.departure_pins == _PINS
+    assert complete.wire_payload.departure_pins == departure_pins_to_json(_PINS)
+
+
+def test_batch_backfill_row_keeps_its_segment_departure_pins(sample_turn, monkeypatch):
+    window, _reported = TWO_SEGMENTS
+    payload = batch_backfill_payload(
+        monkeypatch, sample_turn, solved_segment(window, _PINNED_RESULT)
     )
-    assert product.departure_pins == departure_pins_to_json(pins)
+    assert payload["departurePins"] == departure_pins_to_json(_PINS)
+
+
+def test_batch_backfill_row_keeps_its_refused_segment_product(sample_turn, monkeypatch):
+    departure = PlaceholderDeparture(ship_class="warship", count=1)
+    signature = LatticeSignature(
+        ship_class="warship",
+        build=PlaceholderBuild(id="unknown_military_ship", count=1, build_slot_usage=1, hull_id=-1),
+        departure=departure,
+    )
+    leftover = UnknownLossBoundLeftover(lower_bound_2x=800)
+    refused = InferenceResult(
+        status=STATUS_UNCHARACTERIZED_ROSTER,
+        solutions=(),
+        diagnostics={},
+        placeholder_departures=(departure,),
+        leftover=leftover,
+        lattice_signatures=(signature,),
+    )
+    window, _reported = TWO_SEGMENTS
+    payload = batch_backfill_payload(monkeypatch, sample_turn, solved_segment(window, refused))
+    assert payload["status"] == STATUS_UNCHARACTERIZED_ROSTER
+    assert payload["leftover"] == leftover_to_json(leftover)
+    assert payload["placeholders"] == [placeholder_departure_to_json(departure)]
+    assert payload["latticeSignatures"] == [lattice_signature_to_json(signature)]
 
 
 def test_roster_keeps_tagged_leftover_and_signatures():

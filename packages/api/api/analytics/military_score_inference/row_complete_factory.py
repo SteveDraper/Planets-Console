@@ -89,17 +89,10 @@ def build_row_complete_wire_payload(
     else:
         summary = summary_override or format_inference_summary(result)
         payload = inference_api_payload(
-            status=result.status,
+            result,
             summary=summary,
-            solutions=result.solutions,
             diagnostics=result.diagnostics,
             observation=observation,
-            placeholders=list(result.placeholders) if result.placeholders else None,
-            leftover=result.leftover,
-            placeholder_departures=result.placeholder_departures,
-            lattice_signatures=result.lattice_signatures,
-            departure_pins=result.departure_pins,
-            departure_receivers=result.departure_receivers,
         )
     return row_complete_wire_payload_from_api_payload(
         payload,

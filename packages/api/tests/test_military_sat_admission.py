@@ -29,7 +29,6 @@ from api.analytics.military_score_inference.inference_stream_session import (
 from api.analytics.military_score_inference.military_sat_admission import (
     class_can_move_military,
     military_sat_admission,
-    military_sat_refusal_from_turn,
     resolve_military_sat_admission,
 )
 from api.analytics.military_score_inference.models import InferenceObservation, InferenceResult
@@ -69,6 +68,7 @@ from tests.accelerated_segment_helpers import split_orchestration
 from tests.fixtures.military_score_inference import (
     _observation,
     prior_fleet_without_max_tech,
+    refused_ladder_result,
     without_player_minefields,
 )
 from tests.fixtures.pp_gap_transfer import (
@@ -310,13 +310,9 @@ def test_military_sat_refused_payload_is_uncharacterized_roster_not_no_exact_sol
         lattice_signatures=(),
     )
     payload = inference_api_payload(
-        status=result.status,
+        result,
         summary=format_inference_summary(result),
-        solutions=result.solutions,
         diagnostics=result.diagnostics,
-        placeholders=[],
-        leftover=result.leftover,
-        lattice_signatures=result.lattice_signatures,
     )
     assert payload["status"] == STATUS_UNCHARACTERIZED_ROSTER
     assert payload["status"] != STATUS_NO_EXACT_SOLUTION
@@ -662,10 +658,11 @@ def test_finalize_returns_stashed_refuse_without_recompute(sample_turn, monkeypa
     def _must_not_recompute(*_args, **_kwargs):
         raise AssertionError("refuse must not re-run admission or emit")
 
-    monkeypatch.setattr(
-        "api.analytics.military_score_inference.military_sat_admission.military_sat_refusal_from_turn",
-        _must_not_recompute,
-    )
+    for recomputed in ("military_sat_admission_from_turn", "military_sat_refusal_from_pairing"):
+        monkeypatch.setattr(
+            f"api.analytics.military_score_inference.policy_ladder_tier_step.{recomputed}",
+            _must_not_recompute,
+        )
     result, catalog, problem, *_ = finalize_policy_ladder_result(state, observation, turn)
     assert result is stashed
     assert catalog is None
@@ -687,7 +684,7 @@ def test_finalize_does_not_emit_hollow_uncharacterized_roster(sample_turn):
     assert result.lattice_signatures == ()
 
 
-def test_refusal_from_turn_classifies_pairing_once(sample_turn, monkeypatch):
+def test_refusal_classifies_pairing_once(sample_turn, monkeypatch):
     pairing_calls: list[int] = []
     idle_dock_calls: list[int] = []
     real_classify = classify_public_scoreboard_pairing
@@ -710,13 +707,11 @@ def test_refusal_from_turn_classifies_pairing_once(sample_turn, monkeypatch):
         _idle_dock,
     )
     observation, turn = _unpinned_warship_drop_observation_turn(sample_turn)
-    result = military_sat_refusal_from_turn(
+    result = refused_ladder_result(
         observation,
         turn,
-        (_singleton_unknown_hull_warship(),),
+        _singleton_unknown_hull_warship(),
     )
-    assert result is not None
-    assert result.status == STATUS_UNCHARACTERIZED_ROSTER
     assert result.leftover is not None
     assert pairing_calls == [1]
     assert idle_dock_calls == [1]

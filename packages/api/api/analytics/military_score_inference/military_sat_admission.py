@@ -169,25 +169,3 @@ def military_sat_refusal_from_pairing(
             "satAdmitted": False,
         },
     )
-
-
-def military_sat_refusal_from_turn(
-    observation: InferenceObservation,
-    turn: TurnInfo,
-    prior_fleet_records: tuple[FleetShipRecord, ...] = (),
-) -> InferenceResult | None:
-    """Case-2 emit when SAT is refused, or None when SAT may run."""
-    admission, pairing, idle_dock = military_sat_admission_from_turn(
-        observation,
-        turn,
-        prior_fleet_records,
-    )
-    if admission.admitted:
-        return None
-    return military_sat_refusal_from_pairing(
-        observation,
-        pairing,
-        idle_dock,
-        turn,
-        prior_fleet_records,
-    )

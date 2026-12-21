@@ -8,9 +8,13 @@ from pathlib import Path
 import pytest
 from api.analytics.fleet.types import FleetShipRecord
 from api.analytics.military_score_inference.fleet_torp_overlay import FleetTorpOverlay
-from api.analytics.military_score_inference.models import InferenceObservation
+from api.analytics.military_score_inference.models import InferenceObservation, InferenceResult
+from api.analytics.military_score_inference.policy_ladder import solve_with_policy_ladder
 from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
     PriorTurnFleetTorpResolution,
+)
+from api.analytics.military_score_inference.uncharacterized_roster import (
+    STATUS_UNCHARACTERIZED_ROSTER,
 )
 from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 from api.models.components import Beam, Engine, Hull, Torpedo
@@ -42,6 +46,19 @@ def prior_fleet_without_max_tech(
     the sample catalogs are small enough that this skips the early tiers.
     """
     return PriorTurnFleetTorpResolution(overlay=overlay, input_status="pending", records=records)
+
+
+def refused_ladder_result(
+    observation: InferenceObservation,
+    turn: TurnInfo,
+    *records: FleetShipRecord,
+) -> InferenceResult:
+    """The case-2 result of a row whose policy ladder refuses military SAT."""
+    result, *_ = solve_with_policy_ladder(
+        observation, turn, prior_fleet=prior_fleet_without_max_tech(*records)
+    )
+    assert result.status == STATUS_UNCHARACTERIZED_ROSTER
+    return result
 
 
 def _observation(

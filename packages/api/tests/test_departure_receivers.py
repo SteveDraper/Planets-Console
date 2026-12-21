@@ -6,10 +6,7 @@ from dataclasses import replace
 
 import pytest
 from api.analytics.military_score_inference import analytic
-from api.analytics.military_score_inference.accelerated_segment_result import (
-    AcceleratedSegmentResult,
-)
-from api.analytics.military_score_inference.actions import ActionCatalog, build_inference_problem
+from api.analytics.military_score_inference.actions import ActionCatalog
 from api.analytics.military_score_inference.host_turn_targets import (
     functional_host_turn_target_from_segment_payload,
     host_turn_functional_target_from_persistence_dict,
@@ -18,11 +15,9 @@ from api.analytics.military_score_inference.host_turn_targets import (
 )
 from api.analytics.military_score_inference.inference_accelerated import (
     build_accelerated_backfill_stream_row_complete,
-    build_accelerated_segment_payload,
     build_accelerated_split_stream_row_complete,
 )
 from api.analytics.military_score_inference.inference_api_payload import inference_api_payload
-from api.analytics.military_score_inference.inference_target import AcceleratedBackfillSource
 from api.analytics.military_score_inference.models import InferenceResult
 from api.analytics.military_score_inference.policy_ladder import (
     finalize_policy_ladder_result,
@@ -60,7 +55,11 @@ from api.serialization.uncharacterized_roster import (
 )
 from api.transport.inference_stream_wire import inference_api_payload_to_wire_complete
 
-from tests.accelerated_segment_helpers import TWO_SEGMENTS, backfill_orchestration
+from tests.accelerated_segment_helpers import (
+    TWO_SEGMENTS,
+    batch_backfill_payload,
+    solved_segment,
+)
 from tests.fixtures.military_score_inference import (
     _observation,
     prior_fleet_without_max_tech,
@@ -307,33 +306,6 @@ def test_corpus_solve_carries_receivers_only_with_a_turn(
     assert result.departure_receivers is None
 
 
-def _solved_segment(segment, receivers) -> AcceleratedSegmentResult:
-    observation = _observation(
-        military_delta_2x=segment.military_delta_2x,
-        warship_delta=segment.warship_delta,
-        freighter_delta=segment.freighter_delta,
-    )
-    catalog = ActionCatalog((), (), {})
-    result = _exact_result(receivers)
-    return AcceleratedSegmentResult(
-        segment=segment,
-        observation=observation,
-        result=result,
-        catalog=catalog,
-        problem=build_inference_problem(observation, catalog),
-        policy_steps_attempted=[],
-        step_diagnostics=[],
-        payload=build_accelerated_segment_payload(
-            segment,
-            observation,
-            result,
-            catalog,
-            policy_steps_attempted=[],
-            step_diagnostics=[],
-        ),
-    )
-
-
 @RECORDED_RECEIVERS
 def test_accelerated_rows_carry_their_segment_receivers(sample_turn, receivers):
     window, reported = TWO_SEGMENTS
@@ -341,7 +313,10 @@ def test_accelerated_rows_carry_their_segment_receivers(sample_turn, receivers):
     split = build_accelerated_split_stream_row_complete(
         score,
         sample_turn,
-        segment_solves=(_solved_segment(window, None), _solved_segment(reported, receivers)),
+        segment_solves=(
+            solved_segment(window, _exact_result(None)),
+            solved_segment(reported, _exact_result(receivers)),
+        ),
         combined_time_limited=False,
     )
     backfill = build_accelerated_backfill_stream_row_complete(
@@ -350,7 +325,7 @@ def test_accelerated_rows_carry_their_segment_receivers(sample_turn, receivers):
         target_host_turn=window.host_turn,
         source_turn_number=3,
         source_turn=sample_turn,
-        segment_solves=(_solved_segment(window, receivers),),
+        segment_solves=(solved_segment(window, _exact_result(receivers)),),
     )
     for complete in (split, backfill):
         assert complete.result.departure_receivers == receivers
@@ -362,33 +337,16 @@ def test_accelerated_rows_carry_their_segment_receivers(sample_turn, receivers):
 @RECORDED_RECEIVERS
 def test_batch_backfill_row_carries_its_segment_receivers(sample_turn, monkeypatch, receivers):
     window, _reported = TWO_SEGMENTS
-    score = sample_turn.scores[0]
-    solved = _solved_segment(window, receivers)
-    source = AcceleratedBackfillSource(
-        source_turn_number=3, source_turn=sample_turn, source_score=score, segments=TWO_SEGMENTS
-    )
-    path = backfill_orchestration(
-        sample_turn, score, source, target_host_turn=window.host_turn
-    ).path
-    monkeypatch.setattr(
-        analytic,
-        "run_accelerated_split_inference",
-        lambda *_args, **_kwargs: (
-            {"diagnostics": {"accelerated_segments": [solved.payload]}},
-            solved.observation,
-            solved.catalog,
-            {window.host_turn: (solved.observation, solved.catalog)},
-        ),
-    )
-    run = analytic._run_accelerated_backfill_inference(score, sample_turn, path)
-    assert _receivers_entry(run.payload) == _wire(receivers)
+    solved = solved_segment(window, _exact_result(receivers))
+    payload = batch_backfill_payload(monkeypatch, sample_turn, solved)
+    assert _receivers_entry(payload) == _wire(receivers)
 
 
 @RECORDED_RECEIVERS
 def test_host_turn_target_keeps_receivers_in_storage_and_on_the_wire(receivers):
     window, _reported = TWO_SEGMENTS
     target = functional_host_turn_target_from_segment_payload(
-        _solved_segment(window, receivers).payload
+        solved_segment(window, _exact_result(receivers)).payload
     )
     stored = host_turn_functional_target_to_persistence_dict(target)
     assert _receivers_entry(stored) == _wire(receivers)
@@ -399,11 +357,9 @@ def test_host_turn_target_keeps_receivers_in_storage_and_on_the_wire(receivers):
 @RECORDED_RECEIVERS
 def test_batch_payload_keeps_receivers_in_a_complete_event(receivers):
     payload = inference_api_payload(
-        status=STATUS_EXACT,
+        _exact_result(receivers),
         summary="exact",
-        solutions=(),
         diagnostics={},
-        departure_receivers=receivers,
     )
     assert _receivers_entry(payload) == _wire(receivers)
     assert _receivers_entry(inference_api_payload_to_wire_complete(payload)) == _wire(receivers)

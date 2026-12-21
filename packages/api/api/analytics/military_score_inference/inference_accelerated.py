@@ -187,16 +187,18 @@ def accelerated_split_status(
     return STATUS_EXACT
 
 
-def _accelerated_split_result(
-    overall_status: str,
-    reported: InferenceResult,
+def _accelerated_row_result(
+    segment_result: InferenceResult,
     segment_payloads: list[dict[str, object]],
+    *,
+    status: str,
 ) -> InferenceResult:
+    """The row's result: its own segment's, with the row status and every segment's payload."""
     return replace(
-        reported,
-        status=overall_status,
+        segment_result,
+        status=status,
         diagnostics={
-            **reported.diagnostics,
+            **segment_result.diagnostics,
             "accelerated_segments": segment_payloads,
         },
     )
@@ -224,9 +226,8 @@ def accelerated_split_missing_reported_segment_result(
     )
     return (
         inference_api_payload(
-            status=STATUS_INVALID_PROBLEM,
+            InferenceResult(status=STATUS_INVALID_PROBLEM, solutions=(), diagnostics={}),
             summary=f"Invalid inference problem: {reason}",
-            solutions=(),
             diagnostics=build_inference_solver_diagnostics(
                 turn=turn.settings.turn,
                 observation=fallback_observation,
@@ -305,7 +306,9 @@ def run_accelerated_split_inference(
         solved.result.status == STATUS_TIME_LIMITED for solved in segment_solves
     )
     overall_status = accelerated_split_status(segment_payloads, combined_time_limited)
-    primary_result = _accelerated_split_result(overall_status, reported.result, segment_payloads)
+    primary_result = _accelerated_row_result(
+        reported.result, segment_payloads, status=overall_status
+    )
 
     return (
         payload_with_host_turn_targets(
@@ -369,7 +372,7 @@ def build_accelerated_split_stream_row_complete(
         )
 
     overall_status = accelerated_split_status(segment_payloads, combined_time_limited)
-    result = _accelerated_split_result(overall_status, reported.result, segment_payloads)
+    result = _accelerated_row_result(reported.result, segment_payloads, status=overall_status)
     api_payload = payload_with_host_turn_targets(
         inference_result_to_api_payload(
             result,
@@ -417,15 +420,7 @@ def build_accelerated_backfill_stream_row_complete(
             ),
         )
 
-    result = InferenceResult(
-        status=target.result.status,
-        solutions=target.result.solutions,
-        diagnostics={
-            **target.result.diagnostics,
-            "accelerated_segments": segment_payloads,
-        },
-        departure_receivers=target.result.departure_receivers,
-    )
+    result = _accelerated_row_result(target.result, segment_payloads, status=target.result.status)
     target_payload = target.payload
     segment_payloads_for_targets = [target_payload] if target_payload is not None else []
     api_payload = payload_with_host_turn_targets(

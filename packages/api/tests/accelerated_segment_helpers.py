@@ -5,6 +5,15 @@ The split solves an accel window segment, then the reported host turn segment.
 
 from __future__ import annotations
 
+import pytest
+from api.analytics.military_score_inference import analytic
+from api.analytics.military_score_inference.accelerated_segment_result import (
+    AcceleratedSegmentResult,
+)
+from api.analytics.military_score_inference.actions import ActionCatalog, build_inference_problem
+from api.analytics.military_score_inference.inference_accelerated import (
+    build_accelerated_segment_payload,
+)
 from api.analytics.military_score_inference.inference_path import (
     AcceleratedBackfillPath,
     AcceleratedSplitPath,
@@ -13,6 +22,7 @@ from api.analytics.military_score_inference.inference_stream_orchestration impor
     InferenceStreamOrchestration,
 )
 from api.analytics.military_score_inference.inference_target import AcceleratedBackfillSource
+from api.analytics.military_score_inference.models import InferenceResult
 from api.concepts.accelerated_scoreboard_split import (
     ACCEL_WINDOW_SEGMENT_ID,
     REPORTED_HOST_TURN_SEGMENT_ID,
@@ -21,6 +31,8 @@ from api.concepts.accelerated_scoreboard_split import (
 from api.concepts.scoreboard_deltas import ReportedScoreboardDeltas, ScoreboardDeltaSource
 from api.models.game import TurnInfo
 from api.models.player import Score
+
+from tests.fixtures.military_score_inference import _observation
 
 _SPLIT_ROW_DELTAS = ReportedScoreboardDeltas(
     military_delta_2x=0,
@@ -86,3 +98,55 @@ def backfill_orchestration(
         row_score=score,
         row_turn=turn,
     )
+
+
+def solved_segment(
+    segment: AcceleratedInferenceSegment, result: InferenceResult
+) -> AcceleratedSegmentResult:
+    """``segment`` finished with ``result`` over an empty catalog."""
+    observation = _observation(
+        military_delta_2x=segment.military_delta_2x,
+        warship_delta=segment.warship_delta,
+        freighter_delta=segment.freighter_delta,
+    )
+    catalog = ActionCatalog((), (), {})
+    return AcceleratedSegmentResult(
+        segment=segment,
+        observation=observation,
+        result=result,
+        catalog=catalog,
+        problem=build_inference_problem(observation, catalog),
+        policy_steps_attempted=[],
+        step_diagnostics=[],
+        payload=build_accelerated_segment_payload(
+            segment,
+            observation,
+            result,
+            catalog,
+            policy_steps_attempted=[],
+            step_diagnostics=[],
+        ),
+    )
+
+
+def batch_backfill_payload(
+    monkeypatch: pytest.MonkeyPatch, turn: TurnInfo, solved: AcceleratedSegmentResult
+) -> dict[str, object]:
+    """The batch row backfilled from ``solved``, one of ``TWO_SEGMENTS``, without solving."""
+    score = turn.scores[0]
+    host_turn = solved.segment.host_turn
+    source = AcceleratedBackfillSource(
+        source_turn_number=3, source_turn=turn, source_score=score, segments=TWO_SEGMENTS
+    )
+    path = backfill_orchestration(turn, score, source, target_host_turn=host_turn).path
+    monkeypatch.setattr(
+        analytic,
+        "run_accelerated_split_inference",
+        lambda *_args, **_kwargs: (
+            {"diagnostics": {"accelerated_segments": [solved.payload]}},
+            solved.observation,
+            solved.catalog,
+            {host_turn: (solved.observation, solved.catalog)},
+        ),
+    )
+    return analytic._run_accelerated_backfill_inference(score, turn, path).payload

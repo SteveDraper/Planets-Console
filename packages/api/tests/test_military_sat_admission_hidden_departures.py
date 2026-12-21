@@ -21,7 +21,6 @@ from api.analytics.military_score_inference.count_lattice import (
 from api.analytics.military_score_inference.military_sat_admission import (
     MilitarySatAdmission,
     military_sat_admission_from_turn,
-    military_sat_refusal_from_turn,
 )
 from api.analytics.military_score_inference.policy_ladder_state import PolicyLadderState
 from api.analytics.military_score_inference.policy_ladder_tier_step import (
@@ -121,12 +120,6 @@ def test_fed_freighter_loss_admits_sat_with_freighter_fail_pin():
     assert admission.admitted is True
 
 
-def test_fed_freighter_loss_has_no_refusal_on_the_analytic_path():
-    turn = _turn()
-    observation = game_691384.freighter_loss_observation_691384(turn)
-    assert military_sat_refusal_from_turn(observation, turn, (_freighter(),)) is None
-
-
 def test_fed_freighter_loss_tier_step_enters_sat_with_a_freighter_loss_action():
     turn = _turn()
     state = PolicyLadderState(policy_steps=tuple(resolve_tier_policies(None)))
@@ -139,6 +132,7 @@ def test_fed_freighter_loss_tier_step_enters_sat_with_a_freighter_loss_action():
     )
     assert state.sat_admission is not None
     assert state.sat_admission.admitted is True
+    assert state.refused_result is None
     assert state.catalog is not None
     assert _has_action(
         [action.id for action in state.catalog.aggregate_actions],

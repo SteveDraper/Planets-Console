@@ -10,13 +10,13 @@ from api.analytics.fleet.types import (
     FleetBuildOptionSet,
     FleetShipRecord,
 )
+from api.analytics.military_score_inference import analytic
 from api.analytics.military_score_inference.inference_api_payload import (
     format_inference_summary,
     inference_api_payload,
     product_payload_fields,
 )
 from api.analytics.military_score_inference.military_sat_admission import (
-    military_sat_refusal_from_turn,
     resolve_military_sat_admission,
 )
 from api.analytics.military_score_inference.models import InferenceObservation, InferenceResult
@@ -67,6 +67,7 @@ from api.serialization.uncharacterized_roster import (
 from tests.fixtures.military_score_inference import (
     _observation,
     prior_fleet_without_max_tech,
+    refused_ladder_result,
     without_player_minefields,
 )
 from tests.fixtures.pp_gap_transfer import birds_row
@@ -148,14 +149,9 @@ def _departures(placeholders) -> list[dict[str, object]]:
 
 def _payload_from_result(result: InferenceResult) -> dict[str, object]:
     return inference_api_payload(
-        status=result.status,
+        result,
         summary=format_inference_summary(result),
-        solutions=result.solutions,
         diagnostics=result.diagnostics,
-        placeholders=list(result.placeholders),
-        leftover=result.leftover,
-        placeholder_departures=result.placeholder_departures,
-        lattice_signatures=result.lattice_signatures,
     )
 
 
@@ -198,12 +194,11 @@ def test_net_minus_one_warship_unpinned_emits_departure_and_bound(
     assert departures[0].counterparty_player_id is None
     assert product.lattice_signatures == ()
 
-    result = military_sat_refusal_from_turn(
+    result = refused_ladder_result(
         observation,
         without_player_minefields(sample_turn, observation.player_id),
-        (_singleton_unknown_hull_warship(),),
+        _singleton_unknown_hull_warship(),
     )
-    assert result is not None
     assert result.status == STATUS_UNCHARACTERIZED_ROSTER
     assert result.solutions == ()
     assert isinstance(result.leftover, UnknownLossBoundLeftover)
@@ -239,11 +234,10 @@ def test_bound_from_remainder_envelopes(synthetic_catalog_context):
 
 def test_idle_dock_k1_net0_emits_both_lattice_signatures(sample_turn):
     observation = _observation_from_row(birds_row())
-    result = military_sat_refusal_from_turn(
+    result = refused_ladder_result(
         observation,
         without_player_minefields(sample_turn, observation.player_id),
     )
-    assert result is not None
     assert result.status == STATUS_UNCHARACTERIZED_ROSTER
     assert result.solutions == ()
     assert result.diagnostics["satAdmitted"] is False
@@ -263,6 +257,31 @@ def test_idle_dock_k1_net0_emits_both_lattice_signatures(sample_turn):
         assert entry["departure"]["shipClass"] == entry["shipClass"]
     assert result.placeholder_departures == ()
     assert _departures(result.placeholders) == []
+
+
+def test_batch_refused_row_keeps_its_departures_leftover_and_signatures(sample_turn):
+    observation = _idle_dock_observation(warship=-1, freighter=-1, built=1, military_2x=-40)
+    turn = replace(
+        without_player_minefields(sample_turn, observation.player_id),
+        scores=(),
+    )
+    prior_fleet = prior_fleet_without_max_tech(_singleton_unknown_hull_warship())
+    payload = analytic._run_solver_inference_path(
+        lambda: solve_with_policy_ladder(observation, turn, prior_fleet=prior_fleet),
+        turn,
+        observation,
+        catalog=None,
+    ).payload
+    assert payload["status"] == STATUS_UNCHARACTERIZED_ROSTER
+    assert payload["leftover"]["kind"] == "unknown_loss_bound"
+    assert [entry["shipClass"] for entry in _departures(payload["placeholders"])] == [
+        "warship",
+        "freighter",
+    ]
+    assert [entry["shipClass"] for entry in payload["latticeSignatures"]] == [
+        "warship",
+        "freighter",
+    ]
 
 
 def test_two_class_drop_with_hidden_departure_counts_only_hidden_in_signatures(
@@ -375,12 +394,11 @@ def test_gift_counterparty_on_placeholder_and_no_sat(sample_turn, synthetic_cata
         without_player_minefields(sample_turn, observation.player_id),
         scores=(_peer_score(sample_turn, ownerid=3, shipchange=1, militarychange=20),),
     )
-    result = military_sat_refusal_from_turn(
+    result = refused_ladder_result(
         observation,
         turn,
-        (_singleton_unknown_hull_warship(),),
+        _singleton_unknown_hull_warship(),
     )
-    assert result is not None
     assert result.status == STATUS_UNCHARACTERIZED_ROSTER
     assert result.solutions == ()
     assert len(result.placeholder_departures) == 1
@@ -418,12 +436,10 @@ def test_freighter_only_unpin_keeps_point_leftover(sample_turn, monkeypatch):
     assert catalog is not None
     assert attempted
     assert sat_calls
+    residual = InferenceResult(status="moderate_residual", solutions=(), diagnostics={})
     payload = inference_api_payload(
-        status="moderate_residual",
-        summary=format_inference_summary(
-            InferenceResult(status="moderate_residual", solutions=(), diagnostics={})
-        ),
-        solutions=(),
+        residual,
+        summary=format_inference_summary(residual),
         diagnostics={},
         observation=observation,
         placeholders=[],

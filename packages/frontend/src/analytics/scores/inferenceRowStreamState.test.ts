@@ -431,6 +431,49 @@ describe('reduceRowStreamState', () => {
     expect(rowDetailFromStreamState(4, bound).unexplainedMilitaryDelta2x).toBeUndefined()
   })
 
+  it.each(['complete', 'stored_row'] as const)(
+    'drops refused-row details when a solved row follows a refused %s paint',
+    (type) => {
+      const refused = reduceRowStreamState(initialRowStreamState(), {
+        type,
+        status: 'uncharacterized_roster',
+        displayStatus: 'uncharacterized_roster',
+        summary: 'Uncharacterized roster',
+        solutionCount: 0,
+        isComplete: true,
+        solutions: [],
+        leftover: { kind: 'unknown_loss_bound', lowerBound2x: 800 },
+        latticeSignatures: [
+          {
+            shipClass: 'warship',
+            build: { id: 'unknown_military_ship', hullId: -1, count: 1, buildSlotUsage: 1 },
+            departure: { id: 'placeholder_departure', shipClass: 'warship', count: 1 },
+          },
+        ],
+      })
+      expect(rowDetailFromStreamState(4, refused).latticeSignatures).toHaveLength(1)
+
+      const solved = rowDetailFromStreamState(4, reduceRowStreamState(refused, complete([])))
+      expect(solved.leftover).toBeUndefined()
+      expect(solved.latticeSignatures).toBeUndefined()
+    }
+  )
+
+  it('drops a point leftover when the next paint has none', () => {
+    const residual = reduceRowStreamState(initialRowStreamState(), {
+      type: 'complete',
+      status: 'moderate_residual',
+      displayStatus: 'moderate_residual',
+      summary: 'Moderate military leftover (11)',
+      solutionCount: 0,
+      isComplete: true,
+      solutions: [],
+      unexplainedMilitaryDelta2x: 22,
+    })
+    const solved = reduceRowStreamState(residual, complete([]))
+    expect(rowDetailFromStreamState(4, solved).unexplainedMilitaryDelta2x).toBeUndefined()
+  })
+
   it('omits a point leftover alias from row detail when leftover is already bound', () => {
     const detail = rowDetailFromStreamState(4, {
       ...initialRowStreamState(),

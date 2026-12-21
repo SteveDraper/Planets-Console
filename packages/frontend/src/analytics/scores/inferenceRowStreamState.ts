@@ -281,6 +281,7 @@ function freshnessAfterScoreboardPaint(
   return freshnessAfterSettle(freshness, { gaps: event.evidenceGaps, showsResult: true })
 }
 
+/** Each paint states the row's whole product, so a product field it omits is cleared. */
 function applyScoreboardPaint(
   state: RowStreamState,
   event: ScoreboardPaintEvent
@@ -294,14 +295,12 @@ function applyScoreboardPaint(
     isComplete: event.isComplete,
     diagnostics: event.diagnostics ?? {},
     placeholders: event.placeholders ?? [],
-    ...(event.leftover != null ? { leftover: event.leftover } : {}),
-    ...(event.latticeSignatures != null
-      ? { latticeSignatures: event.latticeSignatures }
-      : {}),
+    leftover: event.leftover,
+    latticeSignatures: event.latticeSignatures,
     departureReceivers: event.departureReceivers,
     unexplainedMilitaryDelta2x: pointUnexplainedMilitaryDelta2x(
-      event.leftover ?? state.leftover,
-      event.unexplainedMilitaryDelta2x ?? state.unexplainedMilitaryDelta2x
+      event.leftover,
+      event.unexplainedMilitaryDelta2x
     ),
     ...fleetTorpFieldsFromPaint(event),
     ...(event.solutions != null

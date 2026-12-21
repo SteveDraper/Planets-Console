@@ -503,9 +503,8 @@ def test_exact_payload_does_not_emit_post_unsat_placeholders(sample_turn):
 
 def test_inference_api_payload_without_turn_keeps_empty_placeholders_when_unspecified():
     payload = inference_api_payload(
-        status=STATUS_MODERATE_RESIDUAL,
+        InferenceResult(status=STATUS_MODERATE_RESIDUAL, solutions=(), diagnostics={}),
         summary="Moderate military leftover (11)",
-        solutions=(),
         diagnostics={},
         observation=_observation(warship_delta=2, military_delta_2x=22),
     )
