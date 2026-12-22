@@ -63,7 +63,7 @@ Materialize `fleet@N` for player P by:
 
 1. Load P's `fleet@(N-1)` ledger (or baseline at turn 1).
 2. Apply turn-*N* evidence for P (scoreboard placeholders, sightings, id bounds).
-3. Refine from what P's `scores@N` row holds. On the first reliable accelerated turn that row also holds the accelerated window's result, so the window's builds come from it and never from the backfill row `scores@(N-1)`. A final ledger therefore depends on one closed row, and nothing in the window can make it stale.
+3. Refine from what P's `scores@N` row holds. On the first reliable accelerated turn that row also holds the accelerated window's result, so the window's builds come from it and never from the backfill row `scores@(N-1)`. At that turn, then, `scores@N` is the only `scores` row whose result reaches the ledger. No window row can change what the ledger holds, though persisting or removing one may still make the ledger non-final or delete it, which costs an unnecessary rebuild.
 4. Persist P's ledger with provenance flags reflecting which legs were closed.
 
 **Shared turn context** (global scoreboard totals for id bounds, accelerated homeworld seeding inputs) is computed once per `(game, perspective, turn)` from RST and read by all per-player materializers. It is not a mutable cross-player ledger.
