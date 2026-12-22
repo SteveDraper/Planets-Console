@@ -8,7 +8,7 @@ paths:
 ## Project Setup
 
 - Vite + React + TypeScript; routing via React Router
-- Components from **shadcn/ui** — prefer these over custom primitives
+- No component library is installed. Reuse the shared components in `src/components/` before writing a new primitive
 - Styling with **Tailwind CSS** — no separate CSS files unless unavoidable
 - All BFF calls go through a typed API client in `src/api/` — never `fetch` directly in components
 
@@ -24,7 +24,7 @@ npm run generate:api
 
 Import the smallest slice you need (see **Generated schema import rule** in `CONTEXT.md`). `bff.ts` centralizes fetch calls: see `fetchGames` there for the pattern (response type from the slice, request through `bffRequest`).
 
-- Define one API client file per domain resource in `src/api/` (e.g. `src/api/systems.ts`)
+- Add ordinary REST fetch functions to `src/api/bff.ts`; give a separate concern its own client module there (e.g. `credentialsClient.ts`)
 - TanStack Query hooks in feature folders import from `src/api/` — they never call `fetch` directly
 - If generated slices are out of date, run `generate:api` and fix any resulting type errors before merging; verify with `npm run check:api:slices` or `make check_frontend_api_slices` (also run by `make ci`)
 - Slices must be generated from the BFF-only schema (filtered from the full BFF dump), not from a whole-process backend schema
@@ -95,7 +95,7 @@ Every analytics-bar row is `AnalyticSidebarTile` (`src/analytics/AnalyticSidebar
 ## Tables — TanStack Table
 
 - Define column configs with `ColumnDef<T>` typed to the data model
-- Use shadcn/ui `Table` primitives for rendering
+- Render with Tailwind-styled `<table>` markup
 
 ## Testing (Vitest + RTL)
 

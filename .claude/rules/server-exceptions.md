@@ -11,15 +11,16 @@ These rules apply to both the Core REST API (`packages/api`) and the BFF (`packa
 ## 1. Package exception hierarchy
 
 - All exceptions **raised by the package code** must inherit from the package root:
-  - **Core API**: `CoreAPIError` (in `api.errors`)
+  - **Core API**: `CoreAPIError` (defined in `api.exceptions`)
   - **BFF**: `BFFError` (in `bff.errors`)
-- Both roots inherit from a common base `PlanetsConsoleError` (in `api.errors`), which defines the contract for HTTP status mapping.
+- Both roots inherit from a common base `PlanetsConsoleError` (defined in `api.exceptions`), which defines the contract for HTTP status mapping.
+- `api.exceptions` is transport-free. `api.errors` re-exports its classes and adds the FastAPI handler, so importing `api.errors` loads FastAPI.
 - Each exception class has an **`http_error`** attribute (default `500`) that is the HTTP status code returned when that exception is caught by the app handler. Override it as a **class-level constant** in descendant classes (e.g. `NotFoundError.http_error = 404`), or pass `http_error=` to the constructor for one-off overrides where the base allows it.
 
 Example (Core API):
 
 ```python
-from api.errors import CoreAPIError
+from api.exceptions import CoreAPIError
 
 class NotFoundError(CoreAPIError):
     http_error = 404
@@ -39,7 +40,7 @@ class BadRequestError(BFFError):
 
 - Do not raise raw `Exception` or other non-package exceptions for expected error cases; use the package root or a descendant so the handler can return the correct status.
 
-## 2. Global exception handler (no per-route decorator)
+## 2. Global exception handler
 
 - Each app (Core API and BFF) must register a **single global exception handler** that catches **all** unhandled exceptions. This is done with FastAPI’s `app.add_exception_handler(Exception, handler)`.
 - Use the shared factory from `api.errors`: `make_http_exception_handler(root_exception_cls)`. The Core API passes `CoreAPIError`, the BFF passes `BFFError`.
@@ -49,10 +50,6 @@ class BadRequestError(BFFError):
 
 Registration is already done in `api.app` and `bff.app`; when adding new sub-apps or routers, ensure they are attached to an app that has this handler registered (or register the same handler on that app).
 
-## 3. No per-endpoint decorator requirement
+## 3. BFF import surface for exceptions
 
-- Endpoints do **not** need a custom decorator; the global exception handler covers all routes. Use normal FastAPI decorators (`@router.get(...)`, etc.). A combined “route + exception” decorator is not required and is not used.
-
-## 4. BFF import surface for exceptions
-
-- The BFF may import from `api.errors` for `PlanetsConsoleError`, `make_http_exception_handler`, and any exception base needed to define `BFFError`. It must not depend on other `api` modules (e.g. services, models) except as already allowed by the architecture (e.g. allowed Core API import surface).
+- The BFF may import from `api.errors` for `PlanetsConsoleError`, `make_http_exception_handler`, and any exception base needed to define `BFFError`. For every other `api` import, follow the allowed import surface in `.claude/rules/bff.md`.

@@ -22,6 +22,6 @@ Turn-scoped analytics that run through the **compute orchestrator** (export ensu
 | **Invalidation** | `invalidation_generation` + epoch discard | Cross-analytic triggers (fleet ledger persist invalidates scores row) |
 | **Dependencies** | `DependencyOutputs` on job wire; no blocking ensure in workers | `ENSURE_DEPENDENCIES` per export catalog |
 
-Do not reintroduce per-analytic worker pools, adapter-owned durable persistence, or read paths that ignore terminal-quality metadata (e.g. `has_ledger` where `has_final_ledger` is required).
+Do not add per-analytic worker pools, adapter-owned durable persistence, or read paths that ignore terminal-quality metadata (e.g. `has_ledger` where `has_final_ledger` is required).
 
 Full specification: [design-compute-orchestrator.md](../../docs/design-compute-orchestrator.md). Glossary: [CONTEXT.md](../../CONTEXT.md).
