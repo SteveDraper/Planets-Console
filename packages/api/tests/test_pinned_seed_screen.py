@@ -33,7 +33,7 @@ def _observation(
 
 def test_negative_ceiling_is_unreachable_without_a_usable_negative_action() -> None:
     loss = CandidateAction(
-        id="ship_loss:warship:point:8312",
+        id="ship_departure:warship:point:8312",
         label="Lost warship",
         score_delta_2x=-8312,
         warship_delta=-1,
@@ -51,7 +51,7 @@ def test_negative_ceiling_is_unreachable_without_a_usable_negative_action() -> N
 
 def test_negative_ceiling_stays_reachable_when_a_departure_is_legal() -> None:
     loss = CandidateAction(
-        id="ship_loss:warship:point:120",
+        id="ship_departure:warship:point:120",
         label="Lost warship",
         score_delta_2x=-120,
         warship_delta=-1,
@@ -63,7 +63,7 @@ def test_negative_ceiling_stays_reachable_when_a_departure_is_legal() -> None:
 
 def test_negative_ceiling_stays_reachable_when_a_build_offsets_the_loss() -> None:
     loss = CandidateAction(
-        id="ship_loss:warship:point:8312",
+        id="ship_departure:warship:point:8312",
         label="Lost warship",
         score_delta_2x=-8312,
         warship_delta=-1,

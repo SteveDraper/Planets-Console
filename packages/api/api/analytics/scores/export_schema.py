@@ -101,7 +101,7 @@ _ARITHMETIC_LINE_ITEM_SCHEMA: dict[str, Any] = {
             "type": "integer",
             "description": (
                 "Other scoreboard-row owner when public pairing pins one counterparty "
-                "(gift, trade, or acquired ship)."
+                "(trade or acquired ship)."
             ),
         },
         "scoreDelta2xPerUnit": {

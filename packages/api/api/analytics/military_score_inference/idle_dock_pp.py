@@ -1,9 +1,9 @@
 """Idle-dock priority-point equality for pre-limit PQ/PPQ rows.
 
 ``prioritypointchange == 2 * (starbases - ships built)`` when the observed
-delta lies on that even lattice. Gift, trade, capture, and unmatched loss
-contribute 0 PP. Classic PBP and PLS have no idle-dock constraint. Post-limit
-spend is not this module.
+delta lies on that even lattice. Ship departures and trades contribute 0 PP.
+Classic PBP and PLS have no idle-dock constraint. Post-limit spend is not this
+module.
 """
 
 from __future__ import annotations

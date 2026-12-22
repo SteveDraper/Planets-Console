@@ -39,7 +39,6 @@ class PlaceholderDeparture:
 
     ship_class: FleetShipClass
     count: int
-    counterparty_player_id: int | None = None
 
 
 @dataclass(frozen=True)

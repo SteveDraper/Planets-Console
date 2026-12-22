@@ -53,7 +53,6 @@ export const placeholderDepartureSchema = z.object({
   id: z.literal(PLACEHOLDER_DEPARTURE_ID),
   shipClass: shipClassSchema,
   count: z.number().int().positive(),
-  counterpartyPlayerId: z.number().int().optional(),
 })
 
 const latticeSignatureBuildSchema = z.object({

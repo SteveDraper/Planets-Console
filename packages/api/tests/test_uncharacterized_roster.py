@@ -36,6 +36,7 @@ from api.analytics.military_score_inference.uncharacterized_roster import (
     unknown_loss_bound_2x,
 )
 from api.analytics.military_score_inference.uncharacterized_roster_types import (
+    DepartureReceiver,
     ExactSetDeparturePin,
     ExactSetPinRecord,
     LatticeSignature,
@@ -191,7 +192,6 @@ def test_net_minus_one_warship_unpinned_emits_departure_and_bound(
     assert len(departures) == 1
     assert departures[0].ship_class == "warship"
     assert departures[0].count == 1
-    assert departures[0].counterparty_player_id is None
     assert product.lattice_signatures == ()
 
     result = refused_ladder_result(
@@ -372,7 +372,9 @@ def test_unknown_loss_bound_counts_a_traded_warship_and_the_hidden_departure(
     assert product.leftover == UnknownLossBoundLeftover(lower_bound_2x=600)
 
 
-def test_gift_counterparty_on_placeholder_and_no_sat(sample_turn, synthetic_catalog_context):
+def test_refused_drop_keeps_its_receiver_beside_one_placeholder_departure(
+    sample_turn, synthetic_catalog_context
+):
     observation = _observation(warship_delta=-1, freighter_delta=0, military_delta_2x=-40)
     peer = _peer_row(3, warship=1, military_2x=40)
     pairing, idle_dock = _pairing_and_idle_dock(observation, peer_rows=(peer,))
@@ -401,14 +403,35 @@ def test_gift_counterparty_on_placeholder_and_no_sat(sample_turn, synthetic_cata
     )
     assert result.status == STATUS_UNCHARACTERIZED_ROSTER
     assert result.solutions == ()
-    assert len(result.placeholder_departures) == 1
-    assert result.placeholder_departures[0].count == 1
-    assert result.placeholder_departures[0].ship_class == "warship"
-    assert result.placeholder_departures[0].counterparty_player_id == 3
+    assert result.placeholder_departures == (PlaceholderDeparture(ship_class="warship", count=1),)
+    assert result.departure_receivers == (
+        DepartureReceiver(ship_class="warship", player_id=3, max_count=1, shared_total=None),
+    )
     payload = _payload_from_result(result)
-    departures = _departures(payload["placeholders"])
-    assert len(departures) == 1
-    assert departures[0]["counterpartyPlayerId"] == 3
+    assert _departures(payload["placeholders"]) == [
+        {"id": PLACEHOLDER_DEPARTURE_ID, "shipClass": "warship", "count": 1}
+    ]
+
+
+def test_hidden_departure_with_a_freighter_receiver_is_not_on_the_placeholders(
+    sample_turn, synthetic_catalog_context
+):
+    product = _emit(
+        _idle_dock_observation(warship=0, freighter=-1, built=1),
+        synthetic_catalog_context,
+        peer_rows=(_peer_row(3, warship=0, freighter=1, military_2x=0),),
+        settings=sample_turn.settings,
+    )
+    assert product.departure_receivers == (
+        DepartureReceiver(ship_class="freighter", player_id=3, max_count=1, shared_total=None),
+    )
+    assert product.placeholder_departures == (
+        PlaceholderDeparture(ship_class="freighter", count=1),
+    )
+    assert [signature.departure for signature in product.lattice_signatures] == [
+        PlaceholderDeparture(ship_class="warship", count=1),
+        PlaceholderDeparture(ship_class="freighter", count=1),
+    ]
 
 
 def test_freighter_only_unpin_keeps_point_leftover(sample_turn, monkeypatch):
@@ -499,11 +522,7 @@ def test_leftover_codec_does_not_encode_bound_as_point():
 
 
 def test_placeholder_departure_codec_round_trip():
-    departure = PlaceholderDeparture(
-        ship_class="warship",
-        count=2,
-        counterparty_player_id=5,
-    )
+    departure = PlaceholderDeparture(ship_class="warship", count=2)
     wire = placeholder_departure_to_json(departure)
     assert wire["id"] == PLACEHOLDER_DEPARTURE_ID
     assert "hullId" not in wire

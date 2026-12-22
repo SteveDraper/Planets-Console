@@ -32,8 +32,8 @@ describe('parseInferenceStreamEvent', () => {
             objectiveValue: 0,
             actions: [
               {
-                actionId: 'gift:warship:to:3:point:40',
-                label: 'Gift warship to player 3',
+                actionId: 'trade:warship:with:3:point:40',
+                label: 'Trade warship with player 3',
                 count: 1,
                 counterpartyPlayerId: 3,
               },

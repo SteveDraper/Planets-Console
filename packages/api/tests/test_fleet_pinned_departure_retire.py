@@ -339,14 +339,14 @@ def test_host_turn_target_named_pin_retires_fleet_row():
     assert change_events[0].payload["disposition"] == "lost"
 
 
-def test_gift_exact_set_retires_named_record_as_traded_with_counterparty():
+def test_traded_exact_set_retires_named_record_as_traded_with_counterparty():
     persistence = InferenceRowPersistenceService(MemoryAssetBackend(initial={}))
     pins = (
         ExactSetDeparturePin(
             ship_class="warship",
             records=(
                 ExactSetPinRecord(
-                    record_id="gifted",
+                    record_id="handed-over",
                     disposition="traded",
                     counterparty_player_id=5,
                 ),
@@ -361,17 +361,17 @@ def test_gift_exact_set_retires_named_record_as_traded_with_counterparty():
     snapshot = _apply_fleet(
         _turn_with_score_delta(shipchange=-1),
         prior_records=[
-            _known_warship(record_id="gifted"),
+            _known_warship(record_id="handed-over"),
             _known_warship(record_id="stayer"),
         ],
         persistence=persistence,
     )
     ledger = ledger_for_player(snapshot, _OWNER_ID)
     by_id = {record.record_id: record for record in ledger.records}
-    assert by_id["gifted"].disposition == "traded"
+    assert by_id["handed-over"].disposition == "traded"
     assert by_id["stayer"].disposition == "active"
     traded_events = [
-        event for event in by_id["gifted"].events if event.kind == "disposition_change"
+        event for event in by_id["handed-over"].events if event.kind == "disposition_change"
     ]
     assert len(traded_events) == 1
     assert traded_events[0].payload["disposition"] == "traded"

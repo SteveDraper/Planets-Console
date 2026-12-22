@@ -29,8 +29,7 @@ from api.analytics.military_score_inference.public_scoreboard_pairing import (
 from api.analytics.military_score_inference.ship_build_combos import ship_build_upper_bound
 from api.analytics.military_score_inference.ship_transfer_families import (
     ACQUIRED_SHIP_ACTION_PREFIX,
-    GIFT_ACTION_PREFIX,
-    SHIP_LOSS_ACTION_PREFIX,
+    SHIP_DEPARTURE_ACTION_PREFIX,
     TRADE_ACTION_PREFIX,
     build_ship_transfer_catalog_fragment,
     incoming_acquired_budget,
@@ -52,7 +51,6 @@ from tests.fixtures.pp_gap_transfer import (
     privateer_peer_rows,
 )
 from tests.fixtures.ship_transfer_families import (
-    UNPINNED_GIFT_COUNTERPARTY_ID,
     _class_flip_trade_catalog,
     _class_only_freighter_record,
     _known_warship_record,
@@ -60,7 +58,6 @@ from tests.fixtures.ship_transfer_families import (
     _same_class_swap_catalog,
     _transfer_catalog_kwargs,
     _two_ship_class_flip_trade_fragment,
-    _unpinned_pp_gap_two_ship_gift_fragment,
     idle_dock_balanced_warship_build_observation,
 )
 
@@ -79,7 +76,7 @@ def test_catalog_has_no_inverted_ship_build_loss_combos(synthetic_catalog_build_
     assert all(combo.warship_delta >= 0 for combo in catalog.ship_build_combos)
     assert all(combo.freighter_delta >= 0 for combo in catalog.ship_build_combos)
     assert any(
-        action.id.startswith(SHIP_LOSS_ACTION_PREFIX) for action in catalog.aggregate_actions
+        action.id.startswith(SHIP_DEPARTURE_ACTION_PREFIX) for action in catalog.aggregate_actions
     )
 
 
@@ -99,13 +96,12 @@ def test_decrease_families_enter_at_early_game_bands(synthetic_catalog_build_con
         prior_fleet_records=(record,),
     )
     assert any(
-        action.id.startswith(SHIP_LOSS_ACTION_PREFIX) for action in catalog.aggregate_actions
+        action.id.startswith(SHIP_DEPARTURE_ACTION_PREFIX) for action in catalog.aggregate_actions
     )
 
 
 TRANSFER_ACTION_PREFIXES = (
-    SHIP_LOSS_ACTION_PREFIX,
-    GIFT_ACTION_PREFIX,
+    SHIP_DEPARTURE_ACTION_PREFIX,
     TRADE_ACTION_PREFIX,
     ACQUIRED_SHIP_ACTION_PREFIX,
 )
@@ -184,51 +180,6 @@ def test_acquired_incoming_is_reserved_out_of_build_bound():
         )
         == 0
     )
-
-
-def test_gift_actions_carry_counterparty_and_are_not_loss(synthetic_catalog_context):
-    record, military_2x = _known_warship_record(synthetic_catalog_context)
-    observation = replace(
-        _observation(military_delta_2x=-military_2x, warship_delta=-1),
-        priority_point_delta=1,
-    )
-    actions = build_ship_transfer_catalog_fragment(
-        observation,
-        peer_rows=(_peer_row(3, warship=1, military_2x=military_2x),),
-        prior_fleet_records=(record,),
-        **_transfer_catalog_kwargs(synthetic_catalog_context),
-    ).actions
-    assert any(action.id.startswith(GIFT_ACTION_PREFIX) for action in actions)
-    assert all(not action.id.startswith(SHIP_LOSS_ACTION_PREFIX) for action in actions)
-    gift = next(action for action in actions if action.id.startswith(GIFT_ACTION_PREFIX))
-    assert gift.counterparty_player_id == 3
-    assert gift.priority_point_delta == 0
-    assert gift.build_slot_usage == 0
-
-
-def test_several_gift_counterparties_are_distinct_action_ids(synthetic_catalog_context):
-    record, military_2x = _known_warship_record(synthetic_catalog_context)
-    observation = replace(
-        _observation(military_delta_2x=-military_2x, warship_delta=-1),
-        priority_point_delta=1,
-    )
-    actions = build_ship_transfer_catalog_fragment(
-        observation,
-        peer_rows=(
-            _peer_row(3, warship=1, military_2x=military_2x),
-            _peer_row(4, warship=1, military_2x=military_2x),
-        ),
-        prior_fleet_records=(record,),
-        **_transfer_catalog_kwargs(synthetic_catalog_context),
-    ).actions
-    gift_ids = {action.id for action in actions if action.id.startswith(GIFT_ACTION_PREFIX)}
-    counterparties = {
-        action.counterparty_player_id
-        for action in actions
-        if action.id.startswith(GIFT_ACTION_PREFIX)
-    }
-    assert len(gift_ids) == 2
-    assert counterparties == {3, 4}
 
 
 def test_trade_emits_distinct_ids_for_each_prior_fleet_military_group(
@@ -324,15 +275,15 @@ def test_transfer_catalog_fragment_carries_actions_and_capacity_fields(
         prior_fleet_records=(record,),
         **_transfer_catalog_kwargs(synthetic_catalog_context),
     )
-    assert any(action.id.startswith(SHIP_LOSS_ACTION_PREFIX) for action in fragment.actions)
+    assert any(action.id.startswith(SHIP_DEPARTURE_ACTION_PREFIX) for action in fragment.actions)
     assert all(action.upper_bound > 0 for action in fragment.actions)
     assert fragment.prior_warship_departure_cap == 1
     assert fragment.prior_freighter_departure_cap == 0
     assert fragment.prior_departure_group_caps == {f"warship:point:{military_2x}": 1}
-    loss = next(
-        action for action in fragment.actions if action.id.startswith(SHIP_LOSS_ACTION_PREFIX)
+    departure = next(
+        action for action in fragment.actions if action.id.startswith(SHIP_DEPARTURE_ACTION_PREFIX)
     )
-    assert loss.prior_group_key == f"warship:point:{military_2x}"
+    assert departure.prior_group_key == f"warship:point:{military_2x}"
     assert fragment.extra_warship_capacity == 1
     assert fragment.extra_freighter_capacity == 0
     assert fragment.reserved_incoming_warships == 0
@@ -545,26 +496,6 @@ def test_raw_donor_of_both_classes_gives_per_class_actions_the_ship_cap_forbids(
     assert fragment.acquired_ship_cap == 0
 
 
-def test_pp_gap_unpinned_gift_catalog_keeps_two_warship_groups(
-    sample_turn, synthetic_catalog_context
-):
-    _, fragment, first_military, second_military = _unpinned_pp_gap_two_ship_gift_fragment(
-        synthetic_catalog_context,
-        sample_turn.settings,
-        include_freighter=True,
-    )
-    assert first_military != second_military
-    gifts = [action for action in fragment.actions if action.id.startswith(GIFT_ACTION_PREFIX)]
-    warship_gifts = [action for action in gifts if action.warship_delta < 0]
-    freighter_gifts = [action for action in gifts if action.freighter_delta < 0]
-    assert len(warship_gifts) == 2
-    assert freighter_gifts
-    assert {action.exclusive_class_group for action in gifts} == {
-        f"gift:{UNPINNED_GIFT_COUNTERPARTY_ID}"
-    }
-    assert all(action.upper_bound == 1 for action in warship_gifts)
-
-
 def _acquired_pairing_match(
     *,
     player_id: int,
@@ -591,8 +522,6 @@ def test_combo_capacity_reserves_excess_in_not_max_of_peer_caps():
             _acquired_pairing_match(player_id=1, source="pp_gap"),
             _acquired_pairing_match(player_id=3, source="pp_gap"),
         ),
-        unmatched_warship_drop=0,
-        unmatched_freighter_drop=0,
     )
     _, _, reserved_warship, reserved_freighter, reserved_ships = ship_transfer_combo_capacity(
         lattice,
@@ -615,8 +544,6 @@ def test_combo_capacity_raw_drop_does_not_reserve_when_excess_in_is_zero():
             _acquired_pairing_match(player_id=1, source="raw_drop"),
             _acquired_pairing_match(player_id=3, source="raw_drop"),
         ),
-        unmatched_warship_drop=0,
-        unmatched_freighter_drop=0,
     )
     _, _, reserved_warship, reserved_freighter, reserved_ships = ship_transfer_combo_capacity(
         lattice,

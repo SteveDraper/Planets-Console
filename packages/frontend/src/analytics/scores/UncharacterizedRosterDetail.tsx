@@ -1,5 +1,6 @@
 import type { ScoresInferenceRowDetail } from '../../api/bff'
-import type { LatticeSignature } from '../../api/inferenceStreamEventSchema'
+import type { DepartureReceiver, LatticeSignature } from '../../api/inferenceStreamEventSchema'
+import { departureOutcomeSuffix } from './departureReceivers'
 import {
   formatLatticeBuildLabel,
   formatPlaceholderDepartureLabel,
@@ -10,7 +11,13 @@ import {
   shipClassLabel,
 } from './uncharacterizedRosterChrome'
 
-function LatticeSignatureSection({ signature }: { signature: LatticeSignature }) {
+function LatticeSignatureSection({
+  signature,
+  receivers,
+}: {
+  signature: LatticeSignature
+  receivers: DepartureReceiver[] | undefined
+}) {
   return (
     <section className="rounded border border-[#52575d]/70 bg-[#2a2d30] p-3">
       <h3 className="text-xs font-medium text-slate-200">
@@ -18,7 +25,10 @@ function LatticeSignatureSection({ signature }: { signature: LatticeSignature })
       </h3>
       <ul className="mt-2 flex flex-col gap-1 text-xs text-slate-300">
         <li>{formatLatticeBuildLabel(signature.build)}</li>
-        <li>{formatPlaceholderDepartureLabel(signature.departure)}</li>
+        <li>
+          {formatPlaceholderDepartureLabel(signature.departure)}
+          {departureOutcomeSuffix(signature.departure.shipClass, receivers)}
+        </li>
       </ul>
     </section>
   )
@@ -45,6 +55,7 @@ export function UncharacterizedRosterDetail({
             {departures.map((departure, index) => (
               <li key={`departure-${departure.shipClass}-${index}`}>
                 {formatPlaceholderDepartureLabel(departure)}
+                {departureOutcomeSuffix(departure.shipClass, detail.departureReceivers)}
               </li>
             ))}
           </ul>
@@ -57,6 +68,7 @@ export function UncharacterizedRosterDetail({
             <LatticeSignatureSection
               key={`lattice-${signature.shipClass}-${index}`}
               signature={signature}
+              receivers={detail.departureReceivers}
             />
           ))}
         </div>

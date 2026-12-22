@@ -70,14 +70,11 @@ def leftover_from_json(data: object) -> UnknownLossLeftover:
 
 def placeholder_departure_to_json(departure: PlaceholderDeparture) -> dict[str, object]:
     """Serialize a placeholder departure. Sign lives in the type, not hull -1."""
-    payload: dict[str, object] = {
+    return {
         "id": PLACEHOLDER_DEPARTURE_ID,
         "shipClass": departure.ship_class,
         "count": departure.count,
     }
-    if departure.counterparty_player_id is not None:
-        payload["counterpartyPlayerId"] = departure.counterparty_player_id
-    return payload
 
 
 def placeholder_departure_from_json(data: object) -> PlaceholderDeparture:
@@ -96,10 +93,6 @@ def placeholder_departure_from_json(data: object) -> PlaceholderDeparture:
     return PlaceholderDeparture(
         ship_class=_require_ship_class(payload.get("shipClass")),
         count=count,
-        counterparty_player_id=_optional_int(
-            payload.get("counterpartyPlayerId"),
-            "placeholder departure.counterpartyPlayerId",
-        ),
     )
 
 

@@ -1,8 +1,11 @@
 import { useCallback, useLayoutEffect, useRef } from 'react'
 import type { ScoresInferenceRowDetail, ScoresInferenceSolution } from '../../api/bff'
+import type { DepartureReceiver } from '../../api/inferenceStreamEventSchema'
 import { useModalKeydownFocusTrap } from '../../lib/modalKeydownFocusTrap'
 import { restoreFocusToElementOrFallback } from '../../lib/restoreFocus'
 import { cn } from '../../lib/utils'
+import { departureOutcomeSuffix } from './departureReceivers'
+import { shipDepartureClass } from './inferenceActionFamily'
 import {
   formatMilitaryChangeSubtotal,
   formatSignedDelta,
@@ -43,9 +46,11 @@ function militaryMismatchWarning(arithmetic: MilitaryScoreArithmetic): string {
 function SolutionActionTable({
   solution,
   arithmetic,
+  receivers,
 }: {
   solution: ScoresInferenceSolution
   arithmetic: MilitaryScoreArithmetic
+  receivers: DepartureReceiver[] | undefined
 }) {
   const displayLineItems = sortSolutionLineItemsForDisplay(arithmetic.lineItems)
 
@@ -67,7 +72,10 @@ function SolutionActionTable({
               <td className="py-1 pr-2 align-middle">
                 <InferenceSolutionLineIcon line={line} shipBuilds={solution.shipBuilds} />
               </td>
-              <td className="py-1 pr-2">{formatSolutionLineItemLabel(line)}</td>
+              <td className="py-1 pr-2">
+                {formatSolutionLineItemLabel(line)}
+                {departureOutcomeSuffix(shipDepartureClass(line.actionId), receivers)}
+              </td>
               <td className="py-1 tabular-nums">
                 {formatMilitaryChangeSubtotal(line)}
               </td>
@@ -99,9 +107,11 @@ function SolutionActionTable({
 function SolutionSection({
   solution,
   index,
+  receivers,
 }: {
   solution: ScoresInferenceSolution
   index: number
+  receivers: DepartureReceiver[] | undefined
 }) {
   const arithmetic = readMilitaryScoreArithmetic(solution.militaryScoreArithmetic)
   const familyLabel =
@@ -131,13 +141,14 @@ function SolutionSection({
         Plausibility {solution.objectiveValue}
       </h3>
       {arithmetic != null && arithmetic.lineItems.length > 0 ? (
-        <SolutionActionTable solution={solution} arithmetic={arithmetic} />
+        <SolutionActionTable solution={solution} arithmetic={arithmetic} receivers={receivers} />
       ) : (
         <ul className="mt-2 flex flex-col gap-1 text-xs text-slate-300">
           {solution.actions.map((action) => (
             <li key={action.actionId}>
               {action.count > 1 ? `${action.count}x ` : ''}
               {action.label}
+              {departureOutcomeSuffix(shipDepartureClass(action.actionId), receivers)}
             </li>
           ))}
         </ul>
@@ -311,7 +322,12 @@ export function InferenceDetailModal({
 
             <div className="flex flex-col gap-3">
               {detail.solutions.map((solution, index) => (
-                <SolutionSection key={`solution-${index}`} solution={solution} index={index} />
+                <SolutionSection
+                  key={`solution-${index}`}
+                  solution={solution}
+                  index={index}
+                  receivers={detail.departureReceivers}
+                />
               ))}
             </div>
           </>

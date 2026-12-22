@@ -55,7 +55,7 @@ def test_evaluate_catalog_coverage_accepts_empty_ground_truth():
 
 
 def test_modeled_transfer_signals_are_not_deferred_coverage():
-    """Gift/trade/loss families shipped in #370; do not emit deferred_trade / deferred_ship_loss."""
+    """Departure and trade are catalog families, so neither is a deferred reason."""
     assert coverage_reason_from_complexity(("trade_or_capture_hint",)) is None
     assert coverage_reason_from_complexity(("net_ship_count_decrease",)) is None
     assert (

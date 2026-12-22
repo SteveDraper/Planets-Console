@@ -187,17 +187,15 @@ def test_trade_leaves_the_column_drop_but_no_visible_departure(sample_turn):
     assert lattice.column_drop("warship") == 0
 
 
-def test_unmatched_warship_drop_is_ship_loss_fingerprint():
+def test_drop_without_a_compatible_counter_delta_has_no_match():
     pairing = classify_public_scoreboard_pairing(
         _row(8, warship=-1, military_2x=-40),
         (_row(3, freighter=1),),
     )
     assert pairing.matches == ()
-    assert pairing.unmatched_warship_drop == 1
-    assert pairing.unmatched_freighter_drop == 0
 
 
-def test_compatible_counter_delta_is_gift_not_loss():
+def test_compatible_counter_delta_is_gift():
     pairing = classify_public_scoreboard_pairing(
         _row(8, warship=-1, military_2x=-40),
         (_row(3, warship=1, military_2x=40),),
@@ -207,7 +205,6 @@ def test_compatible_counter_delta_is_gift_not_loss():
     assert match.family == "gift"
     assert match.counterparty_player_id == 3
     assert match.limits == _ONE_WARSHIP
-    assert pairing.unmatched_warship_drop == 0
 
 
 def test_several_gift_counterparties_are_distinct_matches():
@@ -222,7 +219,6 @@ def test_several_gift_counterparties_are_distinct_matches():
     assert counterparties == {3, 4}
     assert all(match.family == "gift" for match in pairing.matches)
     assert all(match.limits.max_transfer("warship") == 1 for match in pairing.matches)
-    assert pairing.unmatched_warship_drop == 0
 
 
 def test_count_flat_class_flip_is_trade():
@@ -233,8 +229,6 @@ def test_count_flat_class_flip_is_trade():
     assert pairing.matches == (
         TradeMatch(counterparty_player_id=3, warship_delta=-1, freighter_delta=1),
     )
-    assert pairing.unmatched_warship_drop == 0
-    assert pairing.unmatched_freighter_drop == 0
 
 
 def test_count_flat_military_swap_is_trade():
@@ -263,8 +257,6 @@ def test_pairing_separates_trades_from_transfers_of_each_family():
     acquired = _transfer_match("acquired")
     pairing = PublicScoreboardPairing(
         matches=(gift, trade, acquired),
-        unmatched_warship_drop=0,
-        unmatched_freighter_drop=0,
     )
     assert pairing.trades == (trade,)
     assert pairing.has_trade
@@ -283,7 +275,6 @@ def test_matched_incoming_hull_is_acquired_ship():
     assert match.family == "acquired"
     assert match.counterparty_player_id == 3
     assert match.limits == _ONE_WARSHIP
-    assert pairing.unmatched_warship_drop == 0
 
 
 def test_military_swap_trade_tolerates_rounding_offset():
@@ -304,7 +295,6 @@ def test_gift_tolerates_counterparty_military_rounding():
     assert len(pairing.matches) == 1
     assert pairing.matches[0].family == "gift"
     assert pairing.matches[0].limits.max_transfer("warship") == 1
-    assert pairing.unmatched_warship_drop == 0
 
 
 def test_zero_noise_rows_do_not_match_as_trade():
@@ -313,8 +303,6 @@ def test_zero_noise_rows_do_not_match_as_trade():
         (_row(3),),
     )
     assert pairing.matches == ()
-    assert pairing.unmatched_warship_drop == 0
-    assert pairing.unmatched_freighter_drop == 0
 
 
 def test_beyond_tolerance_military_mismatch_is_not_a_trade():
@@ -325,14 +313,13 @@ def test_beyond_tolerance_military_mismatch_is_not_a_trade():
     assert pairing.matches == ()
 
 
-def test_partial_gift_leaves_unmatched_loss():
+def test_gift_is_limited_to_the_ships_the_peer_gained():
     pairing = classify_public_scoreboard_pairing(
         _row(8, warship=-2, military_2x=-80),
         (_row(3, warship=1, military_2x=40),),
     )
     assert pairing.matches[0].family == "gift"
     assert pairing.matches[0].limits.max_transfer("warship") == 1
-    assert pairing.unmatched_warship_drop == 1
 
 
 def test_raw_drop_gift_still_requires_opposite_military_signs():
@@ -341,7 +328,6 @@ def test_raw_drop_gift_still_requires_opposite_military_signs():
         (_row(3, warship=1, military_2x=40),),
     )
     assert pairing.matches == ()
-    assert pairing.unmatched_warship_drop == 1
 
 
 def test_privateer_idle_dock_budget_is_one_arrival(sample_turn):
@@ -508,7 +494,6 @@ def test_row_whose_own_builds_explain_its_rise_is_not_a_receiver():
     assert game_691384.FREIGHTER_BUILDER_PLAYER_ID not in {
         match.counterparty_player_id for match in pairing.matches
     }
-    assert pairing.unmatched_freighter_drop == 1
 
 
 def test_pp_gap_pair_with_conflicting_classes_is_no_match_from_either_side(sample_turn):
@@ -571,7 +556,6 @@ def test_receiver_build_count_limits_a_raw_gift_of_both_classes(sample_turn):
     match = pairing.matches[0]
     assert (match.family, match.source) == ("gift", "raw_drop")
     assert match.limits == TransferLimits(warship_max=1, freighter_max=1, total=1)
-    assert (pairing.unmatched_warship_drop, pairing.unmatched_freighter_drop) == (1, 1)
 
 
 @pytest.mark.parametrize(

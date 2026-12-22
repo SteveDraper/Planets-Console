@@ -1,9 +1,11 @@
-"""Catalog actions for ship loss, gift, trade, and acquired ship.
+"""Catalog actions for ship departure, trade, and acquired ship.
 
 Departures are prior-fleet decrease candidates, not inverted ship-build combos.
-Families are ranked ``solutions[]`` actions with counterparty player id when
-pairing pins a row. Admitted from the first ship-bearing cheap step (not via
-tier aggregate allowlist).
+A ship that was lost and one that went to another player score the same, so both
+are one ship departure and the players that may have it are the row's
+``departure_receivers``. Trade and acquired actions name their counterparty.
+Families are ranked ``solutions[]`` actions. Admitted from the first ship-bearing
+cheap step (not via tier aggregate allowlist).
 """
 
 from __future__ import annotations
@@ -36,8 +38,7 @@ from api.models.components import Beam, Engine, Hull, Torpedo
 from api.models.game import GameSettings, TurnInfo
 from api.models.player import Score
 
-SHIP_LOSS_ACTION_PREFIX = "ship_loss:"
-GIFT_ACTION_PREFIX = "gift:"
+SHIP_DEPARTURE_ACTION_PREFIX = "ship_departure:"
 TRADE_ACTION_PREFIX = "trade:"
 ACQUIRED_SHIP_ACTION_PREFIX = "acquired:"
 
@@ -119,23 +120,17 @@ def ship_transfer_combo_capacity(
 ) -> tuple[int, int, int, int, int]:
     """Warship/freighter extra combo capacity and reserved incoming acquired counts.
 
-    Extra combo slots are caller-supplied departure capacity when the class did
-    not grow, so loss+replace (net 0) can still build. Incoming acquired counts
+    Extra combo slots are caller-supplied departure capacity for each class that
+    can depart, so loss+replace (net 0) can still build. Incoming acquired counts
     are reserved out of the build bound so they are not explained as ship-build
     combos. Reserved incoming is the budget's ``excess_in`` (class-split when
     ``RowLattice.arrival_class`` is known; unknown class reserves the total
     only). Pairing names counterparties; it does not size the reserve.
     """
-    extra_warship = warship_decrease_capacity
-    extra_freighter = freighter_decrease_capacity
-    if lattice.warship_delta > 0:
-        extra_warship = 0
-    if lattice.freighter_delta > 0:
-        extra_freighter = 0
     reserved = incoming_acquired_budget(lattice)
     return (
-        extra_warship,
-        extra_freighter,
+        warship_decrease_capacity if lattice.can_depart("warship") else 0,
+        freighter_decrease_capacity if lattice.can_depart("freighter") else 0,
         reserved.reserved_warships,
         reserved.reserved_freighters,
         reserved.reserved_ships,
@@ -222,8 +217,7 @@ def build_ship_transfer_catalog_fragment(
         torpedos_by_id=torpedos_by_id,
     )
     actions: list[CandidateAction] = []
-    actions.extend(_loss_actions(observation, pairing, candidates))
-    actions.extend(_gift_actions(pairing, candidates))
+    actions.extend(_departure_actions(lattice, candidates))
     actions.extend(_trade_actions(pairing, candidates, observation))
     actions.extend(_acquired_actions(pairing, observation.military_delta_2x))
     prior_warship_departure_cap, prior_freighter_departure_cap = decrease_capacity_by_class(
@@ -269,7 +263,7 @@ def _known_spec_decrease_capacity(
 def _prior_departure_group_caps(
     candidates: tuple[PriorFleetDecreaseCandidate, ...],
 ) -> dict[str, int]:
-    """Record count per departure group, shared across loss/gift/trade families."""
+    """Record count per departure group, shared by departure and trade actions."""
     return {
         _prior_group_key(ship_class, kind, min_2x, max_2x): len(group)
         for ship_class in HULL_CLASSES
@@ -311,7 +305,7 @@ def _prior_group_key(ship_class: FleetShipClass, kind: str, min_2x: int, max_2x:
     return f"{ship_class}:{_military_id_suffix(kind, min_2x, max_2x)}"
 
 
-def _departure_action(
+def _departing_group_action(
     *,
     action_id: str,
     label: str,
@@ -324,7 +318,6 @@ def _departure_action(
     warship_delta: int | None = None,
     freighter_delta: int | None = None,
     departure_count: int = 1,
-    exclusive_class_group: str | None = None,
 ) -> CandidateAction:
     """One catalog action departing ``departure_count`` records from one group.
 
@@ -353,75 +346,33 @@ def _departure_action(
         prior_warship_usage=departure_count if ship_class == "warship" else 0,
         prior_freighter_usage=departure_count if ship_class == "freighter" else 0,
         prior_group_key=_prior_group_key(ship_class, kind, min_2x, max_2x),
-        exclusive_class_group=exclusive_class_group,
         upper_bound=upper_bound,
     )
 
 
-def _loss_actions(
-    observation: InferenceObservation,
-    pairing: PublicScoreboardPairing,
+def _departure_actions(
+    lattice: RowLattice,
     candidates: tuple[PriorFleetDecreaseCandidate, ...],
 ) -> list[CandidateAction]:
-    actions: list[CandidateAction] = []
-    for ship_class, unmatched, net in (
-        ("warship", pairing.unmatched_warship_drop, observation.warship_delta),
-        ("freighter", pairing.unmatched_freighter_drop, observation.freighter_delta),
-    ):
-        if unmatched > 0:
-            class_upper = unmatched
-        elif net == 0 and not pairing.has_trade:
-            class_upper = None
-        else:
-            continue
-        grouped = _group_candidates(candidates, ship_class)
-        for (kind, min_2x, max_2x), group in grouped.items():
-            upper = len(group) if class_upper is None else min(class_upper, len(group))
-            if upper <= 0:
-                continue
-            actions.append(
-                _departure_action(
-                    action_id=_loss_action_id(ship_class, kind, min_2x, max_2x),
-                    label=_loss_label(ship_class, kind, min_2x, max_2x),
-                    kind=kind,
-                    min_2x=min_2x,
-                    max_2x=max_2x,
-                    ship_class=ship_class,
-                    upper_bound=upper,
-                )
-            )
-    return actions
+    """One action per prior-fleet group of each class that can depart.
 
-
-def _gift_actions(
-    pairing: PublicScoreboardPairing,
-    candidates: tuple[PriorFleetDecreaseCandidate, ...],
-) -> list[CandidateAction]:
-    actions: list[CandidateAction] = []
-    for match in pairing.transfers("gift"):
-        exclusive_group = (
-            f"gift:{match.counterparty_player_id}" if match.limits.is_total_shared else None
+    Each group is capped at its size. The class and build-count equations bound
+    the total, so an unknown build count admits more departures than the drop.
+    """
+    return [
+        _departing_group_action(
+            action_id=_departure_action_id(ship_class, kind, min_2x, max_2x),
+            label=_departure_label(ship_class, kind, min_2x, max_2x),
+            kind=kind,
+            min_2x=min_2x,
+            max_2x=max_2x,
+            ship_class=ship_class,
+            upper_bound=len(group),
         )
-        for ship_class in HULL_CLASSES:
-            max_transfer = match.limits.max_transfer(ship_class)
-            grouped = _group_candidates(candidates, ship_class)
-            for (kind, min_2x, max_2x), group in grouped.items():
-                actions.append(
-                    _departure_action(
-                        action_id=_gift_action_id(
-                            ship_class, match.counterparty_player_id, kind, min_2x, max_2x
-                        ),
-                        label=_gift_label(ship_class, match.counterparty_player_id),
-                        kind=kind,
-                        min_2x=min_2x,
-                        max_2x=max_2x,
-                        ship_class=ship_class,
-                        upper_bound=min(max_transfer, len(group)),
-                        counterparty_player_id=match.counterparty_player_id,
-                        exclusive_class_group=exclusive_group,
-                    )
-                )
-    return actions
+        for ship_class in HULL_CLASSES
+        if lattice.can_depart(ship_class)
+        for (kind, min_2x, max_2x), group in _group_candidates(candidates, ship_class).items()
+    ]
 
 
 def _trade_actions(
@@ -451,7 +402,7 @@ def _trade_actions(
             if len(group) < departing_count:
                 continue
             actions.append(
-                _departure_action(
+                _departing_group_action(
                     action_id=_trade_action_id(
                         outgoing_class, match.counterparty_player_id, kind, min_2x, max_2x
                     ),
@@ -560,21 +511,8 @@ def _acquired_actions(
     return actions
 
 
-def _loss_action_id(ship_class: FleetShipClass, kind: str, min_2x: int, max_2x: int) -> str:
-    return f"{SHIP_LOSS_ACTION_PREFIX}{ship_class}:{_military_id_suffix(kind, min_2x, max_2x)}"
-
-
-def _gift_action_id(
-    ship_class: FleetShipClass,
-    player_id: int,
-    kind: str,
-    min_2x: int,
-    max_2x: int,
-) -> str:
-    return (
-        f"{GIFT_ACTION_PREFIX}{ship_class}:to:{player_id}:"
-        f"{_military_id_suffix(kind, min_2x, max_2x)}"
-    )
+def _departure_action_id(ship_class: FleetShipClass, kind: str, min_2x: int, max_2x: int) -> str:
+    return f"{SHIP_DEPARTURE_ACTION_PREFIX}{ship_class}:{_military_id_suffix(kind, min_2x, max_2x)}"
 
 
 def _trade_action_id(
@@ -590,14 +528,10 @@ def _trade_action_id(
     )
 
 
-def _loss_label(ship_class: FleetShipClass, kind: str, min_2x: int, max_2x: int) -> str:
+def _departure_label(ship_class: FleetShipClass, kind: str, min_2x: int, max_2x: int) -> str:
     if kind == "point":
-        return f"Ship loss ({ship_class})"
-    return f"Ship loss ({ship_class}, envelope {min_2x}-{max_2x})"
-
-
-def _gift_label(ship_class: FleetShipClass, player_id: int) -> str:
-    return f"Gift {ship_class} to player {player_id}"
+        return f"Ship departure ({ship_class})"
+    return f"Ship departure ({ship_class}, envelope {min_2x}-{max_2x})"
 
 
 def _trade_label(ship_class: FleetShipClass, player_id: int) -> str:

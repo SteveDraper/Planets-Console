@@ -18,7 +18,7 @@ from tests.inference_corpus.ground_truth import GroundTruth, GroundTruthExtracti
 
 COVERAGE_REASON_GROUND_TRUTH_UNAVAILABLE = "ground_truth_unavailable"
 COVERAGE_REASON_DEFERRED_TRADE = "deferred_trade"
-COVERAGE_REASON_DEFERRED_SHIP_LOSS = "deferred_ship_loss"
+COVERAGE_REASON_DEFERRED_SHIP_DEPARTURE = "deferred_ship_departure"
 COVERAGE_REASON_DEFERRED_STARBASE_LOSS = "deferred_starbase_loss"
 COVERAGE_REASON_DEFERRED_PLANET_LOSS = "deferred_planet_loss"
 COVERAGE_REASON_DEFERRED_MINEFIELD = "deferred_minefield"
@@ -26,7 +26,7 @@ COVERAGE_REASON_COMBO_NOT_IN_CATALOG = "combo_not_in_catalog"
 COVERAGE_REASON_ACTION_NOT_IN_CATALOG = "action_not_in_catalog"
 COVERAGE_REASON_COUNT_ABOVE_UPPER_BOUND = "count_above_upper_bound"
 
-# Complexity reasons that defer catalog coverage. Gift, trade, and loss are
+# Complexity reasons that defer catalog coverage. Ship departure and trade are
 # catalog families, so trade_or_capture_hint and net_ship_count_decrease are
 # not mapped.
 _COMPLEXITY_TO_COVERAGE: dict[str, str] = {

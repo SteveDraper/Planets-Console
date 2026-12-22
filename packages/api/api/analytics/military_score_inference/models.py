@@ -243,11 +243,9 @@ class CandidateAction:
     counterparty_player_id: int | None = None
     prior_warship_usage: int = 0
     prior_freighter_usage: int = 0
-    # Prior-fleet departure group identity shared across loss/gift/trade families;
+    # Prior-fleet departure group identity shared by departure and trade actions;
     # None for actions that do not consume a prior-fleet record.
     prior_group_key: str | None = None
-    # Set when warship and freighter are exclusive alternatives for one gift.
-    exclusive_class_group: str | None = None
 
 
 def candidate_action_has_military_interval(action: CandidateAction) -> bool:

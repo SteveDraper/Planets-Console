@@ -110,9 +110,7 @@ def _transfer(family, player_id, *, warship=0, freighter=0, total=None) -> Trans
 
 
 def _pairing(*matches) -> PublicScoreboardPairing:
-    return PublicScoreboardPairing(
-        matches=matches, unmatched_warship_drop=0, unmatched_freighter_drop=0
-    )
+    return PublicScoreboardPairing(matches=matches)
 
 
 def _wire(receivers) -> dict[str, object]:

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+import pytest
 from api.analytics.fleet.types import (
     FleetFieldKnown,
     FleetShipRecord,
@@ -26,14 +27,15 @@ from api.analytics.military_score_inference.policy_ladder_state import PolicyLad
 from api.analytics.military_score_inference.policy_ladder_tier_step import (
     run_policy_ladder_tier_step,
 )
+from api.analytics.military_score_inference.public_scoreboard_pairing import departure_receivers
 from api.analytics.military_score_inference.ship_transfer_families import (
-    GIFT_ACTION_PREFIX,
-    SHIP_LOSS_ACTION_PREFIX,
+    SHIP_DEPARTURE_ACTION_PREFIX,
 )
 from api.analytics.military_score_inference.tier_policy import resolve_tier_policies
 from api.analytics.military_score_inference.uncharacterized_roster import (
     STATUS_UNCHARACTERIZED_ROSTER,
 )
+from api.analytics.military_score_inference.uncharacterized_roster_types import DepartureReceiver
 from api.models.game import TurnInfo
 
 from tests import scoreboard_691384_fixtures as game_691384
@@ -120,7 +122,7 @@ def test_fed_freighter_loss_admits_sat_with_freighter_fail_pin():
     assert admission.admitted is True
 
 
-def test_fed_freighter_loss_tier_step_enters_sat_with_a_freighter_loss_action():
+def test_fed_freighter_loss_tier_step_enters_sat_with_a_freighter_departure_action():
     turn = _turn()
     state = PolicyLadderState(policy_steps=tuple(resolve_tier_policies(None)))
     run_policy_ladder_tier_step(
@@ -136,7 +138,7 @@ def test_fed_freighter_loss_tier_step_enters_sat_with_a_freighter_loss_action():
     assert state.catalog is not None
     assert _has_action(
         [action.id for action in state.catalog.aggregate_actions],
-        f"{SHIP_LOSS_ACTION_PREFIX}freighter:",
+        f"{SHIP_DEPARTURE_ACTION_PREFIX}freighter:",
     )
     assert state.last_status != STATUS_UNCHARACTERIZED_ROSTER
 
@@ -197,28 +199,32 @@ def test_mirror_warship_drop_with_one_known_spec_warship_admits_on_exact_set():
     assert admission.admitted is True
 
 
-def test_peer_that_gained_a_warship_is_no_receiver_of_a_freighter_departure():
-    turn = _with_peer(_turn(), shipchange=1, freighterchange=0, militarychange=1)
+@pytest.mark.parametrize(
+    ("shipchange", "freighterchange", "is_receiver"),
+    [(1, 0, False), (0, 1, True), (1, 1, True)],
+    ids=["gained a warship", "gained a freighter", "gained one of each"],
+)
+def test_freighter_departure_is_offered_whether_or_not_a_peer_can_have_received_it(
+    shipchange, freighterchange, is_receiver
+):
+    turn = _with_peer(
+        _turn(),
+        shipchange=shipchange,
+        freighterchange=freighterchange,
+        militarychange=shipchange,
+    )
     records = (_known_spec_nebula("nebula"), _freighter())
-    assert _admission(turn, records).admitted is True
-    action_ids = _catalog_action_ids(turn, records)
-    assert not _has_action(action_ids, GIFT_ACTION_PREFIX)
-    assert _has_action(action_ids, f"{SHIP_LOSS_ACTION_PREFIX}freighter:")
-
-
-def test_pp_gap_gift_to_freighter_pinned_peer_offers_gift_but_no_freighter_loss():
-    turn = _with_peer(_turn(), shipchange=0, freighterchange=1, militarychange=0)
-    records = (_known_spec_nebula("nebula"), _freighter())
-    assert _admission(turn, records).admitted is True
-    action_ids = _catalog_action_ids(turn, records)
-    assert _has_action(action_ids, f"{GIFT_ACTION_PREFIX}freighter:to:{PEER_PLAYER_ID}:")
-    assert not _has_action(action_ids, f"{SHIP_LOSS_ACTION_PREFIX}freighter:")
-
-
-def test_pp_gap_gift_to_peer_up_in_both_columns_is_admitted_as_a_freighter_gift():
-    turn = _with_peer(_turn(), shipchange=1, freighterchange=1, militarychange=1)
-    records = (_known_spec_nebula("nebula"), _freighter())
-    assert _admission(turn, records).admitted is True
-    action_ids = _catalog_action_ids(turn, records)
-    assert _has_action(action_ids, f"{GIFT_ACTION_PREFIX}freighter:to:{PEER_PLAYER_ID}:")
-    assert not _has_action(action_ids, f"{GIFT_ACTION_PREFIX}warship:")
+    admission, pairing, _idle_dock = military_sat_admission_from_turn(
+        game_691384.freighter_loss_observation_691384(turn), turn, records
+    )
+    assert admission.admitted is True
+    receiver = DepartureReceiver(
+        ship_class="freighter", player_id=PEER_PLAYER_ID, max_count=1, shared_total=None
+    )
+    assert departure_receivers(pairing) == ((receiver,) if is_receiver else ())
+    outgoing = [
+        action_id
+        for action_id in _catalog_action_ids(turn, records)
+        if action_id.startswith((SHIP_DEPARTURE_ACTION_PREFIX, "gift:"))
+    ]
+    assert outgoing == [f"{SHIP_DEPARTURE_ACTION_PREFIX}freighter:point:0"]

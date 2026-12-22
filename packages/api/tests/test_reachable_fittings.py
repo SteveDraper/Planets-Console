@@ -115,7 +115,7 @@ def test_one_warship_window_drops_fittings_torpedoes_cannot_save() -> None:
 def test_freighter_loss_does_not_keep_fittings_outside_the_window() -> None:
     """A freighter loss is one ship per count and adds no military score."""
     freighter_loss = CandidateAction(
-        id="ship_loss:freighter:point:0",
+        id="ship_departure:freighter:point:0",
         label="Freighter loss",
         score_delta_2x=0,
         freighter_delta=-1,
@@ -138,7 +138,7 @@ def test_freighter_loss_does_not_keep_fittings_outside_the_window() -> None:
 def test_warship_loss_keeps_the_full_catalog() -> None:
     """A departing warship can subtract military, so the per-ship bound does not apply."""
     warship_loss = CandidateAction(
-        id="ship_loss:warship:envelope:0:1000",
+        id="ship_departure:warship:envelope:0:1000",
         label="Warship loss",
         score_delta_2x=0,
         warship_delta=-1,

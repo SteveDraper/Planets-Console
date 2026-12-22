@@ -96,7 +96,6 @@ def emit_uncharacterized_roster(
     )
     signatures = _lattice_signatures(
         lattice.hidden_departures,
-        pairing=pairing,
         hulls_by_id=hulls_by_id,
         engines_by_id=engines_by_id,
         beams_by_id=beams_by_id,
@@ -129,7 +128,7 @@ def emit_uncharacterized_roster(
     )
     return UncharacterizedRosterProduct(
         placeholders=tuple(hidden_builds),
-        placeholder_departures=_placeholder_departures(pairing),
+        placeholder_departures=_placeholder_departures(lattice),
         leftover=leftover,
         lattice_signatures=signatures,
         departure_receivers=departure_receivers(pairing),
@@ -182,42 +181,22 @@ def uncharacterized_roster_result_from_pairing(
     return uncharacterized_roster_result(product, diagnostics=diagnostics)
 
 
-def _placeholder_departures(
-    pairing: PublicScoreboardPairing,
-) -> tuple[PlaceholderDeparture, ...]:
-    """Gift departures with their counterparty, then one counterparty-free entry per class.
+def _placeholder_departures(lattice: RowLattice) -> tuple[PlaceholderDeparture, ...]:
+    """One entry per class with a visible departure.
 
-    The counterparty-free count is the class's unmatched drop. Hidden departures have no
-    known class, so they are on the lattice signatures.
+    Hidden departures have no known class, so they are on the lattice signatures.
+    Players that may have received either kind are the row's ``departure_receivers``.
     """
-    departures: list[PlaceholderDeparture] = []
-    for gift in pairing.transfers("gift"):
-        if gift.limits.is_total_shared:
-            continue
-        for ship_class in HULL_CLASSES:
-            count = gift.limits.max_transfer(ship_class)
-            if count > 0:
-                departures.append(
-                    PlaceholderDeparture(
-                        ship_class=ship_class,
-                        count=count,
-                        counterparty_player_id=gift.counterparty_player_id,
-                    )
-                )
-    unmatched_drops: tuple[tuple[FleetShipClass, int], ...] = (
-        ("warship", pairing.unmatched_warship_drop),
-        ("freighter", pairing.unmatched_freighter_drop),
+    return tuple(
+        PlaceholderDeparture(ship_class=ship_class, count=lattice.untraded_departures(ship_class))
+        for ship_class in HULL_CLASSES
+        if lattice.untraded_departures(ship_class) > 0
     )
-    for ship_class, unmatched_drop in unmatched_drops:
-        if unmatched_drop > 0:
-            departures.append(PlaceholderDeparture(ship_class=ship_class, count=unmatched_drop))
-    return tuple(departures)
 
 
 def _lattice_signatures(
     hidden_departures: int,
     *,
-    pairing: PublicScoreboardPairing,
     hulls_by_id: dict[int, Hull],
     engines_by_id: dict[int, Engine],
     beams_by_id: dict[int, Beam],
@@ -231,7 +210,6 @@ def _lattice_signatures(
     """
     if hidden_departures == 0:
         return ()
-    counterparty = _unknown_class_gift_counterparty(pairing)
     envelope = warship_construction_envelope_2x(
         hulls_by_id=hulls_by_id,
         engines_by_id=engines_by_id,
@@ -243,29 +221,14 @@ def _lattice_signatures(
         LatticeSignature(
             ship_class="warship",
             build=_unknown_military_build(hidden_departures, envelope),
-            departure=PlaceholderDeparture(
-                ship_class="warship",
-                count=hidden_departures,
-                counterparty_player_id=counterparty,
-            ),
+            departure=PlaceholderDeparture(ship_class="warship", count=hidden_departures),
         ),
         LatticeSignature(
             ship_class="freighter",
             build=_generic_freighter_build(hidden_departures),
-            departure=PlaceholderDeparture(
-                ship_class="freighter",
-                count=hidden_departures,
-                counterparty_player_id=counterparty,
-            ),
+            departure=PlaceholderDeparture(ship_class="freighter", count=hidden_departures),
         ),
     )
-
-
-def _unknown_class_gift_counterparty(pairing: PublicScoreboardPairing) -> int | None:
-    for gift in pairing.transfers("gift"):
-        if gift.limits.is_total_shared:
-            return gift.counterparty_player_id
-    return None
 
 
 def _unknown_military_build(

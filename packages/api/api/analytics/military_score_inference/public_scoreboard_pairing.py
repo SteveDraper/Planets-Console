@@ -98,8 +98,6 @@ PairingMatch = TradeMatch | TransferMatch
 @dataclass(frozen=True)
 class PublicScoreboardPairing:
     matches: tuple[PairingMatch, ...]
-    unmatched_warship_drop: int
-    unmatched_freighter_drop: int
 
     @property
     def trades(self) -> tuple[TradeMatch, ...]:
@@ -109,8 +107,8 @@ class PublicScoreboardPairing:
     def has_trade(self) -> bool:
         """True when any match is a trade (class-flip or count-flat).
 
-        The raw class columns then hide an arrival, so no drop is unmatched and
-        none of the visible drops counts against the idle-dock departure excess.
+        The raw class columns then hide an arrival, so none of the visible drops
+        counts against the idle-dock departure excess.
         """
         return bool(self.trades)
 
@@ -189,8 +187,19 @@ class RowLattice:
     has_trade: bool
     budget: TransferBudget
 
+    def _class_delta(self, ship_class: PinnedHullClass) -> int:
+        return self.warship_delta if ship_class == "warship" else self.freighter_delta
+
     def column_drop(self, ship_class: PinnedHullClass) -> int:
         return column_drop(self.warship_delta, self.freighter_delta, ship_class)
+
+    def can_depart(self, ship_class: PinnedHullClass) -> bool:
+        """True when a departure of this class can be priced beside the row's builds.
+
+        A flat or falling column qualifies, because a build can replace a departed
+        ship. A trade row departs ships only through its trade action.
+        """
+        return self._class_delta(ship_class) <= 0 and not self.has_trade
 
     def untraded_departures(self, ship_class: PinnedHullClass) -> int:
         """Departures the class column shows. A trade hides an arrival in the raw
@@ -236,8 +245,7 @@ class RowLattice:
         return max(0, rise - (self.budget.implied_ships_built or 0))
 
     def max_arrivals(self, ship_class: PinnedHullClass) -> int:
-        class_delta = self.warship_delta if ship_class == "warship" else self.freighter_delta
-        return min(max(0, class_delta), self.total_arrivals)
+        return min(max(0, self._class_delta(ship_class)), self.total_arrivals)
 
     @property
     def arrival_classes(self) -> frozenset[PinnedHullClass]:
@@ -308,7 +316,7 @@ def classify_public_scoreboard_pairing(
     settings: GameSettings | None = None,
     is_after_ship_limit: bool = False,
 ) -> PublicScoreboardPairing:
-    """Classify gift / trade / acquired matches and unmatched count drops.
+    """Classify gift / trade / acquired matches, at most one per peer.
 
     Trades are matched first on every row, because a row's lattice depends on
     whether it traded, and a transfer is limited by both rows' lattices.
@@ -333,11 +341,7 @@ def classify_public_scoreboard_pairing(
         )
         if match is not None:
             matches.append(match)
-    return PublicScoreboardPairing(
-        matches=tuple(matches),
-        unmatched_warship_drop=_unmatched_drop(this_lattice, matches, "warship"),
-        unmatched_freighter_drop=_unmatched_drop(this_lattice, matches, "freighter"),
-    )
+    return PublicScoreboardPairing(matches=tuple(matches))
 
 
 def departure_receivers(pairing: PublicScoreboardPairing) -> tuple[DepartureReceiver, ...]:
@@ -353,22 +357,6 @@ def departure_receivers(pairing: PublicScoreboardPairing) -> tuple[DepartureRece
         for ship_class in HULL_CLASSES
         if gift.limits.max_transfer(ship_class) > 0
     )
-
-
-def _unmatched_drop(
-    lattice: RowLattice,
-    matches: Iterable[PairingMatch],
-    ship_class: PinnedHullClass,
-) -> int:
-    """Visible departures of one class that no gift of known class covers."""
-    gifted = sum(
-        match.limits.max_transfer(ship_class)
-        for match in matches
-        if isinstance(match, TransferMatch)
-        and match.family == "gift"
-        and not match.limits.is_total_shared
-    )
-    return max(0, lattice.untraded_departures(ship_class) - gifted)
 
 
 def row_trade_matches(

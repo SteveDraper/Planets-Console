@@ -44,21 +44,21 @@ describe('readInferenceSolution', () => {
     expect(parsed?.shipFirstFamily).toBe('mine_overshoot')
   })
 
-  it('parses counterpartyPlayerId on gift/trade/acquired actions', () => {
+  it('parses counterpartyPlayerId on trade/acquired actions', () => {
     const parsed = readInferenceSolution({
       objectiveValue: 0,
       actions: [
         {
-          actionId: 'gift:warship:to:3:point:40',
-          label: 'Gift warship to player 3',
+          actionId: 'trade:warship:with:3:point:40',
+          label: 'Trade warship with player 3',
           count: 1,
           counterpartyPlayerId: 3,
         },
       ],
     })
     expect(parsed?.actions[0]).toEqual({
-      actionId: 'gift:warship:to:3:point:40',
-      label: 'Gift warship to player 3',
+      actionId: 'trade:warship:with:3:point:40',
+      label: 'Trade warship with player 3',
       count: 1,
       counterpartyPlayerId: 3,
     })

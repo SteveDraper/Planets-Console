@@ -95,11 +95,7 @@ export function shipClassCountLabel(
 }
 
 export function formatPlaceholderDepartureLabel(departure: PlaceholderDeparture): string {
-  const countLabel = `${shipClassCountLabel(departure.shipClass, departure.count)} departed`
-  if (departure.counterpartyPlayerId == null) {
-    return countLabel
-  }
-  return `${countLabel} (counterparty player ${departure.counterpartyPlayerId})`
+  return `${shipClassCountLabel(departure.shipClass, departure.count)} departed`
 }
 
 export function formatLatticeBuildLabel(build: LatticeSignature['build']): string {
