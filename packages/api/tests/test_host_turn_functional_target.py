@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
 from api.analytics.military_score_inference.analytic import infer_military_score_build
 from api.analytics.military_score_inference.host_turn_targets import (
     HostTurnFunctionalTarget,
@@ -14,7 +13,6 @@ from api.analytics.military_score_inference.host_turn_targets import (
     host_turn_targets_from_wire_event,
 )
 from api.analytics.military_score_inference.inference_accelerated import (
-    accelerated_split_status,
     build_accelerated_segment_payload,
 )
 from api.analytics.military_score_inference.inference_api_payload import (
@@ -23,9 +21,7 @@ from api.analytics.military_score_inference.inference_api_payload import (
 from api.analytics.military_score_inference.models import InferenceResult
 from api.analytics.military_score_inference.solver import (
     STATUS_EXACT,
-    STATUS_INVALID_PROBLEM,
     STATUS_MODERATE_RESIDUAL,
-    STATUS_NO_EXACT_SOLUTION,
     STATUS_TIME_LIMITED,
 )
 from api.analytics.military_score_inference.uncharacterized_roster import (
@@ -448,25 +444,6 @@ def test_segment_payload_preserves_roster_leftover_and_signatures():
     assert "unexplainedMilitaryDelta2x" not in wire
     assert wire["leftover"] == _ROSTER_LEFTOVER
     assert wire["latticeSignatures"] == _ROSTER_SIGNATURES
-
-
-@pytest.mark.parametrize(
-    ("window", "reported", "row"),
-    [
-        (STATUS_EXACT, STATUS_EXACT, STATUS_EXACT),
-        (STATUS_UNCHARACTERIZED_ROSTER, STATUS_EXACT, STATUS_EXACT),
-        (STATUS_UNCHARACTERIZED_ROSTER, STATUS_NO_EXACT_SOLUTION, STATUS_NO_EXACT_SOLUTION),
-        (STATUS_EXACT, STATUS_UNCHARACTERIZED_ROSTER, STATUS_UNCHARACTERIZED_ROSTER),
-        (STATUS_NO_EXACT_SOLUTION, STATUS_UNCHARACTERIZED_ROSTER, STATUS_UNCHARACTERIZED_ROSTER),
-        (STATUS_NO_EXACT_SOLUTION, STATUS_TIME_LIMITED, STATUS_NO_EXACT_SOLUTION),
-        (STATUS_INVALID_PROBLEM, STATUS_TIME_LIMITED, STATUS_INVALID_PROBLEM),
-        (STATUS_TIME_LIMITED, STATUS_EXACT, STATUS_TIME_LIMITED),
-    ],
-)
-def test_accelerated_split_status_takes_a_refusal_only_from_the_reported_segment(
-    window, reported, row
-):
-    assert accelerated_split_status(reported, [window, reported]) == row
 
 
 def test_build_accelerated_segment_payload_includes_roster_product_fields(sample_turn):

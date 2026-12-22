@@ -6,7 +6,7 @@ scheduler and ``InferenceStreamOrchestration``; segments chain without a row tim
 Both then build the row with ``accelerated_row``.
 
 Each segment is judged alone. A refused segment is a result like any other, so solving
-goes on to the next one, and a row shows the refusal of its own host turn only.
+goes on to the next one, and a row shows the status and product of its own host turn only.
 """
 
 from __future__ import annotations
@@ -35,7 +35,6 @@ from api.analytics.military_score_inference.inference_admission import (
 )
 from api.analytics.military_score_inference.inference_api_payload import (
     STATUS_NO_PRIOR_TURN,
-    STATUS_UNCHARACTERIZED_ROSTER,
     apply_product_payload_fields,
     format_inference_summary,
     inference_api_payload,
@@ -62,10 +61,7 @@ from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
     PriorTurnFleetTorpResolution,
 )
 from api.analytics.military_score_inference.solver import (
-    STATUS_EXACT,
     STATUS_INVALID_PROBLEM,
-    STATUS_NO_EXACT_SOLUTION,
-    STATUS_TIME_LIMITED,
 )
 from api.concepts.accelerated_scoreboard_split import (
     AcceleratedInferenceSegment,
@@ -188,20 +184,6 @@ def build_accelerated_segment_payload(
     )
 
 
-def accelerated_split_status(reported_status: str, segment_statuses: Sequence[str]) -> str:
-    """The first reliable row's status, from its reported segment's and every segment's.
-
-    A refusal belongs to its own host turn: the reported segment's refuses the row
-    whatever the window's status, and the window's never does.
-    """
-    if reported_status == STATUS_UNCHARACTERIZED_ROSTER:
-        return STATUS_UNCHARACTERIZED_ROSTER
-    for status in (STATUS_NO_EXACT_SOLUTION, STATUS_INVALID_PROBLEM, STATUS_TIME_LIMITED):
-        if status in segment_statuses:
-            return status
-    return STATUS_EXACT
-
-
 def _row_segment_solve(
     path: AcceleratedPath, segment_solves: Sequence[AcceleratedSegmentResult]
 ) -> AcceleratedSegmentResult | None:
@@ -229,12 +211,8 @@ def accelerated_row(
 
     match path:
         case AcceleratedSplitPath():
-            status = accelerated_split_status(
-                shown.result.status, [solved.result.status for solved in segment_solves]
-            )
             path_diagnostics: dict[str, object] = {}
         case AcceleratedBackfillPath(source=source):
-            status = shown.result.status
             path_diagnostics = {
                 "accelerated_backfill": True,
                 "accelerated_backfill_source_turn": source.source_turn_number,
@@ -242,11 +220,7 @@ def accelerated_row(
                 "accelerated_backfill_segment_id": shown.segment.segment_id,
             }
     segment_diagnostics = {"accelerated_segments": segment_payloads}
-    result = replace(
-        shown.result,
-        status=status,
-        diagnostics={**shown.result.diagnostics, **segment_diagnostics},
-    )
+    result = replace(shown.result, diagnostics={**shown.result.diagnostics, **segment_diagnostics})
     observation = replace(shown.observation, turn=turn.settings.turn)
     payload = inference_result_to_api_payload(
         result,
