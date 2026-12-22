@@ -30,6 +30,7 @@ from api.analytics.scores.scheduler_ladder_view import (
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 
 from tests.accelerated_segment_helpers import (
+    ACCELERATED_ROWS,
     REPORTED_SEGMENT_INDEX,
     ROW_WHILE_ITS_OWN_SEGMENT_SOLVES,
     TWO_SEGMENTS,
@@ -234,6 +235,22 @@ def test_a_split_row_exports_nothing_held_while_its_window_solves(export_at_segm
     assert resolved.payload.solutions_held == 0
     assert resolved.payload.diagnostics is None
     assert "tierEmissions" not in tree
+
+
+@pytest.mark.parametrize("build_orchestration", ACCELERATED_ROWS)
+@pytest.mark.parametrize(
+    ("segment_index", "search_status"),
+    [(WINDOW_SEGMENT_INDEX, "in_progress"), (REPORTED_SEGMENT_INDEX, "stopped")],
+)
+def test_a_time_limit_stops_an_accelerated_row_only_on_its_last_segment(
+    scheduled_run, export_at_segment, build_orchestration, segment_index, search_status
+):
+    _, run, _ = scheduled_run
+    run.ladder.ladder_state.time_limited = True
+
+    resolved, _ = export_at_segment(build_orchestration, segment_index)
+
+    assert resolved.decision.search_status == search_status
 
 
 @pytest.mark.parametrize("view_kind", [CurrentLadder, StaleLadder])

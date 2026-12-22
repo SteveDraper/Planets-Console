@@ -334,10 +334,7 @@ def _search_status_from_scheduler(
         case StaleLadder():
             return "in_progress"
         case CurrentLadder(ladder=ladder):
-            ladder_state = ladder.ladder_state
-            if ladder_state.last_status == STATUS_STOPPED or ladder_state.time_limited:
-                return "stopped"
-            return "in_progress"
+            return "stopped" if ladder.is_stopped else "in_progress"
         case _:
             assert_never(scheduler)
 

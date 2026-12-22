@@ -144,6 +144,10 @@ def window_backfill_orchestration(turn: TurnInfo, score: Score) -> InferenceStre
 WINDOW_SEGMENT_INDEX, REPORTED_SEGMENT_INDEX = range(len(TWO_SEGMENTS))
 
 # A split row shows the reported host turn; a backfill row shows the window.
+ACCELERATED_ROWS = [
+    pytest.param(accelerated_split_orchestration, id="split"),
+    pytest.param(window_backfill_orchestration, id="backfill"),
+]
 ROW_WHILE_ITS_OWN_SEGMENT_SOLVES = [
     pytest.param(accelerated_split_orchestration, REPORTED_SEGMENT_INDEX, id="split-reported"),
     pytest.param(window_backfill_orchestration, WINDOW_SEGMENT_INDEX, id="backfill-window"),

@@ -5,10 +5,12 @@ from __future__ import annotations
 from dataclasses import replace
 
 import pytest
+from api.analytics.military_score_inference.solver import STATUS_STOPPED
 from api.analytics.military_score_inference.tier_ladder import LadderRebuild, rebuild_tier_ladder
 from api.analytics.scores.tier_row_run_registry import new_tier_row_run
 
 from tests.accelerated_segment_helpers import (
+    ACCELERATED_ROWS,
     REPORTED_SEGMENT_INDEX,
     ROW_WHILE_ANOTHER_SEGMENT_SOLVES,
     ROW_WHILE_ITS_OWN_SEGMENT_SOLVES,
@@ -148,3 +150,43 @@ def test_a_ladder_read_before_its_segment_ended_never_passes_for_the_next_segmen
     window_ladder.orchestration.current_segment_index = REPORTED_SEGMENT_INDEX
 
     assert window_ladder.held_row_solve(live_run.session) is None
+
+
+# --- Whether the row's search has stopped ---
+
+
+def test_a_time_limit_stops_an_ordinary_row(live_run):
+    assert live_run.ladder.is_stopped is False
+
+    live_run.ladder.ladder_state.time_limited = True
+
+    assert live_run.ladder.is_stopped is True
+
+
+def test_a_time_limited_window_read_after_it_was_recorded_does_not_stop_the_row(
+    live_run, ladder_at_segment
+):
+    """The orchestration moves on before the next segment's ladder is installed."""
+    live_run.ladder.ladder_state.time_limited = True
+    window_ladder = ladder_at_segment(accelerated_split_orchestration, WINDOW_SEGMENT_INDEX)
+    window_ladder.orchestration.current_segment_index = REPORTED_SEGMENT_INDEX
+
+    assert window_ladder.is_stopped is False
+
+
+@pytest.mark.parametrize("build_orchestration", ACCELERATED_ROWS)
+@pytest.mark.parametrize("segment_index", [WINDOW_SEGMENT_INDEX, REPORTED_SEGMENT_INDEX])
+@pytest.mark.parametrize(
+    "stopped_state",
+    [
+        pytest.param({"last_status": STATUS_STOPPED}, id="solve-stopped"),
+        pytest.param({"time_limited": True, "cancelled": True}, id="cancelled-after-time-limit"),
+    ],
+)
+def test_a_cancelled_row_is_stopped_on_any_segment(
+    live_run, ladder_at_segment, build_orchestration, segment_index, stopped_state
+):
+    for name, value in stopped_state.items():
+        setattr(live_run.ladder.ladder_state, name, value)
+
+    assert ladder_at_segment(build_orchestration, segment_index).is_stopped is True

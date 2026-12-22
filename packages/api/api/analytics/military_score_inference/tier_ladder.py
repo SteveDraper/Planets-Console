@@ -31,6 +31,7 @@ from api.analytics.military_score_inference.models import (
     InferenceResult,
 )
 from api.analytics.military_score_inference.policy_ladder_state import PolicyLadderState
+from api.analytics.military_score_inference.solver import STATUS_STOPPED
 from api.concepts.accelerated_scoreboard_split import AcceleratedInferenceSegment
 from api.models.game import TurnInfo
 
@@ -90,6 +91,25 @@ class TierLadder:
         """Whether ``ladder_state`` solves the turn the row shows, not another segment."""
         orchestration = self.orchestration
         return orchestration is None or self.solving_segment == orchestration.path.row_segment
+
+    @property
+    def is_stopped(self) -> bool:
+        """Whether the row's search has stopped, as an unfinished row reports it.
+
+        A time limit ends only the segment being solved, so it stops the row only
+        when no other segment is solved after it.
+        """
+        ladder_state = self.ladder_state
+        if ladder_state.last_status == STATUS_STOPPED:
+            return True
+        return ladder_state.time_limited and not self._continues_to_another_segment
+
+    @property
+    def _continues_to_another_segment(self) -> bool:
+        orchestration = self.orchestration
+        if orchestration is None or self.ladder_state.cancelled:
+            return False
+        return self.solving_segment not in (None, orchestration.segments[-1])
 
     def held_row_solve(self, session: InferenceRowStreamSession) -> HeldRowSolve | None:
         """What the row holds now for the turn it shows, or None before that turn's solve starts.
