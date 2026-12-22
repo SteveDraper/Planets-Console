@@ -13,8 +13,8 @@ Each player's connect admission is an attempt (``begin_connect_attempt``). A
 player a reschedule has already attempted is skipped: the reschedule owns its
 row and has put its wire on pending. A connect attempt a reschedule overtakes
 installs nothing and yields nothing. Both count as admitted, so the multiplex
-starts. Pending wire is yielded before each pre-multiplex drain, as the
-multiplex itself does, so a row's pending paint precedes its queued terminal.
+starts. The pre-multiplex drain reads pending wire and rows under the
+multiplex's own ordering rules, so a row's pending paint precedes its results.
 
 This module sits above ``connect`` because the catalog bootstrap imports the
 analytic registries, and those import the ``table_stream`` package, which
@@ -37,7 +37,6 @@ from api.streaming.table_stream.connect import (
 from api.streaming.table_stream.multiplex import (
     drain_available_multiplex_events,
     iter_multiplexed_stream_events,
-    yield_pending_wire,
 )
 from api.streaming.table_stream.registry_bootstrap import (
     ensure_table_stream_registries_registered,
@@ -85,22 +84,6 @@ def _iter_admissions_and_multiplex(
     """Admission loop, immediate yield and multiplex. The caller owns attach and teardown."""
     yield from policy.preamble_events()
 
-    def drain_available() -> Iterator[dict[str, object]]:
-        """Pending wire first, as the multiplex reads it, then the rows' queued events."""
-        yield from yield_pending_wire(
-            policy.drain_pending_wire_events,
-            active_rows=policy.current_scheduled_rows,
-            pending_run_ids=set(),
-            terminal_types=policy.terminal_types(),
-        )
-        yield from drain_available_multiplex_events(
-            policy.current_scheduled_rows(),
-            tag_player_id=True,
-            event_to_wire_events=policy.multiplex_event_to_wire_events,
-            tag_event=policy.tag_event,
-            terminal_types=policy.terminal_types(),
-        )
-
     admitted_player_count = 0
     deferred_submits: list[tuple[AdmissionAttempt, AdmissionDispatch[ScheduledT]]] = []
     for player_id in player_ids:
@@ -132,7 +115,15 @@ def _iter_admissions_and_multiplex(
         if not policy.owns_table_stream():
             return
         policy.run_admission_submit(attempt, dispatch)
-        yield from drain_available()
+        yield from drain_available_multiplex_events(
+            policy.current_scheduled_rows(),
+            tag_player_id=True,
+            row_provider=policy.current_scheduled_rows,
+            pending_events_provider=policy.drain_pending_wire_events,
+            event_to_wire_events=policy.multiplex_event_to_wire_events,
+            tag_event=policy.tag_event,
+            terminal_types=policy.terminal_types(),
+        )
 
     if admitted_player_count > 0 and policy.owns_table_stream():
         yield from iter_multiplexed_stream_events(

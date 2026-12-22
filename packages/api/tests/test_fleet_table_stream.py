@@ -17,6 +17,7 @@ from api.analytics.fleet.fleet_table_stream_rows import (
     ScheduledFleetPlayer,
     drain_available_multiplex_events,
     iter_fleet_table_stream_events,
+    iter_multiplexed_fleet_table_events,
     schedule_fleet_player_run,
     tag_fleet_table_stream_event,
 )
@@ -34,6 +35,7 @@ from api.serialization.turn import turn_info_from_json
 from api.storage.memory_asset import MemoryAssetBackend
 from api.transport.fleet_table_stream import (
     fleet_complete_event,
+    fleet_sightings_roster_paint_event,
     stream_fleet_table_ndjson,
 )
 from api_test_support.export_chain_test_fixtures import (
@@ -661,6 +663,33 @@ def test_drain_available_multiplex_events_returns_queued_events_without_blocking
     )
     assert len(events) == 1
     assert events[0]["playerId"] == 8
+
+
+def test_a_fleet_readmits_paint_precedes_its_queued_complete():
+    """The paint reaches pending wire only once the run's complete has been taken."""
+    from api.analytics.fleet.fleet_table_player_run import FleetPlayerStreamSession
+
+    session = FleetPlayerStreamSession(
+        player_id=8,
+        turn=None,  # type: ignore[arg-type]
+        game_id=628580,
+        perspective=1,
+    )
+    session.event_queue.put(fleet_complete_event(is_final=True, summary="ok"))
+    paint = tag_fleet_table_stream_event(
+        fleet_sightings_roster_paint_event(ledger={"records": []}), player_id=8
+    )
+    pending_reads = iter([[], [paint]])
+
+    events = list(
+        iter_multiplexed_fleet_table_events(
+            (ScheduledFleetPlayer(player_id=8, session=session),),
+            tag_player_id=True,
+            pending_events_provider=lambda: next(pending_reads, []),
+        )
+    )
+
+    assert [event["type"] for event in events] == ["roster_paint", "complete"]
 
 
 def test_orchestrator_node_complete_emits_complete_after_progress_when_session_cancelled(

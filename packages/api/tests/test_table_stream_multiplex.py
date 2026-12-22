@@ -5,8 +5,10 @@ from __future__ import annotations
 import queue
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 
+import pytest
 from api.streaming.table_stream import stream_drain
 from api.streaming.table_stream.multiplex import (
     drain_available_multiplex_events,
@@ -445,3 +447,91 @@ def _consume_until(
     thread.join(timeout=2.0)
     assert not thread.is_alive()
     return seen
+
+
+@dataclass
+class _ReadmittingStream:
+    """Rows and pending wire of a stream whose re-admit lands at a chosen pending read.
+
+    ``at_read`` maps a pending read, counted from 1, to what happens at it. The
+    first read precedes any queue read; the second follows the first event taken
+    from a queue.
+    """
+
+    rows: tuple[_Row, ...]
+    at_read: dict[int, Callable[[], list[dict[str, object]]]]
+    read_count: int = 0
+
+    def pending(self) -> list[dict[str, object]]:
+        self.read_count += 1
+        action = self.at_read.get(self.read_count)
+        return [] if action is None else action()
+
+
+@pytest.fixture(
+    params=[drain_available_multiplex_events, iter_multiplexed_stream_events],
+    ids=["drain-available", "blocking"],
+)
+def read_stream(request) -> Iterator[Callable[[_ReadmittingStream], list[dict[str, object]]]]:
+    """Read a stream to its end through one of the two multiplex loops."""
+
+    def read(stream: _ReadmittingStream) -> list[dict[str, object]]:
+        return list(
+            request.param(
+                stream.rows,
+                tag_player_id=False,
+                row_provider=lambda: stream.rows,
+                pending_events_provider=stream.pending,
+                event_to_wire_events=lambda row, event: iter((event,)),
+            )
+        )
+
+    reset_stream_resolution_registry_for_tests()
+    yield read
+    reset_stream_resolution_registry_for_tests()
+
+
+def test_a_paint_pushed_after_the_pending_read_precedes_its_runs_results(read_stream):
+    """The paint and the results land between a loop's pending read and its queue read."""
+    session = _Session("run-a")
+    paint = {"type": "roster_paint"}
+    results = [{"type": "ledger_updated"}, {"type": "complete"}]
+
+    def finish_run_after_this_read() -> list[dict[str, object]]:
+        for event in results:
+            session.event_queue.put(event)
+        return []
+
+    stream = _ReadmittingStream(
+        rows=(_Row(1, session),),
+        at_read={1: finish_run_after_this_read, 2: lambda: [paint]},
+    )
+
+    assert read_stream(stream) == [paint, *results]
+
+
+def test_a_replaced_runs_event_is_dropped_once_the_newer_run_has_painted(read_stream):
+    """A re-admit replaces the run whose event was just taken: only its paint is delivered."""
+    replaced = _Session("run-a")
+    replaced.event_queue.put({"type": "ledger_updated"})
+    replaced.event_queue.put({"type": "complete"})
+    paint = {"type": "roster_paint"}
+
+    def replace_run() -> list[dict[str, object]]:
+        stream.rows = (_Row(1, _Session("run-b")),)
+        return [paint]
+
+    stream = _ReadmittingStream(rows=(_Row(1, replaced),), at_read={2: replace_run})
+
+    assert read_stream(stream) == [paint]
+    assert not stream_drain.is_closed("run-b")
+
+
+def test_a_pending_terminal_drops_the_event_just_taken_from_its_run(read_stream):
+    session = _Session("run-a")
+    session.event_queue.put({"type": "progress"})
+    terminal = {"type": "error", "runId": "run-a"}
+    stream = _ReadmittingStream(rows=(_Row(1, session),), at_read={2: lambda: [terminal]})
+
+    assert read_stream(stream) == [terminal]
+    assert stream_drain.is_closed("run-a")

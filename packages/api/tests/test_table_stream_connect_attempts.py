@@ -102,29 +102,40 @@ def _queue_terminal(controller: RecordingController, player_id: int) -> dict[str
     return terminal
 
 
-@pytest.fixture
-def connect(
-    make_recording_table_stream_scheduler: Callable[[str], RecordingTableStreamScheduler],
-) -> Iterator[Callable[[_RecordingConnectPolicy, int], list[dict[str, object]]]]:
-    """Run a connect over a policy until it yields ``count`` events; return them.
+@dataclass
+class _ConnectRunner:
+    """Opens connects over a policy and closes them when the test ends.
 
-    The stream stays owned, so the multiplex would wait for more; the
-    generator is closed once ``count`` events arrived.
+    A stream stays owned, so its multiplex waits for more events; the test
+    reads as many as it expects.
     """
-    streams: list[Iterator[dict[str, object]]] = []
 
-    def run(policy: _RecordingConnectPolicy, count: int) -> list[dict[str, object]]:
+    make_scheduler: Callable[[str], RecordingTableStreamScheduler]
+    streams: list[Iterator[dict[str, object]]] = field(default_factory=list)
+
+    def stream(self, policy: _RecordingConnectPolicy) -> Iterator[dict[str, object]]:
         stream = iter_table_stream_connect_with_scope(
-            scheduler=make_recording_table_stream_scheduler("token"),
+            scheduler=self.make_scheduler("token"),
             scope="scope",
             policy_factory=lambda _token: policy,
             player_ids=policy.controller.player_ids,
         )
-        streams.append(stream)
+        self.streams.append(stream)
+        return stream
+
+    def __call__(self, policy: _RecordingConnectPolicy, count: int) -> list[dict[str, object]]:
+        """Open a connect and return its first ``count`` events."""
+        stream = self.stream(policy)
         return [next(stream) for _ in range(count)]
 
-    yield run
-    for stream in streams:
+
+@pytest.fixture
+def connect(
+    make_recording_table_stream_scheduler: Callable[[str], RecordingTableStreamScheduler],
+) -> Iterator[_ConnectRunner]:
+    runner = _ConnectRunner(make_recording_table_stream_scheduler)
+    yield runner
+    for stream in runner.streams:
         stream.close()
 
 
@@ -228,3 +239,31 @@ def test_a_skipped_players_prelude_is_yielded_before_its_terminal(connect):
         _complete(2, controller.run_id(2)),
     ]
     assert controller.submitted == [controller.run_id(2), controller.run_id(1)]
+
+
+@pytest.mark.parametrize(
+    "player_ids",
+    [(1,), (1, 2)],
+    ids=["multiplex", "pre-multiplex-drain"],
+)
+def test_a_readmit_during_a_pending_yield_paints_before_its_run_finishes(connect, player_ids):
+    """A re-admit lands while the stream is still writing an earlier pending paint.
+
+    With one player no submit is deferred, so the multiplex reads the row. With
+    two, player 2's deferred submit makes the pre-multiplex drain read it.
+    """
+    controller = RecordingController(stream_token="token", player_ids=player_ids)
+    policy = _RecordingConnectPolicy(controller)
+
+    def reschedule_over_connect() -> None:
+        assert controller.reschedule_player(1)
+
+    policy.after_dispatch[1] = reschedule_over_connect
+    paint = {"type": "prelude", "playerId": 1}
+    stream = connect.stream(policy)
+    assert next(event for event in stream if event == paint)
+
+    assert controller.reschedule_player(1)
+    terminal = _queue_terminal(controller, 1)
+
+    assert [next(stream), next(stream)] == [paint, terminal]

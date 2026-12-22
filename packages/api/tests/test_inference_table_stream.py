@@ -207,6 +207,29 @@ def test_drain_available_multiplex_events_returns_queued_events_without_blocking
     assert events[0]["playerId"] == player_ids[0]
 
 
+def test_a_scores_readmits_admission_wire_precedes_its_queued_complete(sample_turn):
+    """The admission wire reaches pending only once the run's complete has been taken."""
+    player_id = sample_turn.scores[0].ownerid
+    session = _session_for_player(sample_turn, player_id=player_id)
+    session.event_queue.put(
+        row_complete_with_summary(
+            InferenceResult(status=STATUS_EXACT, solutions=(), diagnostics={}), summary="ok"
+        )
+    )
+    admission_wire = {"type": "no_stored_row", "playerId": player_id}
+    pending_reads = iter([[], [admission_wire]])
+
+    events = list(
+        iter_multiplexed_inference_events(
+            (ScheduledInferenceRow(player_id=player_id, session=session),),
+            tag_player_id=True,
+            pending_events_provider=lambda: next(pending_reads, []),
+        )
+    )
+
+    assert [event["type"] for event in events] == ["no_stored_row", "complete"]
+
+
 def test_multiplexed_events_include_player_id_tags(sample_turn):
     player_ids = [row.ownerid for row in sample_turn.scores[:2]]
     rows = []
