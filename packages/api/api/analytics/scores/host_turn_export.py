@@ -116,7 +116,7 @@ def payload_for_host_turn_from_row(
 PersistedRowLoader = Callable[[int, int], PersistedInferenceRow | None]
 
 
-def accelerated_backfill_host_turn_payload(
+def _accelerated_backfill_host_turn_payload(
     *,
     scoreboard_turn: int,
     settings: GameSettings,
@@ -174,7 +174,7 @@ def resolve_functional_host_turn_payload(
     if score is None or load_scoreboard_turn is None or get_persisted_row is None:
         return None
 
-    return accelerated_backfill_host_turn_payload(
+    return _accelerated_backfill_host_turn_payload(
         scoreboard_turn=scoreboard_turn,
         settings=turn.settings,
         get_persisted_row=get_persisted_row,
