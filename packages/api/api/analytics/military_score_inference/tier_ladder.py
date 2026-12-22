@@ -96,18 +96,18 @@ class TierLadder:
     def is_stopped(self) -> bool:
         """Whether the row's search has stopped, as an unfinished row reports it.
 
-        A time limit ends only the segment being solved, so it stops the row only
-        when no other segment is solved after it.
+        A cancel ends the whole row. A time limit ends only the segment being
+        solved, so it stops the row only when no other segment is solved after it.
         """
         ladder_state = self.ladder_state
-        if ladder_state.last_status == STATUS_STOPPED:
+        if ladder_state.cancelled or ladder_state.last_status == STATUS_STOPPED:
             return True
         return ladder_state.time_limited and not self._continues_to_another_segment
 
     @property
     def _continues_to_another_segment(self) -> bool:
         orchestration = self.orchestration
-        if orchestration is None or self.ladder_state.cancelled:
+        if orchestration is None:
             return False
         return self.solving_segment not in (None, orchestration.segments[-1])
 

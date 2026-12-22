@@ -163,6 +163,12 @@ def test_a_time_limit_stops_an_ordinary_row(live_run):
     assert live_run.ladder.is_stopped is True
 
 
+def test_a_cancel_stops_an_ordinary_row_without_a_time_limit(live_run):
+    live_run.ladder.ladder_state.cancelled = True
+
+    assert live_run.ladder.is_stopped is True
+
+
 def test_a_time_limited_window_read_after_it_was_recorded_does_not_stop_the_row(
     live_run, ladder_at_segment
 ):
@@ -180,6 +186,7 @@ def test_a_time_limited_window_read_after_it_was_recorded_does_not_stop_the_row(
     "stopped_state",
     [
         pytest.param({"last_status": STATUS_STOPPED}, id="solve-stopped"),
+        pytest.param({"cancelled": True}, id="cancelled"),
         pytest.param({"time_limited": True, "cancelled": True}, id="cancelled-after-time-limit"),
     ],
 )
