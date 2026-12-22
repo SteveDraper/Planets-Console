@@ -7,8 +7,9 @@ schedule, so a ledger that read it would depend on how far that row had got.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Literal
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, replace
+from typing import Any, Literal
 
 import pytest
 from api.analytics.export_context import AnalyticQueryContext, make_analytic_query_context
@@ -61,6 +62,7 @@ from api_test_support.export_chain_test_fixtures import (
 )
 from api_test_support.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
 
+from tests.fixtures.military_score_inference import turn_with_scoreboard
 from tests.fleet_fixtures import final_fleet_ledger
 from tests.inference_corpus.fixtures import load_turn_fixture
 from tests.scores_exports_helpers import (
@@ -92,6 +94,10 @@ def _solution_wire(combo_id: str) -> dict[str, object]:
         "actions": [],
         "shipBuilds": [ship_build_wire(combo_id=combo_id, label=combo_id, hull_id=13)],
     }
+
+
+def _combo_ids(solutions: Iterable[Mapping[str, Any]]) -> list[str]:
+    return [build["comboId"] for solution in solutions for build in solution["shipBuilds"]]
 
 
 def _target(
@@ -361,6 +367,40 @@ def test_a_time_limited_window_shows_what_row_n_held():
     assert game.builds(BACKFILL_TURN) == [["row_n_window"]]
 
 
+def test_a_five_turn_start_reads_the_window_from_the_host_turn_before_the_reported_one(
+    sample_turn: TurnInfo,
+):
+    score = replace(sample_turn.scores[0], turn=5)
+    turn = turn_with_scoreboard(sample_turn, turn_number=5, acceleratedturns=5, scores=[score])
+    rows = InferenceRowPersistenceService(MemoryAssetBackend(initial={}))
+    rows.put_row_without_notify(
+        GAME_ID,
+        PERSPECTIVE,
+        5,
+        score.ownerid,
+        _row("host_turn_4", _target(3, "host_turn_3"), _target(4, "host_turn_4")),
+    )
+    support = FleetInferenceSupport(
+        scores_services=scores_export_context(
+            fleet_persistence=None,
+            persistence=rows,
+            turn_settings=fixed_turn_settings(turn.settings),
+        )
+    )
+
+    held = support.held_inference_for_turn(
+        game_id=GAME_ID,
+        perspective=PERSPECTIVE,
+        player_id=score.ownerid,
+        turn=turn,
+        load_turn={5: turn}.get,
+    )
+
+    assert held.window is not None
+    assert _combo_ids(held.window.solutions) == ["host_turn_3"]
+    assert _combo_ids(held.row.solutions) == ["host_turn_4"]
+
+
 def _halted_row_n(game: _Game, *, segments_finished: int) -> PersistedInferenceRow:
     """Solve row N, halt it once that many segments are finished, and store-encode the result.
 
@@ -406,9 +446,6 @@ def test_a_halted_row_n_shows_the_window_builds_it_held(
     [window] = [
         target for target in halted.host_turn_targets if target.host_turn == WINDOW_HOST_TURN
     ]
-    held_combos = {
-        build["comboId"] for solution in window.solutions for build in solution["shipBuilds"]
-    }
     game.complete_row(BACKFILL_TURN, BACKFILL_ROW)
     game.complete_row(FIRST_RELIABLE_TURN, halted)
     game.materialize_fleet()
@@ -416,4 +453,4 @@ def test_a_halted_row_n_shows_the_window_builds_it_held(
     assert game.fleet_is_final()
     [window_builds] = game.builds(BACKFILL_TURN, ship_class)
     assert window_builds
-    assert set(window_builds) <= held_combos
+    assert set(window_builds) <= set(_combo_ids(window.solutions))
