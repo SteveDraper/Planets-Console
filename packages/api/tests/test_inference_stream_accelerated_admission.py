@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
 
 import pytest
@@ -30,7 +31,6 @@ from api.analytics.military_score_inference.inference_stream_scope import Infere
 from api.analytics.military_score_inference.inference_stream_session import (
     InferenceRowStreamSession,
 )
-from api.analytics.military_score_inference.inference_target import AcceleratedBackfillSource
 from api.analytics.military_score_inference.models import (
     InferenceResult,
     InferenceSolution,
@@ -38,11 +38,9 @@ from api.analytics.military_score_inference.models import (
 )
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.scores.tier_row_run_registry import new_tier_row_run
-from api.concepts.accelerated_scoreboard_split import (
-    ACCEL_WINDOW_SEGMENT_ID,
-    REPORTED_HOST_TURN_SEGMENT_ID,
-    AcceleratedInferenceSegment,
-)
+from api.concepts.accelerated_scoreboard_split import REPORTED_HOST_TURN_SEGMENT_ID
+from api.models.game import TurnInfo
+from api.models.player import Score
 from api.transport.inference_stream_wire import (
     domain_event_to_wire_events,
     row_complete_to_complete_wire_event,
@@ -51,7 +49,6 @@ from api.transport.inference_stream_wire import (
 from tests.accelerated_segment_helpers import (
     TWO_SEGMENTS,
     accelerated_split_orchestration,
-    backfill_orchestration,
     finished_row_complete,
     solved_segment,
     window_backfill_orchestration,
@@ -81,68 +78,71 @@ def test_new_ladder_state_builds_hopeless_facts_from_session(sample_turn) -> Non
     assert state.hopeless_context.starbase_delta == score.starbasechange
 
 
-def test_should_emit_streaming_solutions_false_for_accel_window_segment(sample_turn) -> None:
-    orchestration = accelerated_split_orchestration(sample_turn, sample_turn.scores[0])
+WINDOW_SEGMENT_INDEX, REPORTED_SEGMENT_INDEX = range(len(TWO_SEGMENTS))
 
-    assert orchestration.current_segment().segment_id == ACCEL_WINDOW_SEGMENT_ID
-    assert orchestration.should_emit_streaming_solutions() is False
+# A split row shows the reported host turn; a backfill row shows the window.
+ROW_WHILE_ITS_OWN_SEGMENT_SOLVES = [
+    pytest.param(accelerated_split_orchestration, REPORTED_SEGMENT_INDEX, id="split-reported"),
+    pytest.param(window_backfill_orchestration, WINDOW_SEGMENT_INDEX, id="backfill-window"),
+]
+ROW_WHILE_ANOTHER_SEGMENT_SOLVES = [
+    pytest.param(accelerated_split_orchestration, WINDOW_SEGMENT_INDEX, id="split-window"),
+    pytest.param(window_backfill_orchestration, REPORTED_SEGMENT_INDEX, id="backfill-reported"),
+]
 
 
-def test_should_emit_streaming_solutions_true_for_reported_host_turn_segment(sample_turn) -> None:
-    orchestration = accelerated_split_orchestration(sample_turn, sample_turn.scores[0])
-    orchestration.current_segment_index = 1
+def _orchestration_at_segment(
+    build_orchestration: Callable[[TurnInfo, Score], InferenceStreamOrchestration],
+    segment_index: int,
+    turn: TurnInfo,
+) -> InferenceStreamOrchestration:
+    orchestration = build_orchestration(turn, turn.scores[0])
+    orchestration.current_segment_index = segment_index
+    return orchestration
 
-    assert orchestration.current_segment().segment_id == REPORTED_HOST_TURN_SEGMENT_ID
+
+@pytest.mark.parametrize(("build_orchestration", "segment_index"), ROW_WHILE_ITS_OWN_SEGMENT_SOLVES)
+def test_should_emit_streaming_solutions_while_the_rows_own_segment_solves(
+    sample_turn, build_orchestration, segment_index
+) -> None:
+    orchestration = _orchestration_at_segment(build_orchestration, segment_index, sample_turn)
+
     assert orchestration.should_emit_streaming_solutions() is True
 
 
-def test_should_emit_streaming_solutions_false_for_backfill_non_target_segment(sample_turn) -> None:
-    score = sample_turn.scores[0]
-    segments = (
-        AcceleratedInferenceSegment(
-            segment_id=ACCEL_WINDOW_SEGMENT_ID,
-            host_turn=2,
-            military_delta_2x=50,
-            warship_delta=0,
-            freighter_delta=0,
-            priority_point_delta=0,
-        ),
-        AcceleratedInferenceSegment(
-            segment_id=REPORTED_HOST_TURN_SEGMENT_ID,
-            host_turn=1,
-            military_delta_2x=110,
-            warship_delta=0,
-            freighter_delta=1,
-            priority_point_delta=0,
-        ),
-    )
-    orchestration = backfill_orchestration(
-        sample_turn,
-        score,
-        AcceleratedBackfillSource(
-            source_turn=sample_turn,
-            source_score=score,
-            segments=segments,
-            source_turn_number=3,
-        ),
-        target_host_turn=1,
+@pytest.mark.parametrize(("build_orchestration", "segment_index"), ROW_WHILE_ANOTHER_SEGMENT_SOLVES)
+def test_should_not_emit_streaming_solutions_while_another_segment_solves(
+    sample_turn, build_orchestration, segment_index
+) -> None:
+    orchestration = _orchestration_at_segment(build_orchestration, segment_index, sample_turn)
+
+    assert orchestration.should_emit_streaming_solutions() is False
+
+
+def test_should_not_emit_streaming_solutions_once_every_segment_is_solved(sample_turn) -> None:
+    orchestration = _orchestration_at_segment(
+        window_backfill_orchestration, len(TWO_SEGMENTS), sample_turn
     )
 
-    assert orchestration.current_segment().host_turn == 2
     assert orchestration.should_emit_streaming_solutions() is False
 
 
 def _admit_one_solution_during_a_tier(
     sample_turn,
     monkeypatch,
-    *,
-    segment_index: int,
-) -> tuple[InferenceRowStreamSession, InferenceStreamOrchestration]:
-    """Run one accelerated tier through the scheduler's callbacks; the solve admits one solution."""
+    orchestration: InferenceStreamOrchestration,
+) -> tuple[InferenceRowStreamSession, list[InferenceRowStreamSession]]:
+    """Run one accelerated tier through the scheduler's callbacks; the solve admits one solution.
+
+    Returns the row's session and the sessions whose inference evidence was announced.
+    """
     from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
     from api.analytics.scores.tier_row_run_registry import get_row_run, get_tier_callbacks
 
-    scheduler = InferenceRowScheduler(worker_count=0)
+    announced_sessions: list[InferenceRowStreamSession] = []
+    scheduler = InferenceRowScheduler(
+        worker_count=0, on_held_solutions_updated=announced_sessions.append
+    )
     scheduler.begin_scope(
         InferenceStreamScope(
             game_id=628580,
@@ -150,8 +150,6 @@ def _admit_one_solution_during_a_tier(
             turn_number=sample_turn.settings.turn,
         )
     )
-    orchestration = accelerated_split_orchestration(sample_turn, sample_turn.scores[0])
-    orchestration.current_segment_index = segment_index
     score = sample_turn.scores[0]
     session = InferenceRowStreamSession(
         player_id=score.ownerid,
@@ -213,7 +211,7 @@ def _admit_one_solution_during_a_tier(
     callbacks = get_tier_callbacks(session.run_id)
     assert callbacks is not None
     run_inference_tier_job(run, callbacks)
-    return session, orchestration
+    return session, announced_sessions
 
 
 def _queued_held_solutions(session: InferenceRowStreamSession) -> list[HeldSolutionsUpdated]:
@@ -225,33 +223,38 @@ def _queued_held_solutions(session: InferenceRowStreamSession) -> list[HeldSolut
     return held
 
 
-def test_an_admission_in_the_accel_window_segment_streams_no_held_solutions(
-    sample_turn,
-    monkeypatch,
+@pytest.mark.parametrize(("build_orchestration", "segment_index"), ROW_WHILE_ANOTHER_SEGMENT_SOLVES)
+def test_an_admission_in_another_segment_streams_and_announces_nothing(
+    sample_turn, monkeypatch, build_orchestration, segment_index
 ) -> None:
-    session, _orchestration = _admit_one_solution_during_a_tier(
-        sample_turn, monkeypatch, segment_index=0
+    session, announced_sessions = _admit_one_solution_during_a_tier(
+        sample_turn,
+        monkeypatch,
+        _orchestration_at_segment(build_orchestration, segment_index, sample_turn),
     )
 
     assert _queued_held_solutions(session) == []
+    assert announced_sessions == []
 
 
-def test_an_admission_in_the_reported_host_turn_segment_streams_its_held_solutions(
-    sample_turn,
-    monkeypatch,
+@pytest.mark.parametrize(("build_orchestration", "segment_index"), ROW_WHILE_ITS_OWN_SEGMENT_SOLVES)
+def test_an_admission_in_the_rows_own_segment_streams_and_announces_its_held_solutions(
+    sample_turn, monkeypatch, build_orchestration, segment_index
 ) -> None:
-    session, orchestration = _admit_one_solution_during_a_tier(
-        sample_turn, monkeypatch, segment_index=1
+    orchestration = _orchestration_at_segment(build_orchestration, segment_index, sample_turn)
+    session, announced_sessions = _admit_one_solution_during_a_tier(
+        sample_turn, monkeypatch, orchestration
     )
 
     held = _queued_held_solutions(session)
     assert len(held) == 1
+    assert announced_sessions == [session]
     event = held[0]
-    observation = orchestration.current_observation()
-    assert event.observation.player_id == observation.player_id
-    assert event.observation.military_delta_2x == observation.military_delta_2x
+    row_segment = TWO_SEGMENTS[segment_index]
+    assert event.observation.player_id == orchestration.current_observation().player_id
+    assert event.observation.military_delta_2x == row_segment.military_delta_2x
     assert event.observation.scoreboard_delta_source == "accelerated_segment"
-    assert event.segment_id == REPORTED_HOST_TURN_SEGMENT_ID
+    assert event.segment_id == row_segment.segment_id
 
     wire_events = domain_event_to_wire_events(
         event,
@@ -259,7 +262,7 @@ def test_an_admission_in_the_reported_host_turn_segment_streams_its_held_solutio
         turn=sample_turn,
     )
     wire = wire_events[0]
-    assert wire["segmentId"] == REPORTED_HOST_TURN_SEGMENT_ID
+    assert wire["segmentId"] == row_segment.segment_id
     assert "isTargetSegment" not in wire
 
 

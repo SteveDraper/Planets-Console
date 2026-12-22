@@ -149,6 +149,26 @@ describe('reduceRowStreamState', () => {
     expect(rowDetailFromStreamState(11, next).diagnostics).toEqual({})
   })
 
+  it('keeps held solutions through later progress events', () => {
+    const withSolution = reduceRowStreamState(initialRowStreamState(), {
+      type: 'solution',
+      segmentId: 'accel_window',
+      solutions: [
+        {
+          objectiveValue: 10,
+          actions: [{ actionId: 'a1', label: 'Build fighter', count: 1 }],
+        },
+      ],
+    })
+    const next = reduceRowStreamState(withSolution, {
+      type: 'progress',
+      policyStepId: 'early_game_bands',
+      heldCount: 0,
+    })
+
+    expect(next.heldSolutions).toEqual(withSolution.heldSolutions)
+  })
+
   it('populates diagnostics only on complete events', () => {
     const complete = reduceRowStreamState(initialRowStreamState(), {
       type: 'complete',

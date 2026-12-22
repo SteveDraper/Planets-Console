@@ -173,8 +173,8 @@ class InferenceStreamOrchestration:
         return self.solve_turn
 
     def should_emit_streaming_solutions(self) -> bool:
-        segment = self.current_segment()
-        return segment is not None and segment.is_streaming_target
+        """Whether the segment being solved is the one the row shows."""
+        return self.current_segment() == self.path.row_segment
 
     def record_segment_ladder_complete(
         self,

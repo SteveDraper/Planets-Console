@@ -16,6 +16,7 @@ from api.analytics.military_score_inference.inference_target import (
 )
 from api.analytics.military_score_inference.models import InferenceObservation
 from api.concepts.accelerated_scoreboard_split import (
+    REPORTED_HOST_TURN_SEGMENT_ID,
     AcceleratedInferenceSegment,
     accelerated_inference_segments,
 )
@@ -73,7 +74,11 @@ class AcceleratedSplitPath:
     @property
     def row_segment(self) -> AcceleratedInferenceSegment:
         """The segment the row shows: the reported host turn, which every split has."""
-        return next(segment for segment in self.segments if segment.is_streaming_target)
+        return next(
+            segment
+            for segment in self.segments
+            if segment.segment_id == REPORTED_HOST_TURN_SEGMENT_ID
+        )
 
     def solve_row(self, score: Score, turn: TurnInfo) -> tuple[Score, TurnInfo]:
         """The scoreboard row and turn the segments solve on."""

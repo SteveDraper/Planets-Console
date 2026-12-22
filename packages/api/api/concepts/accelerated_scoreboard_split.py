@@ -61,11 +61,6 @@ class AcceleratedInferenceSegment:
         """The scoreboard turn that reports this segment's builds (host turn H shows on H+1)."""
         return self.host_turn + 1
 
-    @property
-    def is_streaming_target(self) -> bool:
-        """Whether live solution events apply to this segment (badge N = reported host turn)."""
-        return self.segment_id == REPORTED_HOST_TURN_SEGMENT_ID
-
 
 @dataclass(frozen=True)
 class AcceleratedWindowShipBuilds:

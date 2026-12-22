@@ -635,7 +635,7 @@ class InferenceRowScheduler(
 
         Stream-only: no inference evidence is announced, so no fleet or scores
         epoch moves. Returns False, delivering nothing, when the run holds no
-        solutions or its accelerated segment does not stream solutions. The
+        solutions or is solving an accelerated segment the row does not show. The
         observation and segment come from the run's ladder orchestration.
         """
         row_run = self._adapter_row_run(session.run_id)
