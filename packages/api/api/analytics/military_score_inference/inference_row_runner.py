@@ -19,13 +19,10 @@ from api.analytics.military_score_inference.policy_ladder_state import PolicyLad
 from api.analytics.military_score_inference.policy_ladder_tier_step import (
     run_policy_ladder_tier_step,
 )
-from api.analytics.military_score_inference.prior_turn_fleet_torp_overlay import (
-    fleet_torp_input_status_diagnostics,
-)
 from api.analytics.military_score_inference.row_complete_factory import (
     row_complete_from_ladder_finalize,
-    row_complete_stopped,
-    row_complete_with_summary,
+    stopped_row_complete_from_base,
+    stopped_row_complete_from_ladder,
 )
 from api.analytics.military_score_inference.row_run import RowRun
 from api.analytics.military_score_inference.search_effort import stream_row_search_effort
@@ -74,23 +71,31 @@ def solve_context(run: RowRun) -> tuple[InferenceObservation, TurnInfo]:
     return run.session.observation, run.session.turn
 
 
-def _session_solve_context(run: RowRun) -> tuple[InferenceObservation, TurnInfo]:
-    return run.session.observation, run.session.turn
+def _stopped_session_row_complete(run: RowRun) -> RowComplete:
+    """The stopped row on its session's own observation, with what its ladder holds."""
+    session = run.session
+    return stopped_row_complete_from_ladder(
+        run.ladder.ladder_state,
+        session.observation,
+        session.turn,
+        prior_fleet=session.prior_fleet,
+    )
 
 
 def build_stopped_row_complete(run: RowRun) -> RowComplete:
     orchestration = run.ladder.orchestration
-    state = run.ladder.ladder_state
-    if orchestration is not None and orchestration.current_segment() is None:
-        exhausted = orchestration.exhausted_segments_row_complete()
+    if orchestration is None:
+        return _stopped_session_row_complete(run)
+    prior_fleet = run.session.prior_fleet
+    if orchestration.current_segment() is None:
+        exhausted = orchestration.exhausted_segments_row_complete(prior_fleet)
         if exhausted is not None:
-            return row_complete_stopped(base=exhausted)
-        observation, turn = _session_solve_context(run)
-        return row_complete_stopped(ladder_state=state, observation=observation, turn=turn)
+            return stopped_row_complete_from_base(exhausted)
+        return _stopped_session_row_complete(run)
     observation, turn = solve_context(run)
-    if orchestration is not None:
-        return orchestration.build_stopped_row_complete(state, observation, turn)
-    return row_complete_stopped(ladder_state=state, observation=observation, turn=turn)
+    return orchestration.build_stopped_row_complete(
+        run.ladder.ladder_state, observation, turn, prior_fleet
+    )
 
 
 def _outcome_when_accelerated_segments_exhausted(
@@ -98,17 +103,10 @@ def _outcome_when_accelerated_segments_exhausted(
     orchestration: InferenceStreamOrchestration,
 ) -> TierJobRowComplete:
     """Idempotent terminal outcome for a duplicate/late tier after segments finish."""
-    exhausted = orchestration.exhausted_segments_row_complete()
+    exhausted = orchestration.exhausted_segments_row_complete(run.session.prior_fleet)
     if exhausted is not None:
         return TierJobRowComplete(row_complete=exhausted)
-    observation, turn = _session_solve_context(run)
-    return TierJobRowComplete(
-        row_complete=row_complete_stopped(
-            ladder_state=run.ladder.ladder_state,
-            observation=observation,
-            turn=turn,
-        )
-    )
+    return TierJobRowComplete(row_complete=_stopped_session_row_complete(run))
 
 
 def _outcome_after_ladder_complete(
@@ -118,12 +116,10 @@ def _outcome_after_ladder_complete(
     observation: InferenceObservation,
     turn: TurnInfo,
 ) -> TierJobOutcome:
-    if state.refused_result is not None:
-        result, *_ = finalize_policy_ladder_result(state, observation, turn)
-        return TierJobRowComplete(row_complete=row_complete_with_summary(result))
-
     if orchestration is not None:
-        segment_row_complete = orchestration.finish_ladder_segment(state, observation, turn)
+        segment_row_complete = orchestration.finish_ladder_segment(
+            state, observation, turn, run.session.prior_fleet
+        )
         if segment_row_complete is None:
             run.ladder = TierLadder(
                 continue_ladder_state(state, run.session),
@@ -145,7 +141,7 @@ def _outcome_after_ladder_complete(
             step_diagnostics,
             observation=observation,
             turn=turn,
-            extra_diagnostics=fleet_torp_input_status_diagnostics(run.session.prior_fleet),
+            prior_fleet=run.session.prior_fleet,
             resolved_mask=state.resolved_mask,
         ),
     )

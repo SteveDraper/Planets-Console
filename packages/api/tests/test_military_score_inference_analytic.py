@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 import pytest
 from api.analytics import TurnAnalyticsOptions, get_turn_analytic
+from api.analytics.military_score_inference import inference_accelerated
 from api.analytics.military_score_inference.actions import ActionCatalog
 from api.analytics.military_score_inference.analytic import (
     STATUS_SOLVER_ERROR,
@@ -24,6 +25,9 @@ from api.analytics.military_score_inference.models import (
     InferenceSolution,
     InferenceSolutionAction,
 )
+from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
+    PriorTurnFleetTorpResolution,
+)
 from api.analytics.military_score_inference.score_arithmetic import (
     solution_military_score_arithmetic_payload,
 )
@@ -33,9 +37,15 @@ from api.analytics.military_score_inference.solver import (
     solve_inference_problem,
 )
 from api.analytics.scores import get_scores_row_inference, get_scores_table
+from api.concepts.accelerated_scoreboard_split import (
+    ACCEL_WINDOW_SEGMENT_ID,
+    REPORTED_HOST_TURN_SEGMENT_ID,
+)
 from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 from api.concepts.scoreboard_rows import has_inferable_scoreboard_row
 
+from tests.accelerated_segment_helpers import solved_segment
+from tests.inference_corpus.fixtures import load_turn_fixture
 from tests.inference_observation_helpers import reported_row_observation
 
 
@@ -151,6 +161,59 @@ def test_solver_failure_is_isolated_per_player(sample_turn):
     assert failing_inference["status"] == STATUS_SOLVER_ERROR
     assert len(other_inferences) == len(sample_turn.scores) - 1
     assert all("status" in inference for inference in other_inferences)
+
+
+@pytest.mark.parametrize(
+    "crashing_segment_id", [ACCEL_WINDOW_SEGMENT_ID, REPORTED_HOST_TURN_SEGMENT_ID]
+)
+@pytest.mark.parametrize(
+    ("row_turn", "row_deltas"),
+    [
+        pytest.param(3, {"militaryDelta2x": 0, "warshipDelta": 0, "freighterDelta": 1}, id="row-N"),
+        pytest.param(
+            2, {"militaryDelta2x": 764, "warshipDelta": 1, "freighterDelta": 0}, id="backfill-row"
+        ),
+    ],
+)
+def test_accelerated_solver_failure_is_isolated_per_player(
+    monkeypatch, row_turn, row_deltas, crashing_segment_id
+):
+    turn = load_turn_fixture(f"628580/1/turns/{row_turn}.json")
+    failing_player_id = 6
+    prior_fleet = PriorTurnFleetTorpResolution(overlay=None, input_status="not_applicable")
+
+    def _solve_segment(score, _turn, segment, **_kwargs):
+        if score.ownerid == failing_player_id and segment.segment_id == crashing_segment_id:
+            raise RuntimeError("solver exploded")
+        return solved_segment(
+            segment, InferenceResult(status=STATUS_EXACT, solutions=(), diagnostics={})
+        )
+
+    monkeypatch.setattr(
+        inference_accelerated, "run_accelerated_segment_policy_ladder", _solve_segment
+    )
+    inferences = {
+        score.ownerid: get_scores_row_inference(
+            turn,
+            score.ownerid,
+            load_scoreboard_turn=lambda number: load_turn_fixture(f"628580/1/turns/{number}.json"),
+            prior_fleet=prior_fleet,
+        )
+        for score in turn.scores
+        if score.ownerid != turn.player.id
+    }
+
+    failing_inference = inferences.pop(failing_player_id)
+    assert failing_inference["status"] == STATUS_SOLVER_ERROR
+    assert failing_inference["solutions"] == []
+    diagnostics = failing_inference["diagnostics"]
+    assert diagnostics["error"] == "solver exploded"
+    assert diagnostics["fleetTorpInputStatus"] == "not_applicable"
+    constraints = diagnostics["constraints"]
+    assert (constraints["turn"], constraints["hostTurn"]) == (row_turn, row_turn - 1)
+    assert {name: constraints[name] for name in row_deltas} == row_deltas
+    assert inferences
+    assert {inference["status"] for inference in inferences.values()} == {STATUS_EXACT}
 
 
 def _minimal_inference_problem(

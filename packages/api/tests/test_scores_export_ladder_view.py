@@ -11,6 +11,7 @@ from dataclasses import replace
 
 import pytest
 from api.analytics.export_types import ExportScope
+from api.analytics.military_score_inference.actions import ActionCatalog
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 from api.analytics.military_score_inference.solver import STATUS_STOPPED
 from api.analytics.scores.export_precedence import (
@@ -28,6 +29,16 @@ from api.analytics.scores.scheduler_ladder_view import (
 )
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 
+from tests.accelerated_segment_helpers import (
+    ACCELERATED_ROWS,
+    REPORTED_SEGMENT_INDEX,
+    ROW_WHILE_ITS_OWN_SEGMENT_SOLVES,
+    TWO_SEGMENTS,
+    WINDOW_SEGMENT_INDEX,
+    accelerated_split_orchestration,
+    orchestration_at_segment,
+    window_backfill_orchestration,
+)
 from tests.scores_exports_helpers import (
     FRESH_SCORES_EPOCH,
     GAME_ID,
@@ -134,6 +145,114 @@ def test_a_current_ladder_exports_its_held_solutions_and_diagnostics(sample_turn
     assert resolved.payload.diagnostics["solver"]["source"] == "scheduler_ladder"
 
 
+# --- A row that solves in accelerated segments ---
+
+FINISHED_SOLUTION = inference_solution(objective_value=30)
+
+
+def _materialized_tree(resolved, sample_turn, player_id):
+    return build_scores_export_materialized_tree(
+        resolved,
+        ExportScope(
+            game_id=GAME_ID,
+            perspective=perspective(sample_turn),
+            turn=sample_turn.settings.turn,
+            player_id=player_id,
+        ),
+        player_id=player_id,
+        turn=sample_turn,
+    )
+
+
+@pytest.fixture
+def export_at_segment(sample_turn, scheduled_run):
+    """Export the scheduled run's row while it solves one segment, its live ladder holding 40.
+
+    Each earlier segment is finished and holds ``FINISHED_SOLUTION``.
+    """
+    _, run, player_id = scheduled_run
+    score = next(row for row in sample_turn.scores if row.ownerid == player_id)
+
+    def export(build_orchestration, segment_index):
+        run.ladder = replace(
+            run.ladder,
+            orchestration=orchestration_at_segment(
+                build_orchestration,
+                segment_index,
+                sample_turn,
+                score,
+                finished_solutions=(FINISHED_SOLUTION,),
+            ),
+        )
+        run.ladder.ladder_state.catalog = ActionCatalog((), (), {})
+        resolved = resolve_scores_export(
+            scores_inference_snapshot(scheduler=CurrentLadder(run, run.ladder)),
+            resolution_context=_resolution_context(sample_turn, player_id),
+        )
+        return resolved, _materialized_tree(resolved, sample_turn, player_id)
+
+    return export
+
+
+def _assert_exports_one_solution_of_segment(resolved, segment, *, objective_value):
+    payload = resolved.payload
+    assert resolved.decision.search_status == "in_progress"
+    assert payload.solutions_held == 1
+    assert [solution["objectiveValue"] for solution in payload.solutions] == [objective_value]
+    constraints = payload.diagnostics["constraints"]
+    assert constraints["militaryDelta2x"] == segment.military_delta_2x
+    assert constraints["scoreboardDeltaSource"] == "accelerated_segment"
+
+
+@pytest.mark.parametrize(("build_orchestration", "segment_index"), ROW_WHILE_ITS_OWN_SEGMENT_SOLVES)
+def test_a_row_solving_its_own_segment_exports_its_live_ladder(
+    export_at_segment, build_orchestration, segment_index
+):
+    resolved, tree = export_at_segment(build_orchestration, segment_index)
+
+    _assert_exports_one_solution_of_segment(
+        resolved, TWO_SEGMENTS[segment_index], objective_value=40
+    )
+    assert "tierEmissions" in tree
+
+
+def test_a_backfill_row_exports_its_finished_window_while_the_reported_turn_solves(
+    export_at_segment,
+):
+    resolved, tree = export_at_segment(window_backfill_orchestration, REPORTED_SEGMENT_INDEX)
+
+    _assert_exports_one_solution_of_segment(
+        resolved, TWO_SEGMENTS[WINDOW_SEGMENT_INDEX], objective_value=30
+    )
+    assert "tierEmissions" not in tree
+
+
+def test_a_split_row_exports_nothing_held_while_its_window_solves(export_at_segment):
+    resolved, tree = export_at_segment(accelerated_split_orchestration, WINDOW_SEGMENT_INDEX)
+
+    assert resolved.decision.search_status == "in_progress"
+    assert resolved.payload.solutions == []
+    assert resolved.payload.solutions_held == 0
+    assert resolved.payload.diagnostics is None
+    assert "tierEmissions" not in tree
+
+
+@pytest.mark.parametrize("build_orchestration", ACCELERATED_ROWS)
+@pytest.mark.parametrize(
+    ("segment_index", "search_status"),
+    [(WINDOW_SEGMENT_INDEX, "in_progress"), (REPORTED_SEGMENT_INDEX, "stopped")],
+)
+def test_a_time_limit_stops_an_accelerated_row_only_on_its_last_segment(
+    scheduled_run, export_at_segment, build_orchestration, segment_index, search_status
+):
+    _, run, _ = scheduled_run
+    run.ladder.ladder_state.time_limited = True
+
+    resolved, _ = export_at_segment(build_orchestration, segment_index)
+
+    assert resolved.decision.search_status == search_status
+
+
 @pytest.mark.parametrize("view_kind", [CurrentLadder, StaleLadder])
 def test_a_global_pause_wins_over_either_view(sample_turn, scheduled_run, view_kind):
     _, run, player_id = scheduled_run
@@ -187,17 +306,7 @@ def test_a_stale_ladder_tree_has_no_tier_emissions_and_the_snapshots_mask(
         resolved = resolve_scores_export(
             snapshot, resolution_context=_resolution_context(sample_turn, player_id)
         )
-        tree = build_scores_export_materialized_tree(
-            resolved,
-            ExportScope(
-                game_id=GAME_ID,
-                perspective=perspective(sample_turn),
-                turn=sample_turn.settings.turn,
-                player_id=player_id,
-            ),
-            player_id=player_id,
-            turn=sample_turn,
-        )
+        tree = _materialized_tree(resolved, sample_turn, player_id)
 
         assert ("tierEmissions" in tree) is expected_emissions
         assert tree["hullCatalogMask"] == hull_catalog_mask_branch(sample_turn, player_id, override)

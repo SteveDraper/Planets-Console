@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { EvidenceGapKind } from '../../api/evidenceGapSchema'
-import { inferenceStreamEventSchema } from '../../api/inferenceStreamEventSchema'
+import {
+  inferenceStreamEventSchema,
+  type DepartureReceiver,
+  type InferenceStreamEvent,
+} from '../../api/inferenceStreamEventSchema'
 import {
   initialRowStreamState,
   isRowStreamSettled,
@@ -143,6 +147,26 @@ describe('reduceRowStreamState', () => {
     expect(next.isComplete).toBe(false)
     expect(next.diagnostics).toEqual({})
     expect(rowDetailFromStreamState(11, next).diagnostics).toEqual({})
+  })
+
+  it('keeps held solutions through later progress events', () => {
+    const withSolution = reduceRowStreamState(initialRowStreamState(), {
+      type: 'solution',
+      segmentId: 'accel_window',
+      solutions: [
+        {
+          objectiveValue: 10,
+          actions: [{ actionId: 'a1', label: 'Build fighter', count: 1 }],
+        },
+      ],
+    })
+    const next = reduceRowStreamState(withSolution, {
+      type: 'progress',
+      policyStepId: 'early_game_bands',
+      heldCount: 0,
+    })
+
+    expect(next.heldSolutions).toEqual(withSolution.heldSolutions)
   })
 
   it('populates diagnostics only on complete events', () => {
@@ -384,6 +408,26 @@ describe('reduceRowStreamState', () => {
     expect(detail.solutionCount).toBe(0)
   })
 
+  it('shows the departure receivers of the latest paint, and none when it recorded none', () => {
+    const paint = (departureReceivers?: DepartureReceiver[]): InferenceStreamEvent => ({
+      type: 'complete',
+      status: 'exact',
+      displayStatus: 'success',
+      summary: 'Best: built warship',
+      solutionCount: 0,
+      isComplete: true,
+      ...(departureReceivers != null ? { departureReceivers } : {}),
+    })
+    const receivers: DepartureReceiver[] = [{ shipClass: 'warship', playerId: 5, maxCount: 1 }]
+
+    const populated = reduceRowStreamState(initialRowStreamState(), paint(receivers))
+    expect(rowDetailFromStreamState(4, populated).departureReceivers).toEqual(receivers)
+    const empty = reduceRowStreamState(populated, paint([]))
+    expect(rowDetailFromStreamState(4, empty).departureReceivers).toEqual([])
+    const absent = reduceRowStreamState(populated, paint())
+    expect(rowDetailFromStreamState(4, absent)).not.toHaveProperty('departureReceivers')
+  })
+
   it('clears a prior point leftover alias when a later complete is bound leftover', () => {
     const residual = reduceRowStreamState(initialRowStreamState(), {
       type: 'complete',
@@ -405,6 +449,50 @@ describe('reduceRowStreamState', () => {
     })
     expect(rowDetailFromStreamState(4, residual).unexplainedMilitaryDelta2x).toBe(22)
     expect(rowDetailFromStreamState(4, bound).unexplainedMilitaryDelta2x).toBeUndefined()
+  })
+
+  it.each(['complete', 'stored_row'] as const)(
+    'drops refused-row details when a solved row follows a refused %s paint',
+    (type) => {
+      const refused = reduceRowStreamState(initialRowStreamState(), {
+        type,
+        status: 'uncharacterized_roster',
+        displayStatus: 'uncharacterized_roster',
+        summary: 'Uncharacterized roster',
+        solutionCount: 0,
+        isComplete: true,
+        solutions: [],
+        evidenceGaps: [],
+        leftover: { kind: 'unknown_loss_bound', lowerBound2x: 800 },
+        latticeSignatures: [
+          {
+            shipClass: 'warship',
+            build: { id: 'unknown_military_ship', hullId: -1, count: 1, buildSlotUsage: 1 },
+            departure: { id: 'placeholder_departure', shipClass: 'warship', count: 1 },
+          },
+        ],
+      })
+      expect(rowDetailFromStreamState(4, refused).latticeSignatures).toHaveLength(1)
+
+      const solved = rowDetailFromStreamState(4, reduceRowStreamState(refused, complete([])))
+      expect(solved.leftover).toBeUndefined()
+      expect(solved.latticeSignatures).toBeUndefined()
+    }
+  )
+
+  it('drops a point leftover when the next paint has none', () => {
+    const residual = reduceRowStreamState(initialRowStreamState(), {
+      type: 'complete',
+      status: 'moderate_residual',
+      displayStatus: 'moderate_residual',
+      summary: 'Moderate military leftover (11)',
+      solutionCount: 0,
+      isComplete: true,
+      solutions: [],
+      unexplainedMilitaryDelta2x: 22,
+    })
+    const solved = reduceRowStreamState(residual, complete([]))
+    expect(rowDetailFromStreamState(4, solved).unexplainedMilitaryDelta2x).toBeUndefined()
   })
 
   it('omits a point leftover alias from row detail when leftover is already bound', () => {

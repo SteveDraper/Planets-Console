@@ -1,14 +1,18 @@
-"""Accelerated-start segment execution and stream terminal row builders.
+"""Accelerated-start segment execution and the row built from the segments.
 
-Batch JSON (``run_accelerated_split_inference``) runs a full policy ladder per segment
-with a per-case time budget. SPA streaming runs one tier job at a time via the inference
-row scheduler and ``InferenceStreamOrchestration``; segments chain without a row time cap.
-Both paths share segment payload builders and terminal status aggregation here.
+Batch JSON (``solve_accelerated_segments``) runs a full policy ladder per segment with a
+per-case time budget. SPA streaming runs one tier job at a time via the inference row
+scheduler and ``InferenceStreamOrchestration``; segments chain without a row time cap.
+Both then build the row with ``accelerated_row``.
+
+Each segment is judged alone. A refused segment is a result like any other, so solving
+goes on to the next one, and a row shows the status and product of its own host turn only.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
 
 from api.analytics.military_score_inference.accelerated_segment_result import (
     AcceleratedSegmentResult,
@@ -31,17 +35,20 @@ from api.analytics.military_score_inference.inference_admission import (
 )
 from api.analytics.military_score_inference.inference_api_payload import (
     STATUS_NO_PRIOR_TURN,
-    STATUS_UNCHARACTERIZED_ROSTER,
-    _serialize_solution_with_arithmetic,
     apply_product_payload_fields,
+    format_inference_summary,
     inference_api_payload,
     inference_result_to_api_payload,
-    product_payload_from_result,
+    product_payload_from_solve,
+    result_solutions_payload,
 )
 from api.analytics.military_score_inference.inference_cancel import InferenceCancelToken
-from api.analytics.military_score_inference.inference_stream_domain_events import RowComplete
+from api.analytics.military_score_inference.inference_path import (
+    AcceleratedBackfillPath,
+    AcceleratedPath,
+    AcceleratedSplitPath,
+)
 from api.analytics.military_score_inference.inference_target import (
-    build_inference_observation,
     observation_from_accelerated_segment,
 )
 from api.analytics.military_score_inference.models import (
@@ -53,40 +60,30 @@ from api.analytics.military_score_inference.policy_ladder import solve_with_poli
 from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
     PriorTurnFleetTorpResolution,
 )
-from api.analytics.military_score_inference.row_complete_factory import (
-    row_complete_wire_payload_from_api_payload,
+from api.analytics.military_score_inference.prior_turn_fleet_torp_overlay import (
+    fleet_torp_input_status_diagnostics,
 )
 from api.analytics.military_score_inference.solver import (
-    STATUS_EXACT,
     STATUS_INVALID_PROBLEM,
-    STATUS_NO_EXACT_SOLUTION,
-    STATUS_TIME_LIMITED,
 )
 from api.concepts.accelerated_scoreboard_split import (
     AcceleratedInferenceSegment,
-    first_reliable_row_deltas,
 )
 from api.models.game import TurnInfo
 from api.models.player import Score
 
-AcceleratedSegmentArtifacts = tuple[InferenceObservation, ActionCatalog | None]
 
+@dataclass(frozen=True)
+class AcceleratedRow:
+    """One accelerated row as batch and stream both show it.
 
-def payload_with_host_turn_targets(
-    payload: dict[str, object],
-    segment_payloads: list[dict[str, object]],
-) -> dict[str, object]:
-    if not segment_payloads:
-        return payload
-    return {
-        **payload,
-        "hostTurnTargets": [
-            host_turn_functional_target_to_wire_dict(
-                functional_host_turn_target_from_segment_payload(segment),
-            )
-            for segment in segment_payloads
-        ],
-    }
+    ``observation`` and ``catalog`` are the shown segment's, for re-checks.
+    """
+
+    result: InferenceResult
+    payload: dict[str, object]
+    observation: InferenceObservation
+    catalog: ActionCatalog | None
 
 
 def run_accelerated_segment_policy_ladder(
@@ -129,125 +126,7 @@ def run_accelerated_segment_policy_ladder(
     )
 
 
-def build_accelerated_segment_payload(
-    segment: AcceleratedInferenceSegment,
-    segment_observation: InferenceObservation,
-    result: InferenceResult,
-    catalog: ActionCatalog | None,
-    *,
-    policy_steps_attempted: list[str],
-    step_diagnostics: list[dict[str, object]],
-) -> dict[str, object]:
-    """Shape one accelerated segment solve into the diagnostics segment payload."""
-    payload: dict[str, object] = {
-        "segmentId": segment.segment_id,
-        "hostTurn": segment.host_turn,
-        "status": result.status,
-        "solutionCount": len(result.solutions),
-        "militaryDelta2x": segment.military_delta_2x,
-        "warshipDelta": segment.warship_delta,
-        "freighterDelta": segment.freighter_delta,
-        "policyStepsAttempted": policy_steps_attempted,
-        "policyStepAttempts": step_diagnostics,
-        "solutions": (
-            [
-                _serialize_solution_with_arithmetic(
-                    segment_observation,
-                    catalog,
-                    solution,
-                )
-                for solution in result.solutions
-            ]
-            if catalog is not None
-            else []
-        ),
-    }
-    return apply_product_payload_fields(
-        payload,
-        product_payload_from_result(result, leftover=segment.military_delta_2x),
-    )
-
-
-def accelerated_split_status(
-    segment_payloads: list[dict[str, object]],
-    combined_time_limited: bool,
-) -> str:
-    statuses = [
-        payload["status"] for payload in segment_payloads if isinstance(payload["status"], str)
-    ]
-    if any(status == STATUS_NO_EXACT_SOLUTION for status in statuses):
-        return STATUS_NO_EXACT_SOLUTION
-    if any(status == STATUS_INVALID_PROBLEM for status in statuses):
-        return STATUS_INVALID_PROBLEM
-    if combined_time_limited or any(status == STATUS_TIME_LIMITED for status in statuses):
-        return STATUS_TIME_LIMITED
-    if any(status == STATUS_UNCHARACTERIZED_ROSTER for status in statuses):
-        return STATUS_UNCHARACTERIZED_ROSTER
-    return STATUS_EXACT
-
-
-def _accelerated_split_result(
-    overall_status: str,
-    reported: InferenceResult,
-    segment_payloads: list[dict[str, object]],
-) -> InferenceResult:
-    return InferenceResult(
-        status=overall_status,
-        solutions=reported.solutions,
-        diagnostics={
-            **reported.diagnostics,
-            "accelerated_segments": segment_payloads,
-        },
-        placeholders=reported.placeholders,
-        placeholder_departures=reported.placeholder_departures,
-        leftover=reported.leftover,
-        lattice_signatures=reported.lattice_signatures,
-        departure_pins=reported.departure_pins,
-    )
-
-
-def accelerated_split_missing_reported_segment_result(
-    score: Score,
-    turn: TurnInfo,
-    *,
-    segment_payloads: list[dict[str, object]],
-    segment_artifacts: dict[int, AcceleratedSegmentArtifacts],
-) -> tuple[
-    dict[str, object],
-    InferenceObservation,
-    ActionCatalog | None,
-    dict[int, AcceleratedSegmentArtifacts],
-]:
-    from api.analytics.military_score_inference.analytic import (
-        build_inference_solver_diagnostics,
-    )
-
-    reason = "accelerated_split_missing_reported_segment"
-    fallback_observation = build_inference_observation(
-        score, turn, first_reliable_row_deltas(score, turn)
-    )
-    return (
-        inference_api_payload(
-            status=STATUS_INVALID_PROBLEM,
-            summary=f"Invalid inference problem: {reason}",
-            solutions=(),
-            diagnostics=build_inference_solver_diagnostics(
-                turn=turn.settings.turn,
-                observation=fallback_observation,
-                turn_info=turn,
-                extra={
-                    "reason": reason,
-                    "accelerated_segments": segment_payloads,
-                },
-            ),
-        ),
-        fallback_observation,
-        None,
-        segment_artifacts,
-    )
-
-
-def run_accelerated_split_inference(
+def solve_accelerated_segments(
     score: Score,
     turn: TurnInfo,
     segments: tuple[AcceleratedInferenceSegment, ...],
@@ -255,12 +134,7 @@ def run_accelerated_split_inference(
     time_limit_seconds: float = DEFAULT_INFERENCE_TIME_LIMIT_SECONDS,
     resolved_mask: ResolvedHullCatalogMask | None = None,
     prior_fleet: PriorTurnFleetTorpResolution | None = None,
-) -> tuple[
-    dict[str, object],
-    InferenceObservation,
-    ActionCatalog | None,
-    dict[int, AcceleratedSegmentArtifacts],
-]:
+) -> tuple[AcceleratedSegmentResult, ...]:
     """Solve the accel window, then the reported host turn with the window's ships as evidence.
 
     Each segment solves with the prior fleet ``prior_fleet_for_segment`` gives it.
@@ -279,179 +153,143 @@ def run_accelerated_split_inference(
                 prior_fleet=prior_fleet_for_segment(prior_fleet, segment_solves, solve_turn=turn),
             )
         )
+    return tuple(segment_solves)
 
-    segment_payloads = [
-        build_accelerated_segment_payload(
-            solved.segment,
-            solved.observation,
-            solved.result,
-            solved.catalog,
-            policy_steps_attempted=solved.policy_steps_attempted,
-            step_diagnostics=solved.step_diagnostics,
-        )
-        for solved in segment_solves
-    ]
-    segment_artifacts: dict[int, AcceleratedSegmentArtifacts] = {
-        solved.segment.host_turn: (solved.observation, solved.catalog) for solved in segment_solves
+
+def build_accelerated_segment_payload(
+    solved: AcceleratedSegmentResult,
+    solve_turn: TurnInfo,
+    *,
+    resolved_mask: ResolvedHullCatalogMask | None = None,
+) -> dict[str, object]:
+    """Shape one accelerated segment solve into the diagnostics segment payload.
+
+    Its solutions and product fields are the ones a row showing this segment has.
+    """
+    segment, result = solved.segment, solved.result
+    payload: dict[str, object] = {
+        "segmentId": segment.segment_id,
+        "hostTurn": segment.host_turn,
+        "status": result.status,
+        "solutionCount": len(result.solutions),
+        "militaryDelta2x": segment.military_delta_2x,
+        "warshipDelta": segment.warship_delta,
+        "freighterDelta": segment.freighter_delta,
+        "policyStepsAttempted": solved.policy_steps_attempted,
+        "policyStepAttempts": solved.step_diagnostics,
+        "solutions": result_solutions_payload(result, solved.observation, solved.catalog),
     }
-    reported = next(
-        (solved for solved in segment_solves if solved.segment.is_streaming_target), None
-    )
-    if reported is None or reported.catalog is None or reported.problem is None:
-        return accelerated_split_missing_reported_segment_result(
-            score,
-            turn,
-            segment_payloads=segment_payloads,
-            segment_artifacts=segment_artifacts,
-        )
-
-    combined_time_limited = any(
-        solved.result.status == STATUS_TIME_LIMITED for solved in segment_solves
-    )
-    overall_status = accelerated_split_status(segment_payloads, combined_time_limited)
-    primary_result = _accelerated_split_result(overall_status, reported.result, segment_payloads)
-
-    return (
-        payload_with_host_turn_targets(
-            inference_result_to_api_payload(
-                primary_result,
-                reported.catalog,
-                reported.observation,
-                turn,
-                reported.problem,
-                policy_steps_attempted=reported.policy_steps_attempted,
-                step_diagnostics=reported.step_diagnostics,
-                extra_diagnostics={"accelerated_segments": segment_payloads},
-                resolved_mask=resolved_mask,
-            ),
-            segment_payloads,
+    return apply_product_payload_fields(
+        payload,
+        product_payload_from_solve(
+            result, solved.catalog, solved.observation, solve_turn, resolved_mask=resolved_mask
         ),
-        reported.observation,
-        reported.catalog,
-        segment_artifacts,
     )
 
 
-def build_accelerated_split_stream_row_complete(
+def row_segment_solve(
+    path: AcceleratedPath, segment_solves: Sequence[AcceleratedSegmentResult]
+) -> AcceleratedSegmentResult | None:
+    """The solve a row shows. None until that segment finishes, or when it never ran."""
+    return next((solved for solved in segment_solves if solved.segment == path.row_segment), None)
+
+
+def accelerated_row(
+    path: AcceleratedPath,
     score: Score,
     turn: TurnInfo,
+    segment_solves: Sequence[AcceleratedSegmentResult],
     *,
-    segment_solves: tuple[AcceleratedSegmentResult, ...],
-    combined_time_limited: bool,
+    prior_fleet: PriorTurnFleetTorpResolution | None,
     resolved_mask: ResolvedHullCatalogMask | None = None,
-) -> RowComplete:
-    """Build terminal stream state for an accelerated split row."""
+) -> AcceleratedRow:
+    """Build the row ``score`` on ``turn`` shows, with every solved segment as a target.
+
+    ``prior_fleet`` is the row's own, not the one ``prior_fleet_for_segment`` gave a
+    segment; the row reports its input status.
+    """
+    _, solve_turn = path.solve_row(score, turn)
     segment_payloads = [
-        segment.payload for segment in segment_solves if segment.payload is not None
+        build_accelerated_segment_payload(solved, solve_turn, resolved_mask=resolved_mask)
+        for solved in segment_solves
     ]
-    reported = next(
-        (segment for segment in segment_solves if segment.segment.is_streaming_target),
-        None,
-    )
-    if reported is None or reported.catalog is None or reported.problem is None:
-        missing = accelerated_split_missing_reported_segment_result(
-            score,
-            turn,
-            segment_payloads=segment_payloads,
-            segment_artifacts={
-                segment.segment.host_turn: (segment.observation, segment.catalog)
-                for segment in segment_solves
-            },
-        )
-        missing_payload, _, _, _ = missing
-        return RowComplete(
-            result=InferenceResult(
-                status=str(missing_payload.get("status", STATUS_INVALID_PROBLEM)),
-                solutions=(),
-                diagnostics=(
-                    missing_payload.get("diagnostics")
-                    if isinstance(missing_payload.get("diagnostics"), dict)
-                    else {"reason": "accelerated_split_missing_reported_segment"}
-                ),
-            ),
-            wire_payload=row_complete_wire_payload_from_api_payload(missing_payload),
-        )
+    shown = row_segment_solve(path, segment_solves)
+    if shown is None:
+        return _row_without_its_segment(path, score, turn, segment_payloads, prior_fleet)
 
-    overall_status = accelerated_split_status(segment_payloads, combined_time_limited)
-    result = _accelerated_split_result(overall_status, reported.result, segment_payloads)
-    api_payload = payload_with_host_turn_targets(
-        inference_result_to_api_payload(
-            result,
-            reported.catalog,
-            reported.observation,
-            turn,
-            reported.problem,
-            policy_steps_attempted=reported.policy_steps_attempted,
-            step_diagnostics=reported.step_diagnostics,
-            extra_diagnostics={"accelerated_segments": segment_payloads},
-            resolved_mask=resolved_mask,
-        ),
-        segment_payloads,
-    )
-    return RowComplete(
-        result=result,
-        wire_payload=row_complete_wire_payload_from_api_payload(api_payload),
-    )
-
-
-def build_accelerated_backfill_stream_row_complete(
-    row_score: Score,
-    row_turn: TurnInfo,
-    *,
-    target_host_turn: int,
-    source_turn_number: int,
-    source_turn: TurnInfo,
-    segment_solves: tuple[AcceleratedSegmentResult, ...],
-    resolved_mask: ResolvedHullCatalogMask | None = None,
-) -> RowComplete:
-    """Build terminal stream state for an accelerated backfill row."""
-    segment_payloads = [
-        segment.payload for segment in segment_solves if segment.payload is not None
-    ]
-    target = next(
-        (segment for segment in segment_solves if segment.segment.host_turn == target_host_turn),
-        None,
-    )
-    if target is None or target.catalog is None or target.problem is None:
-        skip = admission_skip_for_status(STATUS_NO_PRIOR_TURN)
-        return RowComplete(
-            result=InferenceResult(status=skip.status, solutions=(), diagnostics={}),
-            wire_payload=row_complete_wire_payload_from_api_payload(
-                admission_skip_api_payload(skip)
-            ),
-        )
-
-    result = InferenceResult(
-        status=target.result.status,
-        solutions=target.result.solutions,
-        diagnostics={
-            **target.result.diagnostics,
-            "accelerated_segments": segment_payloads,
-        },
-    )
-    target_payload = target.payload
-    segment_payloads_for_targets = [target_payload] if target_payload is not None else []
-    api_payload = payload_with_host_turn_targets(
-        inference_result_to_api_payload(
-            result,
-            target.catalog,
-            target.observation,
-            source_turn,
-            target.problem,
-            policy_steps_attempted=target.policy_steps_attempted,
-            step_diagnostics=target.step_diagnostics,
-            extra_diagnostics={
+    match path:
+        case AcceleratedSplitPath():
+            path_diagnostics: dict[str, object] = {}
+        case AcceleratedBackfillPath(source=source):
+            path_diagnostics = {
                 "accelerated_backfill": True,
-                "accelerated_backfill_source_turn": source_turn_number,
-                "accelerated_backfill_host_turn": target_host_turn,
-                "accelerated_backfill_segment_id": target.segment.segment_id,
-                "accelerated_segments": segment_payloads,
-            },
-            resolved_mask=resolved_mask,
-        ),
-        segment_payloads_for_targets,
+                "accelerated_backfill_source_turn": source.source_turn_number,
+                "accelerated_backfill_host_turn": shown.segment.host_turn,
+                "accelerated_backfill_segment_id": shown.segment.segment_id,
+            }
+    segment_diagnostics = {"accelerated_segments": segment_payloads}
+    result = replace(shown.result, diagnostics={**shown.result.diagnostics, **segment_diagnostics})
+    observation = replace(shown.observation, turn=turn.settings.turn)
+    payload = inference_result_to_api_payload(
+        result,
+        shown.catalog,
+        observation,
+        solve_turn,
+        shown.problem,
+        policy_steps_attempted=shown.policy_steps_attempted,
+        step_diagnostics=shown.step_diagnostics,
+        extra_diagnostics={
+            **path_diagnostics,
+            **segment_diagnostics,
+            **fleet_torp_input_status_diagnostics(prior_fleet),
+        },
+        resolved_mask=resolved_mask,
     )
-    return RowComplete(
-        result=result,
-        wire_payload=row_complete_wire_payload_from_api_payload(api_payload),
+    payload["hostTurnTargets"] = [
+        host_turn_functional_target_to_wire_dict(
+            functional_host_turn_target_from_segment_payload(segment_payload)
+        )
+        for segment_payload in segment_payloads
+    ]
+    return AcceleratedRow(result, payload, observation, shown.catalog)
+
+
+def _row_without_its_segment(
+    path: AcceleratedPath,
+    score: Score,
+    turn: TurnInfo,
+    segment_payloads: list[dict[str, object]],
+    prior_fleet: PriorTurnFleetTorpResolution | None,
+) -> AcceleratedRow:
+    from api.analytics.military_score_inference.analytic import (
+        build_inference_solver_diagnostics,
     )
+
+    observation = path.row_observation(score, turn)
+    match path:
+        case AcceleratedBackfillPath():
+            skip = admission_skip_for_status(STATUS_NO_PRIOR_TURN)
+            result = InferenceResult(status=skip.status, solutions=(), diagnostics={})
+            payload = admission_skip_api_payload(skip)
+        case AcceleratedSplitPath():
+            reason = "accelerated_split_missing_reported_segment"
+            result = InferenceResult(
+                status=STATUS_INVALID_PROBLEM,
+                solutions=(),
+                diagnostics=build_inference_solver_diagnostics(
+                    turn=turn.settings.turn,
+                    observation=observation,
+                    turn_info=turn,
+                    extra={
+                        "reason": reason,
+                        "accelerated_segments": segment_payloads,
+                        **fleet_torp_input_status_diagnostics(prior_fleet),
+                    },
+                ),
+            )
+            payload = inference_api_payload(
+                result,
+                summary=format_inference_summary(result),
+                diagnostics=result.diagnostics,
+            )
+    return AcceleratedRow(result, payload, observation, None)

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from api.analytics.exports.departure_receiver_schema import DEPARTURE_RECEIVER_ITEM_SCHEMA
+
 _FIELD_CONSTRAINT_SCHEMA: dict[str, Any] = {
     "type": "object",
     "description": (
@@ -79,7 +81,7 @@ _EVIDENCE_EVENT_SCHEMA: dict[str, Any] = {
             "type": "string",
             "description": (
                 "Evidence kind, e.g. scoreboard_delta, inference_update, sighting, "
-                "option_set_match, count_collapse."
+                "option_set_match, count_collapse, disposition_change."
             ),
         },
         "turn": {
@@ -89,6 +91,65 @@ _EVIDENCE_EVENT_SCHEMA: dict[str, Any] = {
         "source": {
             "type": "string",
             "description": "Provenance label for the evidence source.",
+        },
+        "payload": {
+            "type": "object",
+            "description": (
+                "Fields specific to the event kind. The properties described here are those "
+                "of a disposition_change event, written once when the record is retired."
+            ),
+            "additionalProperties": True,
+            "properties": {
+                "disposition": {
+                    "type": "string",
+                    "description": "The disposition the record was retired to: lost or traded.",
+                },
+                "shipClass": {
+                    "type": "string",
+                    "description": "Ship class the retirement leaves: warship or freighter.",
+                },
+                "counterpartyPlayerId": {
+                    "type": "integer",
+                    "description": (
+                        "Host player id that received the ship. Present only when traded."
+                    ),
+                },
+                "chargedDepartureTurn": {
+                    "type": ["integer", "null"],
+                    "description": (
+                        "Scoreboard turn of the departure entry the retirement is charged to. "
+                        "Null when no entry had room (unbacked)."
+                    ),
+                },
+                "candidateReceivers": {
+                    "type": "array",
+                    "description": (
+                        "On an exact-set departure pin (source scores.inference): players that "
+                        "may have received the row's departures of this class. A hint, not "
+                        "exhaustive. An empty array means none were found. Omitted when the "
+                        "scores row did not record them."
+                    ),
+                    "items": DEPARTURE_RECEIVER_ITEM_SCHEMA,
+                },
+                "shipId": {
+                    "type": "integer",
+                    "description": (
+                        "Host ship id sighted under the new owner. Present, with hullId and "
+                        "builtTurnAgreement, only when a sighting named that owner."
+                    ),
+                },
+                "hullId": {
+                    "type": "integer",
+                    "description": "Host hull id of the sighted ship.",
+                },
+                "builtTurnAgreement": {
+                    "type": "string",
+                    "description": (
+                        "Whether the sighted ship's built turn agrees with the record's: "
+                        "agrees, or unknown when either is not known."
+                    ),
+                },
+            },
         },
     },
 }

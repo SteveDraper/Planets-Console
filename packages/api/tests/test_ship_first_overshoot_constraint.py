@@ -513,8 +513,8 @@ def test_mine_score_residual_persists_ranked_solutions_and_rank1_leftover(sample
 
 def _interval_mix_actions() -> tuple[CandidateAction, CandidateAction]:
     decrease = CandidateAction(
-        id="loss:warship:envelope",
-        label="Ship loss",
+        id="ship_departure:warship:envelope",
+        label="Ship departure",
         score_delta_2x=0,
         warship_delta=0,
         score_delta_2x_min=-200,

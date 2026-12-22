@@ -143,9 +143,8 @@ def test_residual_payload_carries_observation_leftover_and_empty_placeholders(
     expected_summary: str,
 ) -> None:
     payload = inference_api_payload(
-        status=status,
+        InferenceResult(status=status, solutions=(), diagnostics={}),
         summary="caller summary must not leak leftover (0)",
-        solutions=(),
         diagnostics={},
         observation=_observation(military_delta_2x=military_delta_2x),
     )
@@ -182,9 +181,8 @@ def test_residual_payload_omits_leftover_when_observation_missing(
     expected_summary: str,
 ) -> None:
     payload = inference_api_payload(
-        status=status,
+        InferenceResult(status=status, solutions=(), diagnostics={}),
         summary="caller summary must not leak leftover (0)",
-        solutions=(),
         diagnostics={},
     )
     wire = inference_api_payload_to_wire_complete(payload)
@@ -203,9 +201,8 @@ def test_residual_payload_omits_leftover_when_observation_missing(
 
 def test_residual_payload_publishes_zero_leftover_from_observation() -> None:
     payload = inference_api_payload(
-        status=STATUS_MODERATE_RESIDUAL,
+        InferenceResult(status=STATUS_MODERATE_RESIDUAL, solutions=(), diagnostics={}),
         summary="caller summary must not leak leftover (0)",
-        solutions=(),
         diagnostics={},
         observation=_observation(military_delta_2x=0),
     )

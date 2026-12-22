@@ -5,9 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 
-from api.analytics.military_score_inference.military_sat_admission import (
-    military_sat_refusal_from_turn,
-)
+import pytest
 from api.analytics.military_score_inference.models import InferenceObservation, InferenceResult
 from api.analytics.military_score_inference.row_complete_factory import row_complete_with_summary
 from api.analytics.military_score_inference.uncharacterized_roster import (
@@ -27,6 +25,7 @@ from api_test_support.export_chain_test_fixtures import fixed_turn_settings
 from tests.fixtures.military_score_inference import (
     _observation,
     prior_fleet_without_max_tech,
+    refused_ladder_result,
     without_player_minefields,
 )
 from tests.fixtures.pp_gap_transfer import birds_row
@@ -84,12 +83,11 @@ def test_persist_round_trips_uncharacterized_roster_bound_leftover_departure_and
     persistence,
 ):
     warship_observation = _observation(warship_delta=-1, freighter_delta=0, military_delta_2x=-40)
-    warship_result = military_sat_refusal_from_turn(
+    warship_result = refused_ladder_result(
         warship_observation,
         without_player_minefields(sample_turn, warship_observation.player_id),
-        (_singleton_unknown_hull_warship(),),
+        _singleton_unknown_hull_warship(),
     )
-    assert warship_result is not None
     warship_wire = _persist_refusal(persistence, warship_result, player_id=3)
 
     assert warship_wire["status"] == STATUS_UNCHARACTERIZED_ROSTER
@@ -116,11 +114,10 @@ def test_persist_round_trips_uncharacterized_roster_bound_leftover_departure_and
     assert all("hullId" not in entry for entry in departures)
 
     idle_observation = _observation_from_row(birds_row())
-    idle_result = military_sat_refusal_from_turn(
+    idle_result = refused_ladder_result(
         idle_observation,
         without_player_minefields(sample_turn, idle_observation.player_id),
     )
-    assert idle_result is not None
     idle_wire = _persist_refusal(persistence, idle_result, player_id=4)
     assert idle_wire["status"] == STATUS_UNCHARACTERIZED_ROSTER
     assert idle_wire["solutions"] == []
@@ -135,11 +132,10 @@ def test_persist_round_trips_uncharacterized_roster_bound_leftover_departure_and
 
 def test_stream_complete_carries_roster_payload_without_solution_events(sample_turn):
     observation = _observation_from_row(birds_row())
-    result = military_sat_refusal_from_turn(
+    result = refused_ladder_result(
         observation,
         without_player_minefields(sample_turn, observation.player_id),
     )
-    assert result is not None
     complete = row_complete_with_summary(result)
     live_events = domain_event_to_wire_events(
         complete,
@@ -189,11 +185,10 @@ def test_export_exposes_roster_status_tagged_leftover_placeholders_and_signature
     persistence,
 ):
     observation = _observation_from_row(birds_row())
-    result = military_sat_refusal_from_turn(
+    result = refused_ladder_result(
         observation,
         without_player_minefields(sample_turn, observation.player_id),
     )
-    assert result is not None
     player_id = inference_target_player_id(sample_turn)
     persistence.persist_row_complete_guarded(
         row_complete_with_summary(result),
@@ -260,8 +255,7 @@ def test_uncharacterized_roster_persist_does_not_unique_fill_next_turn_sat_catal
 
     observation = _observation(warship_delta=-1, freighter_delta=0, military_delta_2x=-40)
     sat_turn = without_player_minefields(sample_turn, observation.player_id)
-    result = military_sat_refusal_from_turn(observation, sat_turn)
-    assert result is not None
+    result = refused_ladder_result(observation, sat_turn)
     player_id = observation.player_id
     host_turn = sat_turn.settings.turn
     perspective = 8
@@ -348,49 +342,46 @@ def test_uncharacterized_roster_persist_does_not_unique_fill_next_turn_sat_catal
     )
 
 
-def test_exact_set_pin_persist_names_record_ids_lost_and_traded():
+@pytest.mark.parametrize("has_trade", [True, False], ids=["trade", "gift"])
+def test_exact_set_pin_persist_marks_a_record_traded_only_from_a_trade(has_trade):
     from api.analytics.military_score_inference.count_lattice import DeparturePin
     from api.analytics.military_score_inference.departure_pin_persist import (
         persistable_departure_pins,
     )
     from api.analytics.military_score_inference.public_scoreboard_pairing import (
-        PairingMatch,
         PublicScoreboardPairing,
+        TradeMatch,
+        TransferLimits,
+        TransferMatch,
+    )
+    from api.analytics.military_score_inference.uncharacterized_roster_types import (
+        ExactSetDeparturePin,
+        ExactSetPinRecord,
     )
 
-    pairing = PublicScoreboardPairing(
-        matches=(
-            PairingMatch(
-                family="gift",
-                counterparty_player_id=5,
-                warship_delta=-1,
-                freighter_delta=0,
-                counterparty_military_delta_2x=40,
-                transfer_count=1,
-                pinned_class="warship",
-            ),
-        ),
-        unmatched_warship_drop=1,
-        unmatched_freighter_drop=0,
+    gift = TransferMatch(
+        family="gift",
+        source="raw_drop",
+        counterparty_player_id=5,
+        counterparty_military_delta_2x=40,
+        limits=TransferLimits(warship_max=1, freighter_max=0, total=1),
     )
+    trade = TradeMatch(counterparty_player_id=5, warship_delta=-1, freighter_delta=1)
     pins = persistable_departure_pins(
-        (
-            DeparturePin(
-                kind="exact_set",
-                ship_class="warship",
-                record_ids=("r-traded", "r-lost"),
-            ),
-        ),
-        pairing,
+        (DeparturePin(kind="exact_set", ship_class="warship", record_ids=("r-first", "r-second")),),
+        PublicScoreboardPairing(matches=(trade if has_trade else gift,)),
     )
-    assert len(pins) == 1
-    assert pins[0].kind == "exact_set"
-    assert pins[0].ship_class == "warship"
-    records = {entry.record_id: entry for entry in pins[0].records}
-    assert records["r-traded"].disposition == "traded"
-    assert records["r-traded"].counterparty_player_id == 5
-    assert records["r-lost"].disposition == "lost"
-    assert records["r-lost"].counterparty_player_id is None
+    first = (
+        ExactSetPinRecord(record_id="r-first", disposition="traded", counterparty_player_id=5)
+        if has_trade
+        else ExactSetPinRecord(record_id="r-first", disposition="lost")
+    )
+    assert pins == (
+        ExactSetDeparturePin(
+            ship_class="warship",
+            records=(first, ExactSetPinRecord(record_id="r-second", disposition="lost")),
+        ),
+    )
 
 
 def test_spec_only_pin_persist_omits_record_id_retirement_list():
@@ -404,11 +395,7 @@ def test_spec_only_pin_persist_omits_record_id_retirement_list():
 
     pins = persistable_departure_pins(
         (DeparturePin(kind="spec_only", ship_class="warship"),),
-        PublicScoreboardPairing(
-            matches=(),
-            unmatched_warship_drop=1,
-            unmatched_freighter_drop=0,
-        ),
+        PublicScoreboardPairing(matches=()),
     )
     assert pins == ()
 

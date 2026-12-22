@@ -13,6 +13,7 @@ from api.analytics.military_score_inference.military_score_window import (
     military_window_overshoot_cap_2x,
 )
 from api.analytics.military_score_inference.uncharacterized_roster_types import (
+    DepartureReceiver,
     ExactSetDeparturePin,
     LatticeSignature,
     PlaceholderDeparture,
@@ -242,11 +243,9 @@ class CandidateAction:
     counterparty_player_id: int | None = None
     prior_warship_usage: int = 0
     prior_freighter_usage: int = 0
-    # Prior-fleet departure group identity shared across loss/gift/trade families;
+    # Prior-fleet departure group identity shared by departure and trade actions;
     # None for actions that do not consume a prior-fleet record.
     prior_group_key: str | None = None
-    # Set when warship and freighter are exclusive alternatives for one transfer.
-    exclusive_class_group: str | None = None
 
 
 def candidate_action_has_military_interval(action: CandidateAction) -> bool:
@@ -462,3 +461,5 @@ class InferenceResult:
     leftover: UnknownLossLeftover | None = None
     lattice_signatures: tuple[LatticeSignature, ...] = ()
     departure_pins: tuple[ExactSetDeparturePin, ...] = ()
+    # Empty when the row's pairing gave no receivers; None when no pairing was held.
+    departure_receivers: tuple[DepartureReceiver, ...] | None = None

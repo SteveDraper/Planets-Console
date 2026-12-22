@@ -44,14 +44,16 @@ from api.analytics.military_score_inference.uncharacterized_roster import (
     UNCHARACTERIZED_ROSTER_SUMMARY,
 )
 from api.analytics.military_score_inference.uncharacterized_roster_types import (
-    ExactSetDeparturePin,
+    DepartureReceiver,
     LatticeSignature,
     PlaceholderDeparture,
     UnknownLossLeftover,
 )
 from api.models.game import TurnInfo
+from api.serialization.codecs import object_entries
 from api.serialization.uncharacterized_roster import (
     departure_pins_to_json,
+    departure_receivers_to_json,
     lattice_signature_to_json,
     leftover_to_json,
     placeholder_departure_to_json,
@@ -106,7 +108,7 @@ COMPLETE_INFERENCE_SEARCH_STATUSES = (
 
 @dataclass(frozen=True)
 class InferenceProductPayload:
-    """Product status, placeholders, leftover, lattice signatures, and exact-set pins."""
+    """Product status, placeholders, leftover, lattice signatures, pins, and receivers."""
 
     status: str | None = None
     placeholders: list[dict[str, object]] | None = None
@@ -114,6 +116,7 @@ class InferenceProductPayload:
     leftover: dict[str, object] | None = None
     lattice_signatures: list[dict[str, object]] | None = None
     departure_pins: list[dict[str, object]] | None = None
+    departure_receivers: list[dict[str, object]] | None = None
 
 
 def product_payload_fields(
@@ -124,6 +127,7 @@ def product_payload_fields(
     tagged_leftover: dict[str, object] | None = None,
     lattice_signatures: list[dict[str, object]] | None = None,
     departure_pins: list[dict[str, object]] | None = None,
+    departure_receivers: list[dict[str, object]] | None = None,
 ) -> InferenceProductPayload:
     """Return product fields for persist, stream, export, and host-turn targets.
 
@@ -133,7 +137,9 @@ def product_payload_fields(
     omitted, never a point leftover, and keeps tagged leftover and lattice
     signatures when provided. Other statuses omit leftover and omit
     placeholders unless the source already carried them. Exact-set
-    ``departurePins`` pass through whenever the source carried them.
+    ``departurePins`` pass through whenever the source carried them. So does
+    ``departureReceivers``, where an empty list means none were found and a missing
+    one means the row did not record them.
     """
     resolved_placeholders = placeholders
     if (
@@ -152,6 +158,7 @@ def product_payload_fields(
         leftover=tagged_leftover if is_roster else None,
         lattice_signatures=lattice_signatures if is_roster else None,
         departure_pins=departure_pins if departure_pins else None,
+        departure_receivers=departure_receivers,
     )
 
 
@@ -172,12 +179,6 @@ def product_payload_from_mapping(
     leftover_fallback: int | None = None,
 ) -> InferenceProductPayload:
     """Decode product slots from a wire or persistence mapping, then apply policy."""
-    raw_placeholders = data.get("placeholders")
-    placeholders = (
-        [entry for entry in raw_placeholders if isinstance(entry, dict)]
-        if isinstance(raw_placeholders, list)
-        else None
-    )
     leftover = _optional_point_leftover(
         data,
         "unexplainedMilitaryDelta2x",
@@ -193,19 +194,12 @@ def product_payload_from_mapping(
         raw_departure_pins = data.get("departure_pins")
     return product_payload_fields(
         status,
-        placeholders=placeholders,
+        placeholders=object_entries(data.get("placeholders")),
         leftover=leftover_source,
         tagged_leftover=tagged if isinstance(tagged, dict) else None,
-        lattice_signatures=(
-            [entry for entry in raw_signatures if isinstance(entry, dict)]
-            if isinstance(raw_signatures, list)
-            else None
-        ),
-        departure_pins=(
-            [entry for entry in raw_departure_pins if isinstance(entry, dict)]
-            if isinstance(raw_departure_pins, list)
-            else None
-        ),
+        lattice_signatures=object_entries(raw_signatures),
+        departure_pins=object_entries(raw_departure_pins),
+        departure_receivers=object_entries(data.get("departureReceivers")),
     )
 
 
@@ -227,6 +221,8 @@ def apply_product_payload_fields(
         payload[signatures_key] = product.lattice_signatures
     if product.departure_pins:
         payload["departurePins"] = product.departure_pins
+    if product.departure_receivers is not None:
+        payload["departureReceivers"] = product.departure_receivers
     return payload
 
 
@@ -236,7 +232,10 @@ def product_payload_from_result(
     leftover: int | None = None,
     placeholders: list[dict[str, object]] | None = None,
 ) -> InferenceProductPayload:
-    """Encode roster leftover/signatures from a solver result, then apply policy."""
+    """Encode a solver result's product fields, then apply policy.
+
+    Every result payload takes its product from here.
+    """
     resolved_placeholders = placeholders
     if resolved_placeholders is None and result.placeholders:
         resolved_placeholders = list(result.placeholders)
@@ -256,22 +255,66 @@ def product_payload_from_result(
         tagged_leftover=tagged_leftover,
         lattice_signatures=signatures,
         departure_pins=departure_pins_to_json(result.departure_pins),
+        departure_receivers=_departure_receivers_wire(result.departure_receivers),
     )
+
+
+def _solve_leftover_and_placeholders(
+    result: InferenceResult,
+    catalog: ActionCatalog | None,
+    observation: InferenceObservation,
+    turn: TurnInfo,
+    *,
+    resolved_mask: ResolvedHullCatalogMask | None,
+) -> tuple[int | None, list[dict[str, object]] | None]:
+    """The military a solve leaves unexplained, and what might explain it.
+
+    A mine-score row with a near solution leaves that solution's overshoot and needs
+    no placeholders. Every other leftover status leaves the whole observed change.
+    """
+    if result.status not in FUNCTIONAL_LEFTOVER_STATUSES:
+        return None, None
+    if result.status == STATUS_MINE_SCORE_RESIDUAL and result.solutions and catalog is not None:
+        overshoot_2x = leftover_military_2x(
+            result.solutions[0], observation, catalog_score_lookups(catalog)
+        )
+        return overshoot_2x, []
+    placeholders = post_unsat_placeholders_from_turn(observation, turn, resolved_mask=resolved_mask)
+    return observation.military_delta_2x, placeholders
+
+
+def product_payload_from_solve(
+    result: InferenceResult,
+    catalog: ActionCatalog | None,
+    observation: InferenceObservation,
+    turn: TurnInfo,
+    *,
+    resolved_mask: ResolvedHullCatalogMask | None = None,
+) -> InferenceProductPayload:
+    """The product fields a row shows for this solve, without the rest of its payload."""
+    leftover_2x, placeholders = _solve_leftover_and_placeholders(
+        result, catalog, observation, turn, resolved_mask=resolved_mask
+    )
+    return product_payload_from_result(result, leftover=leftover_2x, placeholders=placeholders)
 
 
 def inference_result_to_api_payload(
     result: InferenceResult,
-    catalog: ActionCatalog,
+    catalog: ActionCatalog | None,
     observation: InferenceObservation,
     turn: TurnInfo,
-    problem: InferenceProblem,
+    problem: InferenceProblem | None,
     *,
     policy_steps_attempted: list[str] | None = None,
     step_diagnostics: list[dict[str, object]] | None = None,
     extra_diagnostics: dict[str, object] | None = None,
     resolved_mask: ResolvedHullCatalogMask | None = None,
 ) -> dict[str, object]:
-    """Shape a solver result into the Core scores row inference object."""
+    """Shape a solver result into the Core scores row inference object.
+
+    ``catalog`` and ``problem`` are None for a row refused before a catalog was built.
+    ``turn`` is the turn the row solved on; ``observation`` names the turn it is shown on.
+    """
     from api.analytics.military_score_inference.analytic import (
         build_inference_solver_diagnostics,
     )
@@ -281,73 +324,41 @@ def inference_result_to_api_payload(
         **result.diagnostics,
     }
     diagnostics = build_inference_solver_diagnostics(
-        turn=turn.settings.turn,
+        turn=observation.turn,
         observation=observation,
         problem=problem,
         catalog=catalog,
         turn_info=turn,
         solver=solver_diagnostics,
         extra={
-            "policy_steps_attempted": policy_steps_attempted or [catalog.policy_step_id],
+            "policy_steps_attempted": policy_steps_attempted
+            or ([catalog.policy_step_id] if catalog is not None else []),
             "policy_step_attempts": step_diagnostics or [],
             **(extra_diagnostics or {}),
         },
     )
-    leftover_2x = _functional_leftover_2x(
-        result.status,
-        observation,
-        rank1_overshoot_2x=(
-            leftover_military_2x(
-                result.solutions[0],
-                observation,
-                catalog_score_lookups(catalog),
-            )
-            if result.status == STATUS_MINE_SCORE_RESIDUAL and result.solutions
-            else None
-        ),
+    leftover_2x, placeholders = _solve_leftover_and_placeholders(
+        result, catalog, observation, turn, resolved_mask=resolved_mask
     )
-    placeholders = None
-    if result.status in FUNCTIONAL_LEFTOVER_STATUSES:
-        if result.status == STATUS_MINE_SCORE_RESIDUAL and result.solutions:
-            placeholders = []
-        else:
-            placeholders = post_unsat_placeholders_from_turn(
-                observation,
-                turn,
-                resolved_mask=resolved_mask,
-            )
-    if result.status == STATUS_UNCHARACTERIZED_ROSTER:
-        placeholders = list(result.placeholders)
     return inference_api_payload(
-        status=result.status,
+        result,
         summary=format_inference_summary(
             result,
             unexplained_military_delta_2x=leftover_2x,
         ),
-        solutions=result.solutions,
         diagnostics=diagnostics,
         observation=observation,
         catalog=catalog,
         placeholders=placeholders,
         unexplained_military_delta_2x=leftover_2x,
-        leftover=result.leftover,
-        placeholder_departures=result.placeholder_departures,
-        lattice_signatures=result.lattice_signatures,
-        departure_pins=result.departure_pins,
     )
 
 
 def _functional_leftover_2x(
     status: str,
     observation: InferenceObservation | None,
-    *,
-    rank1_overshoot_2x: int | None = None,
 ) -> int | None:
-    if status not in FUNCTIONAL_LEFTOVER_STATUSES:
-        return None
-    if status == STATUS_MINE_SCORE_RESIDUAL and rank1_overshoot_2x is not None:
-        return rank1_overshoot_2x
-    if observation is None:
+    if status not in FUNCTIONAL_LEFTOVER_STATUSES or observation is None:
         return None
     return observation.military_delta_2x
 
@@ -447,21 +458,29 @@ def _uncharacterized_roster_wire_fields(
     return placeholders, leftover_wire, signatures_wire
 
 
+def _departure_receivers_wire(
+    receivers: tuple[DepartureReceiver, ...] | None,
+) -> list[dict[str, object]] | None:
+    return None if receivers is None else departure_receivers_to_json(receivers)
+
+
 def inference_api_payload(
+    result: InferenceResult,
     *,
-    status: str,
     summary: str,
-    solutions: tuple[InferenceSolution, ...],
     diagnostics: dict[str, object],
     observation: InferenceObservation | None = None,
     catalog: ActionCatalog | None = None,
     placeholders: list[dict[str, object]] | None = None,
     unexplained_military_delta_2x: int | None = None,
-    leftover: UnknownLossLeftover | None = None,
-    placeholder_departures: tuple[PlaceholderDeparture, ...] = (),
-    lattice_signatures: tuple[LatticeSignature, ...] = (),
-    departure_pins: tuple[ExactSetDeparturePin, ...] = (),
 ) -> dict[str, object]:
+    """Shape a result into the row payload; the result's product needs no catalog.
+
+    ``summary`` gives way to the leftover summary on statuses that have one, and
+    ``diagnostics`` is what the payload shows, which can be more than the result holds.
+    """
+    status = result.status
+    solutions = result.solutions
     fleet_torp_input_status, fleet_torp_overlay_belief_set_torp_ids = (
         fleet_torp_complete_wire_fields_from_diagnostics(diagnostics)
     )
@@ -471,23 +490,7 @@ def inference_api_payload(
         else _functional_leftover_2x(status, observation)
     )
     leftover_summary = _functional_leftover_status_summary(status, leftover_2x)
-    leftover_wire: dict[str, object] | None = None
-    signatures_wire: list[dict[str, object]] | None = None
-    if status == STATUS_UNCHARACTERIZED_ROSTER:
-        placeholders, leftover_wire, signatures_wire = _uncharacterized_roster_wire_fields(
-            leftover,
-            placeholder_departures,
-            lattice_signatures,
-            placeholders,
-        )
-    product = product_payload_fields(
-        status,
-        leftover=leftover_2x,
-        placeholders=placeholders,
-        tagged_leftover=leftover_wire,
-        lattice_signatures=signatures_wire,
-        departure_pins=departure_pins_to_json(departure_pins),
-    )
+    product = product_payload_from_result(result, leftover=leftover_2x, placeholders=placeholders)
     payload: dict[str, object] = {
         "status": product.status,
         "summary": leftover_summary if leftover_summary is not None else summary,
@@ -497,19 +500,7 @@ def inference_api_payload(
         # keep streaming until a durable stop/persist path closes the row.
         # Uncharacterized roster is a closed product (no in-flight solution events).
         "isComplete": _inference_row_is_complete(status, solutions),
-        "solutions": (
-            [
-                _serialize_solution_with_arithmetic(
-                    observation,
-                    catalog,
-                    solution,
-                    assign_intervals_to_observed_slack=status != STATUS_MINE_SCORE_RESIDUAL,
-                )
-                for solution in solutions
-            ]
-            if observation is not None and catalog is not None
-            else [serialize_solution_without_arithmetic(solution) for solution in solutions]
-        ),
+        "solutions": result_solutions_payload(result, observation, catalog),
         "diagnostics": diagnostics,
     }
     apply_product_payload_fields(payload, product)
@@ -523,6 +514,25 @@ def inference_api_payload(
         if tier_emissions:
             payload["tierEmissions"] = tier_emissions
     return payload
+
+
+def result_solutions_payload(
+    result: InferenceResult,
+    observation: InferenceObservation | None,
+    catalog: ActionCatalog | None,
+) -> list[dict[str, object]]:
+    """The result's solutions in order, with score arithmetic when a catalog prices them."""
+    if observation is None or catalog is None:
+        return [serialize_solution_without_arithmetic(solution) for solution in result.solutions]
+    return [
+        _serialize_solution_with_arithmetic(
+            observation,
+            catalog,
+            solution,
+            assign_intervals_to_observed_slack=result.status != STATUS_MINE_SCORE_RESIDUAL,
+        )
+        for solution in result.solutions
+    ]
 
 
 def _serialize_solution_actions(

@@ -87,6 +87,7 @@ def inference_complete_event(
     leftover: dict[str, object] | None = None,
     lattice_signatures: list[dict[str, object]] | None = None,
     departure_pins: list[dict[str, object]] | None = None,
+    departure_receivers: list[dict[str, object]] | None = None,
 ) -> dict[str, object]:
     payload: dict[str, object] = {
         "type": "complete",
@@ -107,6 +108,8 @@ def inference_complete_event(
         payload["latticeSignatures"] = lattice_signatures
     if departure_pins is not None:
         payload["departurePins"] = departure_pins
+    if departure_receivers is not None:
+        payload["departureReceivers"] = departure_receivers
     if diagnostics is not None:
         payload["diagnostics"] = diagnostics
     if host_turn_targets is not None:

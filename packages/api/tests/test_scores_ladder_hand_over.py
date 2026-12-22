@@ -31,6 +31,9 @@ from api.analytics.military_score_inference.inference_stream_domain_events impor
     RowComplete,
     RowFailed,
 )
+from api.analytics.military_score_inference.inference_stream_orchestration import (
+    InferenceStreamOrchestration,
+)
 from api.analytics.military_score_inference.inference_stream_rows import ScheduledInferenceRow
 from api.analytics.military_score_inference.inference_stream_session import (
     InferenceRowStreamSession,
@@ -64,8 +67,16 @@ from api.exceptions import ScoresTierOutcomeError
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api_test_support.export_chain_test_fixtures import SettingsOnlyTurnFacts, fixed_turn_settings
 
+from tests.accelerated_segment_helpers import (
+    REPORTED_SEGMENT_INDEX,
+    TWO_SEGMENTS,
+    WINDOW_SEGMENT_INDEX,
+    accelerated_split_orchestration,
+    orchestration_at_segment,
+    window_backfill_orchestration,
+)
 from tests.on_walk_helpers import fleet_persistence
-from tests.scores_exports_helpers import GAME_ID, LIVE_STEP
+from tests.scores_exports_helpers import GAME_ID, LIVE_STEP, inference_solution
 from tests.scores_ladder_helpers import ShellLadder, durable_row_complete
 from tests.scores_row_lifecycle_test_helpers import schedule_row_admission
 from tests.table_stream_test_helpers import install_scheduled_row
@@ -76,6 +87,7 @@ HELD_SOLUTION = InferenceSolution(
     objective_value=20,
     actions=(InferenceSolutionAction(action_id="action_a", label="Action A", count=1),),
 )
+FINISHED_SOLUTION = inference_solution(objective_value=30)
 
 
 @pytest.fixture(autouse=True)
@@ -506,10 +518,13 @@ def test_a_background_run_registered_after_a_streams_run_loses_the_next_claim(
 # --- The held top-K reaches the winner's stream without announcing evidence ---
 
 
-def _hand_over_a_ladder_holding_solutions(ladder: ShellLadder) -> InferenceRowStreamSession:
+def _hand_over_a_ladder_holding_solutions(
+    ladder: ShellLadder, orchestration: InferenceStreamOrchestration | None = None
+) -> InferenceRowStreamSession:
     ladder.submit()
     stamped = get_row_run(ladder.session.run_id)
     ladder.run_tier(CONTINUE)
+    stamped.ladder = replace(stamped.ladder, orchestration=orchestration)
     stamped.ladder.ladder_state.catalog = ActionCatalog((), (), {})
     stamped.ladder.ladder_state.merged_solutions = [HELD_SOLUTION]
 
@@ -536,6 +551,50 @@ def test_the_winners_stream_gets_the_moved_ladders_held_solutions_once(
     assert len(held) == 1
     assert held[0].solutions == (HELD_SOLUTION,)
     assert held[0].observation == winner.observation
+    assert evidence_updates == []
+
+
+@pytest.mark.parametrize(
+    ("build_orchestration", "segment_index", "shown"),
+    [
+        pytest.param(
+            window_backfill_orchestration,
+            REPORTED_SEGMENT_INDEX,
+            [((FINISHED_SOLUTION,), TWO_SEGMENTS[WINDOW_SEGMENT_INDEX])],
+            id="backfill-reported",
+        ),
+        pytest.param(accelerated_split_orchestration, WINDOW_SEGMENT_INDEX, [], id="split-window"),
+    ],
+)
+def test_a_stream_reopened_during_another_segment_gets_only_what_its_row_shows(
+    sample_turn, persistence, make_inference_scheduler, build_orchestration, segment_index, shown
+):
+    evidence_updates: list[str] = []
+    ladder = ShellLadder(
+        sample_turn,
+        persistence,
+        make_inference_scheduler,
+        on_held_solutions_updated=lambda session: evidence_updates.append(session.run_id),
+    )
+    score = next(row for row in sample_turn.scores if row.ownerid == ladder.player_id)
+
+    winner = _hand_over_a_ladder_holding_solutions(
+        ladder,
+        orchestration_at_segment(
+            build_orchestration,
+            segment_index,
+            sample_turn,
+            score,
+            finished_solutions=(FINISHED_SOLUTION,),
+        ),
+    )
+
+    held = [event for event in _queued_events(winner) if isinstance(event, HeldSolutionsUpdated)]
+    assert [
+        (event.solutions, event.segment_id, event.observation.military_delta_2x) for event in held
+    ] == [
+        (solutions, segment.segment_id, segment.military_delta_2x) for solutions, segment in shown
+    ]
     assert evidence_updates == []
 
 

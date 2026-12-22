@@ -111,6 +111,9 @@ def _copy_inference_product_fields(source: dict[str, object], shaped: dict[str, 
     signatures = source.get("latticeSignatures")
     if isinstance(signatures, list):
         shaped["latticeSignatures"] = [entry for entry in signatures if isinstance(entry, dict)]
+    receivers = source.get("departureReceivers")
+    if isinstance(receivers, list):
+        shaped["departureReceivers"] = [entry for entry in receivers if isinstance(entry, dict)]
 
 
 # Scoreboard paints that carry a row status. ``stored_row`` is the non-terminal

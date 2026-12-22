@@ -437,6 +437,60 @@ describe('InferenceDetailModal', () => {
     expect(screen.getByRole('dialog')).toHaveTextContent('Belief-set torpedo ids: 4, 8')
   })
 
+  const freighterDeparture = {
+    actionId: 'ship_departure:freighter:point:0',
+    label: 'Ship departure (freighter)',
+    count: 1,
+  }
+
+  it.each([
+    ['score arithmetic', true, 'Ship departure (freighter) (1): lost, or to player 4 (≤1)'],
+    ['actions only', false, 'Ship departure (freighter): lost, or to player 4 (≤1)'],
+  ])('names who may have received a departure in a solution with %s', (_label, hasArithmetic, text) => {
+    render(
+      <InferenceDetailModal
+        isOpen
+        onClose={vi.fn()}
+        racePlayer="Federation (alice)"
+        detail={detail({
+          solutions: [
+            {
+              objectiveValue: 999,
+              actions: [freighterDeparture],
+              ...(hasArithmetic
+                ? {
+                    militaryScoreArithmetic: {
+                      observedMilitaryChange: 0,
+                      observedMilitaryDelta2x: 0,
+                      explainedMilitaryChange: 0,
+                      explainedMilitaryDelta2x: 0,
+                      matchesObserved: true,
+                      lineItems: [
+                        {
+                          ...freighterDeparture,
+                          scoreDelta2xPerUnit: 0,
+                          militaryChangePerUnit: 0,
+                          scoreDelta2xSubtotal: 0,
+                          militaryChangeSubtotal: 0,
+                        },
+                      ],
+                    },
+                  }
+                : {}),
+            },
+          ],
+          departureReceivers: [
+            { shipClass: 'freighter', playerId: 4, maxCount: 1 },
+            { shipClass: 'warship', playerId: 7, maxCount: 1 },
+          ],
+        })}
+      />
+    )
+    const dialog = screen.getByRole('dialog')
+    expect(dialog).toHaveTextContent(text)
+    expect(dialog).not.toHaveTextContent('player 7')
+  })
+
   it('calls onClose from the close button', () => {
     const onClose = vi.fn()
     render(
@@ -463,7 +517,12 @@ describe('InferenceDetailModal', () => {
           summary: 'Uncharacterized roster',
           leftover: { kind: 'unknown_loss_bound', lowerBound2x: 800 },
           placeholders: [
-            { id: 'placeholder_departure', shipClass: 'warship', count: 1, counterpartyPlayerId: 3 },
+            { id: 'placeholder_departure', shipClass: 'warship', count: 2 },
+          ],
+          departureReceivers: [
+            { shipClass: 'warship', playerId: 3, maxCount: 1, sharedTotal: 1 },
+            { shipClass: 'freighter', playerId: 3, maxCount: 1, sharedTotal: 1 },
+            { shipClass: 'freighter', playerId: 6, maxCount: 1 },
           ],
           latticeSignatures: [
             {
@@ -504,7 +563,12 @@ describe('InferenceDetailModal', () => {
     expect(dialog).toHaveTextContent('Uncharacterized roster')
     expect(dialog).toHaveTextContent('Military leftover at least 400')
     expect(dialog).toHaveTextContent('Includes unknown lost-ship contribution')
-    expect(dialog).toHaveTextContent('1 warship departed (counterparty player 3)')
+    expect(dialog).toHaveTextContent(
+      '2 warships departed: lost, or to player 3 (≤1) (≤1 across both classes)'
+    )
+    expect(dialog).toHaveTextContent(
+      '1 freighter departed: lost, or to player 3 (≤1) (≤1 across both classes) / player 6 (≤1)'
+    )
     expect(dialog).toHaveTextContent('Warship lattice')
     expect(dialog).toHaveTextContent('Freighter lattice')
     expect(dialog).toHaveTextContent('Unknown military ship (1)')

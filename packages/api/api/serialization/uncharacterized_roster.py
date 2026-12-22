@@ -1,4 +1,4 @@
-"""Codecs for leftover, placeholder departures, lattice signatures, and exact-set pins.
+"""Codecs for leftover, departures and their receivers, lattice signatures, and exact-set pins.
 
 Do not encode an unknown-loss bound as a point ``unexplainedMilitaryDelta2x``.
 """
@@ -9,6 +9,7 @@ from collections.abc import Sequence
 
 from api.analytics.fleet.types import FleetShipClass
 from api.analytics.military_score_inference.uncharacterized_roster_types import (
+    DepartureReceiver,
     ExactSetDeparturePin,
     ExactSetPinRecord,
     LatticeSignature,
@@ -18,7 +19,7 @@ from api.analytics.military_score_inference.uncharacterized_roster_types import 
     UnknownLossBoundLeftover,
     UnknownLossLeftover,
 )
-from api.errors import CoreAPIError
+from api.exceptions import CoreAPIError
 
 LEFTOVER_KIND_POINT = "point"
 LEFTOVER_KIND_UNKNOWN_LOSS_BOUND = "unknown_loss_bound"
@@ -27,7 +28,7 @@ _VALID_SHIP_CLASSES = frozenset({"warship", "freighter"})
 
 
 class UncharacterizedRosterCodecError(CoreAPIError):
-    """Malformed leftover, departure, lattice-signature, or exact-set pin payload."""
+    """Malformed leftover, departure, receiver, lattice-signature, or exact-set pin payload."""
 
     http_error = 422
 
@@ -69,14 +70,11 @@ def leftover_from_json(data: object) -> UnknownLossLeftover:
 
 def placeholder_departure_to_json(departure: PlaceholderDeparture) -> dict[str, object]:
     """Serialize a placeholder departure. Sign lives in the type, not hull -1."""
-    payload: dict[str, object] = {
+    return {
         "id": PLACEHOLDER_DEPARTURE_ID,
         "shipClass": departure.ship_class,
         "count": departure.count,
     }
-    if departure.counterparty_player_id is not None:
-        payload["counterpartyPlayerId"] = departure.counterparty_player_id
-    return payload
 
 
 def placeholder_departure_from_json(data: object) -> PlaceholderDeparture:
@@ -95,10 +93,6 @@ def placeholder_departure_from_json(data: object) -> PlaceholderDeparture:
     return PlaceholderDeparture(
         ship_class=_require_ship_class(payload.get("shipClass")),
         count=count,
-        counterparty_player_id=_optional_int(
-            payload.get("counterpartyPlayerId"),
-            "placeholder departure.counterpartyPlayerId",
-        ),
     )
 
 
@@ -230,6 +224,43 @@ def departure_pins_from_json(data: object) -> tuple[ExactSetDeparturePin, ...]:
     if not isinstance(data, list):
         raise UncharacterizedRosterCodecError("departurePins must be an array")
     return tuple(exact_set_departure_pin_from_json(entry) for entry in data)
+
+
+def departure_receiver_to_json(receiver: DepartureReceiver) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "shipClass": receiver.ship_class,
+        "playerId": receiver.player_id,
+        "maxCount": receiver.max_count,
+    }
+    if receiver.shared_total is not None:
+        payload["sharedTotal"] = receiver.shared_total
+    return payload
+
+
+def departure_receiver_from_json(data: object) -> DepartureReceiver:
+    payload = _require_object(data, "departure receiver")
+    max_count = _require_int(payload.get("maxCount"), "departure receiver.maxCount")
+    shared_total = _optional_int(payload.get("sharedTotal"), "departure receiver.sharedTotal")
+    if max_count <= 0 or (shared_total is not None and shared_total <= 0):
+        raise UncharacterizedRosterCodecError("departure receiver counts must be positive")
+    return DepartureReceiver(
+        ship_class=_require_ship_class(payload.get("shipClass")),
+        player_id=_require_int(payload.get("playerId"), "departure receiver.playerId"),
+        max_count=max_count,
+        shared_total=shared_total,
+    )
+
+
+def departure_receivers_to_json(
+    receivers: Sequence[DepartureReceiver],
+) -> list[dict[str, object]]:
+    return [departure_receiver_to_json(receiver) for receiver in receivers]
+
+
+def departure_receivers_from_json(data: object) -> tuple[DepartureReceiver, ...]:
+    if not isinstance(data, list):
+        raise UncharacterizedRosterCodecError("departureReceivers must be an array")
+    return tuple(departure_receiver_from_json(entry) for entry in data)
 
 
 def _require_object(data: object, label: str) -> dict[str, object]:

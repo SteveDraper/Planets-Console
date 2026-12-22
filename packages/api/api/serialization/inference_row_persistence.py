@@ -21,10 +21,12 @@ from api.analytics.military_score_inference.tier_emission_ledger import (
     compact_tier_emissions_from_step_diagnostics,
     tier_emissions_from_wire_complete,
 )
-from api.serialization.codecs import DACITE_CONFIG, dataclass_to_json
+from api.serialization.codecs import DACITE_CONFIG, dataclass_to_json, object_entries
 from api.serialization.uncharacterized_roster import (
     departure_pins_from_json,
     departure_pins_to_json,
+    departure_receivers_from_json,
+    departure_receivers_to_json,
     leftover_from_json,
     leftover_to_json,
 )
@@ -40,7 +42,7 @@ class PersistedInferenceRow:
     Durable storage keeps functional row state: status, summary, solutions,
     ``placeholders``, leftover (point ``unexplainedMilitaryDelta2x`` or tagged
     unknown-loss leftover), ``latticeSignatures``, exact-set ``departurePins``,
-    ``host_turn_targets``, and a compact ``tier_emissions`` ledger. Solver
+    ``departureReceivers``, ``host_turn_targets``, and a compact ``tier_emissions`` ledger. Solver
     ``diagnostics`` (including full action catalogs) are wire/live-only and must
     not be written to storage.
     """
@@ -59,6 +61,7 @@ class PersistedInferenceRow:
     leftover: dict[str, object] | None = None
     lattice_signatures: list[dict[str, object]] | None = None
     departure_pins: list[dict[str, object]] | None = None
+    departure_receivers: list[dict[str, object]] | None = None
     persistence_version: int | None = None
     evidence_generation: int | None = None
 
@@ -88,6 +91,7 @@ def persisted_inference_row_from_json(data: dict) -> PersistedInferenceRow:
         "departurePins",
         payload.pop("departure_pins", None),
     )
+    raw_departure_receivers = payload.pop("departureReceivers", None)
     raw_evidence_generation = payload.pop(
         "evidenceGeneration",
         payload.pop("evidence_generation", None),
@@ -128,6 +132,9 @@ def persisted_inference_row_from_json(data: dict) -> PersistedInferenceRow:
     departure_pins = _durable_departure_pins(raw_departure_pins)
     if departure_pins is not None:
         row = replace(row, departure_pins=departure_pins)
+    departure_receivers = _durable_departure_receivers(raw_departure_receivers)
+    if departure_receivers is not None:
+        row = replace(row, departure_receivers=departure_receivers)
     if not isinstance(raw_targets, list):
         return row
     targets = [
@@ -150,6 +157,7 @@ def persisted_inference_row_to_json(row: PersistedInferenceRow) -> dict:
     payload.pop("unexplained_military_delta_2x", None)
     payload.pop("lattice_signatures", None)
     payload.pop("departure_pins", None)
+    payload.pop("departure_receivers", None)
     payload.pop("evidence_generation", None)
     if row.evidence_generation is not None:
         payload["evidenceGeneration"] = row.evidence_generation
@@ -175,6 +183,8 @@ def persisted_inference_row_to_json(row: PersistedInferenceRow) -> dict:
     departure_pins = _durable_departure_pins(row.departure_pins)
     if departure_pins is not None:
         payload["departurePins"] = departure_pins
+    if row.departure_receivers is not None:
+        payload["departureReceivers"] = row.departure_receivers
     if row.host_turn_targets is not None:
         payload["host_turn_targets"] = [
             host_turn_functional_target_to_persistence_dict(target)
@@ -220,13 +230,11 @@ def upgrade_persisted_inference_row(
 
 def persisted_inference_row_from_wire_complete(
     wire_event: dict[str, object],
-    *,
-    fleet_torp_input_status: FleetTorpInputStatus | None = None,
 ) -> PersistedInferenceRow:
     """Build a durable row from a wire ``complete`` event.
 
-    Solutions, host-turn targets, and compact tier emissions are kept; solver
-    diagnostics are omitted.
+    Solutions, host-turn targets, fleet torp input status, and compact tier
+    emissions are kept; solver diagnostics are omitted.
     """
     wire_solutions = wire_event.get("solutions")
     host_turn_targets = list(host_turn_targets_from_wire_event(wire_event))
@@ -237,6 +245,7 @@ def persisted_inference_row_from_wire_complete(
     )
     raw_signatures = wire_event.get("latticeSignatures")
     raw_departure_pins = wire_event.get("departurePins")
+    fleet_torp_input_status = wire_event.get("fleetTorpInputStatus")
     return PersistedInferenceRow(
         status=str(wire_event.get("status", "")),
         summary=str(wire_event.get("summary", "")),
@@ -245,13 +254,18 @@ def persisted_inference_row_from_wire_complete(
         solutions=wire_solutions if isinstance(wire_solutions, list) else [],
         diagnostics=None,
         host_turn_targets=host_turn_targets or None,
-        fleet_torp_input_status=fleet_torp_input_status,
+        fleet_torp_input_status=(
+            fleet_torp_input_status  # type: ignore[arg-type]
+            if isinstance(fleet_torp_input_status, str)
+            else None
+        ),
         tier_emissions=tier_emissions_from_wire_complete(wire_event),
         placeholders=placeholders,
         unexplained_military_delta_2x=unexplained,
         leftover=leftover_wire,
-        lattice_signatures=_object_dicts(raw_signatures),
+        lattice_signatures=object_entries(raw_signatures),
         departure_pins=_durable_departure_pins(raw_departure_pins),
+        departure_receivers=_durable_departure_receivers(wire_event.get("departureReceivers")),
         persistence_version=INFERENCE_ROW_PERSISTENCE_VERSION,
     )
 
@@ -290,6 +304,8 @@ def wire_complete_from_persisted_row(row: PersistedInferenceRow) -> dict[str, ob
     departure_pins = _durable_departure_pins(row.departure_pins)
     if departure_pins is not None:
         payload["departurePins"] = departure_pins
+    if row.departure_receivers is not None:
+        payload["departureReceivers"] = row.departure_receivers
     if row.evidence_generation is not None:
         payload["evidenceGeneration"] = row.evidence_generation
     return payload
@@ -317,7 +333,10 @@ def _durable_departure_pins(raw_departure_pins: object) -> list[dict[str, object
     return departure_pins_to_json(departure_pins_from_json(raw_departure_pins))
 
 
-def _object_dicts(value: object) -> list[dict[str, object]] | None:
-    if not isinstance(value, list):
+def _durable_departure_receivers(
+    raw_departure_receivers: object,
+) -> list[dict[str, object]] | None:
+    """Canonical receivers wire: an empty list stays empty, None means not recorded."""
+    if raw_departure_receivers is None:
         return None
-    return [entry for entry in value if isinstance(entry, dict)]
+    return departure_receivers_to_json(departure_receivers_from_json(raw_departure_receivers))

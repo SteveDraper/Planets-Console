@@ -451,7 +451,6 @@ class ScoresPersistencePolicy:
             perspective=export_scope.perspective,
             host_turn=export_scope.turn,
             player_id=export_scope.player_id,
-            fleet_torp_input_status=_fleet_torp_input_status_for_persist(run_id),
             query_context=ctx,
             on_walk=on_walk,
         )
@@ -460,13 +459,6 @@ class ScoresPersistencePolicy:
 
     def invalidation_generation(self, ctx: AnalyticQueryContext, scope: ComputeScope) -> int:
         return current_scores_epoch(ctx, scope)
-
-
-def _fleet_torp_input_status_for_persist(run_id: str) -> str | None:
-    run = get_row_run(run_id)
-    if run is None:
-        return None
-    return run.session.fleet_torp_input_status
 
 
 def _export_scope_for_compute(scope: ComputeScope) -> ExportScope | None:

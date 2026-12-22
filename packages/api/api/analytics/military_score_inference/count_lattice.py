@@ -1,14 +1,13 @@
-"""Count-lattice signal and departure pin for pinned vs uncharacterized departure.
+"""Departure pin for pinned vs uncharacterized departure.
 
-Pure determination: does not admit SAT, persist, or retire fleet rows. The
-idle-dock departure event counts ``hidden_departure_count`` -- departures the
-class columns do not already show as drops.
+Pure determination: does not admit SAT, persist, or retire fleet rows. Row count
+facts (visible, hidden and arriving ships) are ``RowLattice``.
 Contract: design-military-score-build-inference.md §3.12.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -24,33 +23,11 @@ from api.analytics.fleet.types import (
     FleetShipRecord,
 )
 from api.analytics.military_score_inference.models import InferenceObservation
-from api.analytics.military_score_inference.public_scoreboard_pairing import (
-    PublicScoreboardPairing,
-    TransferBudget,
-    hidden_departure_count,
-    public_scoreboard_row_from_observation,
-    unique_incoming_class,
-)
+from api.analytics.military_score_inference.public_scoreboard_pairing import column_drop
 from api.models.components import Hull
 from api.models.ship import Ship
 
-CountLatticeEventSource = Literal["unmatched_drop", "pairing", "idle_dock"]
 DeparturePinKind = Literal["fail", "exact_set", "spec_only"]
-
-
-@dataclass(frozen=True)
-class CountLatticeClassEvent:
-    ship_class: FleetShipClass | None
-    source: CountLatticeEventSource
-    count: int
-
-
-@dataclass(frozen=True)
-class CountLatticeSignal:
-    events: tuple[CountLatticeClassEvent, ...]
-
-    def __bool__(self) -> bool:
-        return bool(self.events)
 
 
 @dataclass(frozen=True)
@@ -65,83 +42,6 @@ class ClassRemainderSet:
     ship_class: FleetShipClass
     remainders: tuple[FleetShipRecord, ...]
     drop: int
-
-
-def count_lattice_signal(
-    observation: InferenceObservation,
-    pairing: PublicScoreboardPairing,
-    idle_dock: TransferBudget | None,
-) -> CountLatticeSignal:
-    """Return class-wise roster-change events from pairing and the PP lattice.
-
-    Unique-fill and prior-fleet decrease candidates are not inputs.
-    """
-    events: list[CountLatticeClassEvent] = []
-    if pairing.unmatched_warship_drop > 0:
-        events.append(
-            CountLatticeClassEvent(
-                ship_class="warship",
-                source="unmatched_drop",
-                count=pairing.unmatched_warship_drop,
-            )
-        )
-    if pairing.unmatched_freighter_drop > 0:
-        events.append(
-            CountLatticeClassEvent(
-                ship_class="freighter",
-                source="unmatched_drop",
-                count=pairing.unmatched_freighter_drop,
-            )
-        )
-    for match in pairing.matches:
-        if match.is_unpinned_class_choice():
-            events.append(
-                CountLatticeClassEvent(
-                    ship_class=None,
-                    source="pairing",
-                    count=match.transfer_count,
-                )
-            )
-            continue
-        if match.warship_delta != 0:
-            events.append(
-                CountLatticeClassEvent(
-                    ship_class="warship",
-                    source="pairing",
-                    count=abs(match.warship_delta),
-                )
-            )
-        if match.freighter_delta != 0:
-            events.append(
-                CountLatticeClassEvent(
-                    ship_class="freighter",
-                    source="pairing",
-                    count=abs(match.freighter_delta),
-                )
-            )
-        if match.family == "trade" and match.warship_delta == 0 and match.freighter_delta == 0:
-            events.append(CountLatticeClassEvent(ship_class=None, source="pairing", count=1))
-    if idle_dock is not None:
-        row = public_scoreboard_row_from_observation(observation)
-        pinned_class = unique_incoming_class(row)
-        hidden_departures = hidden_departure_count(row, pairing, idle_dock)
-        if hidden_departures > 0:
-            events.append(
-                CountLatticeClassEvent(
-                    ship_class=pinned_class,
-                    source="idle_dock",
-                    count=hidden_departures,
-                )
-            )
-        if idle_dock.excess_in > 0:
-            events.append(
-                CountLatticeClassEvent(
-                    ship_class=pinned_class,
-                    source="idle_dock",
-                    count=idle_dock.excess_in,
-                )
-            )
-    return CountLatticeSignal(events=tuple(events))
 
 
 def record_has_known_spec(record: FleetShipRecord) -> bool:
@@ -163,10 +63,9 @@ def departure_pin(
     ``record_id``s. Spec-only and fail do not. Unique-fill is not a pin.
     """
     remainder_sets = remainder_sets_after_alibi(
-        observation.player_id,
+        observation,
         prior_ledger,
         this_turn_ships,
-        class_drops_from_observation(observation),
         hulls_by_id=hulls_by_id,
     )
     pins: list[DeparturePin] = []
@@ -177,16 +76,6 @@ def departure_pin(
     return tuple(pins)
 
 
-def class_drops_from_observation(
-    observation: InferenceObservation,
-) -> dict[FleetShipClass, int]:
-    """v1 class drop D: non-negative scoreboard column loss per class."""
-    return {
-        "warship": max(0, -observation.warship_delta),
-        "freighter": max(0, -observation.freighter_delta),
-    }
-
-
 def _alibi_ship_ids(this_turn_ships: Sequence[Ship], player_id: int) -> frozenset[int]:
     return frozenset(
         ship.id for ship in this_turn_ships if ship.ownerid == player_id and ship.id > 0
@@ -194,15 +83,14 @@ def _alibi_ship_ids(this_turn_ships: Sequence[Ship], player_id: int) -> frozense
 
 
 def remainder_sets_after_alibi(
-    player_id: int,
+    observation: InferenceObservation,
     prior_ledger: FleetAcquisitionLedger,
     this_turn_ships: Sequence[Ship],
-    class_drops: Mapping[FleetShipClass, int],
     *,
     hulls_by_id: dict[int, Hull],
 ) -> tuple[ClassRemainderSet, ...]:
-    """Active prior rows still unalibied, grouped by class, with that class drop."""
-    alibi_ids = _alibi_ship_ids(this_turn_ships, player_id)
+    """Active prior rows still unalibied, grouped by class, with that column's drop."""
+    alibi_ids = _alibi_ship_ids(this_turn_ships, observation.player_id)
     remainders_by_class: dict[FleetShipClass, list[FleetShipRecord]] = {
         "warship": [],
         "freighter": [],
@@ -221,7 +109,7 @@ def remainder_sets_after_alibi(
         ClassRemainderSet(
             ship_class=ship_class,
             remainders=tuple(remainders),
-            drop=class_drops[ship_class],
+            drop=column_drop(observation.warship_delta, observation.freighter_delta, ship_class),
         )
         for ship_class, remainders in remainders_by_class.items()
     )

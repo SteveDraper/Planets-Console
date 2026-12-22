@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from api.analytics.military_score_inference.actions import ActionCatalog
 from api.analytics.military_score_inference.host_turn_targets import (
     host_turn_functional_targets_from_wire_list,
@@ -23,25 +25,26 @@ from api.analytics.military_score_inference.models import (
 )
 from api.analytics.military_score_inference.policy_ladder import finalize_policy_ladder_result
 from api.analytics.military_score_inference.policy_ladder_state import PolicyLadderState
+from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
+    PriorTurnFleetTorpResolution,
+)
+from api.analytics.military_score_inference.prior_turn_fleet_torp_overlay import (
+    fleet_torp_input_status_diagnostics,
+)
 from api.analytics.military_score_inference.solver import STATUS_STOPPED
 from api.models.game import TurnInfo
+from api.serialization.codecs import object_entries
 from api.transport.inference_stream import inference_complete_functional_fields
 
 
 def row_complete_wire_payload_from_api_payload(
     payload: dict[str, object],
-    *,
-    force_is_complete: bool | None = None,
 ) -> RowCompleteWirePayload:
-    if force_is_complete is not None:
-        payload = {**payload, "isComplete": force_is_complete}
     diagnostics = payload.get("diagnostics")
     wire_solutions = payload.get("solutions")
     host_turn_targets = host_turn_functional_targets_from_wire_list(payload.get("hostTurnTargets"))
     placeholders, unexplained = inference_complete_functional_fields(payload)
     leftover = payload.get("leftover")
-    lattice_signatures = payload.get("latticeSignatures")
-    departure_pins = payload.get("departurePins")
     return RowCompleteWirePayload(
         status=str(payload.get("status", "")),
         summary=str(payload.get("summary", "")),
@@ -53,64 +56,9 @@ def row_complete_wire_payload_from_api_payload(
         placeholders=placeholders,
         unexplained_military_delta_2x=unexplained,
         leftover=leftover if isinstance(leftover, dict) else None,
-        lattice_signatures=(
-            [entry for entry in lattice_signatures if isinstance(entry, dict)]
-            if isinstance(lattice_signatures, list)
-            else None
-        ),
-        departure_pins=(
-            [entry for entry in departure_pins if isinstance(entry, dict)]
-            if isinstance(departure_pins, list)
-            else None
-        ),
-    )
-
-
-def build_row_complete_wire_payload(
-    result: InferenceResult,
-    *,
-    observation: InferenceObservation | None = None,
-    turn: TurnInfo | None = None,
-    catalog: ActionCatalog | None = None,
-    problem: InferenceProblem | None = None,
-    policy_steps_attempted: list[str] | None = None,
-    step_diagnostics: list[dict[str, object]] | None = None,
-    extra_diagnostics: dict[str, object] | None = None,
-    resolved_mask: ResolvedHullCatalogMask | None = None,
-    summary_override: str | None = None,
-    force_is_complete: bool | None = None,
-) -> RowCompleteWirePayload:
-    if catalog is not None and problem is not None:
-        if observation is None or turn is None:
-            raise ValueError("observation and turn are required when catalog and problem are set")
-        payload = inference_result_to_api_payload(
-            result,
-            catalog,
-            observation,
-            turn,
-            problem,
-            policy_steps_attempted=policy_steps_attempted,
-            step_diagnostics=step_diagnostics,
-            extra_diagnostics=extra_diagnostics,
-            resolved_mask=resolved_mask,
-        )
-    else:
-        summary = summary_override or format_inference_summary(result)
-        payload = inference_api_payload(
-            status=result.status,
-            summary=summary,
-            solutions=result.solutions,
-            diagnostics=result.diagnostics,
-            observation=observation,
-            placeholders=list(result.placeholders) if result.placeholders else None,
-            leftover=result.leftover,
-            placeholder_departures=result.placeholder_departures,
-            lattice_signatures=result.lattice_signatures,
-            departure_pins=result.departure_pins,
-        )
-    return row_complete_wire_payload_from_api_payload(
-        payload,
-        force_is_complete=force_is_complete,
+        lattice_signatures=object_entries(payload.get("latticeSignatures")),
+        departure_pins=object_entries(payload.get("departurePins")),
+        departure_receivers=object_entries(payload.get("departureReceivers")),
     )
 
 
@@ -119,39 +67,49 @@ def row_complete_with_summary(
     *,
     summary: str | None = None,
 ) -> RowComplete:
+    """A terminal for a result with no solve context; its diagnostics are the result's own."""
     return RowComplete(
         result=result,
-        wire_payload=build_row_complete_wire_payload(
-            result,
-            summary_override=summary,
+        wire_payload=row_complete_wire_payload_from_api_payload(
+            inference_api_payload(
+                result,
+                summary=summary or format_inference_summary(result),
+                diagnostics=result.diagnostics,
+            )
         ),
     )
 
 
 def row_complete_from_ladder_finalize(
     result: InferenceResult,
-    catalog: ActionCatalog,
-    problem: InferenceProblem,
+    catalog: ActionCatalog | None,
+    problem: InferenceProblem | None,
     policy_steps_attempted: list[str],
     step_diagnostics: list[dict[str, object]],
     *,
     observation: InferenceObservation,
     turn: TurnInfo,
-    extra_diagnostics: dict[str, object] | None = None,
+    prior_fleet: PriorTurnFleetTorpResolution | None,
     resolved_mask: ResolvedHullCatalogMask | None = None,
 ) -> RowComplete:
+    """The terminal for a finished ladder, with the payload a batch solve gives the row.
+
+    ``prior_fleet`` is the row's own; the terminal reports its input status.
+    """
     return RowComplete(
         result=result,
-        wire_payload=build_row_complete_wire_payload(
-            result,
-            observation=observation,
-            turn=turn,
-            catalog=catalog,
-            problem=problem,
-            policy_steps_attempted=policy_steps_attempted,
-            step_diagnostics=step_diagnostics,
-            extra_diagnostics=extra_diagnostics,
-            resolved_mask=resolved_mask,
+        wire_payload=row_complete_wire_payload_from_api_payload(
+            inference_result_to_api_payload(
+                result,
+                catalog,
+                observation,
+                turn,
+                problem,
+                policy_steps_attempted=policy_steps_attempted,
+                step_diagnostics=step_diagnostics,
+                extra_diagnostics=fleet_torp_input_status_diagnostics(prior_fleet),
+                resolved_mask=resolved_mask,
+            )
         ),
     )
 
@@ -175,13 +133,15 @@ def _stopped_wire_payload_from_base(
         leftover=base.wire_payload.leftover,
         lattice_signatures=base.wire_payload.lattice_signatures,
         departure_pins=base.wire_payload.departure_pins,
+        departure_receivers=base.wire_payload.departure_receivers,
     )
 
 
-def _row_complete_stopped_from_base(base: RowComplete) -> RowComplete:
-    stopped_result = InferenceResult(
+def stopped_row_complete_from_base(base: RowComplete) -> RowComplete:
+    """The terminal for a halted row that shows what ``base`` does."""
+    stopped_result = replace(
+        base.result,
         status=STATUS_STOPPED,
-        solutions=base.result.solutions,
         diagnostics={**base.result.diagnostics, "stopped_reason": "cancelled"},
     )
     return RowComplete(
@@ -190,22 +150,23 @@ def _row_complete_stopped_from_base(base: RowComplete) -> RowComplete:
     )
 
 
-def row_complete_stopped(
+def stopped_row_complete_from_ladder(
+    ladder_state: PolicyLadderState,
+    observation: InferenceObservation,
+    turn: TurnInfo,
     *,
-    ladder_state: PolicyLadderState | None = None,
-    observation: InferenceObservation | None = None,
-    turn: TurnInfo | None = None,
-    base: RowComplete | None = None,
+    prior_fleet: PriorTurnFleetTorpResolution | None,
 ) -> RowComplete:
-    if base is not None:
-        return _row_complete_stopped_from_base(base)
-    if ladder_state is not None and ladder_state.merged_solutions:
-        if observation is None or turn is None:
-            raise ValueError("observation and turn are required when ladder_state has solutions")
+    """The terminal for a row halted on ``ladder_state``, with any solutions it holds.
+
+    A ladder with none reports just the stop reason, its departure receivers and
+    the input status of ``prior_fleet``, the row's own.
+    """
+    if ladder_state.merged_solutions:
         result, catalog, problem, policy_steps_attempted, step_diagnostics = (
             finalize_policy_ladder_result(ladder_state, observation, turn)
         )
-        return _row_complete_stopped_from_base(
+        return stopped_row_complete_from_base(
             row_complete_from_ladder_finalize(
                 result,
                 catalog,
@@ -214,19 +175,18 @@ def row_complete_stopped(
                 step_diagnostics,
                 observation=observation,
                 turn=turn,
+                prior_fleet=prior_fleet,
                 resolved_mask=ladder_state.resolved_mask,
             )
         )
-    stopped_result = InferenceResult(
-        status=STATUS_STOPPED,
-        solutions=(),
-        diagnostics={"stopped_reason": "cancelled"},
-    )
-    return RowComplete(
-        result=stopped_result,
-        wire_payload=build_row_complete_wire_payload(
-            stopped_result,
-            summary_override="Build inference halted",
-            force_is_complete=True,
-        ),
+    return row_complete_with_summary(
+        InferenceResult(
+            status=STATUS_STOPPED,
+            solutions=(),
+            diagnostics={
+                "stopped_reason": "cancelled",
+                **fleet_torp_input_status_diagnostics(prior_fleet),
+            },
+            departure_receivers=ladder_state.departure_receivers,
+        )
     )

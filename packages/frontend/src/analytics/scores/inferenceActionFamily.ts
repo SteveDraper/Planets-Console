@@ -1,3 +1,5 @@
+import type { DepartureReceiver } from '../../api/inferenceStreamEventSchema'
+
 /** Sort/display families for inference solution line action ids. */
 export type InferenceActionFamily =
   | 'combo'
@@ -25,6 +27,15 @@ export function isFighterActionId(actionId: string): boolean {
 
 export function isTorpsLoadedActionId(actionId: string): boolean {
   return actionId.startsWith('ship_torps_loaded_')
+}
+
+/** Class of the ships a ``ship_departure:<class>:<military>`` action departs; null for other actions. */
+export function shipDepartureClass(actionId: string): DepartureReceiver['shipClass'] | null {
+  const [family, shipClass] = actionId.split(':')
+  if (family !== 'ship_departure') {
+    return null
+  }
+  return shipClass === 'warship' || shipClass === 'freighter' ? shipClass : null
 }
 
 /** Broader than sort defense totals; used for aggregate Shield icons. */

@@ -109,7 +109,7 @@ def transfer_family_probability_buckets(
 ) -> tuple[ProbabilityBucket, ...]:
     """Flat-penalty two-bin bucket set for one transfer-family action.
 
-    The none bin carries max weight, so any active loss/gift/trade/acquired
+    The none bin carries max weight, so any active departure/trade/acquired
     action pays a flat ranking penalty and ranks strictly below an otherwise
     equal solution with no transfer (e.g. phantom loss+replace vs empty).
     """

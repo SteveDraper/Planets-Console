@@ -53,6 +53,13 @@ def dataclass_deserialization_detail(prefix: str, err: DaciteError) -> str:
     return f"{prefix} ({describe_dacite_error(err)})."
 
 
+def object_entries(value: object) -> list[dict[str, object]] | None:
+    """The JSON objects of a wire array, or None when the value is not an array."""
+    if not isinstance(value, list):
+        return None
+    return [entry for entry in value if isinstance(entry, dict)]
+
+
 def dataclass_to_json(obj: object) -> dict:
     """Convert a dataclass instance to a JSON-compatible dict.
 

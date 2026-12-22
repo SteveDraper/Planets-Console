@@ -36,6 +36,7 @@ import {
 import type {
   FleetTorpInputStatus,
   InferenceDisplayStatus,
+  DepartureReceiver,
   LatticeSignature,
   UnknownLossLeftover,
 } from './inferenceStreamEventSchema'
@@ -202,6 +203,7 @@ export type ScoresInferenceRowDetail = {
   placeholders?: Record<string, unknown>[]
   leftover?: UnknownLossLeftover
   latticeSignatures?: LatticeSignature[]
+  departureReceivers?: DepartureReceiver[]
   unexplainedMilitaryDelta2x?: number
   fleetTorpInputStatus?: FleetTorpInputStatus
   fleetTorpOverlayBeliefSetTorpIds?: number[]

@@ -1,4 +1,4 @@
-"""Prior-fleet decrease candidates for ship loss / gift / trade departures.
+"""Prior-fleet decrease candidates for ship departures and trades.
 
 Active fleet ship records on the prior-turn acquisition ledger. Hull-known or
 option-set-bounded records contribute that military; unknown-hull inferred

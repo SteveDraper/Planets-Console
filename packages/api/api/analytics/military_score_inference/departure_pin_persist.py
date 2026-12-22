@@ -10,6 +10,7 @@ from api.analytics.fleet.types import FleetShipClass
 from api.analytics.military_score_inference.count_lattice import DeparturePin
 from api.analytics.military_score_inference.public_scoreboard_pairing import (
     PublicScoreboardPairing,
+    column_drop,
 )
 from api.analytics.military_score_inference.uncharacterized_roster_types import (
     ExactSetDeparturePin,
@@ -23,15 +24,16 @@ def persistable_departure_pins(
 ) -> tuple[ExactSetDeparturePin, ...]:
     """Named exact-set record ids plus lost vs traded for scores persist.
 
-    Spec-only and fail pins omit the retirement list. Gift/trade pairing
-    consumes named ids first (with counterparty); unmatched class drop is lost.
+    Spec-only and fail pins omit the retirement list. Only a trade marks a record
+    traded: a gift explains a departure no better than a loss does, so its
+    players stay in the row's ``departure_receivers`` and the record is lost.
 
-    Gift/trade counterparties for a class come from ``pairing.matches`` in match
-    order (gift/trade families only), repeated by that class's outgoing count.
-    They are assigned in that order to ``pin.record_ids``, which is remainder-set
-    order after alibi cull (prior-ledger records still in the class, in ledger
-    order). The first N named ids are traded; any remaining named ids are lost.
-    Assignment is FIFO on those two sequences, not hull matching.
+    Trade counterparties for a class come from ``pairing.trades`` in match order,
+    repeated by that class's outgoing count. They are assigned in that order to
+    ``pin.record_ids``, which is remainder-set order after alibi cull (prior-ledger
+    records still in the class, in ledger order). The first N named ids are traded;
+    any remaining named ids are lost. Assignment is FIFO on those two sequences, not
+    hull matching.
     """
     exact_set_pins: list[ExactSetDeparturePin] = []
     for pin in pins:
@@ -73,10 +75,7 @@ def _traded_counterparties(
     pairing: PublicScoreboardPairing,
 ) -> list[int]:
     counterparties: list[int] = []
-    for match in pairing.matches:
-        if match.family not in ("gift", "trade"):
-            continue
-        class_delta = match.warship_delta if ship_class == "warship" else match.freighter_delta
-        count = -class_delta if class_delta < 0 else 0
-        counterparties.extend([match.counterparty_player_id] * count)
+    for trade in pairing.trades:
+        outgoing_count = column_drop(trade.warship_delta, trade.freighter_delta, ship_class)
+        counterparties.extend([trade.counterparty_player_id] * outgoing_count)
     return counterparties

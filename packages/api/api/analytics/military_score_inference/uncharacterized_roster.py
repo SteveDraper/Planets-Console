@@ -19,7 +19,6 @@ from api.analytics.military_score_inference.component_eligibility import (
     buildable_hull_ids_for_player,
 )
 from api.analytics.military_score_inference.count_lattice import (
-    class_drops_from_observation,
     remainder_sets_after_alibi,
 )
 from api.analytics.military_score_inference.models import InferenceObservation, InferenceResult
@@ -32,14 +31,17 @@ from api.analytics.military_score_inference.prior_fleet_decrease_candidates impo
     option_set_envelope_2x,
 )
 from api.analytics.military_score_inference.public_scoreboard_pairing import (
+    HULL_CLASSES,
     PublicScoreboardPairing,
+    RowLattice,
     TransferBudget,
-    hidden_departure_count,
+    departure_receivers,
     public_scoreboard_row_from_observation,
-    unique_incoming_class,
+    row_lattice,
 )
 from api.analytics.military_score_inference.ship_build_combos import GENERIC_FREIGHTER_COMBO_ID
 from api.analytics.military_score_inference.uncharacterized_roster_types import (
+    DepartureReceiver,
     LatticeSignature,
     PlaceholderBuild,
     PlaceholderDeparture,
@@ -65,6 +67,7 @@ class UncharacterizedRosterProduct:
     placeholder_departures: tuple[PlaceholderDeparture, ...]
     leftover: UnknownLossLeftover
     lattice_signatures: tuple[LatticeSignature, ...]
+    departure_receivers: tuple[DepartureReceiver, ...]
 
 
 def unknown_loss_bound_2x(observed_drop_2x: int, max_possible_lost_construction_2x: int) -> int:
@@ -75,7 +78,7 @@ def unknown_loss_bound_2x(observed_drop_2x: int, max_possible_lost_construction_
 def emit_uncharacterized_roster(
     observation: InferenceObservation,
     pairing: PublicScoreboardPairing,
-    idle_dock: TransferBudget | None,
+    idle_dock: TransferBudget,
     *,
     prior_ledger: FleetAcquisitionLedger,
     this_turn_ships: Sequence[Ship],
@@ -86,16 +89,13 @@ def emit_uncharacterized_roster(
     buildable_hull_ids: frozenset[int],
 ) -> UncharacterizedRosterProduct:
     """Close the count / PP lattice without a military SAT catalog."""
-    this_row = public_scoreboard_row_from_observation(observation)
-    idle_class = unique_incoming_class(this_row)
-    hidden_departures = (
-        0 if idle_dock is None else hidden_departure_count(this_row, pairing, idle_dock)
+    lattice = row_lattice(
+        public_scoreboard_row_from_observation(observation),
+        idle_dock,
+        has_trade=pairing.has_trade,
     )
     signatures = _lattice_signatures(
-        idle_dock,
-        hidden_departures=hidden_departures,
-        idle_class=idle_class,
-        pairing=pairing,
+        lattice.hidden_departures,
         hulls_by_id=hulls_by_id,
         engines_by_id=engines_by_id,
         beams_by_id=beams_by_id,
@@ -115,7 +115,7 @@ def emit_uncharacterized_roster(
             max(0, -observation.military_delta_2x),
             _max_possible_lost_construction_2x(
                 observation,
-                pairing,
+                lattice,
                 prior_ledger=prior_ledger,
                 this_turn_ships=this_turn_ships,
                 hulls_by_id=hulls_by_id,
@@ -128,11 +128,10 @@ def emit_uncharacterized_roster(
     )
     return UncharacterizedRosterProduct(
         placeholders=tuple(hidden_builds),
-        placeholder_departures=_placeholder_departures(
-            pairing, hidden_departures=hidden_departures, idle_class=idle_class
-        ),
+        placeholder_departures=_placeholder_departures(lattice),
         leftover=leftover,
         lattice_signatures=signatures,
+        departure_receivers=departure_receivers(pairing),
     )
 
 
@@ -150,13 +149,14 @@ def uncharacterized_roster_result(
         placeholder_departures=product.placeholder_departures,
         leftover=product.leftover,
         lattice_signatures=product.lattice_signatures,
+        departure_receivers=product.departure_receivers,
     )
 
 
 def uncharacterized_roster_result_from_pairing(
     observation: InferenceObservation,
     pairing: PublicScoreboardPairing,
-    idle_dock: TransferBudget | None,
+    idle_dock: TransferBudget,
     turn: TurnInfo,
     prior_fleet_records: tuple[FleetShipRecord, ...] = (),
     *,
@@ -181,68 +181,35 @@ def uncharacterized_roster_result_from_pairing(
     return uncharacterized_roster_result(product, diagnostics=diagnostics)
 
 
-def _placeholder_departures(
-    pairing: PublicScoreboardPairing,
-    *,
-    hidden_departures: int,
-    idle_class: FleetShipClass | None,
-) -> tuple[PlaceholderDeparture, ...]:
-    """Gift departures with their counterparty, then one counterparty-free entry per class.
+def _placeholder_departures(lattice: RowLattice) -> tuple[PlaceholderDeparture, ...]:
+    """One entry per class with a visible departure.
 
-    The counterparty-free count is the class's unmatched drop plus the hidden idle-dock
-    departures when the idle-dock class is pinned to that class.
+    Hidden departures have no known class, so they are on the lattice signatures.
+    Players that may have received either kind are the row's ``departure_receivers``.
     """
-    departures: list[PlaceholderDeparture] = []
-    for match in pairing.matches:
-        if match.family != "gift":
-            continue
-        if match.is_unpinned_class_choice():
-            continue
-        if match.warship_delta < 0:
-            departures.append(
-                PlaceholderDeparture(
-                    ship_class="warship",
-                    count=-match.warship_delta,
-                    counterparty_player_id=match.counterparty_player_id,
-                )
-            )
-        if match.freighter_delta < 0:
-            departures.append(
-                PlaceholderDeparture(
-                    ship_class="freighter",
-                    count=-match.freighter_delta,
-                    counterparty_player_id=match.counterparty_player_id,
-                )
-            )
-    unmatched_drops: tuple[tuple[FleetShipClass, int], ...] = (
-        ("warship", pairing.unmatched_warship_drop),
-        ("freighter", pairing.unmatched_freighter_drop),
+    return tuple(
+        PlaceholderDeparture(ship_class=ship_class, count=lattice.untraded_departures(ship_class))
+        for ship_class in HULL_CLASSES
+        if lattice.untraded_departures(ship_class) > 0
     )
-    for ship_class, unmatched_drop in unmatched_drops:
-        count = unmatched_drop + (hidden_departures if idle_class == ship_class else 0)
-        if count > 0:
-            departures.append(PlaceholderDeparture(ship_class=ship_class, count=count))
-    return tuple(departures)
 
 
 def _lattice_signatures(
-    idle_dock: TransferBudget | None,
-    *,
     hidden_departures: int,
-    idle_class: FleetShipClass | None,
-    pairing: PublicScoreboardPairing,
+    *,
     hulls_by_id: dict[int, Hull],
     engines_by_id: dict[int, Engine],
     beams_by_id: dict[int, Beam],
     torpedos_by_id: dict[int, Torpedo],
     buildable_hull_ids: frozenset[int],
 ) -> tuple[LatticeSignature, ...]:
-    if idle_dock is None or idle_class is not None:
+    """Both extreme class splits of the hidden departures.
+
+    Each hidden departure is hidden by one build of its own class, so build and
+    departure counts are equal and every other build is a placeholder.
+    """
+    if hidden_departures == 0:
         return ()
-    build_count = idle_dock.implied_ships_built or 0
-    if build_count <= 0 or hidden_departures <= 0:
-        return ()
-    counterparty = _unknown_class_gift_counterparty(pairing)
     envelope = warship_construction_envelope_2x(
         hulls_by_id=hulls_by_id,
         engines_by_id=engines_by_id,
@@ -253,30 +220,15 @@ def _lattice_signatures(
     return (
         LatticeSignature(
             ship_class="warship",
-            build=_unknown_military_build(build_count, envelope),
-            departure=PlaceholderDeparture(
-                ship_class="warship",
-                count=hidden_departures,
-                counterparty_player_id=counterparty,
-            ),
+            build=_unknown_military_build(hidden_departures, envelope),
+            departure=PlaceholderDeparture(ship_class="warship", count=hidden_departures),
         ),
         LatticeSignature(
             ship_class="freighter",
-            build=_generic_freighter_build(build_count),
-            departure=PlaceholderDeparture(
-                ship_class="freighter",
-                count=hidden_departures,
-                counterparty_player_id=counterparty,
-            ),
+            build=_generic_freighter_build(hidden_departures),
+            departure=PlaceholderDeparture(ship_class="freighter", count=hidden_departures),
         ),
     )
-
-
-def _unknown_class_gift_counterparty(pairing: PublicScoreboardPairing) -> int | None:
-    for match in pairing.matches:
-        if match.family == "gift" and match.is_unpinned_class_choice():
-            return match.counterparty_player_id
-    return None
 
 
 def _unknown_military_build(
@@ -303,21 +255,9 @@ def _generic_freighter_build(count: int) -> PlaceholderBuild:
     )
 
 
-def _unpinned_military_count(
-    observation: InferenceObservation,
-    pairing: PublicScoreboardPairing,
-) -> int:
-    for match in pairing.matches:
-        if match.family == "gift" and match.is_unpinned_class_choice():
-            return match.transfer_count
-    if pairing.unmatched_warship_drop > 0:
-        return pairing.unmatched_warship_drop
-    return max(0, -observation.warship_delta)
-
-
 def _max_possible_lost_construction_2x(
     observation: InferenceObservation,
-    pairing: PublicScoreboardPairing,
+    lattice: RowLattice,
     *,
     prior_ledger: FleetAcquisitionLedger,
     this_turn_ships: Sequence[Ship],
@@ -327,7 +267,7 @@ def _max_possible_lost_construction_2x(
     torpedos_by_id: dict[int, Torpedo],
     buildable_hull_ids: frozenset[int],
 ) -> int:
-    count = _unpinned_military_count(observation, pairing)
+    count = lattice.column_drop("warship") + lattice.hidden_departures
     remainder_maxes = _same_class_remainder_envelope_maxes(
         observation,
         prior_ledger,
@@ -358,10 +298,9 @@ def _same_class_remainder_envelope_maxes(
     ship_class: FleetShipClass,
 ) -> tuple[int, ...]:
     remainder_sets = remainder_sets_after_alibi(
-        observation.player_id,
+        observation,
         prior_ledger,
         this_turn_ships,
-        class_drops_from_observation(observation),
         hulls_by_id=hulls_by_id,
     )
     maxes: list[int] = []

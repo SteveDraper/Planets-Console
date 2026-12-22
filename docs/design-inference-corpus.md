@@ -334,7 +334,7 @@ If a trade hypothesis needs slot `Q` and `Q` is missing, **do not** promote to `
 
 `requiredPerspectives` in manifest: CI **fails fast** (`failed`) if listed paths are absent in fixed fixtures. The fixed-corpus runner also merges every **sibling fixture slot** that has both turns, so classification sees the same multi-view as local discovery.
 
-**Committed pattern (#66):** game `628580`, host turn **20**, perspectives **6** (case) and **8** (`requiredPerspectives`). Super Star Destroyer id `153` is owned by slot 8 at N and by slot 6 at N+1 at the same XY (Antonia). The case-perspective prior **omits** that foreign-owned hull so `trade_or_capture_hint` requires the merge; without perspective 8 the same pair classifies `heavy`. Default CI skips the adjunct row (`adjunct_disabled`). Gift/trade/loss are catalog families (#370), so `trade_or_capture_hint` and `net_ship_count_decrease` are **not** mapped to `deferred_trade` / `deferred_ship_loss`.
+**Committed pattern (#66):** game `628580`, host turn **20**, perspectives **6** (case) and **8** (`requiredPerspectives`). Super Star Destroyer id `153` is owned by slot 8 at N and by slot 6 at N+1 at the same XY (Antonia). The case-perspective prior **omits** that foreign-owned hull so `trade_or_capture_hint` requires the merge; without perspective 8 the same pair classifies `heavy`. Default CI skips the adjunct row (`adjunct_disabled`). Ship departure and trade are catalog families (#370), so `trade_or_capture_hint` and `net_ship_count_decrease` are **not** mapped to `deferred_trade` / `deferred_ship_departure`.
 
 **Synthetic trade pairing fixture:** game `900001`, host turn **10**, one shared perspective-1 turn pair. Two disjoint public-scoreboard trades on the same files: players 1↔2 warship military swap (unequal construction military) and players 3↔4 freighter↔warship class flip. Scoreboard `*change` on turn 11 is those two swaps only (idle player 5 is flat). Settings keep `acceleratedturns: 3` but the pair is post-accel (`scoreTurn` 11), so scoreboard backfill does not run. Manifest rows `900001-p1-host10` / `900001-p3-host10` override `playerId` and `gameInfoPath`; default CI skips both (`adjunct_disabled`). Pairing tests call `classify_public_scoreboard_pairing` / `build_action_catalog_from_turn` (not stubbed coverage). This is not 628580 history -- catalogs are cloned from a 628580 fixture; military deltas use `ship_build_military_score_delta_2x`.
 
@@ -412,7 +412,7 @@ Manifest `expectCoverage` is a **CI assertion** only: when `true`, the case must
 | Reason | Meaning |
 |--------|---------|
 | `deferred_trade` | Retained enum; not auto-assigned from `trade_or_capture_hint` after #370 |
-| `deferred_ship_loss` | Retained enum; not auto-assigned from `net_ship_count_decrease` after #370 |
+| `deferred_ship_departure` | Retained enum; not auto-assigned from `net_ship_count_decrease` after #370 |
 | `deferred_starbase_loss` | Base loss not modeled |
 | `deferred_planet_loss` | Planet loss not modeled |
 | `deferred_minefield` | Mine/scoop not modeled |
@@ -482,7 +482,7 @@ Print summary counts and optional `--json` array of per-case records (`caseId`, 
 | #77 | Tier policy refactor; refresh fixtures when diagnostics or tier metadata change |
 | #78 | Cancelled (unused global overlay); corpus unaffected |
 
-**Solver epic ordering:** #62 parallel #50; refresh fixtures after #51; **#77** supersedes #52/#72 (YAML tier policy, slack deferral, band seeding -- see implementation doc section 8.5); re-run corpus after #77 before hardening #65 top-K checks. #66 adjunct fixtures land after #370 (ship loss / gift / trade / acquired).
+**Solver epic ordering:** #62 parallel #50; refresh fixtures after #51; **#77** supersedes #52/#72 (YAML tier policy, slack deferral, band seeding -- see implementation doc section 8.5); re-run corpus after #77 before hardening #65 top-K checks. #66 adjunct fixtures land after #370 (ship departure / trade / acquired).
 
 ### #71 (SPA streaming) and corpus boundaries
 
@@ -511,4 +511,4 @@ Glossary: `CONTEXT.md` **Inference corpus runner**, **Inference solve interrupt 
 - Hybrid CP-SAT coverage probe when mapping says covered but solver returns `no_exact_solution` (section 11.2 parent doc).
 - Combo-aware ground truth after #51 lands.
 - Corpus timeout diagnosis options listed in section 13 (#71 follow-on).
-- Adjunct ground-truth extraction for gift/trade/loss action ids (section 9.2 still skips complexity `adjunct`).
+- Adjunct ground-truth extraction for ship departure and trade action ids (section 9.2 still skips complexity `adjunct`).

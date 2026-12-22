@@ -9,6 +9,7 @@ import {
   isPlanetDefenseTotalActionId,
   isStarbaseDefenseTotalActionId,
   isTorpsLoadedActionId,
+  shipDepartureClass,
 } from './inferenceActionFamily'
 
 describe('inference action id predicates', () => {
@@ -36,6 +37,16 @@ describe('inference action id predicates', () => {
     )
     expect(isDefenseRelatedActionId('custom_defense_upgrade')).toBe(true)
     expect(isDefenseRelatedActionId('ship_torps_loaded_6')).toBe(false)
+  })
+})
+
+describe('shipDepartureClass', () => {
+  it('reads the class of a ship departure and of nothing else', () => {
+    expect(shipDepartureClass('ship_departure:warship:envelope:20:80')).toBe('warship')
+    expect(shipDepartureClass('ship_departure:freighter:point:0')).toBe('freighter')
+    expect(shipDepartureClass('trade:warship:with:3:point:40')).toBeNull()
+    expect(shipDepartureClass('acquired:freighter:from:3')).toBeNull()
+    expect(shipDepartureClass('ship_departure:base:point:0')).toBeNull()
   })
 })
 

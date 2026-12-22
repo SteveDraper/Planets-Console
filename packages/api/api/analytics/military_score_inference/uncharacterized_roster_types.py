@@ -1,4 +1,4 @@
-"""Domain types for leftover, departures, lattice signatures, and exact-set pins.
+"""Domain types for leftover, departures and receivers, lattice signatures, and exact-set pins.
 
 Codecs live in ``api.serialization.uncharacterized_roster``. This module must
 not import serialization, case-2 emit, or pin persist conversion.
@@ -39,7 +39,6 @@ class PlaceholderDeparture:
 
     ship_class: FleetShipClass
     count: int
-    counterparty_player_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -61,6 +60,21 @@ class LatticeSignature:
     ship_class: FleetShipClass
     build: PlaceholderBuild
     departure: PlaceholderDeparture
+
+
+@dataclass(frozen=True)
+class DepartureReceiver:
+    """A player that may have received some of a row's departures of one class.
+
+    Being lost is always the other explanation. ``max_count`` limits this class.
+    ``shared_total`` is set when the player's classes compete for fewer arrivals
+    than their ``max_count`` values add up to, and limits them together.
+    """
+
+    ship_class: FleetShipClass
+    player_id: int
+    max_count: int
+    shared_total: int | None
 
 
 @dataclass(frozen=True)

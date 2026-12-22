@@ -140,8 +140,8 @@ def test_two_interval_actions_share_leftover_without_overlapping_catalog_width()
         upper_bound=1,
     )
     second = CandidateAction(
-        id="loss:warship:envelope:0:100",
-        label="Ship loss (warship, envelope 0-100)",
+        id="ship_departure:warship:envelope:0:100",
+        label="Ship departure (warship, envelope 0-100)",
         score_delta_2x=0,
         score_delta_2x_min=0,
         score_delta_2x_max=100,
@@ -196,8 +196,8 @@ def test_interval_overshoot_residual_does_not_pin_to_observed_slack():
         upper_bound=1,
     )
     decrease = CandidateAction(
-        id="loss:warship:envelope",
-        label="Ship loss",
+        id="ship_departure:warship:envelope",
+        label="Ship departure",
         score_delta_2x=0,
         score_delta_2x_min=-200,
         score_delta_2x_max=0,

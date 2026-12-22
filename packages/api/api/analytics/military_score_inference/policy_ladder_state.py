@@ -20,10 +20,12 @@ from api.analytics.military_score_inference.models import (
 )
 from api.analytics.military_score_inference.public_scoreboard_pairing import (
     PublicScoreboardPairing,
+    departure_receivers,
 )
 from api.analytics.military_score_inference.ship_first_overshoot import ShipFirstOvershootPlan
 from api.analytics.military_score_inference.solver import STATUS_NO_EXACT_SOLUTION
 from api.analytics.military_score_inference.tier_policy import InferenceTierPolicyStep
+from api.analytics.military_score_inference.uncharacterized_roster_types import DepartureReceiver
 
 
 @dataclass
@@ -69,3 +71,10 @@ class PolicyLadderState:
     hull_collision_twins_loaded: bool = False
     hopeless_context: HopelessRowFacts | None = None
     ship_first_overshoot: ShipFirstOvershootPlan | None = None
+
+    @property
+    def departure_receivers(self) -> tuple[DepartureReceiver, ...] | None:
+        """The row's possible receivers, or None before admission classifies its pairing."""
+        if self.scoreboard_pairing is None:
+            return None
+        return departure_receivers(self.scoreboard_pairing)

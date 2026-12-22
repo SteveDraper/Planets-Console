@@ -11,7 +11,7 @@ from __future__ import annotations
 from api.analytics.fleet.disposition import FleetTradeSighting, retirable_record, retire_record
 from api.analytics.fleet.known_ship_identity import (
     active_row_with_known_ship_id,
-    known_id_transfer_agreement,
+    foreign_transfer_agreement,
 )
 from api.analytics.fleet.ship_class import hull_ship_class, record_ship_class
 from api.analytics.fleet.turn_context import FleetTurnContext
@@ -21,11 +21,9 @@ from api.analytics.fleet.types import (
     FleetShipClass,
     FleetShipRecord,
 )
-from api.concepts.ship_id_holds import is_live_sighting
 from api.concepts.turn_component_catalog import hulls_by_id
 from api.exceptions import FleetLedgerInvariantError
 from api.models.components import Hull
-from api.models.ship import Ship
 
 
 def apply_donor_trim(ledger: FleetAcquisitionLedger, turn_context: FleetTurnContext) -> None:
@@ -39,12 +37,10 @@ def apply_donor_trim(ledger: FleetAcquisitionLedger, turn_context: FleetTurnCont
     turn = turn_context.turn
     catalog_hulls = hulls_by_id(turn)
     for ship in turn.ships:
-        if not _is_foreign_hulled_sighting(ship, ledger.player_id):
-            continue
         record = active_row_with_known_ship_id(ledger, ship.id)
         if record is None:
             continue
-        agreement = known_id_transfer_agreement(record, ship)
+        agreement = foreign_transfer_agreement(record, ship, ledger.player_id)
         if agreement is None:
             continue
         ship_class = _retirement_class(record, ship.hullid, catalog_hulls)
@@ -69,15 +65,6 @@ def apply_donor_trim(ledger: FleetAcquisitionLedger, turn_context: FleetTurnCont
                 built_turn_agreement=agreement,
             ),
         )
-
-
-def _is_foreign_hulled_sighting(ship: Ship, player_id: int) -> bool:
-    return (
-        is_live_sighting(ship)
-        and ship.hullid > 0
-        and ship.ownerid > 0
-        and ship.ownerid != player_id
-    )
 
 
 def _retirement_class(

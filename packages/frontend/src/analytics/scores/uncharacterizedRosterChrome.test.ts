@@ -79,9 +79,8 @@ describe('placeholder and lattice labels', () => {
         id: 'placeholder_departure',
         shipClass: 'warship',
         count: 1,
-        counterpartyPlayerId: 3,
       })
-    ).toBe('1 warship departed (counterparty player 3)')
+    ).toBe('1 warship departed')
   })
 
   it('labels lattice builds without plausibility', () => {

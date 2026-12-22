@@ -53,7 +53,6 @@ export const placeholderDepartureSchema = z.object({
   id: z.literal(PLACEHOLDER_DEPARTURE_ID),
   shipClass: shipClassSchema,
   count: z.number().int().positive(),
-  counterpartyPlayerId: z.number().int().optional(),
 })
 
 const latticeSignatureBuildSchema = z.object({
@@ -69,6 +68,15 @@ export const latticeSignatureSchema = z.object({
   shipClass: shipClassSchema,
   build: latticeSignatureBuildSchema,
   departure: placeholderDepartureSchema,
+})
+
+/** A player that may have received the row's departures of one class. */
+export const departureReceiverSchema = z.object({
+  shipClass: shipClassSchema,
+  playerId: z.number().int(),
+  maxCount: z.number().int().positive(),
+  /** Limits the player across both classes. */
+  sharedTotal: z.number().int().positive().optional(),
 })
 
 const inferenceSolutionActionSchema = z.object({
@@ -130,6 +138,8 @@ export const inferenceStreamCompleteEventSchema = inferenceStreamPlayerScopeSche
   placeholders: z.array(z.record(z.string(), z.unknown())).optional(),
   leftover: unknownLossLeftoverSchema.optional(),
   latticeSignatures: z.array(latticeSignatureSchema).optional(),
+  /** Empty when none were found; absent when the row did not record them. */
+  departureReceivers: z.array(departureReceiverSchema).optional(),
   unexplainedMilitaryDelta2x: z.number().int().optional(),
   diagnostics: z.record(z.string(), z.unknown()).optional(),
   fleetTorpInputStatus: fleetTorpInputStatusSchema.optional(),
@@ -178,6 +188,7 @@ export type InferenceDisplayStatus = z.infer<typeof inferenceDisplayStatusSchema
 export type UnknownLossLeftover = z.infer<typeof unknownLossLeftoverSchema>
 export type PlaceholderDeparture = z.infer<typeof placeholderDepartureSchema>
 export type LatticeSignature = z.infer<typeof latticeSignatureSchema>
+export type DepartureReceiver = z.infer<typeof departureReceiverSchema>
 
 export type InferenceStreamSolutionPayload = z.infer<typeof inferenceStreamSolutionPayloadSchema>
 export type InferenceStreamEvent = z.infer<typeof inferenceStreamEventSchema>

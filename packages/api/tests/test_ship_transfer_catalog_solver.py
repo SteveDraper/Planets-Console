@@ -24,8 +24,7 @@ from api.analytics.military_score_inference.score_arithmetic import (
 from api.analytics.military_score_inference.ship_build_combos import generate_ship_build_combos
 from api.analytics.military_score_inference.ship_transfer_families import (
     ACQUIRED_SHIP_ACTION_PREFIX,
-    GIFT_ACTION_PREFIX,
-    SHIP_LOSS_ACTION_PREFIX,
+    SHIP_DEPARTURE_ACTION_PREFIX,
     TRADE_ACTION_PREFIX,
     ShipTransferCatalogFragment,
     build_ship_transfer_catalog_fragment,
@@ -45,14 +44,12 @@ from tests.fixtures.pp_gap_transfer import (
     privateer_peer_rows,
 )
 from tests.fixtures.ship_transfer_families import (
-    UNPINNED_GIFT_COUNTERPARTY_ID,
     _class_flip_trade_catalog,
     _known_warship_record,
     _peer_row,
     _same_class_swap_catalog,
     _transfer_catalog_kwargs,
     _two_ship_class_flip_trade_fragment,
-    _unpinned_pp_gap_two_ship_gift_fragment,
     idle_dock_balanced_warship_build_observation,
 )
 
@@ -68,7 +65,7 @@ def test_flat_observation_empty_solution_ranks_strictly_above_phantom_loss_repla
         prior_fleet_records=(record,),
     )
     assert any(
-        action.id.startswith(SHIP_LOSS_ACTION_PREFIX) for action in catalog.aggregate_actions
+        action.id.startswith(SHIP_DEPARTURE_ACTION_PREFIX) for action in catalog.aggregate_actions
     )
     result = solve_inference_problem(
         build_inference_problem(observation, catalog, time_limit_seconds=5.0)
@@ -81,7 +78,7 @@ def test_flat_observation_empty_solution_ranks_strictly_above_phantom_loss_repla
         assert solution.objective_value < best.objective_value
 
 
-def test_catalog_solver_genuine_loss_stays_exact_with_transfer_penalty(
+def test_catalog_solver_genuine_departure_stays_exact_with_transfer_penalty(
     synthetic_catalog_build_context,
 ):
     record, military_2x = _known_warship_record(synthetic_catalog_build_context)
@@ -99,7 +96,7 @@ def test_catalog_solver_genuine_loss_stays_exact_with_transfer_penalty(
     )
     assert result.status == STATUS_EXACT
     best_action_ids = {action.action_id for action in result.solutions[0].actions}
-    assert f"{SHIP_LOSS_ACTION_PREFIX}warship:point:{military_2x}" in best_action_ids
+    assert f"{SHIP_DEPARTURE_ACTION_PREFIX}warship:point:{military_2x}" in best_action_ids
 
 
 def test_catalog_solver_spec_only_pin_still_priced_sat(synthetic_catalog_build_context):
@@ -122,7 +119,7 @@ def test_catalog_solver_spec_only_pin_still_priced_sat(synthetic_catalog_build_c
     )
     assert result.status == STATUS_EXACT
     best_action_ids = {action.action_id for action in result.solutions[0].actions}
-    assert f"{SHIP_LOSS_ACTION_PREFIX}warship:point:{military_2x}" in best_action_ids
+    assert f"{SHIP_DEPARTURE_ACTION_PREFIX}warship:point:{military_2x}" in best_action_ids
 
 
 def test_catalog_solver_class_flip_trade_when_matching_hull_is_not_first_group(
@@ -168,16 +165,14 @@ def test_catalog_solver_same_class_swap_is_exact(synthetic_catalog_context):
     assert chosen.counterparty_player_id == 3
 
 
-def _partial_gift_two_departure_fragment(
+def _two_departure_fragment(
     synthetic_catalog_context,
     *,
     second_record_beam_count: int,
 ) -> tuple[InferenceObservation, ShipTransferCatalogFragment, int, int]:
-    """Fragment where a partial gift admits loss and gift actions over shared groups.
+    """A two-warship drop claiming twice the first record's military.
 
-    The observation drops two warships while claiming twice the first record's
-    military; the peer row absorbs only one warship, so the other drop stays
-    unmatched and the loss family is admitted alongside the gift family.
+    One peer gained one warship, so it may have received one of the two.
     """
     first, first_military = _known_warship_record(
         synthetic_catalog_context,
@@ -202,7 +197,7 @@ def _partial_gift_two_departure_fragment(
     return observation, fragment, first_military, second_military
 
 
-def _solve_partial_gift_two_departure(
+def _solve_two_departures(
     observation: InferenceObservation,
     fragment: ShipTransferCatalogFragment,
 ):
@@ -221,12 +216,12 @@ def _solve_partial_gift_two_departure(
 def test_group_departure_capacity_forbids_single_record_double_claim(
     synthetic_catalog_context,
 ):
-    observation, fragment, first_military, second_military = _partial_gift_two_departure_fragment(
+    observation, fragment, first_military, second_military = _two_departure_fragment(
         synthetic_catalog_context,
         second_record_beam_count=1,
     )
     assert second_military != first_military
-    result = _solve_partial_gift_two_departure(observation, fragment)
+    result = _solve_two_departures(observation, fragment)
     assert result.status != STATUS_EXACT
     assert result.solutions == ()
 
@@ -234,18 +229,17 @@ def test_group_departure_capacity_forbids_single_record_double_claim(
 def test_group_departure_capacity_allows_two_records_in_same_group(
     synthetic_catalog_context,
 ):
-    observation, fragment, first_military, second_military = _partial_gift_two_departure_fragment(
+    observation, fragment, first_military, second_military = _two_departure_fragment(
         synthetic_catalog_context,
         second_record_beam_count=2,
     )
     assert second_military == first_military
-    result = _solve_partial_gift_two_departure(observation, fragment)
+    result = _solve_two_departures(observation, fragment)
     assert result.status == STATUS_EXACT
     for solution in result.solutions:
         action_ids = {action.action_id for action in solution.actions}
         assert action_ids == {
-            f"{SHIP_LOSS_ACTION_PREFIX}warship:point:{first_military}",
-            f"{GIFT_ACTION_PREFIX}warship:to:3:point:{first_military}",
+            f"{SHIP_DEPARTURE_ACTION_PREFIX}warship:point:{first_military}",
         }
         assert sum(action.count for action in solution.actions) == 2
 
@@ -558,62 +552,6 @@ def _mixed_residual_build_combos() -> tuple[ShipBuildCombo, ShipBuildCombo]:
             upper_bound=1,
         ),
     )
-
-
-def test_pp_gap_unpinned_gift_solver_uses_both_warship_groups(
-    sample_turn, synthetic_catalog_context
-):
-    warship_build_2x = 40
-    observation, fragment, first_military, second_military = (
-        _unpinned_pp_gap_two_ship_gift_fragment(
-            synthetic_catalog_context,
-            sample_turn.settings,
-        )
-    )
-    observation = replace(
-        observation,
-        military_delta_2x=3 * warship_build_2x - first_military - second_military,
-    )
-    assert first_military != second_military
-    warship_combo = ShipBuildCombo(
-        combo_id="combo_warship",
-        hull_id=24,
-        engine_id=1,
-        beam_id=1,
-        torp_id=None,
-        beam_count=2,
-        launcher_count=0,
-        labels=("Serpent",),
-        score_delta_2x=warship_build_2x,
-        warship_delta=1,
-        build_slot_usage=1,
-        upper_bound=3,
-    )
-    result = solve_inference_problem(
-        InferenceProblem(
-            observation=observation,
-            aggregate_actions=fragment.actions,
-            ship_build_combos=(warship_combo,),
-            enforce_idle_dock_pp_equality=True,
-            prior_warship_departure_cap=fragment.prior_warship_departure_cap,
-            prior_departure_group_caps=fragment.prior_departure_group_caps,
-            max_solutions=10,
-            time_limit_seconds=5.0,
-        )
-    )
-    assert result.status == STATUS_EXACT
-    expected_gifts = {
-        f"{GIFT_ACTION_PREFIX}warship:to:{UNPINNED_GIFT_COUNTERPARTY_ID}:point:{first_military}",
-        f"{GIFT_ACTION_PREFIX}warship:to:{UNPINNED_GIFT_COUNTERPARTY_ID}:point:{second_military}",
-    }
-    for solution in result.solutions:
-        gift_ids = {
-            action.action_id
-            for action in solution.actions
-            if action.action_id.startswith(GIFT_ACTION_PREFIX)
-        }
-        assert gift_ids == expected_gifts
-        assert sum(action.count for action in solution.actions if action.action_id in gift_ids) == 2
 
 
 def test_pp_gap_unknown_class_cannot_take_two_acquired_ships(

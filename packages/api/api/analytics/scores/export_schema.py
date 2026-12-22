@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from api.analytics.exports.departure_receiver_schema import DEPARTURE_RECEIVER_ITEM_SCHEMA
+
 _ACTION_ITEM_SCHEMA: dict[str, Any] = {
     "type": "object",
     "description": "One aggregate build action attributed to this solution.",
@@ -101,7 +103,7 @@ _ARITHMETIC_LINE_ITEM_SCHEMA: dict[str, Any] = {
             "type": "integer",
             "description": (
                 "Other scoreboard-row owner when public pairing pins one counterparty "
-                "(gift, trade, or acquired ship)."
+                "(trade or acquired ship)."
             ),
         },
         "scoreDelta2xPerUnit": {
@@ -533,6 +535,16 @@ EXPORT_VALUE_SCHEMA: dict[str, Any] = {
                 "description": "One lattice signature pair.",
                 "additionalProperties": True,
             },
+        },
+        "departureReceivers": {
+            "type": "array",
+            "description": (
+                "Players that may have received the ships that left this row; being lost "
+                "is always the other explanation. An empty array means none were found. "
+                "Omitted when the row did not record them. Not exhaustive. Sibling of "
+                "$.solutions."
+            ),
+            "items": DEPARTURE_RECEIVER_ITEM_SCHEMA,
         },
         "diagnostics": _DIAGNOSTICS_SCHEMA,
         "tierEmissions": {

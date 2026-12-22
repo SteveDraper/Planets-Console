@@ -47,6 +47,7 @@ class InferenceStreamCompleteEvent(BaseModel):
     placeholders: list[dict[str, Any]] | None = None
     leftover: dict[str, Any] | None = None
     latticeSignatures: list[dict[str, Any]] | None = None
+    departureReceivers: list[dict[str, Any]] | None = None
     unexplainedMilitaryDelta2x: int | None = None
     diagnostics: dict[str, Any] | None = None
     fleetTorpInputStatus: str | None = None

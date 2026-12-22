@@ -78,6 +78,7 @@ PATH_PREFIX_SCOPE_RULES = (
     PathPrefixScopeRule(prefix="$.unexplainedMilitaryDelta2x", requires=("player_id",)),
     PathPrefixScopeRule(prefix="$.leftover", requires=("player_id",)),
     PathPrefixScopeRule(prefix="$.latticeSignatures", requires=("player_id",)),
+    PathPrefixScopeRule(prefix="$.departureReceivers", requires=("player_id",)),
 )
 
 ORDERING_SEMANTICS = {
@@ -643,6 +644,8 @@ def build_scores_export_materialized_tree(
         tree["leftover"] = product.leftover
     if product.lattice_signatures is not None:
         tree["latticeSignatures"] = product.lattice_signatures
+    if product.departure_receivers is not None:
+        tree["departureReceivers"] = product.departure_receivers
     if payload.diagnostics is not None:
         tree["diagnostics"] = payload.diagnostics
     tier_emissions = _tier_emissions_from_resolved(resolved)
@@ -672,13 +675,13 @@ def _tier_emissions_from_resolved(
         return tier_emissions_from_wire_complete(wire_event)
 
     match resolved.snapshot.scheduler:
-        case CurrentLadder(ladder=ladder):
-            step_diagnostics = ladder.ladder_state.step_diagnostics
+        case CurrentLadder() as current:
+            held = current.held_row_solve()
         case StaleLadder() | None:
             return None
-    if not step_diagnostics:
+    if held is None:
         return None
-    emissions = compact_tier_emissions_from_step_diagnostics(step_diagnostics)
+    emissions = compact_tier_emissions_from_step_diagnostics(held.step_diagnostics)
     return emissions or None
 
 

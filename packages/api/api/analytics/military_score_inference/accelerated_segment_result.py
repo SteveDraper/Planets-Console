@@ -15,7 +15,11 @@ from api.concepts.accelerated_scoreboard_split import AcceleratedInferenceSegmen
 
 @dataclass(frozen=True)
 class AcceleratedSegmentResult:
-    """Policy-ladder outcome for one accelerated inference segment."""
+    """Policy-ladder outcome for one accelerated inference segment.
+
+    A segment refused before any catalog was built is an outcome like any other:
+    its ``catalog`` and ``problem`` are None and its ``result`` carries the refusal.
+    """
 
     segment: AcceleratedInferenceSegment
     observation: InferenceObservation
@@ -24,4 +28,3 @@ class AcceleratedSegmentResult:
     problem: InferenceProblem | None
     policy_steps_attempted: list[str]
     step_diagnostics: list[dict[str, object]]
-    payload: dict[str, object] | None = None

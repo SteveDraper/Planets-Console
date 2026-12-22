@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 from api.analytics.export_context import (
@@ -14,6 +14,7 @@ from api.analytics.military_score_inference.inference_api_payload import (
     InferenceProductPayload,
 )
 from api.analytics.military_score_inference.uncharacterized_roster_types import (
+    DepartureReceiver,
     ExactSetDeparturePin,
 )
 from api.analytics.options import TurnAnalyticsOptions
@@ -23,7 +24,10 @@ from api.analytics.scores.exports import held_scores_for_scope
 from api.analytics.scores.host_turn_export import accelerated_backfill_host_turn_payload
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.models.game import TurnInfo
-from api.serialization.uncharacterized_roster import departure_pins_from_json
+from api.serialization.uncharacterized_roster import (
+    departure_pins_from_json,
+    departure_receivers_from_json,
+)
 
 
 def _placeholders_from_product(
@@ -42,14 +46,43 @@ def _departure_pins_from_product(
     return departure_pins_from_json(product.departure_pins)
 
 
+def _departure_receivers_from_product(
+    product: InferenceProductPayload,
+) -> tuple[DepartureReceiver, ...] | None:
+    if product.departure_receivers is None:
+        return None
+    return departure_receivers_from_json(product.departure_receivers)
+
+
 @dataclass(frozen=True)
 class FleetHeldInference:
-    """Resolved scores held solutions, persist placeholders, and exact-set pins."""
+    """Resolved scores held solutions, persist placeholders, exact-set pins and receivers.
+
+    ``departure_receivers`` is empty when the row found none and None when it did
+    not record them.
+    """
 
     search_status: SearchStatus
     solutions: tuple[dict[str, object], ...]
     placeholders: tuple[dict[str, object], ...] = ()
     departure_pins: tuple[ExactSetDeparturePin, ...] = ()
+    departure_receivers: tuple[DepartureReceiver, ...] | None = None
+
+    @classmethod
+    def from_product(
+        cls,
+        search_status: SearchStatus,
+        solutions: Iterable[dict[str, object]],
+        product: InferenceProductPayload,
+    ) -> FleetHeldInference:
+        """Held solutions with the fields decoded from the row's product payload."""
+        return cls(
+            search_status=search_status,
+            solutions=tuple(solutions),
+            placeholders=_placeholders_from_product(product),
+            departure_pins=_departure_pins_from_product(product),
+            departure_receivers=_departure_receivers_from_product(product),
+        )
 
 
 @dataclass(frozen=True)
@@ -98,11 +131,8 @@ class FleetInferenceSupport:
             )
             resolved = held_scores_for_scope(ctx, scope, turn=query_turn)
             payload = resolved.payload
-            return FleetHeldInference(
-                search_status=resolved.decision.search_status,
-                solutions=tuple(payload.solutions),
-                placeholders=_placeholders_from_product(payload.product),
-                departure_pins=_departure_pins_from_product(payload.product),
+            return FleetHeldInference.from_product(
+                resolved.decision.search_status, payload.solutions, payload.product
             )
 
         persistence = self.scores_services.persistence
@@ -118,9 +148,6 @@ class FleetInferenceSupport:
         )
         if backfill is None:
             return FleetHeldInference(search_status="not_started", solutions=())
-        return FleetHeldInference(
-            search_status=backfill.search_status,
-            solutions=tuple(backfill.solutions),
-            placeholders=_placeholders_from_product(backfill.product),
-            departure_pins=_departure_pins_from_product(backfill.product),
+        return FleetHeldInference.from_product(
+            backfill.search_status, backfill.solutions, backfill.product
         )

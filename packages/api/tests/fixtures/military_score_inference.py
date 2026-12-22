@@ -8,9 +8,13 @@ from pathlib import Path
 import pytest
 from api.analytics.fleet.types import FleetShipRecord
 from api.analytics.military_score_inference.fleet_torp_overlay import FleetTorpOverlay
-from api.analytics.military_score_inference.models import InferenceObservation
+from api.analytics.military_score_inference.models import InferenceObservation, InferenceResult
+from api.analytics.military_score_inference.policy_ladder import solve_with_policy_ladder
 from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
     PriorTurnFleetTorpResolution,
+)
+from api.analytics.military_score_inference.uncharacterized_roster import (
+    STATUS_UNCHARACTERIZED_ROSTER,
 )
 from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 from api.models.components import Beam, Engine, Hull, Torpedo
@@ -44,23 +48,41 @@ def prior_fleet_without_max_tech(
     return PriorTurnFleetTorpResolution(overlay=overlay, input_status="pending", records=records)
 
 
+def refused_ladder_result(
+    observation: InferenceObservation,
+    turn: TurnInfo,
+    *records: FleetShipRecord,
+) -> InferenceResult:
+    """The case-2 result of a row whose policy ladder refuses military SAT."""
+    result, *_ = solve_with_policy_ladder(
+        observation, turn, prior_fleet=prior_fleet_without_max_tech(*records)
+    )
+    assert result.status == STATUS_UNCHARACTERIZED_ROSTER
+    return result
+
+
 def _observation(
     *,
     military_delta_2x: int = 1100,
     warship_delta: int = 1,
     freighter_delta: int = 0,
+    priority_point_delta: int | None = None,
     starbases_owned: int = 3,
     military_partition_slack_2x: int = 0,
     planet_delta: int = 0,
     starbase_delta: int = 0,
 ) -> InferenceObservation:
+    """Player 8's row. By default its idle-dock PP implies just the builds its columns show."""
+    if priority_point_delta is None:
+        visible_builds = max(0, warship_delta) + max(0, freighter_delta)
+        priority_point_delta = 2 * max(0, starbases_owned - visible_builds)
     return InferenceObservation(
         player_id=8,
         turn=111,
         military_delta_2x=military_delta_2x,
         warship_delta=warship_delta,
         freighter_delta=freighter_delta,
-        priority_point_delta=0,
+        priority_point_delta=priority_point_delta,
         starbases_owned=starbases_owned,
         is_after_ship_limit=False,
         military_partition_slack_2x=military_partition_slack_2x,

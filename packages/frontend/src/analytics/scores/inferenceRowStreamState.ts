@@ -1,5 +1,6 @@
 import type { ScoresInferenceRowDetail, ScoresInferenceSolution } from '../../api/bff'
 import type {
+  DepartureReceiver,
   InferenceDisplayStatus,
   InferenceStreamEvent,
   InferenceStreamSolutionPayload,
@@ -72,6 +73,8 @@ export type RowStreamState = {
   displayStatus?: InferenceDisplayStatus
   leftover?: UnknownLossLeftover
   latticeSignatures?: LatticeSignature[]
+  /** Empty when none were found; undefined when the painted row did not record them. */
+  departureReceivers?: DepartureReceiver[]
   unexplainedMilitaryDelta2x?: number
   fleetTorpInputStatus?: FleetTorpInputStatus
   fleetTorpOverlayBeliefSetTorpIds?: number[]
@@ -208,6 +211,9 @@ export function rowDetailFromStreamState(
     placeholders: state.placeholders,
     ...(state.leftover != null ? { leftover: state.leftover } : {}),
     ...(state.latticeSignatures != null ? { latticeSignatures: state.latticeSignatures } : {}),
+    ...(state.departureReceivers != null
+      ? { departureReceivers: state.departureReceivers }
+      : {}),
     ...(unexplainedMilitaryDelta2x != null ? { unexplainedMilitaryDelta2x } : {}),
     ...(state.fleetTorpInputStatus != null
       ? { fleetTorpInputStatus: state.fleetTorpInputStatus }
@@ -275,6 +281,7 @@ function freshnessAfterScoreboardPaint(
   return freshnessAfterSettle(freshness, { gaps: event.evidenceGaps, showsResult: true })
 }
 
+/** Each paint states the row's whole product, so a product field it omits is cleared. */
 function applyScoreboardPaint(
   state: RowStreamState,
   event: ScoreboardPaintEvent
@@ -288,13 +295,12 @@ function applyScoreboardPaint(
     isComplete: event.isComplete,
     diagnostics: event.diagnostics ?? {},
     placeholders: event.placeholders ?? [],
-    ...(event.leftover != null ? { leftover: event.leftover } : {}),
-    ...(event.latticeSignatures != null
-      ? { latticeSignatures: event.latticeSignatures }
-      : {}),
+    leftover: event.leftover,
+    latticeSignatures: event.latticeSignatures,
+    departureReceivers: event.departureReceivers,
     unexplainedMilitaryDelta2x: pointUnexplainedMilitaryDelta2x(
-      event.leftover ?? state.leftover,
-      event.unexplainedMilitaryDelta2x ?? state.unexplainedMilitaryDelta2x
+      event.leftover,
+      event.unexplainedMilitaryDelta2x
     ),
     ...fleetTorpFieldsFromPaint(event),
     ...(event.solutions != null

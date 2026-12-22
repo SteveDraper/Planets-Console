@@ -1,7 +1,7 @@
 """Scores analytic integration for military score build inference."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from api.analytics.military_score_inference.actions import (
     DEFAULT_INFERENCE_TIME_LIMIT_SECONDS,
@@ -16,14 +16,10 @@ from api.analytics.military_score_inference.constraints import (
     InferenceHardConstraints,
     observation_to_constraints_payload,
 )
-from api.analytics.military_score_inference.host_turn_targets import (
-    functional_host_turn_target_from_segment_payload,
-    host_turn_functional_target_to_wire_dict,
-    host_turn_targets_from_wire_event,
-)
 from api.analytics.military_score_inference.hull_catalog_mask import ResolvedHullCatalogMask
 from api.analytics.military_score_inference.inference_accelerated import (
-    run_accelerated_split_inference,
+    accelerated_row,
+    solve_accelerated_segments,
 )
 from api.analytics.military_score_inference.inference_admission import (
     admission_skip_api_payload,
@@ -32,12 +28,12 @@ from api.analytics.military_score_inference.inference_admission import (
 from api.analytics.military_score_inference.inference_api_payload import (
     STATUS_NO_PRIOR_TURN,
     STATUS_SOLVER_ERROR,
-    format_inference_summary,
     inference_api_payload,
     inference_result_to_api_payload,
 )
 from api.analytics.military_score_inference.inference_path import (
     AcceleratedBackfillPath,
+    AcceleratedPath,
     AcceleratedSplitPath,
     NoPriorTurnPath,
     PolicyLadderPath,
@@ -48,7 +44,8 @@ from api.analytics.military_score_inference.inference_target import (
     is_after_ship_limit,
 )
 from api.analytics.military_score_inference.military_sat_admission import (
-    military_sat_refusal_from_turn,
+    military_sat_admission_from_turn,
+    military_sat_refusal_from_pairing,
 )
 from api.analytics.military_score_inference.models import (
     InferenceObservation,
@@ -62,13 +59,10 @@ from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
 from api.analytics.military_score_inference.prior_turn_fleet_torp_overlay import (
     fleet_torp_input_status_diagnostics,
 )
+from api.analytics.military_score_inference.public_scoreboard_pairing import departure_receivers
 from api.analytics.military_score_inference.solver import (
-    STATUS_INVALID_PROBLEM,
-    STATUS_NO_EXACT_SOLUTION,
-    STATUS_TIME_LIMITED,
     solve_inference_problem,
 )
-from api.concepts.accelerated_scoreboard_split import AcceleratedInferenceSegment
 from api.models.game import TurnInfo
 from api.models.player import Score
 
@@ -224,24 +218,6 @@ def _no_prior_turn_inference_run() -> SkippedRun:
     )
 
 
-def _run_accelerated_split_inference_path(
-    score: Score,
-    turn: TurnInfo,
-    segments: tuple[AcceleratedInferenceSegment, ...],
-    *,
-    resolved_mask: ResolvedHullCatalogMask | None = None,
-    prior_fleet: PriorTurnFleetTorpResolution | None = None,
-) -> SolvedRun:
-    payload, reported_observation, reported_catalog, _ = run_accelerated_split_inference(
-        score,
-        turn,
-        segments,
-        resolved_mask=resolved_mask,
-        prior_fleet=prior_fleet,
-    )
-    return SolvedRun(payload, reported_observation, reported_catalog)
-
-
 _SolveOutcome = tuple[
     InferenceResult,
     ActionCatalog | None,
@@ -258,44 +234,55 @@ def _run_corpus_prebuilt_inference(
     turn: TurnInfo | None = None,
     prior_fleet: PriorTurnFleetTorpResolution | None = None,
 ) -> _SolveOutcome:
+    race_id = None
+    receivers = None
     if turn is not None:
-        refusal = military_sat_refusal_from_turn(
-            resolved_observation,
-            turn,
-            prior_fleet.records if prior_fleet is not None else (),
+        prior_fleet_records = prior_fleet.records if prior_fleet is not None else ()
+        admission, pairing, idle_dock = military_sat_admission_from_turn(
+            resolved_observation, turn, prior_fleet_records
         )
-        if refusal is not None:
+        if not admission.admitted:
+            refusal = military_sat_refusal_from_pairing(
+                resolved_observation, pairing, idle_dock, turn, prior_fleet_records
+            )
             return refusal, None, None, [], []
-    race_id = (
-        player_by_id(turn, resolved_observation.player_id).raceid if turn is not None else None
-    )
+        race_id = player_by_id(turn, resolved_observation.player_id).raceid
+        receivers = departure_receivers(pairing)
     problem = build_inference_problem(resolved_observation, catalog, race_id=race_id)
-    result = solve_inference_problem(problem)
+    result = replace(solve_inference_problem(problem), departure_receivers=receivers)
     return result, catalog, problem, [catalog.policy_step_id], []
 
 
-def _solver_error_inference_result(
+def _isolate_solver_failure(
+    solve_row: Callable[[], SolvedRun],
     turn: TurnInfo,
-    resolved_observation: InferenceObservation,
-    solve_catalog: ActionCatalog | None,
-    exc: Exception,
+    row_observation: InferenceObservation,
+    *,
+    catalog: ActionCatalog | None,
+    prior_fleet: PriorTurnFleetTorpResolution | None,
 ) -> SolvedRun:
-    return SolvedRun(
-        payload=inference_api_payload(
-            status=STATUS_SOLVER_ERROR,
-            summary="Build inference failed",
-            solutions=(),
-            diagnostics=build_inference_solver_diagnostics(
-                turn=turn.settings.turn,
-                observation=resolved_observation,
-                catalog=solve_catalog,
-                turn_info=turn,
-                extra={"error": str(exc)},
+    """Solve one row; a failure becomes that row's ``solver_error`` run.
+
+    ``catalog`` is the one the row was given to solve with, if any. The failed run reports it.
+    """
+    try:
+        return solve_row()
+    except Exception as exc:
+        return SolvedRun(
+            payload=inference_api_payload(
+                InferenceResult(status=STATUS_SOLVER_ERROR, solutions=(), diagnostics={}),
+                summary="Build inference failed",
+                diagnostics=build_inference_solver_diagnostics(
+                    turn=turn.settings.turn,
+                    observation=row_observation,
+                    catalog=catalog,
+                    turn_info=turn,
+                    extra={"error": str(exc), **fleet_torp_input_status_diagnostics(prior_fleet)},
+                ),
             ),
-        ),
-        observation=resolved_observation,
-        catalog=solve_catalog,
-    )
+            observation=row_observation,
+            catalog=catalog,
+        )
 
 
 def _run_solver_inference_path(
@@ -308,31 +295,9 @@ def _run_solver_inference_path(
     prior_fleet: PriorTurnFleetTorpResolution | None = None,
 ) -> SolvedRun:
     """Solve once and shape the run; ``catalog`` is the one a solver error reports."""
-    solve_catalog = catalog
-    try:
+
+    def solve_row() -> SolvedRun:
         result, solve_catalog, problem, policy_steps_attempted, step_diagnostics = solve()
-        if solve_catalog is None or problem is None:
-            return SolvedRun(
-                payload=inference_api_payload(
-                    status=result.status,
-                    summary=format_inference_summary(result),
-                    solutions=result.solutions,
-                    diagnostics=build_inference_solver_diagnostics(
-                        turn=turn.settings.turn,
-                        observation=resolved_observation,
-                        turn_info=turn,
-                        solver={"status": result.status, **result.diagnostics},
-                        extra={
-                            "policy_steps_attempted": policy_steps_attempted,
-                            "policy_step_attempts": step_diagnostics,
-                            **fleet_torp_input_status_diagnostics(prior_fleet),
-                        },
-                    ),
-                    observation=resolved_observation,
-                ),
-                observation=resolved_observation,
-                catalog=None,
-            )
         return SolvedRun(
             payload=inference_result_to_api_payload(
                 result,
@@ -348,8 +313,10 @@ def _run_solver_inference_path(
             observation=resolved_observation,
             catalog=solve_catalog,
         )
-    except Exception as exc:
-        return _solver_error_inference_result(turn, resolved_observation, solve_catalog, exc)
+
+    return _isolate_solver_failure(
+        solve_row, turn, resolved_observation, catalog=catalog, prior_fleet=prior_fleet
+    )
 
 
 def run_inference_with_artifacts(
@@ -378,14 +345,6 @@ def run_inference_with_artifacts(
     match resolution:
         case NoPriorTurnPath():
             return _no_prior_turn_inference_run()
-        case AcceleratedBackfillPath():
-            return _run_accelerated_backfill_inference(
-                score,
-                turn,
-                resolution,
-                resolved_mask=resolved_mask,
-                prior_fleet=prior_fleet,
-            )
         case AcceleratedSplitPath() | PolicyLadderPath() if catalog is not None:
             corpus_observation = (
                 observation if observation is not None else resolution.row_observation(score, turn)
@@ -403,11 +362,11 @@ def run_inference_with_artifacts(
                 resolved_mask=resolved_mask,
                 prior_fleet=prior_fleet,
             )
-        case AcceleratedSplitPath(segments=segments):
-            return _run_accelerated_split_inference_path(
+        case AcceleratedBackfillPath() | AcceleratedSplitPath():
+            return _run_accelerated_inference(
                 score,
                 turn,
-                segments,
+                resolution,
                 resolved_mask=resolved_mask,
                 prior_fleet=prior_fleet,
             )
@@ -431,141 +390,43 @@ def run_inference_with_artifacts(
             )
 
 
-def _run_accelerated_backfill_inference(
+def _run_accelerated_inference(
     score: Score,
     turn: TurnInfo,
-    path: AcceleratedBackfillPath,
+    path: AcceleratedPath,
     *,
     resolved_mask: ResolvedHullCatalogMask | None = None,
     prior_fleet: PriorTurnFleetTorpResolution | None = None,
-) -> InferenceRun:
-    """Fill an unreliable accelerated row from the first reliable board's split."""
-    backfill_source = path.source
-    target_host_turn = path.target_segment.host_turn
-    payload, _, _, segment_artifacts = run_accelerated_split_inference(
-        backfill_source.source_score,
-        backfill_source.source_turn,
-        backfill_source.segments,
-        resolved_mask=resolved_mask,
+) -> SolvedRun:
+    """Solve every segment of the path's split and show the row's own one.
+
+    A failure in any segment fails the whole row.
+    """
+
+    def solve_row() -> SolvedRun:
+        segment_solves = solve_accelerated_segments(
+            *path.solve_row(score, turn),
+            path.segments,
+            resolved_mask=resolved_mask,
+            prior_fleet=prior_fleet,
+        )
+        row = accelerated_row(
+            path,
+            score,
+            turn,
+            segment_solves,
+            prior_fleet=prior_fleet,
+            resolved_mask=resolved_mask,
+        )
+        return SolvedRun(payload=row.payload, observation=row.observation, catalog=row.catalog)
+
+    return _isolate_solver_failure(
+        solve_row,
+        turn,
+        path.row_observation(score, turn),
+        catalog=None,
         prior_fleet=prior_fleet,
     )
-    segment_payload = _segment_payload_for_host_turn(
-        payload,
-        host_turn=target_host_turn,
-    )
-    if segment_payload is None:
-        return _no_prior_turn_inference_run()
-
-    artifacts = segment_artifacts.get(target_host_turn)
-    if artifacts is None:
-        return _no_prior_turn_inference_run()
-    _, segment_catalog = artifacts
-    row_observation = path.row_observation(score, turn)
-    segment_status = segment_payload.get("status")
-    if not isinstance(segment_status, str):
-        return _no_prior_turn_inference_run()
-
-    solutions_raw = segment_payload.get("solutions")
-    solution_count_raw = segment_payload.get("solutionCount", 0)
-    solution_count = solution_count_raw if isinstance(solution_count_raw, int) else 0
-
-    split_diagnostics = payload.get("diagnostics")
-    accelerated_segments = (
-        split_diagnostics.get("accelerated_segments")
-        if isinstance(split_diagnostics, dict)
-        else None
-    )
-    return SolvedRun(
-        payload={
-            "status": segment_status,
-            "summary": _summary_from_segment_payload(segment_payload),
-            "solutionCount": solution_count,
-            "isComplete": segment_status != STATUS_TIME_LIMITED or solution_count == 0,
-            "solutions": solutions_raw if isinstance(solutions_raw, list) else [],
-            "hostTurnTargets": [
-                host_turn_functional_target_to_wire_dict(
-                    functional_host_turn_target_from_segment_payload(segment_payload),
-                ),
-            ],
-            "diagnostics": build_inference_solver_diagnostics(
-                turn=turn.settings.turn,
-                observation=row_observation,
-                catalog=segment_catalog,
-                turn_info=backfill_source.source_turn,
-                extra={
-                    "accelerated_backfill": True,
-                    "accelerated_backfill_source_turn": backfill_source.source_turn_number,
-                    "accelerated_backfill_host_turn": target_host_turn,
-                    "accelerated_backfill_segment_id": segment_payload.get("segmentId"),
-                    "accelerated_segments": accelerated_segments,
-                },
-            ),
-        },
-        observation=row_observation,
-        catalog=segment_catalog,
-    )
-
-
-def _segment_payload_for_host_turn(
-    split_payload: dict[str, object],
-    *,
-    host_turn: int,
-) -> dict[str, object] | None:
-    for target in host_turn_targets_from_wire_event(split_payload):
-        if target.host_turn == host_turn:
-            return host_turn_functional_target_to_wire_dict(target)
-
-    diagnostics = split_payload.get("diagnostics")
-    if not isinstance(diagnostics, dict):
-        return None
-    segments_raw = diagnostics.get("accelerated_segments")
-    if not isinstance(segments_raw, list):
-        return None
-    for entry in segments_raw:
-        if not isinstance(entry, dict):
-            continue
-        entry_host_turn = entry.get("hostTurn")
-        if entry_host_turn == host_turn:
-            return entry
-    return None
-
-
-def _summary_from_segment_payload(segment_payload: dict[str, object]) -> str:
-    status = segment_payload.get("status")
-    if status == STATUS_NO_EXACT_SOLUTION:
-        return "No feasible build explanation found"
-    if status == STATUS_INVALID_PROBLEM:
-        return "Invalid inference problem"
-    solutions_raw = segment_payload.get("solutions")
-    if not isinstance(solutions_raw, list) or not solutions_raw:
-        return "No feasible build explanation found"
-    first = solutions_raw[0]
-    if not isinstance(first, dict):
-        return "No feasible build explanation found"
-    parts: list[str] = []
-    actions = first.get("actions")
-    if isinstance(actions, list):
-        for action in actions:
-            if not isinstance(action, dict):
-                continue
-            label = action.get("label")
-            count = action.get("count")
-            if not isinstance(label, str) or not isinstance(count, int) or count <= 0:
-                continue
-            parts.append(label if count == 1 else f"{count}x {label}")
-    ship_builds = first.get("shipBuilds")
-    if isinstance(ship_builds, list):
-        for build in ship_builds:
-            if not isinstance(build, dict):
-                continue
-            label = build.get("label")
-            count = build.get("count")
-            if not isinstance(label, str) or not isinstance(count, int) or count <= 0:
-                continue
-            parts.append(label if count == 1 else f"{count}x {label}")
-    if not parts:
-        return "No feasible build explanation found"
-    return f"Best: {'; '.join(parts)}"
 
 
 def infer_military_score_build(score: Score, turn: TurnInfo) -> dict[str, object]:
