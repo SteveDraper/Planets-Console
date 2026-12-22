@@ -253,28 +253,36 @@ def _run_corpus_prebuilt_inference(
     return result, catalog, problem, [catalog.policy_step_id], []
 
 
-def _solver_error_inference_result(
+def _isolate_solver_failure(
+    solve_row: Callable[[], SolvedRun],
     turn: TurnInfo,
-    resolved_observation: InferenceObservation,
-    solve_catalog: ActionCatalog | None,
-    exc: Exception,
+    row_observation: InferenceObservation,
+    *,
+    catalog: ActionCatalog | None,
     prior_fleet: PriorTurnFleetTorpResolution | None,
 ) -> SolvedRun:
-    return SolvedRun(
-        payload=inference_api_payload(
-            InferenceResult(status=STATUS_SOLVER_ERROR, solutions=(), diagnostics={}),
-            summary="Build inference failed",
-            diagnostics=build_inference_solver_diagnostics(
-                turn=turn.settings.turn,
-                observation=resolved_observation,
-                catalog=solve_catalog,
-                turn_info=turn,
-                extra={"error": str(exc), **fleet_torp_input_status_diagnostics(prior_fleet)},
+    """Solve one row; a failure becomes that row's ``solver_error`` run.
+
+    ``catalog`` is the one the row was given to solve with, if any. The failed run reports it.
+    """
+    try:
+        return solve_row()
+    except Exception as exc:
+        return SolvedRun(
+            payload=inference_api_payload(
+                InferenceResult(status=STATUS_SOLVER_ERROR, solutions=(), diagnostics={}),
+                summary="Build inference failed",
+                diagnostics=build_inference_solver_diagnostics(
+                    turn=turn.settings.turn,
+                    observation=row_observation,
+                    catalog=catalog,
+                    turn_info=turn,
+                    extra={"error": str(exc), **fleet_torp_input_status_diagnostics(prior_fleet)},
+                ),
             ),
-        ),
-        observation=resolved_observation,
-        catalog=solve_catalog,
-    )
+            observation=row_observation,
+            catalog=catalog,
+        )
 
 
 def _run_solver_inference_path(
@@ -287,8 +295,8 @@ def _run_solver_inference_path(
     prior_fleet: PriorTurnFleetTorpResolution | None = None,
 ) -> SolvedRun:
     """Solve once and shape the run; ``catalog`` is the one a solver error reports."""
-    solve_catalog = catalog
-    try:
+
+    def solve_row() -> SolvedRun:
         result, solve_catalog, problem, policy_steps_attempted, step_diagnostics = solve()
         return SolvedRun(
             payload=inference_result_to_api_payload(
@@ -305,10 +313,10 @@ def _run_solver_inference_path(
             observation=resolved_observation,
             catalog=solve_catalog,
         )
-    except Exception as exc:
-        return _solver_error_inference_result(
-            turn, resolved_observation, solve_catalog, exc, prior_fleet
-        )
+
+    return _isolate_solver_failure(
+        solve_row, turn, resolved_observation, catalog=catalog, prior_fleet=prior_fleet
+    )
 
 
 def run_inference_with_artifacts(
@@ -390,22 +398,35 @@ def _run_accelerated_inference(
     resolved_mask: ResolvedHullCatalogMask | None = None,
     prior_fleet: PriorTurnFleetTorpResolution | None = None,
 ) -> SolvedRun:
-    """Solve every segment of the path's split and show the row's own one."""
-    segment_solves = solve_accelerated_segments(
-        *path.solve_row(score, turn),
-        path.segments,
-        resolved_mask=resolved_mask,
-        prior_fleet=prior_fleet,
-    )
-    row = accelerated_row(
-        path,
-        score,
+    """Solve every segment of the path's split and show the row's own one.
+
+    A failure in any segment fails the whole row.
+    """
+
+    def solve_row() -> SolvedRun:
+        segment_solves = solve_accelerated_segments(
+            *path.solve_row(score, turn),
+            path.segments,
+            resolved_mask=resolved_mask,
+            prior_fleet=prior_fleet,
+        )
+        row = accelerated_row(
+            path,
+            score,
+            turn,
+            segment_solves,
+            prior_fleet=prior_fleet,
+            resolved_mask=resolved_mask,
+        )
+        return SolvedRun(payload=row.payload, observation=row.observation, catalog=row.catalog)
+
+    return _isolate_solver_failure(
+        solve_row,
         turn,
-        segment_solves,
+        path.row_observation(score, turn),
+        catalog=None,
         prior_fleet=prior_fleet,
-        resolved_mask=resolved_mask,
     )
-    return SolvedRun(payload=row.payload, observation=row.observation, catalog=row.catalog)
 
 
 def infer_military_score_build(score: Score, turn: TurnInfo) -> dict[str, object]:
