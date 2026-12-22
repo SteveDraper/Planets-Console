@@ -10,6 +10,7 @@ from api.analytics.export_context import (
     make_analytic_query_context,
 )
 from api.analytics.export_types import ExportScope
+from api.analytics.military_score_inference.accelerated_start import scoreboard_host_turn
 from api.analytics.military_score_inference.inference_api_payload import (
     InferenceProductPayload,
 )
@@ -21,9 +22,11 @@ from api.analytics.options import TurnAnalyticsOptions
 from api.analytics.scores.export_precedence import SearchStatus
 from api.analytics.scores.export_services import ScoresExportContext
 from api.analytics.scores.exports import held_scores_for_scope
-from api.analytics.scores.host_turn_export import accelerated_backfill_host_turn_payload
+from api.analytics.scores.host_turn_export import payload_for_host_turn_from_row
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
+from api.concepts.accelerated_scoreboard import is_first_reliable_scoreboard_turn
 from api.models.game import TurnInfo
+from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.serialization.uncharacterized_roster import (
     departure_pins_from_json,
     departure_receivers_from_json,
@@ -86,8 +89,21 @@ class FleetHeldInference:
 
 
 @dataclass(frozen=True)
+class FleetTurnInference:
+    """What one scores row holds for the fleet ledger at its turn.
+
+    ``row`` is the row's own result: pins, receivers and the builds of the segment
+    the row's turn reports. ``window`` is the accelerated window's, set only at the
+    first reliable turn; None there means the row holds no result for the window.
+    """
+
+    row: FleetHeldInference
+    window: FleetHeldInference | None
+
+
+@dataclass(frozen=True)
 class FleetInferenceMaterialization:
-    """Scores inference refinement inputs; load_turn is required for held-solution lookup."""
+    """Scores inference refinement inputs; load_turn serves the scores export's turn reads."""
 
     inference: FleetInferenceSupport
     load_turn: Callable[[int], TurnInfo | None]
@@ -99,55 +115,66 @@ class FleetInferenceSupport:
 
     scores_services: ScoresExportContext
 
-    def held_inference_for_scoreboard_turn(
+    def held_inference_for_turn(
         self,
         *,
         game_id: int,
         perspective: int,
-        scoreboard_turn: int,
         player_id: int,
         turn: TurnInfo,
-        load_turn,
-    ) -> FleetHeldInference:
+        load_turn: Callable[[int], TurnInfo | None],
+    ) -> FleetTurnInference:
+        """What the player's scores row at ``turn`` holds, read once.
+
+        Fleet at a turn refines only from that turn's row, so the window comes
+        from the same stored row as the rest and never from the backfill row.
+        """
         if self.scores_services.persistence is None:
-            return FleetHeldInference(search_status="not_started", solutions=())
-
-        query_turn = load_turn(scoreboard_turn)
-        if query_turn is not None:
-            ctx = make_analytic_query_context(
-                turn,
-                TurnAnalyticsOptions(),
-                load_turn=load_turn,
-                export_services={SCORES_ANALYTIC_ID: self.scores_services},
-                game_id=game_id,
-                perspective=perspective,
-                read_backfill_earlier_turns=backfill_earlier_turns_disabled,
+            return FleetTurnInference(
+                row=FleetHeldInference(search_status="not_started", solutions=()),
+                window=None,
             )
-            scope = ExportScope(
-                game_id=game_id,
-                perspective=perspective,
-                turn=scoreboard_turn,
-                player_id=player_id,
-            )
-            resolved = held_scores_for_scope(ctx, scope, turn=query_turn)
-            payload = resolved.payload
-            return FleetHeldInference.from_product(
-                resolved.decision.search_status, payload.solutions, payload.product
-            )
-
-        persistence = self.scores_services.persistence
-
-        def get_persisted_row(row_turn: int, row_player_id: int):
-            return persistence.get_row(game_id, perspective, row_turn, row_player_id)
-
-        backfill = accelerated_backfill_host_turn_payload(
-            scoreboard_turn=scoreboard_turn,
-            settings=turn.settings,
-            get_persisted_row=get_persisted_row,
+        ctx = make_analytic_query_context(
+            turn,
+            TurnAnalyticsOptions(),
+            load_turn=load_turn,
+            export_services={SCORES_ANALYTIC_ID: self.scores_services},
+            game_id=game_id,
+            perspective=perspective,
+            read_backfill_earlier_turns=backfill_earlier_turns_disabled,
+        )
+        scope = ExportScope(
+            game_id=game_id,
+            perspective=perspective,
+            turn=turn.settings.turn,
             player_id=player_id,
         )
-        if backfill is None:
-            return FleetHeldInference(search_status="not_started", solutions=())
-        return FleetHeldInference.from_product(
-            backfill.search_status, backfill.solutions, backfill.product
+        resolved = held_scores_for_scope(ctx, scope, turn=turn)
+        return FleetTurnInference(
+            row=FleetHeldInference.from_product(
+                resolved.decision.search_status,
+                resolved.payload.solutions,
+                resolved.payload.product,
+            ),
+            window=_window_inference(resolved.snapshot.persisted_row, turn),
         )
+
+
+def _window_inference(
+    persisted_row: PersistedInferenceRow | None, turn: TurnInfo
+) -> FleetHeldInference | None:
+    """The accelerated window's result on the first reliable turn's stored row."""
+    turn_number = turn.settings.turn
+    if persisted_row is None or not is_first_reliable_scoreboard_turn(turn_number, turn.settings):
+        return None
+    window_host_turn = scoreboard_host_turn(turn_number - 1)
+    if window_host_turn is None:
+        return None
+    payload = payload_for_host_turn_from_row(
+        persisted_row, scoreboard_turn=turn_number, target_host_turn=window_host_turn
+    )
+    if payload is None:
+        return None
+    return FleetHeldInference.from_product(
+        payload.search_status, payload.solutions, payload.product
+    )

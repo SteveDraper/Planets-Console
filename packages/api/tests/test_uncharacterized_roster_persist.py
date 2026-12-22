@@ -297,14 +297,13 @@ def test_uncharacterized_roster_persist_does_not_unique_fill_next_turn_sat_catal
             turn_settings=fixed_turn_settings(sample_turn.settings),
         ),
     )
-    held = inference.held_inference_for_scoreboard_turn(
+    held = inference.held_inference_for_turn(
         game_id=GAME_ID,
         perspective=perspective,
-        scoreboard_turn=host_turn,
         player_id=player_id,
         turn=ingest_turn,
         load_turn=lambda _turn_number: ingest_turn,
-    )
+    ).row
     assert held.solutions == ()
     assert all(
         "hullId" not in entry

@@ -19,7 +19,8 @@ from api.models.player import Score
 class ScoreboardPlaceholderTarget:
     """Ships one scoreboard segment reports built, keyed by the scoreboard turn that reports them.
 
-    ``segment_scoreboard_turn`` is also the scores scope holding the segment's inference.
+    ``segment_scoreboard_turn`` identifies the segment. It is not a scores scope to read: the
+    ledger's own turn's row holds the inference of every segment it reports.
     ``first_appearance`` is the turns on which those ships can first appear. Both deltas
     are build counts, never negative.
     """

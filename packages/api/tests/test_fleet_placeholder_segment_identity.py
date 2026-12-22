@@ -1,9 +1,10 @@
 """Scoreboard build placeholders keyed by their segment scoreboard turn.
 
-A placeholder's identity is the scoreboard turn that reports its builds, which is
-also the scores scope holding their inference. Its ``builtTurn`` is the turn the
-ship first appears: the accelerated window's builds (scoreboard turn N-1) on any
-turn 2..N-1, every other segment's on its scoreboard turn.
+A placeholder's identity is the scoreboard turn that reports its builds. Its
+inference comes from the shell turn's scores row, whichever segment it is. Its
+``builtTurn`` is the turn the ship first appears: the accelerated window's builds
+(scoreboard turn N-1) on any turn 2..N-1, every other segment's on its
+scoreboard turn.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from api.analytics.fleet.held_solutions import (
     FleetHeldInference,
     FleetInferenceMaterialization,
     FleetInferenceSupport,
+    FleetTurnInference,
 )
 from api.analytics.fleet.id_bound_ingest import tighten_inferred_ship_id_bounds
 from api.analytics.fleet.inferred_acquisition_ingest import (
@@ -324,29 +326,25 @@ def test_id_bounds_follow_each_acquisition_kind(sample_turn):
 
 
 @pytest.mark.parametrize(
-    ("turn_number", "accelerated", "expected_scopes"),
+    ("turn_number", "accelerated"),
     [
-        pytest.param(5, 5, [5, 4], id="window N-1, reported N"),
-        pytest.param(3, 3, [3, 2], id="three-turn start"),
-        pytest.param(7, 0, [7], id="ordinary T"),
+        pytest.param(5, 5, id="window N-1, reported N"),
+        pytest.param(3, 3, id="three-turn start"),
+        pytest.param(7, 0, id="ordinary T"),
     ],
 )
-def test_refine_reads_each_segment_from_its_scoreboard_turn_scope(
-    sample_turn, monkeypatch, turn_number, accelerated, expected_scopes
-):
+def test_refine_reads_only_the_shell_turns_row(sample_turn, monkeypatch, turn_number, accelerated):
     turn, _ = _board(sample_turn, turn_number=turn_number, accelerated=accelerated)
     ledger = _ingested_ledger(turn)
-    scopes: list[int] = []
+    read_turns: list[int] = []
 
-    def held_inference_for_scoreboard_turn(_self, *, scoreboard_turn: int, **_kwargs):
-        scopes.append(scoreboard_turn)
-        return FleetHeldInference(search_status="not_started", solutions=())
+    def held_inference_for_turn(_self, *, turn: TurnInfo, **_kwargs):
+        read_turns.append(turn.settings.turn)
+        return FleetTurnInference(
+            row=FleetHeldInference(search_status="not_started", solutions=()), window=None
+        )
 
-    monkeypatch.setattr(
-        FleetInferenceSupport,
-        "held_inference_for_scoreboard_turn",
-        held_inference_for_scoreboard_turn,
-    )
+    monkeypatch.setattr(FleetInferenceSupport, "held_inference_for_turn", held_inference_for_turn)
     refine_player_inferred_acquisitions_from_scores(
         ledger,
         turn,
@@ -358,7 +356,7 @@ def test_refine_reads_each_segment_from_its_scoreboard_turn_scope(
         ),
     )
 
-    assert scopes == expected_scopes
+    assert read_turns == [turn_number]
 
 
 # --- readers of placeholder builtTurn -----------------------------------------

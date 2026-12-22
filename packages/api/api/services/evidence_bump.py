@@ -27,9 +27,10 @@ an accelerated game a fleet ledger at a backfill turn closes from the stored
 first reliable row N, so superseding row N makes it stale without moving the
 mark. :func:`ledger_deletes_for` names those ledgers.
 
-A player's fleet ledger at turn T also refines from that player's own scores
-rows at T and earlier, so removing a player's rows from host turn H makes that
-player's stored ledgers at H and later stale (:func:`ledger_deletes_from_earliest_row`).
+A player's fleet ledger at turn T refines from that player's own scores row at T
+and, through its prior chain, builds on earlier ones, so removing a player's rows
+from host turn H makes that player's stored ledgers at H and later stale
+(:func:`ledger_deletes_from_earliest_row`).
 :func:`ledger_deletes_for_cleared_rows` names both kinds for a process that
 removes rows outside the services.
 """
@@ -398,8 +399,9 @@ def ledger_deletes_from_earliest_row(
 ) -> tuple[StaleLedgers, ...]:
     """Each reported player's stored fleet ledgers from its earliest reported host turn on.
 
-    A player's ledger at turn T refines from that player's own scores rows at T
-    and earlier, so it is stale once any of them is gone. Other players' ledgers
+    A player's ledger at turn T refines from that player's own scores row at T
+    and, through its prior chain, builds on earlier ones, so it is taken as
+    stale once any of them is gone. Other players' ledgers
     are untouched. Perspectives and players ascend; a player with no stored
     ledger there is absent.
     """

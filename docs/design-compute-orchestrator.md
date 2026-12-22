@@ -397,7 +397,7 @@ def run_fleet_materialization_leg(job: FleetMaterializationJobWire) -> FleetLegR
     ...  # no ctx.query
 ```
 
-This replaces in-worker `FleetInferenceMaterialization.held_inference_for_scoreboard_turn(...)` and stream-time `ensure_fleet_export` chains.
+This replaces in-worker `FleetInferenceMaterialization.held_inference_for_turn(...)` and stream-time `ensure_fleet_export` chains.
 
 #### Scores prior-turn fleet overlay (inference stream)
 

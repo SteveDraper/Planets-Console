@@ -86,35 +86,23 @@ def refine_player_inferred_acquisitions_from_scores(
 ) -> None:
     """Apply held scores: retire exact-set pins, then refine placeholder option sets."""
     turn_number = turn.settings.turn
-    inference = inference_materialization.inference
-    load_turn = inference_materialization.load_turn
-    held = inference.held_inference_for_scoreboard_turn(
+    held = inference_materialization.inference.held_inference_for_turn(
         game_id=game_id,
         perspective=perspective,
-        scoreboard_turn=turn_number,
         player_id=ledger.player_id,
         turn=turn,
-        load_turn=load_turn,
+        load_turn=inference_materialization.load_turn,
     )
     retire_exact_set_pinned_departures(
         ledger,
         turn,
-        pins=held.departure_pins,
-        departure_receivers=held.departure_receivers,
+        pins=held.row.departure_pins,
+        departure_receivers=held.row.departure_receivers,
     )
     for segment_scoreboard_turn in placeholder_segment_scoreboard_turns(ledger, turn_number):
-        segment_held = (
-            held
-            if segment_scoreboard_turn == turn_number
-            else inference.held_inference_for_scoreboard_turn(
-                game_id=game_id,
-                perspective=perspective,
-                scoreboard_turn=segment_scoreboard_turn,
-                player_id=ledger.player_id,
-                turn=turn,
-                load_turn=load_turn,
-            )
-        )
+        segment_held = held.row if segment_scoreboard_turn == turn_number else held.window
+        if segment_held is None:
+            continue
         if not segment_held.solutions and not segment_held.placeholders:
             continue
         _refine_player_placeholders_for_segment(
