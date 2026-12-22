@@ -60,6 +60,9 @@ from api.analytics.military_score_inference.policy_ladder import solve_with_poli
 from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
     PriorTurnFleetTorpResolution,
 )
+from api.analytics.military_score_inference.prior_turn_fleet_torp_overlay import (
+    fleet_torp_input_status_diagnostics,
+)
 from api.analytics.military_score_inference.solver import (
     STATUS_INVALID_PROBLEM,
 )
@@ -197,9 +200,14 @@ def accelerated_row(
     turn: TurnInfo,
     segment_solves: Sequence[AcceleratedSegmentResult],
     *,
+    prior_fleet: PriorTurnFleetTorpResolution | None,
     resolved_mask: ResolvedHullCatalogMask | None = None,
 ) -> AcceleratedRow:
-    """Build the row ``score`` on ``turn`` shows, with every solved segment as a target."""
+    """Build the row ``score`` on ``turn`` shows, with every solved segment as a target.
+
+    ``prior_fleet`` is the row's own, not the one ``prior_fleet_for_segment`` gave a
+    segment; the row reports its input status.
+    """
     _, solve_turn = path.solve_row(score, turn)
     segment_payloads = [
         build_accelerated_segment_payload(solved, solve_turn, resolved_mask=resolved_mask)
@@ -207,7 +215,7 @@ def accelerated_row(
     ]
     shown = row_segment_solve(path, segment_solves)
     if shown is None:
-        return _row_without_its_segment(path, score, turn, segment_payloads)
+        return _row_without_its_segment(path, score, turn, segment_payloads, prior_fleet)
 
     match path:
         case AcceleratedSplitPath():
@@ -230,7 +238,11 @@ def accelerated_row(
         shown.problem,
         policy_steps_attempted=shown.policy_steps_attempted,
         step_diagnostics=shown.step_diagnostics,
-        extra_diagnostics={**path_diagnostics, **segment_diagnostics},
+        extra_diagnostics={
+            **path_diagnostics,
+            **segment_diagnostics,
+            **fleet_torp_input_status_diagnostics(prior_fleet),
+        },
         resolved_mask=resolved_mask,
     )
     payload["hostTurnTargets"] = [
@@ -247,6 +259,7 @@ def _row_without_its_segment(
     score: Score,
     turn: TurnInfo,
     segment_payloads: list[dict[str, object]],
+    prior_fleet: PriorTurnFleetTorpResolution | None,
 ) -> AcceleratedRow:
     from api.analytics.military_score_inference.analytic import (
         build_inference_solver_diagnostics,
@@ -267,7 +280,11 @@ def _row_without_its_segment(
                     turn=turn.settings.turn,
                     observation=observation,
                     turn_info=turn,
-                    extra={"reason": reason, "accelerated_segments": segment_payloads},
+                    extra={
+                        "reason": reason,
+                        "accelerated_segments": segment_payloads,
+                        **fleet_torp_input_status_diagnostics(prior_fleet),
+                    },
                 ),
             )
             payload = inference_api_payload(

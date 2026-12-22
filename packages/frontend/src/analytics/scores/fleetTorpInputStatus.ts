@@ -57,7 +57,7 @@ const FLEET_TORP_INPUT_STATUS_PRESENTATION: Record<
 export function fleetTorpInputAccessibleLabel(status: FleetTorpInputStatus): string {
   switch (status) {
     case 'not_applicable':
-      return 'Prior-turn fleet torpedo overlay not applicable on turn 1'
+      return 'Prior-turn fleet torpedo overlay not applicable: no prior-turn fleet feeds this turn'
     case 'pending':
       return 'Prior-turn fleet torpedo overlay pending; explanations may update when fleet data loads'
     case 'applied':

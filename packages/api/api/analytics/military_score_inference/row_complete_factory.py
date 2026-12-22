@@ -25,6 +25,12 @@ from api.analytics.military_score_inference.models import (
 )
 from api.analytics.military_score_inference.policy_ladder import finalize_policy_ladder_result
 from api.analytics.military_score_inference.policy_ladder_state import PolicyLadderState
+from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
+    PriorTurnFleetTorpResolution,
+)
+from api.analytics.military_score_inference.prior_turn_fleet_torp_overlay import (
+    fleet_torp_input_status_diagnostics,
+)
 from api.analytics.military_score_inference.solver import STATUS_STOPPED
 from api.models.game import TurnInfo
 from api.serialization.codecs import object_entries
@@ -83,10 +89,13 @@ def row_complete_from_ladder_finalize(
     *,
     observation: InferenceObservation,
     turn: TurnInfo,
-    extra_diagnostics: dict[str, object] | None = None,
+    prior_fleet: PriorTurnFleetTorpResolution | None,
     resolved_mask: ResolvedHullCatalogMask | None = None,
 ) -> RowComplete:
-    """The terminal for a finished ladder, with the payload a batch solve gives the row."""
+    """The terminal for a finished ladder, with the payload a batch solve gives the row.
+
+    ``prior_fleet`` is the row's own; the terminal reports its input status.
+    """
     return RowComplete(
         result=result,
         wire_payload=row_complete_wire_payload_from_api_payload(
@@ -98,7 +107,7 @@ def row_complete_from_ladder_finalize(
                 problem,
                 policy_steps_attempted=policy_steps_attempted,
                 step_diagnostics=step_diagnostics,
-                extra_diagnostics=extra_diagnostics,
+                extra_diagnostics=fleet_torp_input_status_diagnostics(prior_fleet),
                 resolved_mask=resolved_mask,
             )
         ),
@@ -128,7 +137,8 @@ def _stopped_wire_payload_from_base(
     )
 
 
-def _row_complete_stopped_from_base(base: RowComplete) -> RowComplete:
+def stopped_row_complete_from_base(base: RowComplete) -> RowComplete:
+    """The terminal for a halted row that shows what ``base`` does."""
     stopped_result = replace(
         base.result,
         status=STATUS_STOPPED,
@@ -140,28 +150,23 @@ def _row_complete_stopped_from_base(base: RowComplete) -> RowComplete:
     )
 
 
-def row_complete_stopped(
+def stopped_row_complete_from_ladder(
+    ladder_state: PolicyLadderState,
+    observation: InferenceObservation,
+    turn: TurnInfo,
     *,
-    ladder_state: PolicyLadderState | None = None,
-    observation: InferenceObservation | None = None,
-    turn: TurnInfo | None = None,
-    extra_diagnostics: dict[str, object] | None = None,
-    base: RowComplete | None = None,
+    prior_fleet: PriorTurnFleetTorpResolution | None,
 ) -> RowComplete:
-    """The terminal for a halted row, built from ``base`` or from its ladder.
+    """The terminal for a row halted on ``ladder_state``, with any solutions it holds.
 
-    ``extra_diagnostics`` apply only when the ladder holds solutions. A halted
-    ladder with none reports just the stop reason and its departure receivers.
+    A ladder with none reports just the stop reason, its departure receivers and
+    the input status of ``prior_fleet``, the row's own.
     """
-    if base is not None:
-        return _row_complete_stopped_from_base(base)
-    if ladder_state is not None and ladder_state.merged_solutions:
-        if observation is None or turn is None:
-            raise ValueError("observation and turn are required when ladder_state has solutions")
+    if ladder_state.merged_solutions:
         result, catalog, problem, policy_steps_attempted, step_diagnostics = (
             finalize_policy_ladder_result(ladder_state, observation, turn)
         )
-        return _row_complete_stopped_from_base(
+        return stopped_row_complete_from_base(
             row_complete_from_ladder_finalize(
                 result,
                 catalog,
@@ -170,14 +175,18 @@ def row_complete_stopped(
                 step_diagnostics,
                 observation=observation,
                 turn=turn,
-                extra_diagnostics=extra_diagnostics,
+                prior_fleet=prior_fleet,
                 resolved_mask=ladder_state.resolved_mask,
             )
         )
-    stopped_result = InferenceResult(
-        status=STATUS_STOPPED,
-        solutions=(),
-        diagnostics={"stopped_reason": "cancelled"},
-        departure_receivers=ladder_state.departure_receivers if ladder_state is not None else None,
+    return row_complete_with_summary(
+        InferenceResult(
+            status=STATUS_STOPPED,
+            solutions=(),
+            diagnostics={
+                "stopped_reason": "cancelled",
+                **fleet_torp_input_status_diagnostics(prior_fleet),
+            },
+            departure_receivers=ladder_state.departure_receivers,
+        )
     )
-    return row_complete_with_summary(stopped_result)

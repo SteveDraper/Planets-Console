@@ -33,9 +33,13 @@ from api.analytics.military_score_inference.models import (
 )
 from api.analytics.military_score_inference.policy_ladder import finalize_policy_ladder_result
 from api.analytics.military_score_inference.policy_ladder_state import PolicyLadderState
+from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
+    PriorTurnFleetTorpResolution,
+)
 from api.analytics.military_score_inference.row_complete_factory import (
-    row_complete_stopped,
     row_complete_wire_payload_from_api_payload,
+    stopped_row_complete_from_base,
+    stopped_row_complete_from_ladder,
 )
 from api.analytics.military_score_inference.ship_first_overshoot import (
     resolve_ship_first_overshoot_plan,
@@ -115,6 +119,9 @@ class InferenceStreamOrchestration:
     """Mutable accelerated-segment state for one scheduled inference row.
 
     A split row solves its own segments; a backfill row solves its source's.
+    Every method that builds a terminal takes the row's own ``prior_fleet``, whose
+    input status the terminal reports; the session holds it, as a tier wire can
+    replace it.
     """
 
     path: AcceleratedPath
@@ -158,7 +165,9 @@ class InferenceStreamOrchestration:
             raise RuntimeError("accelerated stream orchestration has no active segment")
         return observation_from_accelerated_segment(self.solve_score, self.solve_turn, segment)
 
-    def exhausted_segments_row_complete(self) -> RowComplete | None:
+    def exhausted_segments_row_complete(
+        self, prior_fleet: PriorTurnFleetTorpResolution | None
+    ) -> RowComplete | None:
         """Return a terminal row when segments are already consumed; else None.
 
         Used when a late or duplicate tier job finds no active segment (e.g. after
@@ -167,7 +176,7 @@ class InferenceStreamOrchestration:
         if self.current_segment() is not None:
             return None
         if self.segment_solves:
-            return self._accelerated_stream_row_complete()
+            return self._accelerated_stream_row_complete(prior_fleet)
         return None
 
     def current_solve_turn(self) -> TurnInfo:
@@ -213,12 +222,15 @@ class InferenceStreamOrchestration:
     def has_more_segments(self) -> bool:
         return self.current_segment_index < len(self.segments)
 
-    def _accelerated_stream_row_complete(self) -> RowComplete:
+    def _accelerated_stream_row_complete(
+        self, prior_fleet: PriorTurnFleetTorpResolution | None
+    ) -> RowComplete:
         row = accelerated_row(
             self.path,
             self.row_score,
             self.row_turn,
             self.segment_solves,
+            prior_fleet=prior_fleet,
             resolved_mask=self.resolved_mask,
         )
         return RowComplete(
@@ -250,6 +262,7 @@ class InferenceStreamOrchestration:
         ladder_state: PolicyLadderState,
         observation: InferenceObservation,
         turn: TurnInfo,
+        prior_fleet: PriorTurnFleetTorpResolution | None,
     ) -> RowComplete | None:
         """Record one segment's finished ladder; return the row's terminal on the last one.
 
@@ -259,13 +272,14 @@ class InferenceStreamOrchestration:
         self.record_ladder_segment_complete(ladder_state, observation, turn)
         if self.has_more_segments():
             return None
-        return self._accelerated_stream_row_complete()
+        return self._accelerated_stream_row_complete(prior_fleet)
 
     def build_stopped_row_complete(
         self,
         ladder_state: PolicyLadderState,
         observation: InferenceObservation,
         turn: TurnInfo,
+        prior_fleet: PriorTurnFleetTorpResolution | None,
     ) -> RowComplete:
         """The stopped row, keeping the current segment once admission has judged it.
 
@@ -274,9 +288,9 @@ class InferenceStreamOrchestration:
         if ladder_state.scoreboard_pairing is not None:
             self.record_ladder_segment_complete(ladder_state, observation, turn)
         if self.segment_solves:
-            return row_complete_stopped(base=self._accelerated_stream_row_complete())
-        return row_complete_stopped(
-            ladder_state=ladder_state,
-            observation=observation,
-            turn=turn,
+            return stopped_row_complete_from_base(
+                self._accelerated_stream_row_complete(prior_fleet)
+            )
+        return stopped_row_complete_from_ladder(
+            ladder_state, observation, turn, prior_fleet=prior_fleet
         )

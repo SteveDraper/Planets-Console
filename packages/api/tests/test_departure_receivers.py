@@ -34,8 +34,9 @@ from api.analytics.military_score_inference.public_scoreboard_pairing import (
     departure_receivers,
 )
 from api.analytics.military_score_inference.row_complete_factory import (
-    row_complete_stopped,
     row_complete_with_summary,
+    stopped_row_complete_from_base,
+    stopped_row_complete_from_ladder,
 )
 from api.analytics.military_score_inference.solver import (
     STATUS_EXACT,
@@ -262,7 +263,7 @@ def test_stopped_row_carries_receivers_once_its_pairing_is_held(
     record, _ = _known_warship_record(synthetic_catalog_context)
     state = _admitted_ladder(observation, turn, record)
 
-    stopped = row_complete_stopped(ladder_state=state, observation=observation, turn=turn)
+    stopped = stopped_row_complete_from_ladder(state, observation, turn, prior_fleet=None)
     assert stopped.result.departure_receivers == ONE_WARSHIP
     assert stopped.wire_payload.departure_receivers == ONE_WARSHIP_WIRE
 
@@ -278,13 +279,13 @@ def test_row_stopped_before_admission_records_no_receivers(sample_turn):
     result, *_ = finalize_policy_ladder_result(state, observation, turn)
     assert result.status == STATUS_STOPPED
     assert result.departure_receivers is None
-    stopped = row_complete_stopped(ladder_state=state, observation=observation, turn=turn)
+    stopped = stopped_row_complete_from_ladder(state, observation, turn, prior_fleet=None)
     assert stopped.wire_payload.departure_receivers is None
 
 
 @RECORDED_RECEIVERS
 def test_row_stopped_from_a_finished_one_keeps_its_receivers(receivers):
-    stopped = row_complete_stopped(base=row_complete_with_summary(_exact_result(receivers)))
+    stopped = stopped_row_complete_from_base(row_complete_with_summary(_exact_result(receivers)))
     assert stopped.result.departure_receivers == receivers
     assert stopped.wire_payload.departure_receivers == _wire(receivers).get("departureReceivers")
 

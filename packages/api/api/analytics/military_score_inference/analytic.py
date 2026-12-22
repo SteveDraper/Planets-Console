@@ -258,6 +258,7 @@ def _solver_error_inference_result(
     resolved_observation: InferenceObservation,
     solve_catalog: ActionCatalog | None,
     exc: Exception,
+    prior_fleet: PriorTurnFleetTorpResolution | None,
 ) -> SolvedRun:
     return SolvedRun(
         payload=inference_api_payload(
@@ -268,7 +269,7 @@ def _solver_error_inference_result(
                 observation=resolved_observation,
                 catalog=solve_catalog,
                 turn_info=turn,
-                extra={"error": str(exc)},
+                extra={"error": str(exc), **fleet_torp_input_status_diagnostics(prior_fleet)},
             ),
         ),
         observation=resolved_observation,
@@ -305,7 +306,9 @@ def _run_solver_inference_path(
             catalog=solve_catalog,
         )
     except Exception as exc:
-        return _solver_error_inference_result(turn, resolved_observation, solve_catalog, exc)
+        return _solver_error_inference_result(
+            turn, resolved_observation, solve_catalog, exc, prior_fleet
+        )
 
 
 def run_inference_with_artifacts(
@@ -394,7 +397,14 @@ def _run_accelerated_inference(
         resolved_mask=resolved_mask,
         prior_fleet=prior_fleet,
     )
-    row = accelerated_row(path, score, turn, segment_solves, resolved_mask=resolved_mask)
+    row = accelerated_row(
+        path,
+        score,
+        turn,
+        segment_solves,
+        prior_fleet=prior_fleet,
+        resolved_mask=resolved_mask,
+    )
     return SolvedRun(payload=row.payload, observation=row.observation, catalog=row.catalog)
 
 

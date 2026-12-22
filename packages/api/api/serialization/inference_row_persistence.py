@@ -230,13 +230,11 @@ def upgrade_persisted_inference_row(
 
 def persisted_inference_row_from_wire_complete(
     wire_event: dict[str, object],
-    *,
-    fleet_torp_input_status: FleetTorpInputStatus | None = None,
 ) -> PersistedInferenceRow:
     """Build a durable row from a wire ``complete`` event.
 
-    Solutions, host-turn targets, and compact tier emissions are kept; solver
-    diagnostics are omitted.
+    Solutions, host-turn targets, fleet torp input status, and compact tier
+    emissions are kept; solver diagnostics are omitted.
     """
     wire_solutions = wire_event.get("solutions")
     host_turn_targets = list(host_turn_targets_from_wire_event(wire_event))
@@ -247,6 +245,7 @@ def persisted_inference_row_from_wire_complete(
     )
     raw_signatures = wire_event.get("latticeSignatures")
     raw_departure_pins = wire_event.get("departurePins")
+    fleet_torp_input_status = wire_event.get("fleetTorpInputStatus")
     return PersistedInferenceRow(
         status=str(wire_event.get("status", "")),
         summary=str(wire_event.get("summary", "")),
@@ -255,7 +254,11 @@ def persisted_inference_row_from_wire_complete(
         solutions=wire_solutions if isinstance(wire_solutions, list) else [],
         diagnostics=None,
         host_turn_targets=host_turn_targets or None,
-        fleet_torp_input_status=fleet_torp_input_status,
+        fleet_torp_input_status=(
+            fleet_torp_input_status  # type: ignore[arg-type]
+            if isinstance(fleet_torp_input_status, str)
+            else None
+        ),
         tier_emissions=tier_emissions_from_wire_complete(wire_event),
         placeholders=placeholders,
         unexplained_military_delta_2x=unexplained,

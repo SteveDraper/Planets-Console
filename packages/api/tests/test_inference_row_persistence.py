@@ -247,8 +247,8 @@ def test_persisted_inference_row_round_trips_fleet_torp_input_status():
             "solutionCount": 0,
             "isComplete": True,
             "solutions": [],
-        },
-        fleet_torp_input_status="applied",
+            "fleetTorpInputStatus": "applied",
+        }
     )
     assert row.fleet_torp_input_status == "applied"
     stored = persisted_inference_row_to_json(row)

@@ -128,7 +128,7 @@ def finished_row_complete(
     """The stream terminal of ``orchestration`` once ``solves`` are its solved segments."""
     orchestration.segment_solves.extend(solves)
     orchestration.current_segment_index = len(orchestration.segments)
-    row_complete = orchestration.exhausted_segments_row_complete()
+    row_complete = orchestration.exhausted_segments_row_complete(None)
     assert row_complete is not None
     return row_complete
 

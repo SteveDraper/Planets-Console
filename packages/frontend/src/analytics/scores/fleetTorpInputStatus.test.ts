@@ -36,7 +36,9 @@ function rowDetail(
 
 describe('fleetTorpInputAccessibleLabel', () => {
   it('labels all four status values', () => {
-    expect(fleetTorpInputAccessibleLabel('not_applicable')).toMatch(/turn 1/)
+    expect(fleetTorpInputAccessibleLabel('not_applicable')).toBe(
+      'Prior-turn fleet torpedo overlay not applicable: no prior-turn fleet feeds this turn'
+    )
     expect(fleetTorpInputAccessibleLabel('pending')).toMatch(/pending/)
     expect(fleetTorpInputAccessibleLabel('applied')).toMatch(/persisted fleet snapshot/)
     expect(fleetTorpInputAccessibleLabel('unavailable')).toMatch(/unavailable/)

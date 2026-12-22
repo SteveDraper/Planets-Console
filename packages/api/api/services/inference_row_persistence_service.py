@@ -339,7 +339,6 @@ class InferenceRowPersistenceService:
         perspective: int,
         host_turn: int,
         player_id: int,
-        fleet_torp_input_status: str | None = None,
         query_context: AnalyticQueryContext | None = None,
         on_walk: bool,
     ) -> None:
@@ -361,8 +360,7 @@ class InferenceRowPersistenceService:
         if not is_durable_turn_evidence_row_status(status):
             return
         unstamped_row = persisted_inference_row_from_wire_complete(
-            row_complete_to_complete_wire_event(event),
-            fleet_torp_input_status=fleet_torp_input_status,  # type: ignore[arg-type]
+            row_complete_to_complete_wire_event(event)
         )
         location = ScoresRowLocation(perspective, host_turn, player_id)
         with guard.admitted():

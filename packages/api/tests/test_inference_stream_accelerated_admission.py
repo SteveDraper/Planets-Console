@@ -355,13 +355,13 @@ def test_finish_ladder_segment_returns_the_row_complete_only_on_the_last_segment
     orchestration = accelerated_split_orchestration(sample_turn, sample_turn.scores[0])
 
     first = orchestration.finish_ladder_segment(
-        new_ladder_state(), orchestration.current_observation(), sample_turn
+        new_ladder_state(), orchestration.current_observation(), sample_turn, None
     )
     assert first is None
     assert orchestration.current_segment().segment_id == REPORTED_HOST_TURN_SEGMENT_ID
 
     last = orchestration.finish_ladder_segment(
-        new_ladder_state(), orchestration.current_observation(), sample_turn
+        new_ladder_state(), orchestration.current_observation(), sample_turn, None
     )
     assert isinstance(last, RowComplete)
     assert orchestration.current_segment() is None
