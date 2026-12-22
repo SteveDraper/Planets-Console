@@ -442,6 +442,7 @@ describe('reduceRowStreamState', () => {
         solutionCount: 0,
         isComplete: true,
         solutions: [],
+        evidenceGaps: [],
         leftover: { kind: 'unknown_loss_bound', lowerBound2x: 800 },
         latticeSignatures: [
           {
