@@ -6,7 +6,10 @@ from dataclasses import replace
 
 from api.analytics.fleet.types import FleetAcquisitionLedger
 from api.analytics.military_score_inference.actions import ActionCatalog
-from api.analytics.military_score_inference.analytic import _run_corpus_prebuilt_inference
+from api.analytics.military_score_inference.analytic import (
+    _run_corpus_prebuilt_inference,
+    run_inference_with_artifacts,
+)
 from api.analytics.military_score_inference.count_lattice import (
     DeparturePin,
     departure_pin,
@@ -64,6 +67,10 @@ from api.concepts.accelerated_scoreboard_split import (
     AcceleratedInferenceSegment,
 )
 from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
+from api.transport.inference_stream_wire import (
+    inference_api_payload_to_wire_complete,
+    row_complete_to_complete_wire_event,
+)
 
 from tests.accelerated_segment_helpers import split_orchestration
 from tests.fixtures.military_score_inference import (
@@ -356,6 +363,22 @@ def _unpinned_warship_drop_observation_turn(sample_turn):
     observation = _observation(warship_delta=-1, freighter_delta=0, military_delta_2x=-40)
     turn = without_player_minefields(sample_turn, observation.player_id)
     return observation, turn
+
+
+def _stream_run(observation, turn):
+    """A stream row whose one prior warship has no known hull, before its first tier job."""
+    session = InferenceRowStreamSession(
+        player_id=observation.player_id,
+        observation=observation,
+        turn=turn,
+        game_id=628580,
+        perspective=1,
+        turn_number=turn.settings.turn,
+        prior_fleet=prior_fleet_without_max_tech(_singleton_unknown_hull_warship()),
+    )
+    run = new_tier_row_run(session)
+    run.ladder = replace(run.ladder, ladder_state=new_ladder_state(session))
+    return run
 
 
 def _quiet_tier_job_callbacks():
@@ -724,17 +747,7 @@ def test_stream_tier_job_surfaces_military_sat_refused_without_sat(sample_turn, 
     _patch_sat(monkeypatch, sat_calls)
     _patch_catalog_must_not_build(monkeypatch, catalog_calls)
     observation, turn = _unpinned_warship_drop_observation_turn(sample_turn)
-    session = InferenceRowStreamSession(
-        player_id=observation.player_id,
-        observation=observation,
-        turn=turn,
-        game_id=628580,
-        perspective=1,
-        turn_number=turn.settings.turn,
-        prior_fleet=prior_fleet_without_max_tech(_singleton_unknown_hull_warship()),
-    )
-    run = new_tier_row_run(session)
-    run.ladder = replace(run.ladder, ladder_state=new_ladder_state(session))
+    run = _stream_run(observation, turn)
     outcome = run_inference_tier_job(run, _quiet_tier_job_callbacks())
     assert isinstance(outcome, TierJobRowComplete)
     assert outcome.row_complete.result.status == STATUS_UNCHARACTERIZED_ROSTER
@@ -743,6 +756,27 @@ def test_stream_tier_job_surfaces_military_sat_refused_without_sat(sample_turn, 
     assert outcome.row_complete.wire_payload.is_complete is True
     assert sat_calls == []
     assert catalog_calls == []
+
+
+def test_a_refused_row_streams_the_same_event_as_batch(sample_turn):
+    observation, turn = _unpinned_warship_drop_observation_turn(sample_turn)
+    run = _stream_run(observation, turn)
+    outcome = run_inference_tier_job(run, _quiet_tier_job_callbacks())
+    assert isinstance(outcome, TierJobRowComplete)
+    stream = row_complete_to_complete_wire_event(outcome.row_complete)
+
+    score = next(score for score in turn.scores if score.ownerid == observation.player_id)
+    batch = inference_api_payload_to_wire_complete(
+        run_inference_with_artifacts(
+            score, turn, observation=observation, prior_fleet=run.session.prior_fleet
+        ).payload
+    )
+    assert stream == batch
+    assert stream["status"] == STATUS_UNCHARACTERIZED_ROSTER
+    assert stream["fleetTorpInputStatus"] == run.session.prior_fleet.input_status
+    assert {"constraints", "policy_steps_attempted", "policy_step_attempts"} <= set(
+        stream["diagnostics"]
+    )
 
 
 def test_a_refused_window_is_recorded_and_the_row_continues_with_the_next_segment(
@@ -776,18 +810,8 @@ def test_a_refused_window_is_recorded_and_the_row_continues_with_the_next_segmen
             ),
         ),
     )
-    session = InferenceRowStreamSession(
-        player_id=observation.player_id,
-        observation=observation,
-        turn=turn,
-        game_id=628580,
-        perspective=1,
-        turn_number=turn.settings.turn,
-        prior_fleet=prior_fleet_without_max_tech(_singleton_unknown_hull_warship()),
-    )
-    run = new_tier_row_run(session)
+    run = _stream_run(observation, turn)
     run.ladder = replace(run.ladder, orchestration=orchestration)
-    run.ladder = replace(run.ladder, ladder_state=new_ladder_state(session))
     refused_state = run.ladder.ladder_state
     outcome = run_inference_tier_job(run, _quiet_tier_job_callbacks())
     assert isinstance(outcome, TierJobContinue)

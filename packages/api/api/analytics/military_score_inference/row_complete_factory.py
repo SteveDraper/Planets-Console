@@ -33,11 +33,7 @@ from api.transport.inference_stream import inference_complete_functional_fields
 
 def row_complete_wire_payload_from_api_payload(
     payload: dict[str, object],
-    *,
-    force_is_complete: bool | None = None,
 ) -> RowCompleteWirePayload:
-    if force_is_complete is not None:
-        payload = {**payload, "isComplete": force_is_complete}
     diagnostics = payload.get("diagnostics")
     wire_solutions = payload.get("solutions")
     host_turn_targets = host_turn_functional_targets_from_wire_list(payload.get("hostTurnTargets"))
@@ -60,58 +56,20 @@ def row_complete_wire_payload_from_api_payload(
     )
 
 
-def build_row_complete_wire_payload(
-    result: InferenceResult,
-    *,
-    observation: InferenceObservation | None = None,
-    turn: TurnInfo | None = None,
-    catalog: ActionCatalog | None = None,
-    problem: InferenceProblem | None = None,
-    policy_steps_attempted: list[str] | None = None,
-    step_diagnostics: list[dict[str, object]] | None = None,
-    extra_diagnostics: dict[str, object] | None = None,
-    resolved_mask: ResolvedHullCatalogMask | None = None,
-    summary_override: str | None = None,
-    force_is_complete: bool | None = None,
-) -> RowCompleteWirePayload:
-    if catalog is not None and problem is not None:
-        if observation is None or turn is None:
-            raise ValueError("observation and turn are required when catalog and problem are set")
-        payload = inference_result_to_api_payload(
-            result,
-            catalog,
-            observation,
-            turn,
-            problem,
-            policy_steps_attempted=policy_steps_attempted,
-            step_diagnostics=step_diagnostics,
-            extra_diagnostics=extra_diagnostics,
-            resolved_mask=resolved_mask,
-        )
-    else:
-        summary = summary_override or format_inference_summary(result)
-        payload = inference_api_payload(
-            result,
-            summary=summary,
-            diagnostics=result.diagnostics,
-            observation=observation,
-        )
-    return row_complete_wire_payload_from_api_payload(
-        payload,
-        force_is_complete=force_is_complete,
-    )
-
-
 def row_complete_with_summary(
     result: InferenceResult,
     *,
     summary: str | None = None,
 ) -> RowComplete:
+    """A terminal for a result with no solve context; its diagnostics are the result's own."""
     return RowComplete(
         result=result,
-        wire_payload=build_row_complete_wire_payload(
-            result,
-            summary_override=summary,
+        wire_payload=row_complete_wire_payload_from_api_payload(
+            inference_api_payload(
+                result,
+                summary=summary or format_inference_summary(result),
+                diagnostics=result.diagnostics,
+            )
         ),
     )
 
@@ -128,18 +86,21 @@ def row_complete_from_ladder_finalize(
     extra_diagnostics: dict[str, object] | None = None,
     resolved_mask: ResolvedHullCatalogMask | None = None,
 ) -> RowComplete:
+    """The terminal for a finished ladder, with the payload a batch solve gives the row."""
     return RowComplete(
         result=result,
-        wire_payload=build_row_complete_wire_payload(
-            result,
-            observation=observation,
-            turn=turn,
-            catalog=catalog,
-            problem=problem,
-            policy_steps_attempted=policy_steps_attempted,
-            step_diagnostics=step_diagnostics,
-            extra_diagnostics=extra_diagnostics,
-            resolved_mask=resolved_mask,
+        wire_payload=row_complete_wire_payload_from_api_payload(
+            inference_result_to_api_payload(
+                result,
+                catalog,
+                observation,
+                turn,
+                problem,
+                policy_steps_attempted=policy_steps_attempted,
+                step_diagnostics=step_diagnostics,
+                extra_diagnostics=extra_diagnostics,
+                resolved_mask=resolved_mask,
+            )
         ),
     )
 
@@ -212,11 +173,4 @@ def row_complete_stopped(
         diagnostics={"stopped_reason": "cancelled"},
         departure_receivers=ladder_state.departure_receivers if ladder_state is not None else None,
     )
-    return RowComplete(
-        result=stopped_result,
-        wire_payload=build_row_complete_wire_payload(
-            stopped_result,
-            summary_override="Build inference halted",
-            force_is_complete=True,
-        ),
-    )
+    return row_complete_with_summary(stopped_result)
