@@ -17,7 +17,7 @@ from api.analytics.fleet.types import (
     FleetShipRecord,
     TransferBuiltTurnAgreement,
 )
-from api.concepts.ship_id_holds import observed_built_turn
+from api.concepts.ship_id_holds import is_live_sighting, observed_built_turn
 from api.exceptions import FleetLedgerInvariantError
 from api.models.ship import Ship
 
@@ -81,3 +81,25 @@ def known_id_transfer_agreement(
     if agreement == "disagrees":
         return None
     return agreement
+
+
+def foreign_transfer_agreement(
+    record: FleetShipRecord,
+    ship: Ship,
+    player_id: int,
+) -> TransferBuiltTurnAgreement | None:
+    """The built-turn agreement when ``ship`` is the record's ship under another owner.
+
+    ``player_id`` is the record's player. None when the ship does not carry the
+    record's known ship id, is killed, has no hull or owner, belongs to
+    ``player_id``, or is not the same ship (see ``known_id_transfer_agreement``).
+    """
+    is_foreign_hulled_sighting = (
+        is_live_sighting(ship)
+        and ship.hullid > 0
+        and ship.ownerid > 0
+        and ship.ownerid != player_id
+    )
+    if not is_foreign_hulled_sighting or known_ship_id_value(record) != ship.id:
+        return None
+    return known_id_transfer_agreement(record, ship)

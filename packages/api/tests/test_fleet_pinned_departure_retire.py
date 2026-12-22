@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+import pytest
 from api.analytics.fleet.approximate_fleet import terminal_fleet_ledger
 from api.analytics.fleet.chain import ensure_fleet_baseline
 from api.analytics.fleet.scoreboard_departures import unretired_drops
@@ -13,6 +14,8 @@ from api.analytics.fleet.types import (
     FleetBuildOptionSet,
     FleetFieldKnown,
     FleetLastSeen,
+    FleetRetiredTraded,
+    FleetRetirement,
     FleetScoreboardDeparture,
     FleetShipRecord,
     FleetShipRecordFields,
@@ -66,6 +69,7 @@ _ENVELOPE_MIN_2X = 232
 _ENVELOPE_MAX_2X = 2180
 _SIGHTED_SHIP_ID = 77
 _RECIPIENT_ID = 3
+_WARSHIP_HULL_ID = 24
 
 
 def _turn_with_score_delta(
@@ -94,9 +98,11 @@ def _turn_with_score_delta(
 def _known_warship(*, record_id: str) -> FleetShipRecord:
     return FleetShipRecord(
         record_id=record_id,
-        fields=FleetShipRecordFields(hull=FleetFieldKnown(24)),
+        fields=FleetShipRecordFields(hull=FleetFieldKnown(_WARSHIP_HULL_ID)),
         build_option_sets=[
-            FleetBuildOptionSet(hull_id=24, engine_id=1, beam_id=1, beam_count=2, launcher_count=0)
+            FleetBuildOptionSet(
+                hull_id=_WARSHIP_HULL_ID, engine_id=1, beam_id=1, beam_count=2, launcher_count=0
+            )
         ],
     )
 
@@ -228,41 +234,92 @@ def test_pin_on_a_loss_turn_brings_the_collapse_cap_back_to_implied():
     }
 
 
-def test_pin_lost_row_sighted_under_another_owner_the_same_turn_stays_lost():
+def _ledger_with_a_pinned_ship_sighted_under_the_recipient(
+    pin_record: ExactSetPinRecord, *, sighted_hull_id: int
+) -> FleetAcquisitionLedger:
+    """The terminal ledger when the pinned ship's known id is shown under another owner.
+
+    An earlier warship drop, after the ship was last seen, still has room, so a
+    charge to the pin's own turn is not the earliest one available.
+    """
     persistence = InferenceRowPersistenceService(MemoryAssetBackend(initial={}))
-    pins = (
-        ExactSetDeparturePin(
-            ship_class="warship",
-            records=(ExactSetPinRecord(record_id="pinned", disposition="lost"),),
-        ),
-    )
+    pins = (ExactSetDeparturePin(ship_class="warship", records=(pin_record,)),)
     _persist_row(persistence, status=STATUS_EXACT, departure_pins=departure_pins_to_json(pins))
-    pinned = _known_warship(record_id="pinned")
+    pinned = _known_warship(record_id=pin_record.record_id)
     pinned.fields.ship_id = FleetFieldKnown(_SIGHTED_SHIP_ID)
-    pinned.last_seen = FleetLastSeen(turn=_HOST_TURN - 1, x=100, y=100)
+    pinned.last_seen = FleetLastSeen(turn=_HOST_TURN - 2, x=100, y=100)
     sighting = single_ship_turn(
         turn_number=_HOST_TURN,
         ship_id=_SIGHTED_SHIP_ID,
         owner_id=_RECIPIENT_ID,
         x=100,
         y=100,
-        hull_id=24,
+        hull_id=sighted_hull_id,
     ).ships[0]
     turn = replace(_turn_with_score_delta(shipchange=-1), ships=[replace(sighting, turn=0)])
 
-    ledger = terminal_fleet_ledger(
-        FleetAcquisitionLedger(player_id=_OWNER_ID, records=[pinned]),
+    return terminal_fleet_ledger(
+        FleetAcquisitionLedger(
+            player_id=_OWNER_ID,
+            records=[pinned],
+            scoreboard_departures=[
+                FleetScoreboardDeparture(scoreboard_turn=_HOST_TURN - 1, warships=1, freighters=0)
+            ],
+        ),
         fleet_turn_context(turn),
         game_id=_GAME_ID,
         perspective=_PERSPECTIVE,
         inference_materialization=stored_rows_inference_materialization(turn, persistence),
     )
 
+
+@pytest.mark.parametrize(
+    "pin_record",
+    [
+        pytest.param(ExactSetPinRecord(record_id="pinned", disposition="lost"), id="pinned lost"),
+        pytest.param(
+            ExactSetPinRecord(record_id="pinned", disposition="traded", counterparty_player_id=5),
+            id="pinned traded to another player",
+        ),
+    ],
+)
+def test_pinned_row_sighted_under_another_owner_the_same_turn_is_traded_to_that_owner(pin_record):
+    ledger = _ledger_with_a_pinned_ship_sighted_under_the_recipient(
+        pin_record, sighted_hull_id=_WARSHIP_HULL_ID
+    )
+
+    (record,) = ledger.records
+    assert record.disposition == "traded"
+    assert record.retirement == FleetRetirement(
+        outcome=FleetRetiredTraded(counterparty_player_id=_RECIPIENT_ID),
+        turn=_HOST_TURN,
+        source=SCORES_INFERENCE_EVENT_SOURCE,
+        ship_class="warship",
+        charged_departure_turn=_HOST_TURN,
+    )
+    (event,) = [event for event in record.events if event.kind == "disposition_change"]
+    assert event.source == SCORES_INFERENCE_EVENT_SOURCE
+    assert event.payload == {
+        "disposition": "traded",
+        "shipClass": "warship",
+        "counterpartyPlayerId": _RECIPIENT_ID,
+        "chargedDepartureTurn": _HOST_TURN,
+        "shipId": _SIGHTED_SHIP_ID,
+        "hullId": _WARSHIP_HULL_ID,
+        "builtTurnAgreement": "unknown",
+    }
+
+
+def test_pinned_row_whose_recycled_id_is_sighted_the_same_turn_stays_lost():
+    ledger = _ledger_with_a_pinned_ship_sighted_under_the_recipient(
+        ExactSetPinRecord(record_id="pinned", disposition="lost"),
+        sighted_hull_id=_WARSHIP_HULL_ID + 1,
+    )
+
     (record,) = ledger.records
     assert record.disposition == "lost"
-    assert record.retirement is not None
-    assert record.retirement.source == SCORES_INFERENCE_EVENT_SOURCE
-    assert [event.kind for event in record.events].count("disposition_change") == 1
+    (event,) = [event for event in record.events if event.kind == "disposition_change"]
+    assert "shipId" not in event.payload
 
 
 def test_exact_set_two_named_records_leave_the_active_ledger():

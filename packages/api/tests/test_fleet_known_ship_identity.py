@@ -8,6 +8,7 @@ import pytest
 from api.analytics.fleet.field_constraints import built_turn_agreement
 from api.analytics.fleet.known_ship_identity import (
     active_row_with_known_ship_id,
+    foreign_transfer_agreement,
     hull_admits,
     known_id_transfer_agreement,
     ship_identity_agreement,
@@ -34,6 +35,7 @@ from tests.fleet_fixtures import single_ship_turn
 SHIP_ID = 8
 HULL_ID = 16
 LAST_SEEN_TURN = 10
+PLAYER_ID = 7
 
 
 def _sighting(*, hull_id: int = HULL_ID, built_turn: int = 0) -> Ship:
@@ -168,3 +170,36 @@ def test_known_id_transfer_agreement(
     record = _record(hull=hull, built_turn=built_turn)
 
     assert known_id_transfer_agreement(record, sighting) == expected
+
+
+@pytest.mark.parametrize(
+    ("record", "ship", "expected"),
+    [
+        (_record(), _sighting(), "unknown"),
+        (_record(built_turn=FleetFieldKnown(4)), _sighting(built_turn=4), "agrees"),
+        (_record(ship_id=FleetFieldKnown(SHIP_ID + 1)), _sighting(), None),
+        (_record(ship_id=FleetFieldBounded(operator="lte", value=20)), _sighting(), None),
+        (_record(), replace(_sighting(), turnkilled=12), None),
+        (_record(hull=FleetFieldUnknown()), _sighting(hull_id=0), None),
+        (_record(), replace(_sighting(), ownerid=0), None),
+        (_record(), replace(_sighting(), ownerid=PLAYER_ID), None),
+        (_record(), _sighting(hull_id=HULL_ID + 1), None),
+    ],
+    ids=[
+        "foreign-same-hull",
+        "foreign-same-built-turn",
+        "other-ship-id",
+        "ship-id-not-known",
+        "killed",
+        "no-hull",
+        "no-owner",
+        "own-owner",
+        "recycled-id",
+    ],
+)
+def test_foreign_transfer_agreement(
+    record: FleetShipRecord,
+    ship: Ship,
+    expected: TransferBuiltTurnAgreement | None,
+) -> None:
+    assert foreign_transfer_agreement(record, ship, PLAYER_ID) == expected

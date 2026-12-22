@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import get_args
 
 import pytest
@@ -27,18 +28,27 @@ from api.analytics.fleet.types import (
     FleetShipRecord,
 )
 from api.analytics.military_score_inference.uncharacterized_roster_types import (
+    DepartureReceiver,
     ExactSetDeparturePin,
     ExactSetPinRecord,
 )
 from api.exceptions import FleetLedgerInvariantError
 
-from tests.fleet_fixtures import retire_ledger_record, unobserved_placeholder
+from tests.fleet_fixtures import retire_ledger_record, single_ship_turn, unobserved_placeholder
 
 PLAYER_ID = 7
 TURN = 6
 
 
 BUILT_TURN = TURN - 1
+
+WARSHIP_RECEIVER = DepartureReceiver(
+    ship_class="warship", player_id=4, max_count=1, shared_total=None
+)
+FREIGHTER_RECEIVER = DepartureReceiver(
+    ship_class="freighter", player_id=5, max_count=2, shared_total=None
+)
+PIN_EVIDENCE = ExactSetPinEvidence(candidate_receivers=None, sighting=None)
 
 
 def _ledger(*records: FleetShipRecord, warships: int = 0, freighters: int = 0):
@@ -120,7 +130,7 @@ def test_retire_record_sets_disposition_retirement_and_one_matching_event() -> N
         retirable,
         FleetRetiredTraded(counterparty_player_id=4),
         turn=TURN,
-        evidence=ExactSetPinEvidence(),
+        evidence=PIN_EVIDENCE,
     )
 
     assert record.disposition == "traded"
@@ -175,12 +185,10 @@ def test_retire_record_raises_on_a_token_retired_after_resolution() -> None:
     ledger = _ledger(record, warships=2)
     retirable = retirable_record(ledger, "w", "warship", {})
     assert retirable is not None
-    retire_record(ledger, retirable, FleetRetiredLost(), turn=TURN, evidence=ExactSetPinEvidence())
+    retire_record(ledger, retirable, FleetRetiredLost(), turn=TURN, evidence=PIN_EVIDENCE)
 
     with pytest.raises(FleetLedgerInvariantError):
-        retire_record(
-            ledger, retirable, FleetRetiredLost(), turn=TURN, evidence=ExactSetPinEvidence()
-        )
+        retire_record(ledger, retirable, FleetRetiredLost(), turn=TURN, evidence=PIN_EVIDENCE)
     assert len(_disposition_changes(record)) == 1
 
 
@@ -190,9 +198,39 @@ def test_every_evidence_member_declares_a_retirement_source() -> None:
     assert sorted(sources) == sorted(get_args(FleetRetirementSource))
 
 
-def test_exact_set_pin_evidence_adds_no_payload_fields() -> None:
-    assert ExactSetPinEvidence.source == "scores.inference"
-    assert ExactSetPinEvidence().payload_fields() == {}
+@pytest.mark.parametrize(
+    ("candidate_receivers", "expected"),
+    [
+        pytest.param(
+            (WARSHIP_RECEIVER,),
+            {"candidateReceivers": [{"shipClass": "warship", "playerId": 4, "maxCount": 1}]},
+            id="populated",
+        ),
+        pytest.param((), {"candidateReceivers": []}, id="none found"),
+        pytest.param(None, {}, id="not recorded"),
+    ],
+)
+def test_exact_set_pin_evidence_payload_tells_none_found_from_not_recorded(
+    candidate_receivers, expected
+) -> None:
+    evidence = ExactSetPinEvidence(candidate_receivers=candidate_receivers, sighting=None)
+
+    assert evidence.payload_fields() == expected
+
+
+def test_exact_set_pin_evidence_carries_the_sighting_under_its_own_source() -> None:
+    evidence = ExactSetPinEvidence(
+        candidate_receivers=(),
+        sighting=FleetTradeSighting(ship_id=8, hull_id=16, built_turn_agreement="agrees"),
+    )
+
+    assert evidence.source == "scores.inference"
+    assert evidence.payload_fields() == {
+        "candidateReceivers": [],
+        "shipId": 8,
+        "hullId": 16,
+        "builtTurnAgreement": "agrees",
+    }
 
 
 def test_trade_sighting_declares_the_donor_trim_source_and_its_payload() -> None:
@@ -254,8 +292,15 @@ def _pin(ship_class: FleetShipClass, *entries: ExactSetPinRecord) -> ExactSetDep
     return ExactSetDeparturePin(ship_class=ship_class, records=entries)
 
 
-def _retire_pins(ledger: FleetAcquisitionLedger, *pins: ExactSetDeparturePin) -> None:
-    retire_exact_set_pinned_departures(ledger, turn_number=TURN, pins=pins, hulls_by_id={})
+def _retire_pins(
+    ledger: FleetAcquisitionLedger,
+    *pins: ExactSetDeparturePin,
+    departure_receivers: tuple[DepartureReceiver, ...] | None = None,
+) -> None:
+    turn = single_ship_turn(turn_number=TURN, ship_id=1, owner_id=PLAYER_ID, x=0, y=0)
+    retire_exact_set_pinned_departures(
+        ledger, replace(turn, ships=[]), pins=pins, departure_receivers=departure_receivers
+    )
 
 
 def test_pin_retires_and_charges_its_own_turn() -> None:
@@ -267,6 +312,28 @@ def test_pin_retires_and_charges_its_own_turn() -> None:
     assert record.disposition == "lost"
     assert record.retirement is not None
     assert record.retirement.charged_departure_turn == TURN
+
+
+def test_pin_event_names_only_the_receivers_of_the_pins_class() -> None:
+    warship = unobserved_placeholder("w", "warship", built_scoreboard_turn=BUILT_TURN)
+    freighter = unobserved_placeholder("f", "freighter", built_scoreboard_turn=BUILT_TURN)
+
+    _retire_pins(
+        _ledger(warship, freighter, warships=1, freighters=1),
+        _pin("warship", ExactSetPinRecord(record_id="w", disposition="lost")),
+        _pin("freighter", ExactSetPinRecord(record_id="f", disposition="lost")),
+        departure_receivers=(WARSHIP_RECEIVER, FREIGHTER_RECEIVER),
+    )
+
+    receiver_ids = {
+        record.record_id: [
+            receiver["playerId"]
+            for event in _disposition_changes(record)
+            for receiver in event.payload["candidateReceivers"]
+        ]
+        for record in (warship, freighter)
+    }
+    assert receiver_ids == {"w": [4], "f": [5]}
 
 
 def test_pin_caller_skips_missing_non_active_and_mismatched_records() -> None:

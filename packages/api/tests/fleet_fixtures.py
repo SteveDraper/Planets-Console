@@ -205,7 +205,13 @@ def retire_ledger_record(
     retirable = retirable_record(ledger, record_id, ship_class, {})
     if retirable is None:
         raise AssertionError(f"record {record_id} is not retirable as a {ship_class}")
-    retire_record(ledger, retirable, outcome, turn=turn, evidence=ExactSetPinEvidence())
+    retire_record(
+        ledger,
+        retirable,
+        outcome,
+        turn=turn,
+        evidence=ExactSetPinEvidence(candidate_receivers=None, sighting=None),
+    )
     return retirable.record
 
 

@@ -28,18 +28,33 @@ from api.analytics.fleet.types import (
     RetirableRecord,
     TransferBuiltTurnAgreement,
 )
+from api.analytics.military_score_inference.uncharacterized_roster_types import DepartureReceiver
 from api.exceptions import FleetLedgerInvariantError
 from api.models.components import Hull
+from api.serialization.uncharacterized_roster import departure_receivers_to_json
 
 
 @dataclass(frozen=True)
 class ExactSetPinEvidence:
-    """A held scores exact-set pin named the record as departed on its scoreboard turn."""
+    """A held scores exact-set pin named the record as departed on its scoreboard turn.
+
+    ``candidate_receivers`` are the scores row's possible receivers of the pin's
+    class: empty when none were found, None when the row did not record them. They
+    are a hint, not exhaustive. ``sighting`` is the same turn's sighting of the
+    record's ship under another owner, when there is one.
+    """
 
     source: ClassVar[FleetRetirementSource] = SCORES_INFERENCE_EVENT_SOURCE
+    candidate_receivers: tuple[DepartureReceiver, ...] | None
+    sighting: FleetTradeSighting | None
 
     def payload_fields(self) -> dict[str, object]:
-        return {}
+        payload: dict[str, object] = {}
+        if self.candidate_receivers is not None:
+            payload["candidateReceivers"] = departure_receivers_to_json(self.candidate_receivers)
+        if self.sighting is not None:
+            payload.update(self.sighting.payload_fields())
+        return payload
 
 
 @dataclass(frozen=True)
@@ -47,6 +62,8 @@ class FleetTradeSighting:
     """This turn's sighting of the record's known ship id under another owner.
 
     The counterparty is the retirement outcome's; this names the sighted ship.
+    ``source`` applies when the sighting itself retired the record, not when it is
+    part of ``ExactSetPinEvidence``.
     Raises ``FleetLedgerInvariantError`` when ``built_turn_agreement`` is not
     a ``TransferBuiltTurnAgreement``.
     """

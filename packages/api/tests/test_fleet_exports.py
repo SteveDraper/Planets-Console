@@ -9,6 +9,12 @@ from unittest.mock import patch
 import pytest
 from api.analytics.export_dependency_walk import walk_dependency_tree
 from api.analytics.export_types import EnsureDependency, ExportScope
+from api.analytics.fleet.disposition import (
+    ExactSetPinEvidence,
+    FleetTradeSighting,
+    retirable_record,
+    retire_record,
+)
 from api.analytics.fleet.export_schema import EXPORT_VALUE_SCHEMA
 from api.analytics.fleet.exports import EXPORT_CATALOG, _build_fleet_export_materialized_tree
 from api.analytics.fleet.injected_services import resolve_fleet_services
@@ -23,8 +29,13 @@ from api.analytics.fleet.types import (
 )
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 from api.analytics.military_score_inference.solver import STATUS_EXACT
+from api.analytics.military_score_inference.uncharacterized_roster_types import (
+    ExactSetDeparturePin,
+    ExactSetPinRecord,
+)
 from api.analytics.scores.exports import EXPORT_CATALOG as SCORES_EXPORT_CATALOG
 from api.serialization.inference_row_persistence import PersistedInferenceRow
+from api.serialization.uncharacterized_roster import departure_pins_to_json
 from api_test_support.fleet_compute_services_helpers import (
     turn_chain_through,
     turn_chain_with_empty_earlier_boards,
@@ -36,7 +47,7 @@ from tests.fleet_exports_helpers import (
     materialize_fleet_tree,
     turn_with_score_delta,
 )
-from tests.fleet_fixtures import single_ship_turn
+from tests.fleet_fixtures import final_fleet_ledger, single_ship_turn, unobserved_placeholder
 from tests.scores_exports_helpers import (
     GAME_ID,
     ensure_missing_step,
@@ -111,6 +122,96 @@ def test_materialized_tree_carries_described_departures_and_retirement():
     assert set(exported_ledger["scoreboardDepartures"][0]) == set(departure_schema)
     assert set(exported_ledger["records"][0]["retirement"]) == set(retirement_schema)
     assert exported_ledger["records"][0]["retirement"]["source"] == "fleet.donor_trim"
+
+
+@pytest.mark.parametrize(
+    "receivers",
+    [
+        pytest.param(
+            [
+                {"shipClass": "warship", "playerId": 4, "maxCount": 1, "sharedTotal": 1},
+                {"shipClass": "freighter", "playerId": 4, "maxCount": 1, "sharedTotal": 1},
+            ],
+            id="populated",
+        ),
+        pytest.param([], id="none found"),
+        pytest.param(None, id="not recorded"),
+    ],
+)
+def test_persisted_row_receivers_reach_the_exported_pin_retirement(
+    sample_turn, persistence, receivers
+):
+    turn_number = 8
+    host_turn, stored_turns = host_turn_at(sample_turn, turn_number)
+    player_id = first_player_id(sample_turn)
+    pin = ExactSetDeparturePin(
+        ship_class="warship",
+        records=(ExactSetPinRecord(record_id="pinned", disposition="lost"),),
+    )
+    put_persisted_row(
+        persistence,
+        host_turn,
+        player_id,
+        PersistedInferenceRow(
+            status=STATUS_EXACT,
+            summary="one departure",
+            solution_count=0,
+            is_complete=True,
+            solutions=[],
+            departure_pins=departure_pins_to_json((pin,)),
+            departure_receivers=receivers,
+        ),
+        host_turn=turn_number,
+    )
+    ctx = export_chain_query_context(
+        host_turn,
+        persistence=persistence,
+        stored_turns=stored_turns,
+        seed_fleet_prerequisites_for=player_id,
+    )
+    prior = final_fleet_ledger(player_id)
+    prior.ledger.records.append(
+        unobserved_placeholder("pinned", "warship", built_scoreboard_turn=turn_number - 1)
+    )
+    ctx.export_services["fleet"].persistence.put_ledger(
+        ctx.game_id, ctx.perspective, turn_number - 1, player_id, prior
+    )
+
+    tree, _scope = materialize_fleet_tree(ctx, player_id, turn=turn_number)
+
+    (pinned,) = [
+        record for record in tree["players"][0]["records"] if record["recordId"] == "pinned"
+    ]
+    (event,) = [event for event in pinned["events"] if event["kind"] == "disposition_change"]
+    assert event["source"] == "scores.inference"
+    if receivers is None:
+        assert "candidateReceivers" not in event["payload"]
+    else:
+        assert event["payload"]["candidateReceivers"] == [
+            receiver for receiver in receivers if receiver["shipClass"] == "warship"
+        ]
+
+
+def test_event_schema_describes_every_disposition_change_payload_field():
+    ledger_schema = EXPORT_VALUE_SCHEMA["properties"]["players"]["items"]["properties"]
+    event_schema = ledger_schema["records"]["items"]["properties"]["events"]["items"]["properties"]
+    record = unobserved_placeholder("pinned", "warship", built_scoreboard_turn=7)
+    ledger = FleetAcquisitionLedger(player_id=8, records=[record])
+    retirable = retirable_record(ledger, "pinned", "warship", {})
+    assert retirable is not None
+    retire_record(
+        ledger,
+        retirable,
+        FleetRetiredTraded(counterparty_player_id=4),
+        turn=8,
+        evidence=ExactSetPinEvidence(
+            candidate_receivers=(),
+            sighting=FleetTradeSighting(ship_id=9, hull_id=16, built_turn_agreement="agrees"),
+        ),
+    )
+
+    assert "disposition_change" in event_schema["kind"]["description"]
+    assert set(record.events[-1].payload) == set(event_schema["payload"]["properties"])
 
 
 def test_retirement_source_description_names_every_retirement_source():

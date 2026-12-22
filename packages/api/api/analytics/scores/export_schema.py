@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from api.analytics.exports.departure_receiver_schema import DEPARTURE_RECEIVER_ITEM_SCHEMA
+
 _ACTION_ITEM_SCHEMA: dict[str, Any] = {
     "type": "object",
     "description": "One aggregate build action attributed to this solution.",
@@ -455,33 +457,6 @@ _PRODUCT_STATUS_SCHEMA: dict[str, Any] = {
     ),
 }
 
-_DEPARTURE_RECEIVER_ITEM_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "description": "One player that may have received this row's departures of one class.",
-    "properties": {
-        "shipClass": {
-            "type": "string",
-            "enum": ["warship", "freighter"],
-            "description": "Class of the departed ships.",
-        },
-        "playerId": {
-            "type": "integer",
-            "description": "Player that may have received them.",
-        },
-        "maxCount": {
-            "type": "integer",
-            "description": "Most ships of this class the player can have received.",
-        },
-        "sharedTotal": {
-            "type": "integer",
-            "description": (
-                "Most ships the player can have received across both classes. Omitted "
-                "when the per-class maxCount values are the only limit."
-            ),
-        },
-    },
-}
-
 EXPORT_VALUE_SCHEMA: dict[str, Any] = {
     "type": "object",
     "description": (
@@ -569,7 +544,7 @@ EXPORT_VALUE_SCHEMA: dict[str, Any] = {
                 "Omitted when the row did not record them. Not exhaustive. Sibling of "
                 "$.solutions."
             ),
-            "items": _DEPARTURE_RECEIVER_ITEM_SCHEMA,
+            "items": DEPARTURE_RECEIVER_ITEM_SCHEMA,
         },
         "diagnostics": _DIAGNOSTICS_SCHEMA,
         "tierEmissions": {
