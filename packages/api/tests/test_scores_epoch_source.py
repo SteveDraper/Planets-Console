@@ -83,14 +83,13 @@ def test_fleets_held_read_serves_a_ladder_claimed_at_the_fleet_prior_turn_term(l
 
     monkeypatch.setattr(held_solutions, "held_scores_for_scope", record_held_read)
     inference = resolve_fleet_services(ladder.ctx).inference_materialization.inference
-    held = inference.held_inference_for_scoreboard_turn(
+    held = inference.held_inference_for_turn(
         game_id=GAME_ID,
         perspective=ladder.scope.perspective,
-        scoreboard_turn=ladder.scope.turn,
         player_id=ladder.player_id,
         turn=ladder.sample_turn,
         load_turn=ladder.ctx.load_turn,
-    )
+    ).row
 
     [resolved] = held_reads
     assert resolved.snapshot.mask_snapshot.revision == 0

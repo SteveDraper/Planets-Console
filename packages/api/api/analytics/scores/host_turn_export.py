@@ -85,12 +85,17 @@ def _payload_from_functional_target(target: HostTurnFunctionalTarget) -> Functio
     )
 
 
-def _payload_for_host_turn_from_row(
+def payload_for_host_turn_from_row(
     row: PersistedInferenceRow,
     *,
     scoreboard_turn: int,
     target_host_turn: int,
 ) -> FunctionalHostTurnPayload | None:
+    """What the row stored at ``scoreboard_turn`` holds for one host turn, or None.
+
+    A row with ``hostTurnTargets`` answers only for the host turns they list. A
+    row without them answers only for its own host turn.
+    """
     targets = host_turn_targets_from_persisted_row(row)
     if targets:
         target = functional_target_for_host_turn(targets, target_host_turn)
@@ -111,7 +116,7 @@ def _payload_for_host_turn_from_row(
 PersistedRowLoader = Callable[[int, int], PersistedInferenceRow | None]
 
 
-def accelerated_backfill_host_turn_payload(
+def _accelerated_backfill_host_turn_payload(
     *,
     scoreboard_turn: int,
     settings: GameSettings,
@@ -121,9 +126,9 @@ def accelerated_backfill_host_turn_payload(
     """Load ``hostTurnTargets`` for an unreliable scoreboard turn from ``scores@N``.
 
     Unreliable accelerated scoreboard turns (``1..N-1``) may lack their own row
-    while accelerated start is still open. Both scores export and fleet held-
-    solution lookup resolve the functional payload from the first reliable
-    scoreboard row's ``hostTurnTargets``.
+    while accelerated start is still open. Scores export resolves their
+    functional payload from the first reliable scoreboard row's
+    ``hostTurnTargets``.
     """
     if not is_accelerated_backfill_scoreboard_turn(scoreboard_turn, settings):
         return None
@@ -136,7 +141,7 @@ def accelerated_backfill_host_turn_payload(
     source_row = get_persisted_row(source_turn_number, player_id)
     if source_row is None:
         return None
-    return _payload_for_host_turn_from_row(
+    return payload_for_host_turn_from_row(
         source_row,
         scoreboard_turn=source_turn_number,
         target_host_turn=target_host_turn,
@@ -158,7 +163,7 @@ def resolve_functional_host_turn_payload(
         return None
 
     if persisted_row is not None:
-        payload = _payload_for_host_turn_from_row(
+        payload = payload_for_host_turn_from_row(
             persisted_row,
             scoreboard_turn=scoreboard_turn,
             target_host_turn=target_host_turn,
@@ -169,7 +174,7 @@ def resolve_functional_host_turn_payload(
     if score is None or load_scoreboard_turn is None or get_persisted_row is None:
         return None
 
-    return accelerated_backfill_host_turn_payload(
+    return _accelerated_backfill_host_turn_payload(
         scoreboard_turn=scoreboard_turn,
         settings=turn.settings,
         get_persisted_row=get_persisted_row,

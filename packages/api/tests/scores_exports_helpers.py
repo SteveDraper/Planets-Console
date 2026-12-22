@@ -45,6 +45,7 @@ from api.analytics.scores.exports import EXPORT_CATALOG
 from api.analytics.scores.hull_mask_overrides import HullMaskSnapshot
 from api.analytics.scores.scheduler_ladder_view import SchedulerLadderView
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
+from api.models.game import TurnInfo
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.memory_asset import MemoryAssetBackend
@@ -379,8 +380,12 @@ def schedule_row_with_ladder(
     ladder_complete: bool = False,
     game_id: int = GAME_ID,
     scores_epoch: int | None = FRESH_SCORES_EPOCH,
+    stored_turns: dict[int, TurnInfo] | None = None,
 ) -> InferenceStreamScope:
-    """Schedule a row whose live ladder has this state and solves the turn the row shows."""
+    """Schedule a row whose live ladder has this state and solves the turn the row shows.
+
+    An accelerated backfill row plans from its first reliable turn, so it needs ``stored_turns``.
+    """
     score = next(row for row in sample_turn.scores if row.ownerid == player_id)
     schedule_connect_row(
         scheduler,
@@ -389,7 +394,10 @@ def schedule_row_with_ladder(
         player_id=player_id,
         game_id=game_id,
         perspective=perspective(sample_turn),
-        query_context=scores_query_context(sample_turn, scheduler=scheduler),
+        query_context=scores_query_context(
+            sample_turn, scheduler=scheduler, stored_turns=stored_turns
+        ),
+        load_scoreboard_turn=None if stored_turns is None else stored_turns.get,
     )
     stream_scope = stream_scope_for_turn(sample_turn, game_id=game_id)
     run = scheduler.row_run_for_player(stream_scope, player_id)
