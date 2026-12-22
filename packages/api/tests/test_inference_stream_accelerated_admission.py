@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import replace
 
 import pytest
@@ -39,21 +38,23 @@ from api.analytics.military_score_inference.models import (
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.scores.tier_row_run_registry import new_tier_row_run
 from api.concepts.accelerated_scoreboard_split import REPORTED_HOST_TURN_SEGMENT_ID
-from api.models.game import TurnInfo
-from api.models.player import Score
 from api.transport.inference_stream_wire import (
     domain_event_to_wire_events,
     row_complete_to_complete_wire_event,
 )
 
 from tests.accelerated_segment_helpers import (
+    ROW_WHILE_ANOTHER_SEGMENT_SOLVES,
+    ROW_WHILE_ITS_OWN_SEGMENT_SOLVES,
     TWO_SEGMENTS,
     accelerated_split_orchestration,
     finished_row_complete,
+    orchestration_at_segment,
     solved_segment,
     window_backfill_orchestration,
 )
 from tests.inference_observation_helpers import reported_row_observation
+from tests.scores_exports_helpers import inference_solution
 
 pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
 
@@ -76,55 +77,6 @@ def test_new_ladder_state_builds_hopeless_facts_from_session(sample_turn) -> Non
     assert state.hopeless_context is not None
     assert state.hopeless_context.planet_delta == score.planetchange
     assert state.hopeless_context.starbase_delta == score.starbasechange
-
-
-WINDOW_SEGMENT_INDEX, REPORTED_SEGMENT_INDEX = range(len(TWO_SEGMENTS))
-
-# A split row shows the reported host turn; a backfill row shows the window.
-ROW_WHILE_ITS_OWN_SEGMENT_SOLVES = [
-    pytest.param(accelerated_split_orchestration, REPORTED_SEGMENT_INDEX, id="split-reported"),
-    pytest.param(window_backfill_orchestration, WINDOW_SEGMENT_INDEX, id="backfill-window"),
-]
-ROW_WHILE_ANOTHER_SEGMENT_SOLVES = [
-    pytest.param(accelerated_split_orchestration, WINDOW_SEGMENT_INDEX, id="split-window"),
-    pytest.param(window_backfill_orchestration, REPORTED_SEGMENT_INDEX, id="backfill-reported"),
-]
-
-
-def _orchestration_at_segment(
-    build_orchestration: Callable[[TurnInfo, Score], InferenceStreamOrchestration],
-    segment_index: int,
-    turn: TurnInfo,
-) -> InferenceStreamOrchestration:
-    orchestration = build_orchestration(turn, turn.scores[0])
-    orchestration.current_segment_index = segment_index
-    return orchestration
-
-
-@pytest.mark.parametrize(("build_orchestration", "segment_index"), ROW_WHILE_ITS_OWN_SEGMENT_SOLVES)
-def test_should_emit_streaming_solutions_while_the_rows_own_segment_solves(
-    sample_turn, build_orchestration, segment_index
-) -> None:
-    orchestration = _orchestration_at_segment(build_orchestration, segment_index, sample_turn)
-
-    assert orchestration.should_emit_streaming_solutions() is True
-
-
-@pytest.mark.parametrize(("build_orchestration", "segment_index"), ROW_WHILE_ANOTHER_SEGMENT_SOLVES)
-def test_should_not_emit_streaming_solutions_while_another_segment_solves(
-    sample_turn, build_orchestration, segment_index
-) -> None:
-    orchestration = _orchestration_at_segment(build_orchestration, segment_index, sample_turn)
-
-    assert orchestration.should_emit_streaming_solutions() is False
-
-
-def test_should_not_emit_streaming_solutions_once_every_segment_is_solved(sample_turn) -> None:
-    orchestration = _orchestration_at_segment(
-        window_backfill_orchestration, len(TWO_SEGMENTS), sample_turn
-    )
-
-    assert orchestration.should_emit_streaming_solutions() is False
 
 
 def _admit_one_solution_during_a_tier(
@@ -230,7 +182,13 @@ def test_an_admission_in_another_segment_streams_and_announces_nothing(
     session, announced_sessions = _admit_one_solution_during_a_tier(
         sample_turn,
         monkeypatch,
-        _orchestration_at_segment(build_orchestration, segment_index, sample_turn),
+        orchestration_at_segment(
+            build_orchestration,
+            segment_index,
+            sample_turn,
+            sample_turn.scores[0],
+            finished_solutions=(inference_solution(objective_value=30),),
+        ),
     )
 
     assert _queued_held_solutions(session) == []
@@ -241,7 +199,9 @@ def test_an_admission_in_another_segment_streams_and_announces_nothing(
 def test_an_admission_in_the_rows_own_segment_streams_and_announces_its_held_solutions(
     sample_turn, monkeypatch, build_orchestration, segment_index
 ) -> None:
-    orchestration = _orchestration_at_segment(build_orchestration, segment_index, sample_turn)
+    orchestration = orchestration_at_segment(
+        build_orchestration, segment_index, sample_turn, sample_turn.scores[0]
+    )
     session, announced_sessions = _admit_one_solution_during_a_tier(
         sample_turn, monkeypatch, orchestration
     )

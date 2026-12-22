@@ -80,7 +80,7 @@ Core already promotes the segment relevant to the **scoreboard row being display
 - Accelerated backfill rows: segment selected by `hostTurn` matching the row's host turn.
 - Normal rows: standard policy-ladder payload.
 
-While a row solves, only that same segment's solutions stream to it; the other segment sends progress events but no `solution` events.
+While a row solves, only that same segment's solutions stream to it; the other segment sends progress events but no `solution` events. A stream reopened after that segment finished, while the other one solves, gets the finished segment's solutions once its run takes over the ladder.
 
 The modal always renders `detail.solutions` and `diagnostics.constraints` like any other row. Full `diagnostics.accelerated_segments` remains for the Scores diagnostics panel only.
 

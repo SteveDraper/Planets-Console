@@ -372,6 +372,8 @@ When materializing from the live inference scheduler, ladder state with **`time_
 
 A live ladder serves the export only when it was computed for the export's **scores epoch** (the fleet@(N-1) term plus the player's hull mask revision, read from one mask snapshot before anything else is gathered). A ladder from an older scores epoch, or one no claim has rebuilt yet, exports as **`in_progress`** with nothing held (no solutions, diagnostics or tier emissions) until its rebuild runs; a global pause still reports **`paused`**. `hullCatalogMask` comes from the same mask snapshot, so a live ladder's solutions are never shown beside a mask from another revision.
 
+A live ladder of an accelerated row serves only the segment for the host turn the row shows: nothing held before that segment starts, the ladder itself while it solves, and the finished segment's solve while another segment solves. **`searchStatus`** follows the ladder being solved, whichever segment that is, so a row whose own segment has finished stays **`in_progress`** until the row completes, or **`stopped`** under the `time_limited` rule above.
+
 The export also re-checks that revision after the rows are read: when the published mask revision is no longer the one the export was built from (a mask change landed while it was gathered, or since an earlier read in the same request), it is built again, up to three more times. If the revision is still moving after that, a query or hatch read fails with **409** (retryable); the orchestrator's materialize and tier-solve wire builds take the last result instead, since a step built on a moved revision is discarded by its scores epoch.
 
 Do **not** warn on **`complete`** even when all solution paths are **`none`**.

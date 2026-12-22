@@ -5,6 +5,8 @@ The split solves an accel window segment, then the reported host turn segment.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import pytest
 from api.analytics.military_score_inference import analytic
 from api.analytics.military_score_inference.accelerated_segment_result import (
@@ -20,7 +22,8 @@ from api.analytics.military_score_inference.inference_stream_orchestration impor
     InferenceStreamOrchestration,
 )
 from api.analytics.military_score_inference.inference_target import AcceleratedBackfillSource
-from api.analytics.military_score_inference.models import InferenceResult
+from api.analytics.military_score_inference.models import InferenceResult, InferenceSolution
+from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.concepts.accelerated_scoreboard_split import (
     ACCEL_WINDOW_SEGMENT_ID,
     REPORTED_HOST_TURN_SEGMENT_ID,
@@ -136,6 +139,43 @@ def window_backfill_orchestration(turn: TurnInfo, score: Score) -> InferenceStre
         source_turn_number=3, source_turn=turn, source_score=score, segments=TWO_SEGMENTS
     )
     return backfill_orchestration(turn, score, source, target_host_turn=TWO_SEGMENTS[0].host_turn)
+
+
+WINDOW_SEGMENT_INDEX, REPORTED_SEGMENT_INDEX = range(len(TWO_SEGMENTS))
+
+# A split row shows the reported host turn; a backfill row shows the window.
+ROW_WHILE_ITS_OWN_SEGMENT_SOLVES = [
+    pytest.param(accelerated_split_orchestration, REPORTED_SEGMENT_INDEX, id="split-reported"),
+    pytest.param(window_backfill_orchestration, WINDOW_SEGMENT_INDEX, id="backfill-window"),
+]
+ROW_WHILE_ANOTHER_SEGMENT_SOLVES = [
+    pytest.param(accelerated_split_orchestration, WINDOW_SEGMENT_INDEX, id="split-window"),
+    pytest.param(window_backfill_orchestration, REPORTED_SEGMENT_INDEX, id="backfill-reported"),
+]
+
+
+def orchestration_at_segment(
+    build_orchestration: Callable[[TurnInfo, Score], InferenceStreamOrchestration],
+    segment_index: int,
+    turn: TurnInfo,
+    score: Score,
+    *,
+    finished_solutions: tuple[InferenceSolution, ...] = (),
+) -> InferenceStreamOrchestration:
+    """An orchestration solving segment ``segment_index``, each earlier one finished.
+
+    Every finished segment holds ``finished_solutions``.
+    """
+    orchestration = build_orchestration(turn, score)
+    orchestration.segment_solves.extend(
+        solved_segment(
+            segment,
+            InferenceResult(status=STATUS_EXACT, solutions=finished_solutions, diagnostics={}),
+        )
+        for segment in orchestration.segments[:segment_index]
+    )
+    orchestration.current_segment_index = segment_index
+    return orchestration
 
 
 def batch_backfill_payload(

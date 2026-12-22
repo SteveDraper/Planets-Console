@@ -184,10 +184,10 @@ def build_accelerated_segment_payload(
     )
 
 
-def _row_segment_solve(
+def row_segment_solve(
     path: AcceleratedPath, segment_solves: Sequence[AcceleratedSegmentResult]
 ) -> AcceleratedSegmentResult | None:
-    """The solve a row shows. None only when that segment never ran, as in a stopped row."""
+    """The solve a row shows. None until that segment finishes, or when it never ran."""
     return next((solved for solved in segment_solves if solved.segment == path.row_segment), None)
 
 
@@ -205,7 +205,7 @@ def accelerated_row(
         build_accelerated_segment_payload(solved, solve_turn, resolved_mask=resolved_mask)
         for solved in segment_solves
     ]
-    shown = _row_segment_solve(path, segment_solves)
+    shown = row_segment_solve(path, segment_solves)
     if shown is None:
         return _row_without_its_segment(path, score, turn, segment_payloads)
 

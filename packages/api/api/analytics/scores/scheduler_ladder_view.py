@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from api.analytics.military_score_inference.row_run import RowRun
-from api.analytics.military_score_inference.tier_ladder import TierLadder
+from api.analytics.military_score_inference.tier_ladder import HeldRowSolve, TierLadder
 
 
 @dataclass(frozen=True, slots=True)
@@ -14,6 +14,10 @@ class CurrentLadder:
 
     run: RowRun
     ladder: TierLadder
+
+    def held_row_solve(self) -> HeldRowSolve | None:
+        """What the row holds now for the turn it shows (``TierLadder.held_row_solve``)."""
+        return self.ladder.held_row_solve(self.run.session)
 
 
 @dataclass(frozen=True, slots=True)

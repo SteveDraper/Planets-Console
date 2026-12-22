@@ -16,6 +16,7 @@ from api.analytics.military_score_inference.hopeless_classifier import (
 from api.analytics.military_score_inference.hull_catalog_mask import ResolvedHullCatalogMask
 from api.analytics.military_score_inference.inference_accelerated import (
     accelerated_row,
+    row_segment_solve,
 )
 from api.analytics.military_score_inference.inference_path import AcceleratedPath
 from api.analytics.military_score_inference.inference_stream_domain_events import RowComplete
@@ -172,9 +173,16 @@ class InferenceStreamOrchestration:
     def current_solve_turn(self) -> TurnInfo:
         return self.solve_turn
 
-    def should_emit_streaming_solutions(self) -> bool:
-        """Whether the segment being solved is the one the row shows."""
-        return self.current_segment() == self.path.row_segment
+    def row_segment_solve(self) -> AcceleratedSegmentResult | None:
+        """The finished solve of the segment the row shows, or None before it finishes."""
+        return row_segment_solve(self.path, self.segment_solves)
+
+    def row_segment_observation(self) -> InferenceObservation:
+        """What the segment the row shows is solved on, named for the row's own turn."""
+        observation = observation_from_accelerated_segment(
+            self.solve_score, self.solve_turn, self.path.row_segment
+        )
+        return replace(observation, turn=self.row_turn.settings.turn)
 
     def record_segment_ladder_complete(
         self,

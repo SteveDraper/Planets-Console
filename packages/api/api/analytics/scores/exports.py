@@ -675,13 +675,13 @@ def _tier_emissions_from_resolved(
         return tier_emissions_from_wire_complete(wire_event)
 
     match resolved.snapshot.scheduler:
-        case CurrentLadder(ladder=ladder):
-            step_diagnostics = ladder.ladder_state.step_diagnostics
+        case CurrentLadder() as current:
+            held = current.held_row_solve()
         case StaleLadder() | None:
             return None
-    if not step_diagnostics:
+    if held is None:
         return None
-    emissions = compact_tier_emissions_from_step_diagnostics(step_diagnostics)
+    emissions = compact_tier_emissions_from_step_diagnostics(held.step_diagnostics)
     return emissions or None
 
 

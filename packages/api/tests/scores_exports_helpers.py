@@ -380,6 +380,7 @@ def schedule_row_with_ladder(
     game_id: int = GAME_ID,
     scores_epoch: int | None = FRESH_SCORES_EPOCH,
 ) -> InferenceStreamScope:
+    """Schedule a row whose live ladder has this state and solves the turn the row shows."""
     score = next(row for row in sample_turn.scores if row.ownerid == player_id)
     schedule_connect_row(
         scheduler,
@@ -393,6 +394,11 @@ def schedule_row_with_ladder(
     stream_scope = stream_scope_for_turn(sample_turn, game_id=game_id)
     run = scheduler.row_run_for_player(stream_scope, player_id)
     assert run is not None
+    orchestration = run.ladder.orchestration
+    if orchestration is not None:
+        orchestration.current_segment_index = orchestration.segments.index(
+            orchestration.path.row_segment
+        )
     run.ladder = replace(
         run.ladder,
         ladder_state=PolicyLadderState(

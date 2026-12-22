@@ -19,6 +19,7 @@ from api.analytics.military_score_inference.inference_stream_rows import (
 )
 from api.analytics.military_score_inference.models import InferenceObservation, InferenceSolution
 from api.analytics.military_score_inference.solver import STATUS_STOPPED
+from api.analytics.military_score_inference.tier_ladder import HeldRowSolve
 from api.analytics.scores.scheduler_ladder_view import CurrentLadder
 from api.serialization.inference_row_persistence import (
     PersistedInferenceRow,
@@ -148,37 +149,29 @@ def solutions_from_persisted_row(
     )
 
 
-def _diagnostics_from_scheduler_ladder(current: CurrentLadder) -> dict[str, object] | None:
-    """Build scores row inference diagnostics wire from a current scheduler ladder."""
-    ladder_state = current.ladder.ladder_state
+def _diagnostics_from_held_solve(held: HeldRowSolve) -> dict[str, object] | None:
+    """Build scores row inference diagnostics wire from what an unfinished row holds."""
     if (
-        not ladder_state.last_diagnostics
-        and ladder_state.catalog is None
-        and not ladder_state.step_diagnostics
-        and not ladder_state.policy_steps_attempted
+        not held.result.diagnostics
+        and held.catalog is None
+        and not held.step_diagnostics
+        and not held.policy_steps_attempted
     ):
         return None
 
-    session = current.run.session
-    solver_diagnostics: dict[str, object] = {
-        "status": ladder_state.last_status,
-        **ladder_state.last_diagnostics,
-    }
-    extra: dict[str, object] = {
-        "solution_count": len(ladder_state.merged_solutions),
-    }
-    if ladder_state.policy_steps_attempted:
-        extra["policy_steps_attempted"] = list(ladder_state.policy_steps_attempted)
-    if ladder_state.step_diagnostics:
-        extra["policy_step_attempts"] = list(ladder_state.step_diagnostics)
+    extra: dict[str, object] = {"solution_count": len(held.result.solutions)}
+    if held.policy_steps_attempted:
+        extra["policy_steps_attempted"] = list(held.policy_steps_attempted)
+    if held.step_diagnostics:
+        extra["policy_step_attempts"] = list(held.step_diagnostics)
 
     return build_inference_solver_diagnostics(
-        turn=session.turn.settings.turn,
-        observation=session.observation,
-        problem=ladder_state.problem,
-        catalog=ladder_state.catalog,
-        turn_info=session.turn,
-        solver=solver_diagnostics,
+        turn=held.observation.turn,
+        observation=held.observation,
+        problem=held.problem,
+        catalog=held.catalog,
+        turn_info=held.solve_turn,
+        solver={"status": held.result.status, **held.result.diagnostics},
         extra=extra,
     )
 
@@ -186,15 +179,13 @@ def _diagnostics_from_scheduler_ladder(current: CurrentLadder) -> dict[str, obje
 def solutions_from_current_ladder(
     current: CurrentLadder,
 ) -> tuple[list[dict[str, object]], dict[str, object] | None, int]:
-    """Serialize held solutions and diagnostics from a current scheduler ladder."""
-    ladder_state = current.ladder.ladder_state
-    merged = ladder_state.merged_solutions
+    """Serialize the solutions and diagnostics an unfinished row holds for the turn it shows."""
+    held = current.held_row_solve()
+    if held is None:
+        return [], None, 0
+    solutions = held.result.solutions
     return (
-        solutions_from_domain(
-            merged,
-            observation=current.run.session.observation,
-            catalog=ladder_state.catalog,
-        ),
-        _diagnostics_from_scheduler_ladder(current),
-        len(merged),
+        solutions_from_domain(solutions, observation=held.observation, catalog=held.catalog),
+        _diagnostics_from_held_solve(held),
+        len(solutions),
     )

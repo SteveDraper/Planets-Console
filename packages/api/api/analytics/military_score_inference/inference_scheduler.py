@@ -12,7 +12,6 @@ from api.analytics.fleet.ledger_persisted_event import FleetLedgerPersistedEvent
 from api.analytics.military_score_inference.fleet_persist_elision import is_fleet_persist_elided
 from api.analytics.military_score_inference.inference_row_runner import (
     InferenceTierJobCallbacks,
-    solve_context,
 )
 from api.analytics.military_score_inference.inference_stream_domain_events import (
     GlobalPauseChanged,
@@ -631,39 +630,38 @@ class InferenceRowScheduler(
             self._invalidate_retained_state_locked()
 
     def deliver_held_solutions_to_stream(self, session: InferenceRowStreamSession) -> bool:
-        """Queue the run's held top-K on its stream and wake the multiplex.
+        """Queue the row's held top-K on its stream and wake the multiplex.
 
         Stream-only: no inference evidence is announced, so no fleet or scores
-        epoch moves. Returns False, delivering nothing, when the run holds no
-        solutions or is solving an accelerated segment the row does not show. The
-        observation and segment come from the run's ladder orchestration.
+        epoch moves. Returns False, delivering nothing, when the row holds no
+        solutions for the turn it shows (``TierLadder.held_row_solve``).
         """
         row_run = self._adapter_row_run(session.run_id)
         if row_run is None:
             return False
-        state = row_run.ladder.ladder_state
-        if state.catalog is None or not state.merged_solutions:
+        held = row_run.ladder.held_row_solve(session)
+        if held is None or held.catalog is None or not held.result.solutions:
             return False
-        orchestration = row_run.ladder.orchestration
-        segment_id: str | None = None
-        if orchestration is not None:
-            if not orchestration.should_emit_streaming_solutions():
-                return False
-            segment_id = orchestration.current_segment().segment_id
-        observation, _turn = solve_context(row_run)
         session.event_queue.put(
             HeldSolutionsUpdated(
-                solutions=tuple(state.merged_solutions),
-                catalog=state.catalog,
-                observation=observation,
-                segment_id=segment_id,
+                solutions=held.result.solutions,
+                catalog=held.catalog,
+                observation=held.observation,
+                segment_id=None if held.segment is None else held.segment.segment_id,
             )
         )
         self._wake_multiplex_for_session(session)
         return True
 
     def _emit_held_solutions(self, session: InferenceRowStreamSession) -> None:
-        """Deliver an admitted solution's held top-K, then announce the inference evidence."""
+        """Deliver an admitted solution's held top-K, then announce the inference evidence.
+
+        A solution admitted while another accelerated segment solves changes nothing
+        the row shows, so it does neither.
+        """
+        row_run = self._adapter_row_run(session.run_id)
+        if row_run is None or not row_run.ladder.is_solving_shown_turn:
+            return
         if self.deliver_held_solutions_to_stream(session) and (
             self._on_held_solutions_updated is not None
         ):
