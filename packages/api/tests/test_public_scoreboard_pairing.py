@@ -588,16 +588,6 @@ def test_lattice_bounds_departures_and_arrivals_per_class(
         lattice.max_arrivals("freighter"),
         lattice.total_arrivals,
     ) == arrivals
-    assert lattice.departing_classes == {
-        ship_class
-        for ship_class, most in zip(("warship", "freighter"), departures, strict=False)
-        if most > 0
-    }
-    assert lattice.arrival_classes == {
-        ship_class
-        for ship_class, most in zip(("warship", "freighter"), arrivals, strict=False)
-        if most > 0
-    }
 
 
 def test_every_rise_can_be_an_arrival_when_the_build_count_is_unknown(sample_turn):
@@ -607,4 +597,4 @@ def test_every_rise_can_be_an_arrival_when_the_build_count_is_unknown(sample_tur
     )
     assert lattice.budget.implied_ships_built is None
     assert lattice.total_arrivals == 3
-    assert lattice.arrival_classes == {"warship", "freighter"}
+    assert (lattice.max_arrivals("warship"), lattice.max_arrivals("freighter")) == (1, 2)

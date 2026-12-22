@@ -228,12 +228,6 @@ class RowLattice:
         return self.untraded_departures(ship_class) + self.hidden_departures
 
     @property
-    def departing_classes(self) -> frozenset[PinnedHullClass]:
-        return frozenset(
-            ship_class for ship_class in HULL_CLASSES if self.max_departures(ship_class) > 0
-        )
-
-    @property
     def total_arrivals(self) -> int:
         """Ships the rising columns show beyond the row's own builds, when those are known.
 
@@ -245,14 +239,8 @@ class RowLattice:
         return max(0, rise - (self.budget.implied_ships_built or 0))
 
     def max_arrivals(self, ship_class: PinnedHullClass) -> int:
+        """Most ships of one class that can have arrived, also beside a falling column."""
         return min(max(0, self._class_delta(ship_class)), self.total_arrivals)
-
-    @property
-    def arrival_classes(self) -> frozenset[PinnedHullClass]:
-        """Classes that can have arrived, including the rising one beside a falling column."""
-        return frozenset(
-            ship_class for ship_class in HULL_CLASSES if self.max_arrivals(ship_class) > 0
-        )
 
     def arrival_class(self) -> PinnedHullClass | None:
         """Class of the row's ``excess_in`` arrivals, or None when not known.
@@ -413,11 +401,11 @@ def _transfer_class_limits(
             donor.max_departures(ship_class),
             receiver.max_arrivals(ship_class),
         )
-        for ship_class in donor.departing_classes & receiver.arrival_classes
+        for ship_class in HULL_CLASSES
     }
     return TransferLimits(
-        warship_max=class_max.get("warship", 0),
-        freighter_max=class_max.get("freighter", 0),
+        warship_max=class_max["warship"],
+        freighter_max=class_max["freighter"],
         total=min(
             proposed.total,
             sum(class_max.values()),

@@ -89,7 +89,12 @@ def build_stopped_row_complete(run: RowRun) -> RowComplete:
     observation, turn = solve_context(run)
     if orchestration is not None:
         return orchestration.build_stopped_row_complete(state, observation, turn)
-    return row_complete_stopped(ladder_state=state, observation=observation, turn=turn)
+    return row_complete_stopped(
+        ladder_state=state,
+        observation=observation,
+        turn=turn,
+        extra_diagnostics=fleet_torp_input_status_diagnostics(run.session.prior_fleet),
+    )
 
 
 def _outcome_when_accelerated_segments_exhausted(

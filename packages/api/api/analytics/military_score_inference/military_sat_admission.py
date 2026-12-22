@@ -2,11 +2,11 @@
 
 Refuse military SAT when a departure pin fails on a class that can move
 military, or when the ``RowLattice`` has a departure or an arrival of unknown
-class. Every hidden departure is one, so a visible class drop that covers the idle-dock budget is
-judged by its own class and pin. Pin absence on a class that did not drop is
-not a fail. True-freighter unpin still admits SAT. Case-2 emit (placeholders,
-leftover, lattice signatures) is ``uncharacterized_roster``. Persist, stream,
-and export carry that status.
+class. Every hidden departure is one, so a visible class drop that covers the
+idle-dock budget is judged by its own class and pin. Pin absence on a class that
+did not drop is not a fail. True-freighter unpin still admits SAT. Case-2 emit
+(placeholders, leftover, lattice signatures) is ``uncharacterized_roster``.
+Persist, stream, and export carry that status.
 Contract: design-military-score-build-inference.md §3.12.
 """
 

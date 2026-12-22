@@ -145,8 +145,14 @@ def row_complete_stopped(
     ladder_state: PolicyLadderState | None = None,
     observation: InferenceObservation | None = None,
     turn: TurnInfo | None = None,
+    extra_diagnostics: dict[str, object] | None = None,
     base: RowComplete | None = None,
 ) -> RowComplete:
+    """The terminal for a halted row, built from ``base`` or from its ladder.
+
+    ``extra_diagnostics`` apply only when the ladder holds solutions. A halted
+    ladder with none reports just the stop reason and its departure receivers.
+    """
     if base is not None:
         return _row_complete_stopped_from_base(base)
     if ladder_state is not None and ladder_state.merged_solutions:
@@ -164,6 +170,7 @@ def row_complete_stopped(
                 step_diagnostics,
                 observation=observation,
                 turn=turn,
+                extra_diagnostics=extra_diagnostics,
                 resolved_mask=ladder_state.resolved_mask,
             )
         )
