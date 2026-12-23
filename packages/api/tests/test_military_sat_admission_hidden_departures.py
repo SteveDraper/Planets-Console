@@ -164,14 +164,14 @@ def test_hidden_departure_on_a_freighter_drop_row_refuses_sat():
     assert admission.refused_class is None
 
 
-def test_arrival_beside_a_freighter_drop_refuses_sat():
-    """+2/-1 with no build and one arrival over the budget: the row's arrivals are undersized."""
+def test_warship_arrivals_beside_a_freighter_drop_admit_sat():
+    """+2/-1 with no build: both rises are warship arrivals, so no class is unknown."""
     turn = _with_score_changes(
         _turn(), FED_PLAYER_ID, shipchange=2, freighterchange=-1, prioritypointchange=2
     )
     admission = _admission(turn, (_freighter(),))
-    assert admission.refusal_reason == "unpinned_military_departure"
-    assert admission.refused_class is None
+    assert admission.pins == (DeparturePin(kind="fail", ship_class="freighter"),)
+    assert admission.refusal_reason is None
 
 
 def _mirror_turn() -> TurnInfo:

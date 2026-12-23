@@ -35,7 +35,7 @@ from tests.fixtures.military_sat_admission import (
     pairing_and_idle_dock,
     peer_score,
     resolve_admission,
-    turn_with_peer,
+    turn_with_peers,
     unpinned_warship_drop_turn,
 )
 from tests.fixtures.military_score_inference import (
@@ -99,7 +99,7 @@ def _same_class_swap_turn(sample_turn) -> tuple[InferenceObservation, TurnInfo]:
         freighterchange=0,
         militarychange=-SWAP_GAIN_2X // 2,
     )
-    return observation, turn_with_peer(sample_turn, observation, peer)
+    return observation, turn_with_peers(sample_turn, observation, peer)
 
 
 def _solve_on_both_paths(

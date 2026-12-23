@@ -159,32 +159,48 @@ def test_hidden_departures_match_every_split_of_the_builds(sample_turn, warship,
     assert (len(splits) > 1) is lattice.has_unknown_class_departure
 
 
-@pytest.mark.parametrize(
-    ("warship", "freighter", "expected"),
-    [
-        (2, 0, "warship"),
-        (0, 2, "freighter"),
-        (2, 1, None),
-        (3, -1, None),
-        (-1, 3, None),
-    ],
-)
-def test_arrival_class_is_the_one_rising_class_beside_a_flat_column(
-    sample_turn, warship, freighter, expected
+def _fewest_arrival_splits(
+    warship: int, freighter: int, build_counts: range
+) -> set[tuple[int, int]]:
+    """Every (warship, freighter) arrival pair of the build splits that need fewest arrivals."""
+    splits = {
+        (max(0, warship - warships_built), max(0, freighter - (built - warships_built)))
+        for built in build_counts
+        for warships_built in range(built + 1)
+    }
+    fewest = min(sum(split) for split in splits)
+    return {split for split in splits if sum(split) == fewest}
+
+
+@pytest.mark.parametrize("is_build_count_known", [True, False], ids=["known", "unknown"])
+@pytest.mark.parametrize("built", range(4))
+@pytest.mark.parametrize("freighter", range(-2, 4))
+@pytest.mark.parametrize("warship", range(-2, 4))
+def test_forced_arrivals_match_every_split_of_the_builds(
+    sample_turn, warship, freighter, built, is_build_count_known
 ):
-    row = _idle_dock_row(warship=warship, freighter=freighter, built=1)
+    """``built`` is the build count when known, else the starbases that bound it."""
+    if is_build_count_known:
+        row = _idle_dock_row(warship=warship, freighter=freighter, built=built)
+        build_counts = range(built, built + 1)
+    else:
+        row = _row(8, warship=warship, freighter=freighter, starbases=built, priority_point_delta=1)
+        build_counts = range(built + 1)
     lattice = _idle_dock_lattice(row, sample_turn.settings)
-    assert lattice.budget.excess_in > 0
-    assert lattice.arrival_class() == expected
-    assert lattice.has_unknown_class_arrival is (expected is None)
-
-
-def test_row_without_an_arrival_has_no_unknown_class_arrival(sample_turn):
-    lattice = _idle_dock_lattice(
-        _idle_dock_row(warship=1, freighter=1, built=2), sample_turn.settings
+    assert (lattice.budget.implied_ships_built is not None) is is_build_count_known
+    splits = _fewest_arrival_splits(warship, freighter, build_counts)
+    warships, freighters = zip(*splits, strict=True)
+    arrivals = lattice.forced_arrivals
+    assert {sum(split) for split in splits} == {arrivals.total}
+    assert (min(warships), max(warships)) == (
+        arrivals.min_transfer("warship"),
+        arrivals.max_transfer("warship"),
     )
-    assert lattice.arrival_class() is None
-    assert not lattice.has_unknown_class_arrival
+    assert (min(freighters), max(freighters)) == (
+        arrivals.min_transfer("freighter"),
+        arrivals.max_transfer("freighter"),
+    )
+    assert (len(splits) > 1) is lattice.has_unknown_class_arrival
 
 
 def test_trade_leaves_the_column_drop_but_no_visible_departure(sample_turn):
@@ -350,14 +366,11 @@ def test_raw_drop_gift_still_requires_opposite_military_signs():
 
 
 def test_privateer_idle_dock_budget_is_one_arrival(sample_turn):
-    budget = transfer_budget_for_row(
-        privateer_row(),
-        settings=sample_turn.settings,
-        is_after_ship_limit=False,
-    )
+    lattice = _idle_dock_lattice(privateer_row(), sample_turn.settings)
+    assert lattice.forced_arrivals.total == 1
+    budget = lattice.budget
     assert budget.implied_ships_built == 2
     assert budget.net == 3
-    assert budget.excess_in == 1
     assert budget.excess_out == 0
 
 
@@ -370,21 +383,19 @@ def test_federation_idle_dock_budget_is_one_departure(sample_turn):
     assert budget.implied_ships_built == 2
     assert budget.net == 1
     assert budget.excess_out == 1
-    assert budget.excess_in == 0
 
 
 def test_excess_out_without_raw_drop_is_pp_only():
     budget = transfer_budget_for_row(federation_row(), settings=None, is_after_ship_limit=False)
     assert budget.implied_ships_built is None
     assert budget.excess_out == 0
-    assert budget.excess_in == 0
 
 
-def test_dock_cap_floor_sees_net_above_starbases():
-    budget = transfer_budget_for_row(privateer_row(), settings=None, is_after_ship_limit=False)
-    assert budget.implied_ships_built is None
-    assert budget.excess_in == 1
-    assert budget.excess_out == 0
+def test_dock_cap_forces_the_rise_above_the_starbases():
+    lattice = _idle_dock_lattice(privateer_row(), settings=None)
+    assert lattice.budget.implied_ships_built is None
+    assert lattice.budget.excess_out == 0
+    assert lattice.forced_arrivals.total == 1
 
 
 def test_pp_gap_pairs_privateer_with_fed_or_birds_as_alternative_donors(sample_turn):
@@ -601,18 +612,16 @@ def test_lattice_bounds_departures_and_arrivals_per_class(
         lattice.max_departures("freighter"),
         lattice.total_departures,
     ) == departures
-    assert (
-        lattice.max_arrivals("warship"),
-        lattice.max_arrivals("freighter"),
-        lattice.total_arrivals,
-    ) == arrivals
+    limits = TransferLimits(*arrivals)
+    assert lattice.possible_arrivals == limits
+    assert lattice.forced_arrivals == limits
 
 
-def test_every_rise_can_be_an_arrival_when_the_build_count_is_unknown(sample_turn):
+def test_unknown_build_count_makes_every_rise_possible_but_only_the_dock_excess_forced(sample_turn):
     lattice = _idle_dock_lattice(
-        _row(8, warship=1, freighter=2, starbases=3, priority_point_delta=1),
+        _row(8, warship=1, freighter=2, starbases=2, priority_point_delta=1),
         sample_turn.settings,
     )
     assert lattice.budget.implied_ships_built is None
-    assert lattice.total_arrivals == 3
-    assert (lattice.max_arrivals("warship"), lattice.max_arrivals("freighter")) == (1, 2)
+    assert lattice.possible_arrivals == TransferLimits(warship_max=1, freighter_max=2, total=3)
+    assert lattice.forced_arrivals == TransferLimits(warship_max=1, freighter_max=1, total=1)

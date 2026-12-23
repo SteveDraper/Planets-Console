@@ -16,15 +16,7 @@ from api.analytics.military_score_inference.models import (
     candidate_action_has_military_interval,
 )
 from api.analytics.military_score_inference.public_scoreboard_pairing import (
-    PairingSource,
-    PublicScoreboardPairing,
     PublicScoreboardRow,
-    RowLattice,
-    TransferBudget,
-    TransferLimits,
-    TransferMatch,
-    public_scoreboard_row_from_observation,
-    transfer_budget_for_row,
 )
 from api.analytics.military_score_inference.ship_build_combos import ship_build_upper_bound
 from api.analytics.military_score_inference.ship_transfer_families import (
@@ -32,8 +24,6 @@ from api.analytics.military_score_inference.ship_transfer_families import (
     SHIP_DEPARTURE_ACTION_PREFIX,
     TRADE_ACTION_PREFIX,
     build_ship_transfer_catalog_fragment,
-    incoming_acquired_budget,
-    ship_transfer_combo_capacity,
 )
 from api.analytics.military_score_inference.tier_policy import resolve_tier_policies
 from api.concepts.inference_probability_scale import INFERENCE_PROBABILITY_WEIGHT_SCALE
@@ -290,7 +280,7 @@ def test_transfer_catalog_fragment_carries_actions_and_capacity_fields(
     assert fragment.reserved_incoming_freighters == 0
 
 
-def test_transfer_catalog_fragment_does_not_reserve_raw_drop_when_excess_in_is_zero(
+def test_transfer_catalog_fragment_does_not_reserve_raw_drop_the_builds_explain(
     synthetic_catalog_context,
 ):
     observation = replace(
@@ -308,15 +298,9 @@ def test_transfer_catalog_fragment_does_not_reserve_raw_drop_when_excess_in_is_z
     )
     assert acquired.score_delta_2x_max == 40
     assert all(action.prior_group_key is None for action in fragment.actions)
-    this_budget = transfer_budget_for_row(
-        public_scoreboard_row_from_observation(observation),
-        settings=None,
-        is_after_ship_limit=False,
-    )
-    assert this_budget.excess_in == 0
-    assert fragment.reserved_incoming_warships == this_budget.excess_in
+    assert fragment.reserved_incoming_warships == 0
     assert fragment.reserved_incoming_freighters == 0
-    assert fragment.reserved_incoming_ships == this_budget.excess_in
+    assert fragment.acquired_ship_cap == 0
     assert fragment.extra_warship_capacity == 0
     assert fragment.prior_warship_departure_cap == 0
 
@@ -332,21 +316,14 @@ def test_idle_dock_balanced_complementary_drop_does_not_reserve_incoming(
         settings=sample_turn.settings,
         **_transfer_fragment_kwargs(synthetic_catalog_context),
     )
-    this_budget = transfer_budget_for_row(
-        public_scoreboard_row_from_observation(observation),
-        settings=sample_turn.settings,
-        is_after_ship_limit=False,
-    )
     assert should_enforce_idle_dock_pp(
         observation,
         sample_turn.settings,
         is_after_ship_limit=False,
     )
     assert idle_dock_implied_ships_built(observation) == 1
-    assert this_budget.excess_in == 0
     assert fragment.reserved_incoming_warships == 0
     assert fragment.reserved_incoming_freighters == 0
-    assert fragment.reserved_incoming_ships == 0
     assert (
         ship_build_upper_bound(
             observation,
@@ -387,16 +364,10 @@ def test_pp_gap_catalog_reserves_one_acquired_warship_not_sum_of_peers(
     assert all(action.warship_delta == 1 for action in acquired)
     assert all(action.upper_bound == 1 for action in acquired)
     assert all(action.score_delta_2x_max == observation.military_delta_2x for action in acquired)
-    this_budget = transfer_budget_for_row(
-        public_scoreboard_row_from_observation(observation),
-        settings=sample_turn.settings,
-        is_after_ship_limit=False,
-    )
-    assert this_budget.excess_in == 1
     assert sum(action.upper_bound for action in acquired) == 2
-    assert fragment.reserved_incoming_warships == this_budget.excess_in
+    assert fragment.reserved_incoming_warships == 1
     assert fragment.reserved_incoming_freighters == 0
-    assert fragment.reserved_incoming_ships == this_budget.excess_in
+    assert fragment.acquired_ship_cap == 1
     assert idle_dock_implied_ships_built(observation) == 2
     assert (
         ship_build_upper_bound(
@@ -429,13 +400,7 @@ def test_pp_gap_catalog_emits_no_acquired_when_no_peer_excess_out(
         **_transfer_fragment_kwargs(synthetic_catalog_context),
     )
     assert not any(action.id.startswith(ACQUIRED_SHIP_ACTION_PREFIX) for action in fragment.actions)
-    this_budget = transfer_budget_for_row(
-        public_scoreboard_row_from_observation(observation),
-        settings=sample_turn.settings,
-        is_after_ship_limit=False,
-    )
-    assert this_budget.excess_in == 1
-    assert fragment.reserved_incoming_ships == this_budget.excess_in
+    assert fragment.acquired_ship_cap == 1
 
 
 def test_pp_gap_unknown_class_catalog_shares_one_ship_cap_between_class_actions(
@@ -463,18 +428,11 @@ def test_pp_gap_unknown_class_catalog_shares_one_ship_cap_between_class_actions(
     assert all(
         action.score_delta_2x_max == observation.military_delta_2x for action in warship_choices
     )
-    this_budget = transfer_budget_for_row(
-        public_scoreboard_row_from_observation(observation),
-        settings=sample_turn.settings,
-        is_after_ship_limit=False,
-    )
-    assert this_budget.excess_in == 1
     assert fragment.reserved_incoming_warships == 0
     assert fragment.reserved_incoming_freighters == 0
-    assert fragment.reserved_incoming_ships == this_budget.excess_in
-    assert fragment.acquired_warship_cap is None
-    assert fragment.acquired_freighter_cap is None
-    assert fragment.acquired_ship_cap == this_budget.excess_in
+    assert fragment.acquired_warship_cap == 1
+    assert fragment.acquired_freighter_cap == 1
+    assert fragment.acquired_ship_cap == 1
 
 
 def test_raw_donor_of_both_classes_gives_per_class_actions_the_ship_cap_forbids(
@@ -494,94 +452,3 @@ def test_raw_donor_of_both_classes_gives_per_class_actions_the_ship_cap_forbids(
         (action.warship_delta, action.freighter_delta, action.upper_bound) for action in acquired
     ] == [(1, 0, 1), (0, 1, 1)]
     assert fragment.acquired_ship_cap == 0
-
-
-def _acquired_pairing_match(
-    *,
-    player_id: int,
-    source: PairingSource,
-) -> TransferMatch:
-    return TransferMatch(
-        family="acquired",
-        source=source,
-        counterparty_player_id=player_id,
-        counterparty_military_delta_2x=-40,
-        limits=TransferLimits(warship_max=1, freighter_max=0, total=1),
-    )
-
-
-def test_combo_capacity_reserves_excess_in_not_max_of_peer_caps():
-    lattice = RowLattice(
-        warship_delta=4,
-        freighter_delta=0,
-        trades=(),
-        budget=TransferBudget(implied_ships_built=2, net=4, excess_in=2, excess_out=0),
-    )
-    pairing = PublicScoreboardPairing(
-        matches=(
-            _acquired_pairing_match(player_id=1, source="pp_gap"),
-            _acquired_pairing_match(player_id=3, source="pp_gap"),
-        ),
-    )
-    _, _, reserved_warship, reserved_freighter, reserved_ships = ship_transfer_combo_capacity(
-        lattice,
-        0,
-        0,
-    )
-    assert [match.limits.total for match in pairing.matches] == [1, 1]
-    assert (reserved_warship, reserved_freighter, reserved_ships) == (2, 0, 2)
-
-
-def test_combo_capacity_raw_drop_does_not_reserve_when_excess_in_is_zero():
-    lattice = RowLattice(
-        warship_delta=2,
-        freighter_delta=0,
-        trades=(),
-        budget=TransferBudget(implied_ships_built=None, net=2, excess_in=0, excess_out=0),
-    )
-    pairing = PublicScoreboardPairing(
-        matches=(
-            _acquired_pairing_match(player_id=1, source="raw_drop"),
-            _acquired_pairing_match(player_id=3, source="raw_drop"),
-        ),
-    )
-    _, _, reserved_warship, reserved_freighter, reserved_ships = ship_transfer_combo_capacity(
-        lattice,
-        0,
-        0,
-    )
-    assert [match.limits.total for match in pairing.matches] == [1, 1]
-    assert (reserved_warship, reserved_freighter, reserved_ships) == (0, 0, 0)
-
-
-def test_incoming_acquired_budget_encoding_table():
-    cases = (
-        ("pinned_warship", 1, 0, 1, (1, 0, 1), (1, 0, 1)),
-        ("pinned_freighter", 0, 1, 1, (0, 1, 1), (0, 1, 1)),
-        ("unknown", 1, 1, 1, (0, 0, 1), (None, None, 1)),
-        ("excess_in_zero_unknown", 1, 1, 0, (0, 0, 0), (0, 0, 0)),
-        ("excess_in_zero_warship", 1, 0, 0, (0, 0, 0), (0, 0, 0)),
-    )
-    for name, warship_delta, freighter_delta, excess_in, reserved, caps in cases:
-        lattice = RowLattice(
-            warship_delta=warship_delta,
-            freighter_delta=freighter_delta,
-            trades=(),
-            budget=TransferBudget(
-                implied_ships_built=None,
-                net=warship_delta + freighter_delta,
-                excess_in=excess_in,
-                excess_out=0,
-            ),
-        )
-        decided = incoming_acquired_budget(lattice)
-        assert (
-            decided.reserved_warships,
-            decided.reserved_freighters,
-            decided.reserved_ships,
-        ) == reserved, name
-        assert (
-            decided.acquired_warship_cap,
-            decided.acquired_freighter_cap,
-            decided.acquired_ship_cap,
-        ) == caps, name

@@ -402,12 +402,12 @@ def _add_acquired_incoming_caps(
     problem: InferenceProblem,
     action_count_vars: dict[str, cp_model.IntVar],
 ) -> None:
-    """Cap total acquired ships at the paired incoming budget.
+    """Cap acquired ships, in total and per class, at the row's forced arrivals.
 
-    Several counterparties are alternative signatures for the same arrival.
-    A solution pairs with one matching donor; it does not consume every
-    ``excess_out`` peer. ``None`` skips a cap; ``0`` hard-disallows that
-    bucket; ``N`` caps the acquired count at N.
+    Several counterparties are alternative signatures for the same arrivals. A
+    solution takes no more than the cap from all of them together. ``None`` skips
+    a cap, for a problem built without a transfer fragment; ``0`` hard-disallows
+    that bucket; ``N`` caps the acquired count at N.
     """
     _add_acquired_total_cap(model, problem, action_count_vars)
     _add_acquired_class_cap(

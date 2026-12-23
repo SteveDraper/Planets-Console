@@ -76,6 +76,20 @@ def known_spec_warship_record(record_id: str, *, hull_id: int, beam_count: int) 
     )
 
 
+def known_spec_freighter_record(record_id: str) -> FleetShipRecord:
+    """A Large Deep Space Freighter with known hull, engine and empty mounts."""
+    return FleetShipRecord(
+        record_id=record_id,
+        fields=FleetShipRecordFields(
+            hull=FleetFieldKnown(16),
+            engine=FleetFieldKnown(1),
+            beams=FleetFieldKnown(0),
+            launchers=FleetFieldKnown(0),
+        ),
+        events=[_scoreboard_class_event("freighter")],
+    )
+
+
 def _envelope_warship_record() -> FleetShipRecord:
     return FleetShipRecord(
         record_id="envelope-warship",
@@ -257,7 +271,7 @@ def idle_dock_balanced_warship_build_observation(
     *,
     military_delta_2x: int,
 ) -> InferenceObservation:
-    """1 SB, PP 0, +1 warship: idle-dock k equals net, so excess_in is 0."""
+    """1 SB, PP 0, +1 warship: idle-dock k equals net, so no arrival is forced."""
     return _observation(
         military_delta_2x=military_delta_2x,
         warship_delta=1,
