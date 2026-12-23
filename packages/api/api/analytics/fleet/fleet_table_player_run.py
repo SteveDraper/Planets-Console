@@ -180,35 +180,12 @@ def wire_cached_player_events(
     )
 
 
-def wire_materialized_player_events(
-    *,
-    before: FleetAcquisitionLedger | None,
-    persisted: PersistedFleetLedger,
-    host_turn: TurnInfo,
-    evidence_gaps: frozenset[EvidenceGapKind],
-) -> tuple[dict[str, object], ...]:
-    """Build terminal wire events after host turn N's materialization completes for one player.
-
-    ``evidence_gaps`` are the gaps of the saved host-turn ledger.
-    """
-    return (
-        *wire_ledger_progress_events(
-            before=before,
-            persisted=persisted,
-            host_turn=host_turn,
-            host_turn_evidence_gaps=evidence_gaps,
-        ),
-        wire_materialized_complete_event(persisted),
-    )
-
-
 @dataclass
 class FleetLedgerWireProgressTracker:
     """Own host-turn wire-before state for incremental gap-fill stream events."""
 
     host_turn: TurnInfo
     wire_before: FleetAcquisitionLedger | None = None
-    emitted_progress: bool = False
 
     def leg_progress_events(
         self,
@@ -224,5 +201,4 @@ class FleetLedgerWireProgressTracker:
             host_turn_evidence_gaps=host_turn_evidence_gaps,
         )
         self.wire_before = _host_turn_shaped_ledger(persisted, self.host_turn)
-        self.emitted_progress = True
         return events

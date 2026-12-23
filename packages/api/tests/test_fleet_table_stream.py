@@ -8,7 +8,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from api.analytics.fleet.chain import ensure_fleet_baseline, ensure_fleet_baseline_for_player
+from api.analytics.fleet.chain import ensure_fleet_baseline_for_player
 from api.analytics.fleet.fleet_table_player_run import (
     _initial_wire_before_ledger,
     wire_ledger_progress_events,
@@ -47,7 +47,6 @@ from api_test_support.fleet_compute_services_helpers import (
     fleet_compute_services_over_turns,
 )
 
-from tests.fleet_fixtures import put_non_final_snapshot
 from tests.fleet_table_stream_test_helpers import (
     fleet_orchestrator_run,
     listener_stream_binding,
@@ -683,110 +682,6 @@ def test_a_fleet_readmits_paint_precedes_its_queued_complete():
     )
 
     assert [event["type"] for event in events] == ["roster_paint", "complete"]
-
-
-def test_orchestrator_node_complete_emits_complete_after_progress_when_session_cancelled(
-    persistence,
-    load_turn,
-    make_fleet_table_stream_scheduler,
-):
-    """A cancelled session still receives complete after successful gap-fill."""
-    from api.analytics.fleet.chain import ensure_fleet_baseline_for_player
-    from api.analytics.fleet.constants import ANALYTIC_ID
-    from api.analytics.fleet.fleet_table_player_run import (
-        FleetLedgerWireProgressTracker,
-        FleetPlayerStreamSession,
-        _initial_wire_before_ledger,
-    )
-    from api.analytics.fleet.serialization import persisted_ledger_paint_to_result_wire
-    from api.analytics.fleet.types import (
-        FleetMaterializationProvenance,
-        PersistedFleetLedger,
-        PersistedLedgerPaint,
-    )
-    from api.compute.orchestrator_observers import ScopeLifecycleSnapshot
-    from api.compute.scope import ComputeScope
-
-    turn_110 = load_turn(110)
-    assert turn_110 is not None
-    put_non_final_snapshot(persistence, ensure_fleet_baseline(628580, 1, turn_110))
-
-    turn_112 = load_turn(112)
-    assert turn_112 is not None
-    player_id = turn_112.scores[0].ownerid
-
-    session = FleetPlayerStreamSession(
-        player_id=player_id,
-        turn=turn_112,
-        game_id=628580,
-        perspective=1,
-    )
-    before_persisted = persistence.get_ledger(628580, 1, 112, player_id)
-    progress_tracker = FleetLedgerWireProgressTracker(
-        host_turn=turn_112,
-        wire_before=_initial_wire_before_ledger(
-            persistence=persistence,
-            game_id=628580,
-            perspective=1,
-            player_id=player_id,
-            host_turn=turn_112,
-            before_persisted=before_persisted,
-        ),
-    )
-    final_persisted = PersistedFleetLedger(
-        ledger=ensure_fleet_baseline_for_player(628580, 1, turn_112, player_id),
-        provenance=FleetMaterializationProvenance(
-            turn_evidence_at_n=True,
-            prior_ledger_at_n_minus_1=True,
-        ),
-    )
-    for event in progress_tracker.leg_progress_events(
-        final_persisted, host_turn_evidence_gaps=frozenset()
-    ):
-        session.event_queue.put(event)
-    session.cancel_token.cancel()
-
-    scope = ComputeScope(
-        analytic_id=ANALYTIC_ID,
-        game_id=628580,
-        perspective=1,
-        turn=112,
-        player_id=player_id,
-    )
-    scheduler = make_fleet_table_stream_scheduler()
-    scheduler._runs[session.run_id] = fleet_orchestrator_run(
-        session,
-        root_scope=scope,
-        progress_tracker=progress_tracker,
-        binding=listener_stream_binding(
-            fleet_compute_services_over_turns(
-                persistence=persistence,
-                game_id=628580,
-                perspective=1,
-                load_turn=load_turn,
-                scope_views=PROCESS_SCOPE_NODE_VIEWS,
-            ),
-            host_turn=turn_112,
-        ),
-    )
-    scheduler._on_orchestrator_scope_outcome(
-        ScopeLifecycleSnapshot(
-            scope=scope,
-            state="complete",
-            execution_generation=0,
-            result_wire=persisted_ledger_paint_to_result_wire(
-                PersistedLedgerPaint(stored=final_persisted, evidence_gaps=frozenset())
-            ),
-            error=None,
-        ),
-    )
-
-    events: list[dict[str, object]] = []
-    while not session.event_queue.empty():
-        events.append(session.event_queue.get_nowait())
-
-    assert [event.get("type") for event in events if event.get("type") == "ledger_updated"]
-    assert events[-1]["type"] == "complete"
 
 
 def test_orchestrator_empty_complete_reloads_final_ledger_from_persistence(

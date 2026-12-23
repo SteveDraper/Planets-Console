@@ -16,7 +16,6 @@ from api.analytics.fleet.fleet_table_player_run import (
     FleetPlayerStreamSession,
     _initial_wire_before_ledger,
     wire_materialized_complete_event,
-    wire_materialized_player_events,
 )
 from api.analytics.fleet.fleet_table_stream_registry import wake_fleet_table_stream_multiplex
 from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
@@ -33,7 +32,6 @@ from api.compute.orchestrator_observers import ScopeLifecycleSnapshot
 from api.compute.persistence import defers_to_persistence
 from api.compute.runtime import get_compute_orchestrator
 from api.compute.scope import ComputeScope
-from api.models.game import TurnInfo
 from api.off_lock_runner import OffLockRunner
 from api.streaming.table_stream.connect import AdmissionSubmit
 from api.streaming.table_stream.scheduler_orchestrator_attachment import (
@@ -335,7 +333,6 @@ class FleetTableStreamScheduler:
                 and run.session.game_id == game_id
                 and run.session.perspective == perspective
                 and run.host_turn_number == turn_number
-                and not run.session.cancel_token.is_cancelled()
             ]
         for run in runs:
             events = run.progress_tracker.leg_progress_events(
@@ -405,11 +402,7 @@ class FleetTableStreamScheduler:
                     if snapshot.error is not None
                     else "Fleet ledger materialization failed"
                 )
-                _emit_fleet_materialization_error(
-                    session,
-                    cancelled=session.cancel_token.is_cancelled(),
-                    detail=detail,
-                )
+                _emit_fleet_materialization_error(session, detail=detail)
                 continue
             if snapshot.state != "complete":
                 continue
@@ -418,8 +411,6 @@ class FleetTableStreamScheduler:
                 snapshot.result_wire,
                 persistence=resolve_fleet_services(run.binding.query_context).persistence,
             )
-            # Read after the reload so it reflects a cancel that lands during it.
-            cancelled = session.cancel_token.is_cancelled()
             if paint is None:
                 if defers_to_persistence(snapshot.result_wire):
                     # A satisfied ledger stopped being final before its wire was
@@ -427,7 +418,6 @@ class FleetTableStreamScheduler:
                     continue
                 _emit_fleet_materialization_error(
                     session,
-                    cancelled=cancelled,
                     detail="Fleet ledger materialization failed",
                 )
                 continue
@@ -436,8 +426,6 @@ class FleetTableStreamScheduler:
                 host_turn_number=run.host_turn_number,
                 tracker=run.progress_tracker,
                 paint=paint,
-                session_turn=session.turn,
-                cancelled=cancelled,
             )
             for event in stream_events:
                 session.event_queue.put(event)
@@ -486,7 +474,8 @@ class FleetTableStreamScheduler:
         """Publish ``writing: true`` and return the publish of ``writing: false``.
 
         The returned callable keeps the sessions captured for this attempt, so
-        a run removed during the write still receives the end signal.
+        a run removed during the write still gets the end signal queued. The
+        multiplex does not deliver it once that run is cancelled.
         """
         sessions = self.host_turn_ledger_sessions(
             game_id=notice.game_id,
@@ -538,12 +527,10 @@ def _ignore_ledger_write_end() -> None:
 def _emit_fleet_materialization_error(
     session: FleetPlayerStreamSession,
     *,
-    cancelled: bool,
     detail: str,
 ) -> None:
-    if not cancelled:
-        session.event_queue.put(fleet_error_event(detail))
-        _wake_multiplex_for_session(session)
+    session.event_queue.put(fleet_error_event(detail))
+    _wake_multiplex_for_session(session)
 
 
 def _persisted_ledger_from_result_wire_or_storage(
@@ -601,8 +588,6 @@ def _node_complete_stream_events(
     host_turn_number: int,
     tracker: FleetLedgerWireProgressTracker,
     paint: PersistedLedgerPaint,
-    session_turn: TurnInfo,
-    cancelled: bool,
 ) -> tuple[dict[str, object], ...]:
     """Stream events for one completed fleet node under a run at ``host_turn_number``.
 
@@ -611,30 +596,14 @@ def _node_complete_stream_events(
     """
     persisted = paint.stored
     if scope_turn < host_turn_number:
-        if cancelled:
-            return ()
         return tracker.leg_progress_events(persisted, host_turn_evidence_gaps=None)
 
     if scope_turn != host_turn_number:
         return ()
 
-    if tracker.emitted_progress:
-        return (
-            *tracker.leg_progress_events(
-                persisted,
-                host_turn_evidence_gaps=paint.evidence_gaps,
-            ),
-            wire_materialized_complete_event(persisted),
-        )
-
-    if cancelled:
-        return ()
-
-    return wire_materialized_player_events(
-        before=tracker.wire_before,
-        persisted=persisted,
-        host_turn=session_turn,
-        evidence_gaps=paint.evidence_gaps,
+    return (
+        *tracker.leg_progress_events(persisted, host_turn_evidence_gaps=paint.evidence_gaps),
+        wire_materialized_complete_event(persisted),
     )
 
 

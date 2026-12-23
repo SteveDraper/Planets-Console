@@ -26,7 +26,7 @@ def test_an_empty_complete_reloads_while_a_scope_change_drops_the_stream_state(
 
     The scope change runs inside the storage reload and must finish while the
     listener waits on it, so the listener holds no scheduler lock there. The
-    run it cancels gets no error event.
+    run gets no error event, because an empty result defers to persistence.
     """
     scheduler = make_fleet_table_stream_scheduler()
     services = build_ephemeral_fleet_compute_services(
