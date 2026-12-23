@@ -120,11 +120,10 @@ def _pairing_and_idle_dock(observation, *, peer_rows=(), settings=None):
 
 def _pin(observation, records, this_turn_ships=(), *, hulls_by_id):
     return departure_pin(
-        observation,
+        _lattice(warship=observation.warship_delta, freighter=observation.freighter_delta),
         _ledger(*records),
         this_turn_ships,
         hulls_by_id=hulls_by_id,
-        has_same_class_swap=False,
     )
 
 
@@ -132,7 +131,7 @@ def _lattice(*, warship=0, freighter=0, excess_in=0, excess_out=0) -> RowLattice
     return RowLattice(
         warship_delta=warship,
         freighter_delta=freighter,
-        has_trade=False,
+        trades=(),
         budget=TransferBudget(
             implied_ships_built=None,
             net=warship + freighter,
@@ -580,7 +579,7 @@ def test_a_same_class_swap_needs_a_warship_that_can_have_left(
     observation = _observation(warship_delta=0, freighter_delta=0, military_delta_2x=-40)
     peer = _peer_row(3, warship=0, military_2x=40)
     pairing, _idle_dock = _pairing_and_idle_dock(observation, peer_rows=(peer,))
-    assert pairing.has_same_class_swap
+    assert [trade.is_same_class_swap for trade in pairing.trades] == [True]
     admission = _resolve(
         observation,
         records,

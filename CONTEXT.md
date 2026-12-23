@@ -959,7 +959,7 @@ Matching another player's public `shipchange` / `freighterchange` / `militarycha
 _Avoid_: cross-player solve, coupled CP-SAT, RST pairing, trade_or_capture_hint (corpus RST inventory), opponent-row join (implementation)
 
 **Row lattice**:
-The count facts of one scoreboard row on the minimal lattice, read from its warship and freighter columns, whether **public scoreboard pairing** matched a **trade**, and its **idle-dock PP equality** / dock-cap budget: visible departures, **hidden departure**s, and the class of its arrivals when known. A departure or an arrival of unknown class refuses military SAT. Not derived from **prior-fleet decrease candidate**s; a unique-filled persist on a quiet class-count turn changes none of these facts.
+The count facts of one scoreboard row on the minimal lattice, read from its warship and freighter columns, the **trade**s **public scoreboard pairing** matched, and its **idle-dock PP equality** / dock-cap budget: visible departures, **hidden departure**s, and the class of its arrivals when known. A departure or an arrival of unknown class refuses military SAT. Not derived from **prior-fleet decrease candidate**s; a unique-filled persist on a quiet class-count turn changes none of these facts.
 _Avoid_: count-lattice signal, leave-signal, treating a decrease candidate or unique-fill as a count fact
 
 **Hidden departure**:
@@ -1099,7 +1099,7 @@ A `placeholders[]` row that closes an unexplained **negative** warship or freigh
 _Avoid_: negative unknown military ship, signed hull `-1`, inverted ship-build combo, treating a drop as `exact`, exploding −count into new fleet rows
 
 **Unknown-loss leftover**:
-Tagged unexplained military on an inference row when a **placeholder departure** of unknown military is mixed into the observation. Either today's **point leftover** (`unexplainedMilitaryDelta2x`) or an **unknown-loss bound** -- `lower_bound_2x = max(0, observed_drop_2x − max_possible_lost_construction_2x)` -- a lower bound on actual unexplained military, not a construction envelope on the placeholder. Persist, stream, export, and chrome distinguish the tag from a point leftover.
+Tagged unexplained military on an inference row when a **placeholder departure** of unknown military is mixed into the observation. Either today's **point leftover** (`unexplainedMilitaryDelta2x`) or an **unknown-loss bound** -- `lower_bound_2x = max(0, observed_drop_2x − max_possible_lost_construction_2x)` -- a lower bound on actual unexplained military, not a construction envelope on the placeholder. The max allows for every departure that could be a warship, including a same-class swap's and each **hidden departure**; one with no construction envelope of its own counts at the race warship construction max. Persist, stream, export, and chrome distinguish the tag from a point leftover.
 _Avoid_: display envelope on the placeholder, treating the bound as **mine-score residual**, interval decrease-candidate, silent point-number display of a bound
 
 **Lattice signature**:

@@ -514,7 +514,7 @@ def test_combo_capacity_reserves_excess_in_not_max_of_peer_caps():
     lattice = RowLattice(
         warship_delta=4,
         freighter_delta=0,
-        has_trade=False,
+        trades=(),
         budget=TransferBudget(implied_ships_built=2, net=4, excess_in=2, excess_out=0),
     )
     pairing = PublicScoreboardPairing(
@@ -536,7 +536,7 @@ def test_combo_capacity_raw_drop_does_not_reserve_when_excess_in_is_zero():
     lattice = RowLattice(
         warship_delta=2,
         freighter_delta=0,
-        has_trade=False,
+        trades=(),
         budget=TransferBudget(implied_ships_built=None, net=2, excess_in=0, excess_out=0),
     )
     pairing = PublicScoreboardPairing(
@@ -566,7 +566,7 @@ def test_incoming_acquired_budget_encoding_table():
         lattice = RowLattice(
             warship_delta=warship_delta,
             freighter_delta=freighter_delta,
-            has_trade=False,
+            trades=(),
             budget=TransferBudget(
                 implied_ships_built=None,
                 net=warship_delta + freighter_delta,

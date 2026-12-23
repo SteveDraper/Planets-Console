@@ -22,8 +22,7 @@ from api.analytics.fleet.types import (
     FleetShipClass,
     FleetShipRecord,
 )
-from api.analytics.military_score_inference.models import InferenceObservation
-from api.analytics.military_score_inference.public_scoreboard_pairing import column_drop
+from api.analytics.military_score_inference.public_scoreboard_pairing import RowLattice
 from api.models.components import Hull
 from api.models.ship import Ship
 
@@ -42,6 +41,7 @@ class ClassRemainderSet:
     ship_class: FleetShipClass
     remainders: tuple[FleetShipRecord, ...]
     drop: int
+    required_departures: int
 
 
 def record_has_known_spec(record: FleetShipRecord) -> bool:
@@ -50,12 +50,11 @@ def record_has_known_spec(record: FleetShipRecord) -> bool:
 
 
 def departure_pin(
-    observation: InferenceObservation,
+    lattice: RowLattice,
     prior_ledger: FleetAcquisitionLedger,
     this_turn_ships: Sequence[Ship],
     *,
     hulls_by_id: dict[int, Hull],
-    has_same_class_swap: bool,
 ) -> tuple[DeparturePin, ...]:
     """Pin remaining same-class rows after fleet-alibi cull, or say why not.
 
@@ -68,18 +67,13 @@ def departure_pin(
     a pin.
     """
     remainder_sets = remainder_sets_after_alibi(
-        observation,
+        lattice,
         prior_ledger,
         this_turn_ships,
         hulls_by_id=hulls_by_id,
     )
-    pins: list[DeparturePin] = []
-    for remainder_set in remainder_sets:
-        is_swapped_class = has_same_class_swap and remainder_set.ship_class == "warship"
-        pin = _pin_class(remainder_set, swapped_out=1 if is_swapped_class else 0)
-        if pin is not None:
-            pins.append(pin)
-    return tuple(pins)
+    pins = (_pin_class(remainder_set) for remainder_set in remainder_sets)
+    return tuple(pin for pin in pins if pin is not None)
 
 
 def _alibi_ship_ids(this_turn_ships: Sequence[Ship], player_id: int) -> frozenset[int]:
@@ -106,19 +100,19 @@ def unalibied_active_records(
 
 
 def remainder_sets_after_alibi(
-    observation: InferenceObservation,
+    lattice: RowLattice,
     prior_ledger: FleetAcquisitionLedger,
     this_turn_ships: Sequence[Ship],
     *,
     hulls_by_id: dict[int, Hull],
 ) -> tuple[ClassRemainderSet, ...]:
-    """Active prior rows still unalibied, grouped by class, with that column's drop."""
+    """Active prior rows still unalibied, grouped by class, with that class's departures."""
     remainders_by_class: dict[FleetShipClass, list[FleetShipRecord]] = {
         "warship": [],
         "freighter": [],
     }
     for record in unalibied_active_records(
-        prior_ledger.records, this_turn_ships, observation.player_id
+        prior_ledger.records, this_turn_ships, prior_ledger.player_id
     ):
         ship_class = record_ship_class(record, hulls_by_id)
         if ship_class is None:
@@ -128,17 +122,18 @@ def remainder_sets_after_alibi(
         ClassRemainderSet(
             ship_class=ship_class,
             remainders=tuple(remainders),
-            drop=column_drop(observation.warship_delta, observation.freighter_delta, ship_class),
+            drop=lattice.column_drop(ship_class),
+            required_departures=lattice.required_departures(ship_class),
         )
         for ship_class, remainders in remainders_by_class.items()
     )
 
 
-def _pin_class(remainder_set: ClassRemainderSet, *, swapped_out: int) -> DeparturePin | None:
+def _pin_class(remainder_set: ClassRemainderSet) -> DeparturePin | None:
     drop = remainder_set.drop
     remainders = remainder_set.remainders
     ship_class = remainder_set.ship_class
-    if len(remainders) < drop + swapped_out:
+    if len(remainders) < remainder_set.required_departures:
         return DeparturePin(kind="count_short", ship_class=ship_class)
     if drop <= 0:
         return None

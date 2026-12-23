@@ -110,15 +110,9 @@ def resolve_military_sat_admission(
     lattice = row_lattice(
         public_scoreboard_row_from_observation(observation),
         idle_dock,
-        has_trade=pairing.has_trade,
+        trades=pairing.trades,
     )
-    pins = departure_pin(
-        observation,
-        prior_ledger,
-        this_turn_ships,
-        hulls_by_id=hulls_by_id,
-        has_same_class_swap=pairing.has_same_class_swap,
-    )
+    pins = departure_pin(lattice, prior_ledger, this_turn_ships, hulls_by_id=hulls_by_id)
     return military_sat_admission(lattice, pins)
 
 

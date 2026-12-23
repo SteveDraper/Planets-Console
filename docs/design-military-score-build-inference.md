@@ -319,7 +319,7 @@ Locked in [Pinned vs uncharacterized departure: design (docs only)](https://gith
 
 Fog-of-war departures are usually a class count plus a military delta, not a hull. Exact-solving that with a construction catalog is spurious independently of SAT cost. Two current failure modes are the same mistake in opposite directions: unpriced warships collapse replacement capacity to 0; a last-turn `scores.inference` unique-fill opens the full replacement catalog. Unique-fill is not a **departure pin**.
 
-**Row lattice.** `RowLattice` (`public_scoreboard_pairing.py`) is the one home of a scoreboard row's count facts: its class columns, whether pairing matched a **trade**, and its idle-dock / dock-cap `TransferBudget`. It assumes the minimal lattice -- no departure beyond `excess_out`. Not a walk of **prior-fleet decrease candidate**s.
+**Row lattice.** `RowLattice` (`public_scoreboard_pairing.py`) is the one home of a scoreboard row's count facts: its class columns, the **trade**s pairing matched, and its idle-dock / dock-cap `TransferBudget`. It assumes the minimal lattice -- no departure beyond the trade and `excess_out`. Not a walk of **prior-fleet decrease candidate**s.
 
 - **Visible departures** of a class are its raw column drop (`max(0, -shipchange)` or `max(0, -freighterchange)`). Under a **trade** the raw columns hide an arrival, so no drop counts as visible.
 - **Hidden departures** `H` are the `excess_out` the visible departures do not cover, floored at 0. Their class is never known when `H > 0`: with `k` idle-dock builds on a non-trade row, `H = max(0, k − max(0, shipchange) − max(0, freighterchange))`, and the builds can split between the classes so that any number from 0 to `H` of the hidden departures are warships. A row's own columns never pin that class. `H > 0` implies `k` is known.
@@ -354,7 +354,7 @@ Fog-of-war departures are usually a class count plus a military delta, not a hul
 **Unknown-loss leftover (persist, stream, export, chrome).** Sum type, not a display envelope on the placeholder:
 
 - `point` -- today's `unexplainedMilitaryDelta2x` (SAT admitted: pinned military-moving classes, or a freighter-only failed pin).
-- `unknown_loss_bound` -- `lowerBound2x = max(0, observed_drop_2x − max_possible_lost_construction_2x)`. Max from remaining same-class envelopes, else the race warship construction max, times the departures that could be warships: the raw warship column drop plus `H`. Interpretable as a lower bound on actual unexplained military (includes unknown lost-ship contribution). A 0 bound with this tag is still not a point leftover.
+- `unknown_loss_bound` -- `lowerBound2x = max(0, observed_drop_2x − max_possible_lost_construction_2x)`. The max is the sum of the highest construction maxes, one for each departure that could be a warship: the warships that must have departed (as in **count-short**) plus `H`. The prior rows that could be one are those left after the **fleet alibi cull**, except freighters; a row of unknown class stays in. Each counts at its own envelope max. A row with no envelope counts at the race warship construction max, and so does each departure beyond the rows that remain. Interpretable as a lower bound on actual unexplained military (includes unknown lost-ship contribution). A 0 bound with this tag is still not a point leftover.
 
 **Occupancy.** An `uncharacterized_roster` persist must not unique-fill into next turn's replacement catalog. **Placeholder departure**s are not ingested as **fleet inferred acquisition**s.
 

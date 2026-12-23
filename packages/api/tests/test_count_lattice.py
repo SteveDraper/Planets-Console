@@ -16,6 +16,13 @@ from api.analytics.military_score_inference.count_lattice import (
     record_has_known_spec,
     remainder_sets_after_alibi,
 )
+from api.analytics.military_score_inference.public_scoreboard_pairing import (
+    RowLattice,
+    TradeMatch,
+    public_scoreboard_row_from_observation,
+    row_lattice,
+    transfer_budget_for_row,
+)
 from api.models.ship import Ship
 
 from tests.fixtures.military_score_inference import _observation
@@ -114,20 +121,28 @@ def _viewpoint_ship(*, ship_id: int, ownerid: int = PLAYER_ID, hullid: int = 24)
     )
 
 
+_SAME_CLASS_SWAP = TradeMatch(counterparty_player_id=3, warship_delta=0, freighter_delta=0)
+
+
+def _lattice(observation, trades: tuple[TradeMatch, ...] = ()) -> RowLattice:
+    row = public_scoreboard_row_from_observation(observation)
+    budget = transfer_budget_for_row(row, settings=None, is_after_ship_limit=False)
+    return row_lattice(row, budget, trades=trades)
+
+
 def _pin(
     observation,
     records: tuple[FleetShipRecord, ...],
     this_turn_ships: tuple[Ship, ...] = (),
     *,
     hulls_by_id,
-    has_same_class_swap: bool = False,
+    trades: tuple[TradeMatch, ...] = (),
 ) -> tuple[DeparturePin, ...]:
     return departure_pin(
-        observation,
+        _lattice(observation, trades),
         _ledger(*records),
         this_turn_ships,
         hulls_by_id=hulls_by_id,
-        has_same_class_swap=has_same_class_swap,
     )
 
 
@@ -269,7 +284,7 @@ def test_unique_option_hull_id_cannot_unique_fill_into_a_pin(synthetic_catalog_c
 def test_remainder_sets_carry_each_class_column_drop(synthetic_catalog_context):
     record, _ = _known_warship_record(synthetic_catalog_context)
     remainder_sets = remainder_sets_after_alibi(
-        _observation(warship_delta=-2, freighter_delta=1, military_delta_2x=-80),
+        _lattice(_observation(warship_delta=-2, freighter_delta=1, military_delta_2x=-80)),
         _ledger(record),
         (),
         hulls_by_id=synthetic_catalog_context["hulls_by_id"],
@@ -346,7 +361,7 @@ def test_a_same_class_swap_without_an_unalibied_warship_is_count_short(
         records,
         (_viewpoint_ship(ship_id=10),),
         hulls_by_id=synthetic_catalog_context["hulls_by_id"],
-        has_same_class_swap=True,
+        trades=(_SAME_CLASS_SWAP,),
     )
     assert pins == (DeparturePin(kind="count_short", ship_class="warship"),)
 
@@ -362,6 +377,6 @@ def test_a_same_class_swap_with_one_unalibied_warship_has_no_pin(synthetic_catal
         _observation(warship_delta=0, military_delta_2x=-40),
         (record,),
         hulls_by_id=synthetic_catalog_context["hulls_by_id"],
-        has_same_class_swap=True,
+        trades=(_SAME_CLASS_SWAP,),
     )
     assert pins == ()

@@ -8,7 +8,9 @@ import pytest
 from api.analytics.fleet.types import (
     FleetAcquisitionLedger,
     FleetBuildOptionSet,
+    FleetFieldKnown,
     FleetShipRecord,
+    FleetShipRecordFields,
 )
 from api.analytics.military_score_inference import analytic
 from api.analytics.military_score_inference.inference_api_payload import (
@@ -51,6 +53,7 @@ from api.analytics.scores.export_wire import (
 )
 from api.concepts.hulls import UNKNOWN_MILITARY_SHIP_SENTINEL_HULL_ID
 from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
+from api.concepts.ship_build_military import warship_construction_envelope_2x
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.serialization.uncharacterized_roster import (
     PLACEHOLDER_DEPARTURE_ID,
@@ -74,6 +77,7 @@ from tests.fixtures.military_score_inference import (
 from tests.fixtures.pp_gap_transfer import birds_row
 from tests.fixtures.ship_transfer_families import (
     _class_only_freighter_record,
+    _class_only_warship_record,
     _peer_row,
     _scoreboard_class_event,
     _singleton_unknown_hull_warship,
@@ -112,7 +116,7 @@ def _pairing_and_idle_dock(observation, *, peer_rows=(), settings=None):
     return pairing, idle_dock
 
 
-def _emit(observation, catalog, *, records=(), peer_rows=(), settings=None):
+def _emit(observation, catalog, *, records=(), peer_rows=(), settings=None, this_turn_ships=()):
     pairing, idle_dock = _pairing_and_idle_dock(observation, peer_rows=peer_rows, settings=settings)
     return emit_uncharacterized_roster(
         observation,
@@ -122,7 +126,7 @@ def _emit(observation, catalog, *, records=(), peer_rows=(), settings=None):
             player_id=observation.player_id,
             records=list(records),
         ),
-        this_turn_ships=(),
+        this_turn_ships=this_turn_ships,
         hulls_by_id=catalog["hulls_by_id"],
         engines_by_id=catalog["engines_by_id"],
         beams_by_id=catalog["beams_by_id"],
@@ -370,6 +374,91 @@ def test_unknown_loss_bound_counts_a_traded_warship_and_the_hidden_departure(
         settings=sample_turn.settings,
     )
     assert product.leftover == UnknownLossBoundLeftover(lower_bound_2x=600)
+
+
+_UNEXPLAINED_2X = 1000
+
+
+def _race_warship_construction_max_2x(catalog) -> int:
+    _, race_max_2x = warship_construction_envelope_2x(
+        hulls_by_id=catalog["hulls_by_id"],
+        engines_by_id=catalog["engines_by_id"],
+        beams_by_id=catalog["beams_by_id"],
+        torpedos_by_id=catalog["torpedos_by_id"],
+        buildable_hull_ids=catalog["buildable_hull_ids"],
+    )
+    return race_max_2x
+
+
+def _unknown_class_record() -> FleetShipRecord:
+    return FleetShipRecord(record_id="unknown-class")
+
+
+@pytest.mark.parametrize(
+    ("warship_delta", "records", "enveloped_2x", "ships_at_race_max"),
+    [
+        (-1, (_envelope_warship(max_2x=200), _envelope_warship(max_2x=300)), 300, 0),
+        (-1, (_envelope_warship(max_2x=200), _class_only_freighter_record()), 200, 0),
+        (-1, (_envelope_warship(max_2x=200), _class_only_warship_record()), 0, 1),
+        (-1, (_envelope_warship(max_2x=200), _unknown_class_record()), 0, 1),
+        (-2, (_envelope_warship(max_2x=200),), 200, 1),
+        (-2, (), 0, 2),
+        (0, (_envelope_warship(max_2x=200),), 200, 0),
+        (0, (_class_only_warship_record(),), 0, 1),
+        (0, (), 0, 1),
+    ],
+    ids=[
+        "enough envelopes",
+        "a freighter cannot be the lost warship",
+        "a warship without an envelope can be the one lost",
+        "a record of unknown class can be the one lost",
+        "one envelope for two lost",
+        "no records for two lost",
+        "swap with an envelope",
+        "swap without an envelope",
+        "swap with no records",
+    ],
+)
+def test_unknown_loss_bound_allows_for_every_warship_that_can_have_left(
+    synthetic_catalog_context, warship_delta, records, enveloped_2x, ships_at_race_max
+):
+    """A flat row here is a same-class swap, so one warship left that no column shows."""
+    race_max_2x = _race_warship_construction_max_2x(synthetic_catalog_context)
+    observed_drop_2x = _UNEXPLAINED_2X + enveloped_2x + ships_at_race_max * race_max_2x
+    product = _emit(
+        _observation(
+            warship_delta=warship_delta, freighter_delta=0, military_delta_2x=-observed_drop_2x
+        ),
+        synthetic_catalog_context,
+        records=records,
+        peer_rows=(_peer_row(3, warship=0, military_2x=observed_drop_2x),),
+    )
+    assert product.leftover == UnknownLossBoundLeftover(lower_bound_2x=_UNEXPLAINED_2X)
+
+
+def test_unknown_loss_bound_leaves_out_a_warship_still_owned_this_turn(
+    sample_turn, synthetic_catalog_context
+):
+    still_owned = replace(
+        _class_only_warship_record(), fields=FleetShipRecordFields(ship_id=FleetFieldKnown(10))
+    )
+    observation = _observation(warship_delta=-1, freighter_delta=0, military_delta_2x=-1200)
+    product = _emit(
+        observation,
+        synthetic_catalog_context,
+        records=(_envelope_warship(max_2x=200), still_owned),
+        this_turn_ships=(replace(sample_turn.ships[0], id=10, ownerid=observation.player_id),),
+    )
+    assert product.leftover == UnknownLossBoundLeftover(lower_bound_2x=_UNEXPLAINED_2X)
+
+
+def test_refused_swap_has_no_placeholder_departure(synthetic_catalog_context):
+    product = _emit(
+        _observation(warship_delta=0, freighter_delta=0, military_delta_2x=-40),
+        synthetic_catalog_context,
+        peer_rows=(_peer_row(3, warship=0, military_2x=40),),
+    )
+    assert product.placeholder_departures == ()
 
 
 def test_refused_drop_keeps_its_receiver_beside_one_placeholder_departure(

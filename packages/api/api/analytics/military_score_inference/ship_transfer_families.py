@@ -208,7 +208,7 @@ def build_ship_transfer_catalog_fragment(
         settings=settings,
         is_after_ship_limit=observation.is_after_ship_limit,
     )
-    lattice = row_lattice(this_row, this_budget, has_trade=pairing.has_trade)
+    lattice = row_lattice(this_row, this_budget, trades=pairing.trades)
     candidates = prior_fleet_decrease_candidates(
         prior_fleet_records,
         hulls_by_id=hulls_by_id,

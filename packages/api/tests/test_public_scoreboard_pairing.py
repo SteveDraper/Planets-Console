@@ -115,13 +115,21 @@ def test_hidden_departures_are_budget_departures_the_class_columns_do_not_show(
     sample_turn, row, peers, expected
 ):
     pairing = classify_public_scoreboard_pairing(row, peers, settings=sample_turn.settings)
-    lattice = _idle_dock_lattice(row, sample_turn.settings, has_trade=pairing.has_trade)
+    lattice = _idle_dock_lattice(row, sample_turn.settings, trades=pairing.trades)
     assert lattice.hidden_departures == expected
 
 
-def _idle_dock_lattice(row: PublicScoreboardRow, settings, *, has_trade: bool = False):
+def _idle_dock_lattice(row: PublicScoreboardRow, settings, *, trades: tuple[TradeMatch, ...] = ()):
     budget = transfer_budget_for_row(row, settings=settings, is_after_ship_limit=False)
-    return row_lattice(row, budget, has_trade=has_trade)
+    return row_lattice(row, budget, trades=trades)
+
+
+def _trade_of(row: PublicScoreboardRow) -> TradeMatch:
+    return TradeMatch(
+        counterparty_player_id=3,
+        warship_delta=row.warship_delta,
+        freighter_delta=row.freighter_delta,
+    )
 
 
 def _departure_splits(warship: int, freighter: int, built: int) -> list[tuple[int, int]]:
@@ -181,8 +189,10 @@ def test_row_without_an_arrival_has_no_unknown_class_arrival(sample_turn):
 
 def test_trade_leaves_the_column_drop_but_no_visible_departure(sample_turn):
     row = _idle_dock_row(warship=1, freighter=-1, built=1)
-    lattice = _idle_dock_lattice(row, sample_turn.settings, has_trade=True)
+    lattice = _idle_dock_lattice(row, sample_turn.settings, trades=(_trade_of(row),))
+    assert lattice.has_trade
     assert lattice.column_drop("freighter") == 1
+    assert lattice.required_departures("freighter") == 1
     assert lattice.untraded_departures("freighter") == 0
     assert lattice.column_drop("warship") == 0
 
@@ -229,7 +239,7 @@ def test_count_flat_class_flip_is_trade():
     assert pairing.matches == (
         TradeMatch(counterparty_player_id=3, warship_delta=-1, freighter_delta=1),
     )
-    assert not pairing.has_same_class_swap
+    assert not pairing.trades[0].is_same_class_swap
 
 
 def test_count_flat_military_swap_is_trade():
@@ -240,7 +250,15 @@ def test_count_flat_military_swap_is_trade():
     assert pairing.matches == (
         TradeMatch(counterparty_player_id=3, warship_delta=0, freighter_delta=0),
     )
-    assert pairing.has_same_class_swap
+    assert pairing.trades[0].is_same_class_swap
+
+
+def test_same_class_swap_requires_one_warship_departure_no_column_shows(sample_turn):
+    row = _row(8, military_2x=-40)
+    lattice = _idle_dock_lattice(row, sample_turn.settings, trades=(_trade_of(row),))
+    assert lattice.column_drop("warship") == 0
+    assert lattice.required_departures("warship") == 1
+    assert lattice.required_departures("freighter") == 0
 
 
 def _transfer_match(family: TransferFamily) -> TransferMatch:
@@ -261,10 +279,9 @@ def test_pairing_separates_trades_from_transfers_of_each_family():
         matches=(gift, trade, acquired),
     )
     assert pairing.trades == (trade,)
-    assert pairing.has_trade
     assert pairing.transfers("gift") == (gift,)
     assert pairing.transfers("acquired") == (acquired,)
-    assert not replace(pairing, matches=(gift, acquired)).has_trade
+    assert replace(pairing, matches=(gift, acquired)).trades == ()
 
 
 def test_matched_incoming_hull_is_acquired_ship():
@@ -575,10 +592,9 @@ def test_receiver_build_count_limits_a_raw_gift_of_both_classes(sample_turn):
 def test_lattice_bounds_departures_and_arrivals_per_class(
     sample_turn, warship, freighter, built, has_trade, departures, arrivals
 ):
+    row = _idle_dock_row(warship=warship, freighter=freighter, built=built)
     lattice = _idle_dock_lattice(
-        _idle_dock_row(warship=warship, freighter=freighter, built=built),
-        sample_turn.settings,
-        has_trade=has_trade,
+        row, sample_turn.settings, trades=(_trade_of(row),) if has_trade else ()
     )
     assert (
         lattice.max_departures("warship"),
