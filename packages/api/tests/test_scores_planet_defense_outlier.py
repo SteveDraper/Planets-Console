@@ -19,7 +19,7 @@ from tests.scores_outlier_repro_harness import (
 )
 
 
-def test_turn15_player38_modest_planet_defense_reproduces_late3_outlier(
+def test_turn15_player38_modest_planet_defense_skips_negative_band(
     outlier_repro_storage: Path,
 ) -> None:
     """Turn 15 player 38 planet defense does not enumerate a negative score band.

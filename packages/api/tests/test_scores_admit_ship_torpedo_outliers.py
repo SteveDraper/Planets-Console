@@ -1,4 +1,4 @@
-"""Opt-in reproductions of slow ``admit_ship_torpedoes`` tiers.
+"""Opt-in guards for ``admit_ship_torpedoes`` on stored rows with large searches.
 
 Skipped unless ``SCORES_OUTLIER_REPRO=1``. How to run, and the storage root,
 live in ``tests.scores_outlier_repro_harness``.
@@ -10,7 +10,6 @@ from pathlib import Path
 
 from tests.scores_outlier_repro_harness import (
     DIAGNOSTIC_LOADED_WALL_SECONDS,
-    IDLE_MINIMUM_WALL_SECONDS,
     LARGE_GAME_ID,
     LARGE_GAME_PERSPECTIVE,
     OUTLIER_TIER_ID,
@@ -25,9 +24,10 @@ from tests.scores_outlier_repro_harness import (
 )
 
 
-def test_turn10_player46_admit_ship_torpedoes_reproduces_diagnostic_outlier(
+def test_turn10_player46_admit_ship_torpedoes_fills_solution_cap_on_large_catalog(
     outlier_repro_storage: Path,
 ) -> None:
+    """A catalog of about 38k ship combos fills the solution cap well within the step's effort."""
     with open_outlier_repro_storage(outlier_repro_storage, game_id=LARGE_GAME_ID) as storage:
         report = reproduce_admit_ship_outlier(
             storage,
@@ -43,25 +43,21 @@ def test_turn10_player46_admit_ship_torpedoes_reproduces_diagnostic_outlier(
         diagnostic_loaded_wall_seconds=DIAGNOSTIC_LOADED_WALL_SECONDS,
     )
     print(rendered)
-    outlier = report.tier(OUTLIER_TIER_INDEX)
-    assert outlier is not None, f"ladder stopped before tier 4\n{rendered}"
-    assert outlier.tier_id == OUTLIER_TIER_ID, rendered
-    assert outlier.stopped_reason == "max_solutions", rendered
-    assert outlier.deterministic_time < 0.9, rendered
-    assert 30_000 <= outlier.combo_count <= 50_000, rendered
-    assert outlier.wall_seconds >= IDLE_MINIMUM_WALL_SECONDS, rendered
-    tier4_solves = [sample for sample in report.solves if sample.tier.startswith("4:")]
-    assert len(tier4_solves) >= 10, rendered
+    admit = report.tier(OUTLIER_TIER_INDEX)
+    assert admit is not None, f"ladder stopped before tier 4\n{rendered}"
+    assert admit.tier_id == OUTLIER_TIER_ID, rendered
+    assert 30_000 <= admit.combo_count <= 50_000, rendered
+    assert admit.stopped_reason == "max_solutions", rendered
+    assert admit.structural_hits == 20, rendered
+    assert admit.deterministic_time < 0.5, rendered
 
 
-def test_turn3_player10_admit_ship_torpedoes_reproduces_early_outlier(
+def test_turn3_player10_admit_ship_torpedoes_exhausts_near_best_band(
     outlier_repro_storage: Path,
 ) -> None:
-    """Idle reproduction of the loaded 31.6 s admit-ship step on turn 3 player 10.
+    """An early row searches a partial-slot catalog and enumerates its whole near-best band.
 
-    The loaded duration was this step while 8 workers were busy. An idle run
-    checks the partial-slot catalog, that the tier still searches, and that it
-    stops by filling its solution cap.
+    The band holds fewer solutions than the cap, so the ladder continues past the step.
     """
     with open_outlier_repro_storage(outlier_repro_storage, game_id=LARGE_GAME_ID) as storage:
         report = reproduce_admit_ship_outlier(
@@ -78,26 +74,25 @@ def test_turn3_player10_admit_ship_torpedoes_reproduces_early_outlier(
         diagnostic_loaded_wall_seconds=TURN3_PLAYER10_LOADED_WALL_SECONDS,
     )
     print(rendered)
-    outlier = report.tier(OUTLIER_TIER_INDEX)
-    assert outlier is not None, f"ladder stopped before tier 4\n{rendered}"
-    assert outlier.tier_id == OUTLIER_TIER_ID, rendered
-    assert outlier.wall_seconds >= 0.5, rendered
-    assert outlier.combo_count >= 10_000, rendered
-    assert outlier.outcome == "continue", rendered
-    assert outlier.stopped_reason == "max_solutions", rendered
-    assert outlier.structural_hits == 5, rendered
+    admit = report.tier(OUTLIER_TIER_INDEX)
+    assert admit is not None, f"ladder stopped before tier 4\n{rendered}"
+    assert admit.tier_id == OUTLIER_TIER_ID, rendered
+    assert admit.combo_count >= 10_000, rendered
+    assert admit.outcome == "continue", rendered
+    assert admit.stopped_reason == "near_best_band_exhausted", rendered
+    assert admit.structural_hits == 4, rendered
+    assert admit.deterministic_time < 0.5, rendered
     tier4_solves = [sample for sample in report.solves if sample.tier.startswith("4:")]
     assert len(tier4_solves) >= 5, rendered
 
 
-def test_turn15_player28_admit_ship_torpedoes_reproduces_late6_outlier(
+def test_turn15_player28_admit_ship_torpedoes_holds_solutions_at_effort_limit(
     outlier_repro_storage: Path,
 ) -> None:
-    """Idle reproduction of the longest admit step in the late-6 tail.
+    """A row that spends the step's whole 1.0 deterministic allowance still fills its list.
 
-    diagnostics_late6.json records turn 15 player 28 ``admit_ship_torpedoes``
-    at 13.38 s of worker time. An idle run of the same step is 11.57 s, still
-    spending the full 1.0 deterministic allowance on 57,780 ship combos.
+    The effort limit stops the search over 57,780 ship combos, and the
+    ship-first prefix ends the ladder with the solutions found by then.
     """
     with open_outlier_repro_storage(outlier_repro_storage, game_id=LARGE_GAME_ID) as storage:
         report = reproduce_admit_ship_outlier(
@@ -119,20 +114,18 @@ def test_turn15_player28_admit_ship_torpedoes_reproduces_late6_outlier(
     assert admit.tier_id == OUTLIER_TIER_ID, rendered
     assert admit.combo_count == 57_780, rendered
     assert admit.stopped_reason == "time_budget", rendered
-    assert admit.wall_seconds >= 5.0, rendered
-    assert admit.deterministic_time >= 0.9, rendered
+    assert 0.9 <= admit.deterministic_time <= 1.1, rendered
+    assert admit.structural_hits == 20, rendered
+    assert admit.outcome == "persist", rendered
 
 
-def test_turn10_player4_admit_ship_torpedoes_reproduces_late8_median(
+def test_turn10_player4_admit_ship_torpedoes_fills_solution_cap_after_fitting_filter(
     outlier_repro_storage: Path,
 ) -> None:
-    """Idle reproduction of a median late-8 admit_ship_torpedoes step.
+    """A catalog of 13,365 ship combos fills the solution cap within the effort.
 
-    The persisted emission is 1.684s, time-limited, on 13,365 ship combos.
-    The two central observations of the 530-step distribution are this row
-    and turn 11 player 20 at 1.692s. Unfiltered, the idle step spent the
-    deterministic budget in presolve. Reachable fittings leave a model that
-    finishes the band and stops at the solution cap.
+    Only fittings that can reach the military window enter the model, which
+    keeps presolve from spending the step's allowance.
     """
     with open_outlier_repro_storage(outlier_repro_storage, game_id=LARGE_GAME_ID) as storage:
         report = reproduce_admit_ship_outlier(

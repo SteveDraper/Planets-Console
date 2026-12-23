@@ -98,9 +98,6 @@ OUTLIER_TIER_INDEX = 4
 OUTLIER_TIER_ID = "admit_ship_torpedoes"
 # Orchestrator wall while 8 workers were busy.
 DIAGNOSTIC_LOADED_WALL_SECONDS = 95.96
-# Idle floor after partial slot counts are limited. The tier fills its
-# solution cap before the 1.0 deterministic-time budget.
-IDLE_MINIMUM_WALL_SECONDS = 5.0
 
 # Early-sweep outlier from local/diagnostics_early.json. Loaded wall is the
 # completed step while 8 workers were busy.
