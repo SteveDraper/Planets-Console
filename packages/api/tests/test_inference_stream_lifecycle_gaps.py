@@ -26,7 +26,6 @@ from api.analytics.military_score_inference.inference_stream_domain_events impor
 )
 from api.analytics.military_score_inference.inference_stream_rows import (
     ScheduledInferenceRow,
-    iter_multiplexed_inference_events,
     iter_scores_table_inference_events,
 )
 from api.analytics.military_score_inference.inference_stream_scope import InferenceStreamScope
@@ -44,9 +43,11 @@ from api.compute.orchestrator_observers import ScopeLifecycleSnapshot
 from api.compute.scope import ComputeScope
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.memory_asset import MemoryAssetBackend
+from api.streaming.table_stream import iter_multiplexed_stream_events
 
 from tests.inference_observation_helpers import reported_row_observation
 from tests.scores_exports_helpers import ADMIT_EVERY_WRITE, schedule_connect_row
+from tests.table_stream_multiplex_helpers import SCORES_WIRE_ARGUMENTS, read_until_drains_close
 from tests.table_stream_test_helpers import end_stream_inline
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
@@ -193,10 +194,11 @@ def test_multiplex_stops_when_scope_deactivates_before_queued_complete_is_yielde
     def is_stream_active() -> bool:
         return scope_active
 
-    stream = iter_multiplexed_inference_events(
+    stream = iter_multiplexed_stream_events(
         (fast_row, slow_row),
-        tag_player_id=True,
         is_stream_active=is_stream_active,
+        wake_event=threading.Event(),
+        **SCORES_WIRE_ARGUMENTS,
     )
     first = next(stream)
     assert first["type"] == "complete"
@@ -226,12 +228,7 @@ def test_multiplex_delivers_all_queued_completes_before_scope_deactivation(sampl
             )
         )
 
-    events = list(
-        iter_multiplexed_inference_events(
-            rows,
-            tag_player_id=True,
-        )
-    )
+    events = read_until_drains_close(rows, **SCORES_WIRE_ARGUMENTS)
     complete_player_ids = {
         event["playerId"]
         for event in events
@@ -320,10 +317,11 @@ def test_progress_without_terminal_complete_when_scope_deactivates_mid_row(sampl
     )
 
     scope_active = True
-    stream = iter_multiplexed_inference_events(
+    stream = iter_multiplexed_stream_events(
         (row,),
-        tag_player_id=True,
         is_stream_active=lambda: scope_active,
+        wake_event=threading.Event(),
+        **SCORES_WIRE_ARGUMENTS,
     )
     progress = next(stream)
     assert progress["type"] == "progress"
@@ -395,10 +393,11 @@ def test_open_stream_scope_keeps_multiplex_alive_after_all_rows_terminal(sample_
     row = _scheduled_row(sample_turn, player_id=sample_turn.scores[0].ownerid)
     row.session.event_queue.put(_row_complete(summary="done"))
 
-    stream = iter_multiplexed_inference_events(
+    stream = iter_multiplexed_stream_events(
         (row,),
-        tag_player_id=True,
         is_stream_active=lambda: True,
+        wake_event=threading.Event(),
+        **SCORES_WIRE_ARGUMENTS,
     )
     terminal = next(stream)
     assert terminal["type"] == "complete"
@@ -422,10 +421,11 @@ def test_late_complete_on_queue_after_scope_deactivation_is_not_yielded(sample_t
     row = _scheduled_row(sample_turn, player_id=sample_turn.scores[0].ownerid)
     scope_active = True
 
-    stream = iter_multiplexed_inference_events(
+    stream = iter_multiplexed_stream_events(
         (row,),
-        tag_player_id=True,
         is_stream_active=lambda: scope_active,
+        wake_event=threading.Event(),
+        **SCORES_WIRE_ARGUMENTS,
     )
 
     scope_active = False
@@ -561,8 +561,8 @@ def test_open_stream_receives_complete_after_persist_when_scheduled_rows_empty(
     assert row_run is not None
     session = row_run.session
 
-    # Unbind after multiplex is live; wake so pending_run_ids refreshes empty and
-    # the loop no longer holds a stale row reference from the prior drain cycle.
+    # Unbind after multiplex is live; wait so the loop's current queue read ends
+    # and its next pass finds no installed row.
     with controller.stream_lock:
         controller.scheduled_rows.clear()
     controller.wake_multiplex.set()

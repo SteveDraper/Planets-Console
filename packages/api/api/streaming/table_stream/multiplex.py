@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import queue
 import threading
-import time
 from collections.abc import Callable, Generator, Iterator
 from typing import Protocol, TypeVar
 
@@ -55,11 +54,18 @@ def _observe_finished(session: MultiplexSession[EventT]) -> bool:
     return True
 
 
+def _is_installed(
+    run_id: str,
+    active_rows: Callable[[], tuple[ScheduledStreamRow[EventT], ...]],
+) -> bool:
+    """Whether the run is still its player's row, rather than replaced or removed."""
+    return any(row.session.run_id == run_id for row in active_rows())
+
+
 def _close_pending_terminal_run(
     event: dict[str, object],
     *,
     active_rows: Callable[[], tuple[ScheduledStreamRow[EventT], ...]],
-    pending_run_ids: set[str],
 ) -> None:
     """Finish the row run that emitted a pending terminal before its queue is read.
 
@@ -67,12 +73,7 @@ def _close_pending_terminal_run(
     open, and a terminal without ``runId`` closes nothing.
     """
     run_id = event.get("runId")
-    if not isinstance(run_id, str):
-        return
-    for row in active_rows():
-        if row.session.run_id != run_id:
-            continue
-        pending_run_ids.discard(run_id)
+    if isinstance(run_id, str) and _is_installed(run_id, active_rows):
         stream_drain.close(run_id)
 
 
@@ -80,26 +81,20 @@ def _yield_pending_wire(
     pending_events_provider: Callable[[], list[dict[str, object]]] | None,
     *,
     active_rows: Callable[[], tuple[ScheduledStreamRow[EventT], ...]],
-    pending_run_ids: set[str],
     terminal_types: frozenset[str],
 ) -> Iterator[dict[str, object]]:
     """Yield the pending wire; a pending terminal closes the run that emitted it.
 
     A pending complete/error is the terminal of the run named by its ``runId``.
-    That run's queue is closed, and its id dropped from ``pending_run_ids``,
-    before the caller next reads the queues, so an already-queued progress or
-    solution cannot reopen a finished row on the client.
+    That run's drain is closed before the caller next reads the queues, so an
+    already-queued progress or solution cannot reopen a finished row on the client.
     """
     if pending_events_provider is None:
         return
     for event in pending_events_provider():
         yield event
         if event.get("type") in terminal_types:
-            _close_pending_terminal_run(
-                event,
-                active_rows=active_rows,
-                pending_run_ids=pending_run_ids,
-            )
+            _close_pending_terminal_run(event, active_rows=active_rows)
 
 
 def _yield_row_event(
@@ -115,7 +110,6 @@ def _yield_row_event(
     terminal_types: frozenset[str],
     pending_events_provider: Callable[[], list[dict[str, object]]] | None,
     active_rows: Callable[[], tuple[ScheduledStreamRow[EventT], ...]],
-    pending_run_ids: set[str],
 ) -> Generator[dict[str, object], None, bool]:
     """Yield pending wire, then one queued raw event; return True when the run is finished.
 
@@ -133,12 +127,10 @@ def _yield_row_event(
     yield from _yield_pending_wire(
         pending_events_provider,
         active_rows=active_rows,
-        pending_run_ids=pending_run_ids,
         terminal_types=terminal_types,
     )
     run_id = row.session.run_id
-    is_installed = any(active_row.session.run_id == run_id for active_row in active_rows())
-    if _observe_finished(row.session) or not is_installed:
+    if _observe_finished(row.session) or not _is_installed(run_id, active_rows):
         return True
     for event in event_to_wire_events(row, raw_event):
         if tag_player_id and tag_event is not None:
@@ -174,11 +166,9 @@ def drain_available_multiplex_events(
     def active_rows() -> tuple[ScheduledStreamRow[EventT], ...]:
         return rows if row_provider is None else row_provider()
 
-    pending_run_ids: set[str] = set()
     yield from _yield_pending_wire(
         pending_events_provider,
         active_rows=active_rows,
-        pending_run_ids=pending_run_ids,
         terminal_types=terminal_types,
     )
     for row in active_rows():
@@ -198,7 +188,6 @@ def drain_available_multiplex_events(
                 terminal_types=terminal_types,
                 pending_events_provider=pending_events_provider,
                 active_rows=active_rows,
-                pending_run_ids=pending_run_ids,
             )
             if is_finished:
                 break
@@ -208,10 +197,10 @@ def iter_multiplexed_stream_events(
     rows: tuple[ScheduledStreamRow[EventT], ...],
     *,
     tag_player_id: bool,
-    is_stream_active: Callable[[], bool] | None = None,
+    is_stream_active: Callable[[], bool],
+    wake_event: threading.Event,
     row_provider: Callable[[], tuple[ScheduledStreamRow[EventT], ...]] | None = None,
     pending_events_provider: Callable[[], list[dict[str, object]]] | None = None,
-    wake_event: threading.Event | None = None,
     event_to_wire_events: Callable[
         [ScheduledStreamRow[EventT], EventT],
         Iterator[dict[str, object]],
@@ -220,15 +209,14 @@ def iter_multiplexed_stream_events(
     terminal_types: frozenset[str] = frozenset({"complete", "error"}),
     multiplex_wait_seconds: float = _DEFAULT_MULTIPLEX_WAIT_SECONDS,
 ) -> Iterator[dict[str, object]]:
-    """Round-robin blocking reads across row event queues until rows finish.
+    """Round-robin blocking reads across row event queues while the stream is active.
 
-    When ``is_stream_active`` is provided, keep waiting (including on ``wake_event``)
-    while the table stream remains active so in-place row reschedule can enqueue work
-    after every row has already reached a terminal event.
+    Each pass reads one of the installed rows whose run is not finished. With no
+    such row, the loop waits briefly on ``wake_event``, so it never spins, and a
+    row rescheduled after every run has ended is read on the next pass.
 
     A row's queued terminal is the last event delivered for its run: it closes
-    the drain and drops the run from pending, and anything queued after it stays
-    unread.
+    the drain, and anything queued after it stays unread.
     """
 
     def active_rows() -> tuple[ScheduledStreamRow[EventT], ...]:
@@ -236,66 +224,25 @@ def iter_multiplexed_stream_events(
             return row_provider()
         return rows
 
-    def refresh_pending_run_ids() -> set[str]:
-        return {row.session.run_id for row in active_rows() if not _observe_finished(row.session)}
-
-    def wait_and_refresh_pending() -> set[str]:
-        """Block briefly, then rebuild pending from current rows.
-
-        Must not busy-spin: mid-reschedule windows can leave pending run ids with
-        an empty ``row_provider`` result, and ``continue`` without a wait pegs CPU.
-        """
-        if wake_event is not None:
-            wake_event.wait(timeout=multiplex_wait_seconds)
-            if wake_event.is_set():
-                wake_event.clear()
-        else:
-            time.sleep(multiplex_wait_seconds)
-        return refresh_pending_run_ids()
-
-    pending_run_ids = refresh_pending_run_ids()
     cursor = 0
-
-    def should_continue() -> bool:
-        if is_stream_active is not None:
-            return is_stream_active()
-        return bool(pending_run_ids)
-
-    while should_continue():
-        if is_stream_active is not None and not is_stream_active():
-            return
+    while is_stream_active():
         yield from _yield_pending_wire(
             pending_events_provider,
             active_rows=active_rows,
-            pending_run_ids=pending_run_ids,
             terminal_types=terminal_types,
         )
-        if not pending_run_ids:
-            pending_run_ids = wait_and_refresh_pending()
+        open_rows = [row for row in active_rows() if not _observe_finished(row.session)]
+        if not open_rows:
+            wake_event.wait(timeout=multiplex_wait_seconds)
+            wake_event.clear()
             continue
-        current_rows = list(active_rows())
-        if not current_rows:
-            pending_run_ids = wait_and_refresh_pending()
-            continue
-        row = current_rows[cursor % len(current_rows)]
+        row = open_rows[cursor % len(open_rows)]
         cursor += 1
-        if row.session.run_id not in pending_run_ids:
-            # Stale pending vs current rows (e.g. reschedule replaced run_id). After a
-            # full pass with no match, wait and rebuild pending instead of spinning.
-            if cursor % len(current_rows) == 0:
-                pending_run_ids = wait_and_refresh_pending()
-            continue
-        if _observe_finished(row.session):
-            pending_run_ids.discard(row.session.run_id)
-            continue
         try:
             raw_event = row.session.event_queue.get(timeout=multiplex_wait_seconds)
         except queue.Empty:
-            if wake_event is not None and wake_event.is_set():
-                wake_event.clear()
-                pending_run_ids = refresh_pending_run_ids()
             continue
-        is_finished = yield from _yield_row_event(
+        yield from _yield_row_event(
             row,
             raw_event,
             tag_player_id=tag_player_id,
@@ -304,7 +251,4 @@ def iter_multiplexed_stream_events(
             terminal_types=terminal_types,
             pending_events_provider=pending_events_provider,
             active_rows=active_rows,
-            pending_run_ids=pending_run_ids,
         )
-        if is_finished:
-            pending_run_ids.discard(row.session.run_id)

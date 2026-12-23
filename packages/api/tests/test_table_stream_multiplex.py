@@ -25,6 +25,8 @@ from api.streaming.table_stream.row_stream_resolution_registry import (
     transition_stream_resolution,
 )
 
+from tests.table_stream_multiplex_helpers import has_open_drain, read_until_drains_close
+
 
 class _CancelToken:
     def __init__(self) -> None:
@@ -50,8 +52,8 @@ class _Row:
         self.session = session
 
 
-def test_multiplex_does_not_busy_spin_when_pending_outlives_empty_rows():
-    """Mid-reschedule: pending run ids with an empty row provider must wait, not peg CPU."""
+def test_multiplex_does_not_busy_spin_while_no_row_is_installed():
+    """Mid-reschedule: an active stream whose row provider is empty must wait, not peg CPU."""
     reset_stream_resolution_registry_for_tests()
     try:
         ghost = _Session("ghost-run")
@@ -80,7 +82,7 @@ def test_multiplex_does_not_busy_spin_when_pending_outlives_empty_rows():
         thread = threading.Thread(target=consume, daemon=True)
         thread.start()
         time.sleep(0.05)
-        # Drop all rows while the ghost run id is still pending (no terminal event).
+        # Drop all rows while the ghost run is still open (no terminal event).
         rows_holder.clear()
         before = iterations["n"]
         time.sleep(0.15)
@@ -97,12 +99,10 @@ def test_multiplex_does_not_busy_spin_when_pending_outlives_empty_rows():
 
 
 def test_blocking_multiplex_marks_closed_on_terminal():
-    """Regression: terminal yield must close multiplex_closed (not only discard pending).
+    """A yielded terminal closes its run's drain while the stream stays active.
 
-    Table connect passes is_stream_active=owns_table_stream, so the loop keeps
-    refreshing pending from multiplex_closed. Omitting close after a
-    complete/error leaves serverStreams open forever with idle CPU while the
-    client already saw the last complete event.
+    Every pass reads the installed rows whose drain is open, so a terminal that
+    left its drain open would keep a finished row being read.
     """
     reset_stream_resolution_registry_for_tests()
     try:
@@ -352,13 +352,10 @@ def test_blocking_multiplex_yields_nothing_after_a_terminal_mid_expansion():
         session.event_queue.put({"type": "work_accepted"})
         rows = (_Row(25, session),)
 
-        seen = list(
-            iter_multiplexed_stream_events(
-                rows,
-                tag_player_id=False,
-                event_to_wire_events=_expand_complete_then_extra,
-                multiplex_wait_seconds=0.02,
-            )
+        seen = read_until_drains_close(
+            rows,
+            tag_player_id=False,
+            event_to_wire_events=_expand_complete_then_extra,
         )
 
         assert [event.get("type") for event in seen] == ["complete"]
@@ -384,10 +381,13 @@ def test_blocking_multiplex_reads_nothing_from_a_row_drained_to_its_terminal():
             )
         )
 
+        active_passes = iter([True, True])
         seen = list(
             iter_multiplexed_stream_events(
                 rows,
                 tag_player_id=False,
+                is_stream_active=lambda: next(active_passes, False),
+                wake_event=threading.Event(),
                 event_to_wire_events=lambda row, event: iter((event,)),
                 multiplex_wait_seconds=0.02,
             )
@@ -455,12 +455,14 @@ class _ReadmittingStream:
 
     ``at_read`` maps a pending read, counted from 1, to what happens at it. The
     first read precedes any queue read; the second follows the first event taken
-    from a queue.
+    from a queue. The stream ends once every row's drain is closed, or when a test
+    clears ``is_active`` to end it with a run still open.
     """
 
     rows: tuple[_Row, ...]
     at_read: dict[int, Callable[[], list[dict[str, object]]]]
     read_count: int = 0
+    is_active: bool = True
 
     def pending(self) -> list[dict[str, object]]:
         self.read_count += 1
@@ -468,8 +470,25 @@ class _ReadmittingStream:
         return [] if action is None else action()
 
 
+def _drain_available(
+    stream: _ReadmittingStream, **loop_arguments: object
+) -> Iterator[dict[str, object]]:
+    return drain_available_multiplex_events(stream.rows, **loop_arguments)
+
+
+def _iter_blocking(
+    stream: _ReadmittingStream, **loop_arguments: object
+) -> Iterator[dict[str, object]]:
+    return iter_multiplexed_stream_events(
+        stream.rows,
+        is_stream_active=lambda: stream.is_active and has_open_drain(stream.rows),
+        wake_event=threading.Event(),
+        **loop_arguments,
+    )
+
+
 @pytest.fixture(
-    params=[drain_available_multiplex_events, iter_multiplexed_stream_events],
+    params=[_drain_available, _iter_blocking],
     ids=["drain-available", "blocking"],
 )
 def read_stream(request) -> Iterator[Callable[..., list[dict[str, object]]]]:
@@ -485,7 +504,7 @@ def read_stream(request) -> Iterator[Callable[..., list[dict[str, object]]]]:
     ) -> list[dict[str, object]]:
         seen: list[dict[str, object]] = []
         for event in request.param(
-            stream.rows,
+            stream,
             tag_player_id=False,
             row_provider=lambda: stream.rows,
             pending_events_provider=stream.pending,
@@ -528,6 +547,7 @@ def test_a_replaced_runs_event_is_dropped_once_the_newer_run_has_painted(read_st
 
     def replace_run() -> list[dict[str, object]]:
         stream.rows = (_Row(1, _Session("run-b")),)
+        stream.is_active = False
         return [paint]
 
     stream = _ReadmittingStream(rows=(_Row(1, replaced),), at_read={2: replace_run})

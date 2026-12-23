@@ -15,9 +15,7 @@ from api.analytics.fleet.fleet_table_player_run import (
 )
 from api.analytics.fleet.fleet_table_stream_rows import (
     ScheduledFleetPlayer,
-    drain_available_multiplex_events,
     iter_fleet_table_stream_events,
-    iter_multiplexed_fleet_table_events,
     schedule_fleet_player_run,
     tag_fleet_table_stream_event,
 )
@@ -33,6 +31,7 @@ from api.analytics.turn_roster import iter_turn_players
 from api.compute.errors import ComputeScopeAbortedError
 from api.serialization.turn import turn_info_from_json
 from api.storage.memory_asset import MemoryAssetBackend
+from api.streaming.table_stream import drain_available_multiplex_events
 from api.transport.fleet_table_stream import (
     fleet_complete_event,
     fleet_sightings_roster_paint_event,
@@ -55,6 +54,7 @@ from tests.fleet_table_stream_test_helpers import (
     query_context_for_fleet_services,
 )
 from tests.scores_exports_helpers import scores_export_context
+from tests.table_stream_multiplex_helpers import FLEET_WIRE_ARGUMENTS, read_until_drains_close
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
 
@@ -655,12 +655,7 @@ def test_drain_available_multiplex_events_returns_queued_events_without_blocking
     )
     session.event_queue.put(fleet_complete_event(is_final=True, summary="ok"))
     row = ScheduledFleetPlayer(player_id=8, session=session)
-    events = list(
-        drain_available_multiplex_events(
-            (row,),
-            tag_player_id=True,
-        )
-    )
+    events = list(drain_available_multiplex_events((row,), **FLEET_WIRE_ARGUMENTS))
     assert len(events) == 1
     assert events[0]["playerId"] == 8
 
@@ -681,12 +676,10 @@ def test_a_fleet_readmits_paint_precedes_its_queued_complete():
     )
     pending_reads = iter([[], [paint]])
 
-    events = list(
-        iter_multiplexed_fleet_table_events(
-            (ScheduledFleetPlayer(player_id=8, session=session),),
-            tag_player_id=True,
-            pending_events_provider=lambda: next(pending_reads, []),
-        )
+    events = read_until_drains_close(
+        (ScheduledFleetPlayer(player_id=8, session=session),),
+        pending_events_provider=lambda: next(pending_reads, []),
+        **FLEET_WIRE_ARGUMENTS,
     )
 
     assert [event["type"] for event in events] == ["roster_paint", "complete"]
