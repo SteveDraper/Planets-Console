@@ -51,7 +51,7 @@ def record_has_known_spec(record: FleetShipRecord) -> bool:
 
 def departure_pin(
     lattice: RowLattice,
-    prior_ledger: FleetAcquisitionLedger,
+    prior_ledger: FleetAcquisitionLedger | None,
     this_turn_ships: Sequence[Ship],
     *,
     hulls_by_id: dict[int, Hull],
@@ -62,9 +62,10 @@ def departure_pin(
     spec-only. Count-short means fewer records remain than ships that must have
     departed, whatever their specs. A same-class swap departs one warship that
     no column shows, so it can make the warship class count-short, but it is
-    never pinned: the swapped-out ship is not identified. Any other class with
-    D <= 0 is omitted. Only exact-set names ``record_id``s. Unique-fill is not
-    a pin.
+    never pinned: the swapped-out ship is not identified. With no
+    ``prior_ledger`` the fleet is unknown, and only a column drop can be
+    count-short. Any other class with D <= 0 is omitted. Only exact-set names
+    ``record_id``s. Unique-fill is not a pin.
     """
     remainder_sets = remainder_sets_after_alibi(
         lattice,
@@ -114,21 +115,30 @@ def records_by_class(
 
 def remainder_sets_after_alibi(
     lattice: RowLattice,
-    prior_ledger: FleetAcquisitionLedger,
+    prior_ledger: FleetAcquisitionLedger | None,
     this_turn_ships: Sequence[Ship],
     *,
     hulls_by_id: dict[int, Hull],
 ) -> tuple[ClassRemainderSet, ...]:
-    """Active prior rows still unalibied, grouped by class, with that class's departures."""
-    unalibied_records = unalibied_active_records(
-        prior_ledger.records, this_turn_ships, prior_ledger.player_id
-    )
+    """Active prior rows still unalibied, grouped by class, with that class's departures.
+
+    No ``prior_ledger`` means the fleet is unknown. A same-class swap then requires
+    no departure, because nothing shows that no warship could have left.
+    """
+    if prior_ledger is None:
+        unalibied_records = ()
+        required_departures = lattice.column_drop
+    else:
+        unalibied_records = unalibied_active_records(
+            prior_ledger.records, this_turn_ships, prior_ledger.player_id
+        )
+        required_departures = lattice.required_departures
     return tuple(
         ClassRemainderSet(
             ship_class=ship_class,
             remainders=remainders,
             drop=lattice.column_drop(ship_class),
-            required_departures=lattice.required_departures(ship_class),
+            required_departures=required_departures(ship_class),
         )
         for ship_class, remainders in records_by_class(unalibied_records, hulls_by_id).items()
     )

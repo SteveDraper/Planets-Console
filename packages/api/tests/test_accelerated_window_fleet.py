@@ -54,7 +54,7 @@ SPLIT_SEGMENTS = (replace(WINDOW, warship_delta=1, freighter_delta=0), REPORTED_
 
 def _not_applicable(*records: FleetShipRecord) -> PriorTurnFleetTorpResolution:
     return PriorTurnFleetTorpResolution(
-        overlay=None, input_status="not_applicable", records=records
+        overlay=None, input_status="not_applicable", records=records or None
     )
 
 
@@ -127,8 +127,17 @@ def test_a_disabled_overlay_stays_disabled(sample_turn):
 
 @pytest.mark.parametrize(
     "base",
-    [None, _not_applicable(FleetShipRecord(record_id="ledger ship"))],
-    ids=["no base", "not applicable"],
+    [
+        None,
+        _not_applicable(),
+        PriorTurnFleetTorpResolution(overlay=None, input_status="applied", records=()),
+        PriorTurnFleetTorpResolution(
+            overlay=None,
+            input_status="applied",
+            records=(FleetShipRecord(record_id="ledger ship"),),
+        ),
+    ],
+    ids=["no base", "no loaded fleet", "loaded empty fleet", "loaded fleet"],
 )
 def test_window_warships_give_belief_set_and_max_tech_but_not_records(sample_turn, base):
     torpedo = sample_turn.torpedos[0]
@@ -138,7 +147,8 @@ def test_window_warships_give_belief_set_and_max_tech_but_not_records(sample_tur
 
     assert prior_fleet.overlay.belief_set.torp_ids == {torpedo.id}
     assert prior_fleet.prior_fleet_max_tech_for_admission() == {"launchers": torpedo.techlevel}
-    assert prior_fleet.records == (() if base is None else base.records)
+    assert prior_fleet.input_status == "applied"
+    assert prior_fleet.records == (None if base is None else base.records)
 
 
 def test_window_evidence_replaces_the_bases_own(sample_turn):

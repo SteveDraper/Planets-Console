@@ -32,13 +32,21 @@ class PriorTurnFleetTorpResolution:
     and early tech gates keep their YAML constants.
 
     ``records`` are the ledger ships that departures, SAT admission and roster
-    pairing read. They need not be what the overlay was built from.
+    pairing read. They need not be what the overlay was built from. None means no
+    prior ledger was loaded, so the fleet is unknown; an empty tuple is a loaded
+    fleet with no ships. ``input_status`` does not tell the two apart, because
+    window evidence is ``applied`` without a ledger.
     """
 
     overlay: FleetTorpOverlay | None
     input_status: FleetTorpInputStatus
     max_tech_by_axis: dict[str, int] = field(default_factory=dict)
-    records: tuple[FleetShipRecord, ...] = ()
+    records: tuple[FleetShipRecord, ...] | None = None
+
+    @property
+    def known_records(self) -> tuple[FleetShipRecord, ...]:
+        """The ships on record, for a reader to which an unknown fleet adds none."""
+        return self.records or ()
 
     def prior_fleet_max_tech_for_admission(self) -> dict[str, int] | None:
         """Prior-fleet max tech for early inference gates, or ``None`` when not applied.
@@ -51,6 +59,9 @@ class PriorTurnFleetTorpResolution:
         return dict(self.max_tech_by_axis)
 
 
+UNAVAILABLE_PRIOR_FLEET = PriorTurnFleetTorpResolution(overlay=None, input_status="unavailable")
+
+
 def resolution_from_fleet_records(
     records: list[FleetShipRecord],
     *,
@@ -58,7 +69,7 @@ def resolution_from_fleet_records(
     input_status: FleetTorpInputStatus = "applied",
     option_set_mass_threshold: float | None = None,
 ) -> PriorTurnFleetTorpResolution:
-    """Build the resolution from ``records``, reading tech levels from ``catalog_turn``."""
+    """Build the resolution from a loaded fleet, reading tech levels from ``catalog_turn``."""
     threshold = (
         resolve_fleet_inference_tuning().option_set_mass_threshold
         if option_set_mass_threshold is None

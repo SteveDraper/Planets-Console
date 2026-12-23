@@ -2,9 +2,10 @@
 
 Refuse military SAT when either class has fewer unalibied prior ships than must
 have departed, when a departure pin fails on a class that can move military, or
-when the ``RowLattice`` has a departure or an arrival of unknown class. Every
-hidden departure is one, so a visible class drop that covers the idle-dock budget
-is judged by its own class and pin. Pin absence on a class that did not drop is
+when the ``RowLattice`` has a departure or an arrival of unknown class. A
+same-class swap needs a departure only when a prior fleet was loaded. Every
+hidden departure is one of unknown class, so a visible class drop that covers the
+idle-dock budget is judged by its own class and pin. Pin absence on a class that did not drop is
 not a fail. A true-freighter drop with enough prior ships but no known spec still
 admits SAT. Case-2 emit (placeholders, leftover, lattice signatures) is
 ``uncharacterized_roster``. Persist, stream, and export carry that status.
@@ -103,10 +104,11 @@ def resolve_military_sat_admission(
     *,
     pairing: PublicScoreboardPairing,
     idle_dock: TransferBudget,
-    prior_ledger: FleetAcquisitionLedger,
+    prior_ledger: FleetAcquisitionLedger | None,
     this_turn_ships: Sequence[Ship],
     hulls_by_id: dict[int, Hull],
 ) -> MilitarySatAdmission:
+    """Pin the row's departures and judge them; no ``prior_ledger`` is an unknown fleet."""
     lattice = row_lattice(
         public_scoreboard_row_from_observation(observation),
         idle_dock,
@@ -143,17 +145,24 @@ def pairing_and_idle_dock_from_turn(
 def military_sat_admission_from_turn(
     observation: InferenceObservation,
     turn: TurnInfo,
-    prior_fleet_records: tuple[FleetShipRecord, ...] = (),
+    prior_fleet_records: tuple[FleetShipRecord, ...] | None,
 ) -> tuple[MilitarySatAdmission, PublicScoreboardPairing, TransferBudget]:
-    """Admit or refuse SAT from one pairing/idle-dock classification and pin."""
+    """Admit or refuse SAT from one pairing/idle-dock classification and pin.
+
+    ``prior_fleet_records`` is None when no prior fleet was loaded.
+    """
     pairing, idle_dock = pairing_and_idle_dock_from_turn(observation, turn)
     admission = resolve_military_sat_admission(
         observation,
         pairing=pairing,
         idle_dock=idle_dock,
-        prior_ledger=FleetAcquisitionLedger(
-            player_id=observation.player_id,
-            records=list(prior_fleet_records),
+        prior_ledger=(
+            None
+            if prior_fleet_records is None
+            else FleetAcquisitionLedger(
+                player_id=observation.player_id,
+                records=list(prior_fleet_records),
+            )
         ),
         this_turn_ships=turn.ships,
         hulls_by_id={hull.id: hull for hull in turn.hulls},

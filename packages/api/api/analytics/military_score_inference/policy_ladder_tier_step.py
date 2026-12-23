@@ -82,6 +82,7 @@ from api.analytics.military_score_inference.prior_fleet_tech_raise import (
     resolve_prior_fleet_tech_raise_plan,
 )
 from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
+    UNAVAILABLE_PRIOR_FLEET,
     PriorTurnFleetTorpResolution,
 )
 from api.analytics.military_score_inference.ranked_solution_buffer import (
@@ -349,7 +350,7 @@ def run_policy_ladder_tier_step(
         return
 
     if prior_fleet is None:
-        prior_fleet = PriorTurnFleetTorpResolution(overlay=None, input_status="unavailable")
+        prior_fleet = UNAVAILABLE_PRIOR_FLEET
 
     if state.catalog is None:
         admission, pairing, idle_dock = military_sat_admission_from_turn(
@@ -365,7 +366,7 @@ def run_policy_ladder_tier_step(
                 pairing,
                 idle_dock,
                 turn,
-                prior_fleet.records,
+                prior_fleet.known_records,
                 refusal_reason=admission.refusal_reason,
             )
             state.refused_result = refusal
@@ -533,7 +534,7 @@ def run_policy_ladder_tier_step(
         policy_step_index=step_index,
         resolved_mask=state.resolved_mask,
         fleet_torp_overlay=prior_fleet.overlay,
-        prior_fleet_records=prior_fleet.records,
+        prior_fleet_records=prior_fleet.known_records,
         catalog_reuse=state.catalog_reuse,
     )
     state.catalog = catalog

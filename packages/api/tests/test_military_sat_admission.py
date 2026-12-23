@@ -6,7 +6,10 @@ from dataclasses import replace
 
 import pytest
 from api.analytics.fleet.types import FleetAcquisitionLedger
-from api.analytics.military_score_inference.actions import ActionCatalog
+from api.analytics.military_score_inference.actions import (
+    ActionCatalog,
+    build_action_catalog_from_turn,
+)
 from api.analytics.military_score_inference.analytic import (
     _run_corpus_prebuilt_inference,
     run_inference_with_artifacts,
@@ -34,6 +37,7 @@ from api.analytics.military_score_inference.inference_stream_session import (
 from api.analytics.military_score_inference.military_sat_admission import (
     class_can_move_military,
     military_sat_admission,
+    pairing_and_idle_dock_from_turn,
     resolve_military_sat_admission,
 )
 from api.analytics.military_score_inference.models import InferenceObservation, InferenceResult
@@ -45,6 +49,10 @@ from api.analytics.military_score_inference.policy_ladder_state import PolicyLad
 from api.analytics.military_score_inference.policy_ladder_tier_step import (
     run_policy_ladder_tier_step,
 )
+from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
+    PriorTurnFleetTorpResolution,
+    resolution_from_fleet_records,
+)
 from api.analytics.military_score_inference.public_scoreboard_pairing import (
     PublicScoreboardRow,
     RowLattice,
@@ -53,6 +61,7 @@ from api.analytics.military_score_inference.public_scoreboard_pairing import (
     public_scoreboard_row_from_observation,
     transfer_budget_for_row,
 )
+from api.analytics.military_score_inference.ship_transfer_families import TRADE_ACTION_PREFIX
 from api.analytics.military_score_inference.solver import STATUS_EXACT, STATUS_NO_EXACT_SOLUTION
 from api.analytics.military_score_inference.tier_policy import resolve_tier_policies
 from api.analytics.military_score_inference.uncharacterized_roster import (
@@ -68,6 +77,7 @@ from api.concepts.accelerated_scoreboard_split import (
     AcceleratedInferenceSegment,
 )
 from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
+from api.models.game import TurnInfo
 from api.transport.inference_stream_wire import (
     inference_api_payload_to_wire_complete,
     row_complete_to_complete_wire_event,
@@ -96,6 +106,7 @@ from tests.fixtures.ship_transfer_families import (
 )
 
 PLAYER_ID = 8
+SWAP_GAIN_2X = 110
 
 
 def _ledger(*records):
@@ -588,6 +599,79 @@ def test_a_same_class_swap_needs_a_warship_that_can_have_left(
     )
     assert admission.refusal_reason == refusal_reason
     assert admission.admitted is (refusal_reason is None)
+
+
+def _same_class_swap_turn(sample_turn) -> tuple[InferenceObservation, TurnInfo]:
+    """A flat row whose military gain one peer lost, and that planet posts also explain."""
+    observation = _observation(warship_delta=0, freighter_delta=0, military_delta_2x=SWAP_GAIN_2X)
+    peer = _peer_score(
+        sample_turn,
+        ownerid=3,
+        shipchange=0,
+        freighterchange=0,
+        militarychange=-SWAP_GAIN_2X // 2,
+    )
+    return observation, _turn_with_peer(sample_turn, observation, peer)
+
+
+def _solve_on_both_paths(
+    observation: InferenceObservation,
+    turn: TurnInfo,
+    prior_fleet: PriorTurnFleetTorpResolution | None,
+) -> tuple[InferenceResult, InferenceResult]:
+    ladder_result, *_ = solve_with_policy_ladder(observation, turn, prior_fleet=prior_fleet)
+    prebuilt_result, *_ = _run_corpus_prebuilt_inference(
+        observation,
+        build_action_catalog_from_turn(observation, turn, policy_step=resolve_tier_policies()[-1]),
+        turn=turn,
+        prior_fleet=prior_fleet,
+    )
+    return ladder_result, prebuilt_result
+
+
+@pytest.mark.parametrize(
+    "prior_fleet",
+    [
+        None,
+        PriorTurnFleetTorpResolution(overlay=None, input_status="not_applicable"),
+        PriorTurnFleetTorpResolution(overlay=None, input_status="pending"),
+        PriorTurnFleetTorpResolution(overlay=None, input_status="applied"),
+    ],
+    ids=["no prior fleet", "not applicable", "pending", "window evidence only"],
+)
+def test_a_swap_with_no_loaded_fleet_solves_without_a_swap_action(sample_turn, prior_fleet):
+    observation, turn = _same_class_swap_turn(sample_turn)
+    pairing, _idle_dock = pairing_and_idle_dock_from_turn(observation, turn)
+    assert [trade.is_same_class_swap for trade in pairing.trades] == [True]
+    for result in _solve_on_both_paths(observation, turn, prior_fleet):
+        assert result.status == STATUS_EXACT
+        assert result.solutions
+        assert not any(
+            action.action_id.startswith(TRADE_ACTION_PREFIX)
+            for solution in result.solutions
+            for action in solution.actions
+        )
+
+
+def test_a_swap_with_a_loaded_empty_fleet_is_refused(sample_turn):
+    observation, turn = _same_class_swap_turn(sample_turn)
+    loaded_empty = resolution_from_fleet_records([], catalog_turn=turn)
+    ladder_result, prebuilt_result = _solve_on_both_paths(observation, turn, loaded_empty)
+    assert ladder_result.diagnostics == {"reason": "departure_count_short", "satAdmitted": False}
+    assert prebuilt_result == ladder_result
+
+
+def test_a_drop_is_refused_alike_with_no_loaded_fleet_and_with_an_empty_one(sample_turn):
+    """No ship is known either way, so the leftover bound is the same too."""
+    observation, turn = _unpinned_warship_drop_observation_turn(sample_turn)
+    loaded_empty = resolution_from_fleet_records([], catalog_turn=turn)
+    refusals = [
+        refusal
+        for prior_fleet in (None, loaded_empty)
+        for refusal in _solve_on_both_paths(observation, turn, prior_fleet)
+    ]
+    assert refusals[0].diagnostics == {"reason": "departure_count_short", "satAdmitted": False}
+    assert all(refusal == refusals[0] for refusal in refusals)
 
 
 def test_outgoing_unpinned_warship_gift_refuses_sat(synthetic_catalog_context):

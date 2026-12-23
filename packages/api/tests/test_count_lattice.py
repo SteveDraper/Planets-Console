@@ -325,3 +325,31 @@ def test_a_same_class_swap_with_one_unalibied_warship_has_no_pin(synthetic_catal
         trades=(_SAME_CLASS_SWAP,),
     )
     assert pins == ()
+
+
+def test_a_same_class_swap_with_no_loaded_fleet_has_no_pin(synthetic_catalog_context):
+    """The fleet is unknown, so nothing shows that no warship could have left."""
+    pins = departure_pin(
+        _lattice(_observation(warship_delta=0, military_delta_2x=-40), (_SAME_CLASS_SWAP,)),
+        None,
+        (),
+        hulls_by_id=synthetic_catalog_context["hulls_by_id"],
+    )
+    assert pins == ()
+
+
+@pytest.mark.parametrize(
+    ("warship_delta", "freighter_delta", "ship_class"),
+    [(-1, 0, "warship"), (0, -1, "freighter")],
+    ids=["warship", "freighter"],
+)
+def test_a_column_drop_with_no_loaded_fleet_is_count_short(
+    synthetic_catalog_context, warship_delta, freighter_delta, ship_class
+):
+    pins = departure_pin(
+        _lattice(_observation(warship_delta=warship_delta, freighter_delta=freighter_delta)),
+        None,
+        (),
+        hulls_by_id=synthetic_catalog_context["hulls_by_id"],
+    )
+    assert pins == (DeparturePin(kind="count_short", ship_class=ship_class),)

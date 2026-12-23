@@ -332,7 +332,7 @@ Fog-of-war departures are usually a class count plus a military delta, not a hul
 
 **Departure pin (per class).** After alibi, remainders `R`, class drop `D`. Checked in this order:
 
-- **Count-short** if `R` has fewer rows than ships that must have departed, whatever their specs. That number is `D`, or one warship when the row matched a same-class swap (a **trade** with both columns flat), whose departure no column shows. Every row of the class counts, priced or not.
+- **Count-short** if `R` has fewer rows than ships that must have departed, whatever their specs. That number is `D`, or one warship when the row matched a same-class swap (a **trade** with both columns flat), whose departure no column shows. Every row of the class counts, priced or not. A swap counts only when a prior fleet was loaded, even an empty one. With none loaded (turn 1, the first reliable turn of an accelerated start, a prior ledger that is missing or not final) the fleet is unknown, so nothing shows that no warship could have left: the swap is not count-short and the row solves with no swap action. A column drop still is count-short then, because no prior ship is known to meet it. Accelerated window evidence is not a loaded fleet.
 - No pin when `D = 0`. A swap with enough warships is therefore not pinned: the ship swapped out is not identified, so no record is named for fleet@T.
 - Fail if any row in `R` lacks **known spec** (RST / later collapse already on the ledger -- not option-set unique-fill, not envelope-only).
 - `|R| == D` and every remainder has known spec: **exact-set pin** (mixed hulls allowed). Those record ids are named for fleet@T.

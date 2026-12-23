@@ -54,6 +54,7 @@ from api.analytics.military_score_inference.models import (
 )
 from api.analytics.military_score_inference.policy_ladder import solve_with_policy_ladder
 from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
+    UNAVAILABLE_PRIOR_FLEET,
     PriorTurnFleetTorpResolution,
 )
 from api.analytics.military_score_inference.prior_turn_fleet_torp_overlay import (
@@ -237,9 +238,9 @@ def _run_corpus_prebuilt_inference(
     race_id = None
     receivers = None
     if turn is not None:
-        prior_fleet_records = prior_fleet.records if prior_fleet is not None else ()
+        row_prior_fleet = UNAVAILABLE_PRIOR_FLEET if prior_fleet is None else prior_fleet
         admission, pairing, idle_dock = military_sat_admission_from_turn(
-            resolved_observation, turn, prior_fleet_records
+            resolved_observation, turn, row_prior_fleet.records
         )
         if admission.refusal_reason is not None:
             refusal = military_sat_refusal_from_pairing(
@@ -247,7 +248,7 @@ def _run_corpus_prebuilt_inference(
                 pairing,
                 idle_dock,
                 turn,
-                prior_fleet_records,
+                row_prior_fleet.known_records,
                 refusal_reason=admission.refusal_reason,
             )
             return refusal, None, None, [], []
