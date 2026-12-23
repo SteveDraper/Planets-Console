@@ -25,7 +25,10 @@ from api.streaming.table_stream.row_stream_resolution_registry import (
     transition_stream_resolution,
 )
 
-from tests.table_stream_multiplex_helpers import has_open_drain, read_until_drains_close
+from tests.table_stream_multiplex_helpers import (
+    active_until_drains_close,
+    read_until_drains_close,
+)
 
 
 class _CancelToken:
@@ -479,9 +482,10 @@ def _drain_available(
 def _iter_blocking(
     stream: _ReadmittingStream, **loop_arguments: object
 ) -> Iterator[dict[str, object]]:
+    has_open_run = active_until_drains_close(lambda: stream.rows)
     return iter_multiplexed_stream_events(
         stream.rows,
-        is_stream_active=lambda: stream.is_active and has_open_drain(stream.rows),
+        is_stream_active=lambda: stream.is_active and has_open_run(),
         wake_event=threading.Event(),
         **loop_arguments,
     )

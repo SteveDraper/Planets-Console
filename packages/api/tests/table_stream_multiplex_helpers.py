@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import threading
+import time
+from collections.abc import Callable
 
 from api.analytics.fleet.fleet_table_stream_rows import (
     _TERMINAL_EVENT_TYPES as FLEET_TERMINAL_EVENT_TYPES,
@@ -24,6 +26,9 @@ from api.streaming.table_stream.multiplex import (
     iter_multiplexed_stream_events,
 )
 
+# Bounds a read whose events are already queued, so only a drain left open reaches it.
+_DRAINS_CLOSE_TIMEOUT_SECONDS = 5.0
+
 # Each analytic's own mapping, tagging and terminal types, as keyword arguments
 # for either multiplex loop.
 FLEET_WIRE_ARGUMENTS: dict[str, object] = {
@@ -40,8 +45,28 @@ SCORES_WIRE_ARGUMENTS: dict[str, object] = {
 }
 
 
-def has_open_drain(rows: tuple[ScheduledStreamRow, ...]) -> bool:
-    return any(not stream_drain.is_closed(row.session.run_id) for row in rows)
+def active_until_drains_close(
+    row_provider: Callable[[], tuple[ScheduledStreamRow, ...]],
+) -> Callable[[], bool]:
+    """Return an ``is_stream_active`` that holds until every provided row's drain is closed.
+
+    It raises an ``AssertionError`` naming the open runs if any drain is still open
+    at the deadline, which is counted from this call.
+    """
+    deadline = time.monotonic() + _DRAINS_CLOSE_TIMEOUT_SECONDS
+
+    def is_stream_active() -> bool:
+        open_run_ids = [
+            row.session.run_id
+            for row in row_provider()
+            if not stream_drain.is_closed(row.session.run_id)
+        ]
+        assert not open_run_ids or time.monotonic() < deadline, (
+            f"runs still open after {_DRAINS_CLOSE_TIMEOUT_SECONDS}s: {open_run_ids}"
+        )
+        return bool(open_run_ids)
+
+    return is_stream_active
 
 
 def read_until_drains_close(
@@ -51,7 +76,7 @@ def read_until_drains_close(
     return list(
         iter_multiplexed_stream_events(
             rows,
-            is_stream_active=lambda: has_open_drain(rows),
+            is_stream_active=active_until_drains_close(lambda: rows),
             wake_event=threading.Event(),
             **loop_arguments,
         )
