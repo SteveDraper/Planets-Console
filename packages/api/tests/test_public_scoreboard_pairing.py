@@ -470,6 +470,17 @@ def test_pp_gap_does_not_admit_unpaired_acquired(sample_turn):
     assert pairing.matches == ()
 
 
+def test_pp_gap_needs_a_forced_arrival_not_only_a_possible_one(sample_turn):
+    receiver = _row(8, warship=1, military_2x=40, starbases=3, priority_point_delta=1)
+    lattice = _idle_dock_lattice(receiver, sample_turn.settings)
+    assert lattice.budget.implied_ships_built is None
+    assert (lattice.possible_arrivals.total, lattice.forced_arrivals.total) == (1, 0)
+    donor = birds_row()
+    assert _idle_dock_lattice(donor, sample_turn.settings).budget.excess_out == 1
+    pairing = classify_public_scoreboard_pairing(receiver, (donor,), settings=sample_turn.settings)
+    assert pairing.matches == ()
+
+
 def _zeroed_excess_out(row: PublicScoreboardRow) -> PublicScoreboardRow:
     """Force k == net so idle-dock excess_out is 0 (PP-gap giver disappears)."""
     net = row.warship_delta + row.freighter_delta
@@ -597,7 +608,7 @@ def test_receiver_build_count_limits_a_raw_gift_of_both_classes(sample_turn):
         (0, 0, 2, False, (2, 2, 2), (0, 0, 0)),
         (2, 1, 1, False, (0, 0, 0), (2, 1, 2)),
         (2, -1, 0, False, (0, 1, 1), (2, 0, 2)),
-        (1, -1, 1, True, (1, 1, 1), (0, 0, 0)),
+        (2, -2, 1, True, (1, 1, 1), (0, 0, 0)),
     ],
 )
 def test_lattice_bounds_departures_and_arrivals_per_class(

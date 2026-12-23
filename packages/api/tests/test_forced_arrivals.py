@@ -16,7 +16,6 @@ from api.models.player import Score
 from tests.fixtures.military_sat_admission import donor_score, resolve_admission, turn_with_peers
 from tests.fixtures.military_score_inference import _observation, prior_fleet_without_max_tech
 from tests.fixtures.ship_transfer_families import (
-    _class_flip_trade_catalog,
     _peer_row,
     _transfer_fragment_kwargs,
     known_spec_freighter_record,
@@ -215,7 +214,13 @@ def test_unknown_build_count_caps_at_the_dock_bound_while_a_donor_covers_the_who
 
 
 def test_a_class_flip_trade_row_has_no_arrivals(synthetic_catalog_context):
-    _, fragment, *_ = _class_flip_trade_catalog(synthetic_catalog_context)
+    """With no starbase, no build explains the rise: only the trade does."""
+    fragment = build_ship_transfer_catalog_fragment(
+        _observation(warship_delta=1, freighter_delta=-1, military_delta_2x=40, starbases_owned=0),
+        peer_rows=(_peer_row(3, warship=-1, freighter=1, military_2x=-40),),
+        prior_fleet_records=(),
+        **_transfer_fragment_kwargs(synthetic_catalog_context),
+    )
     assert (
         fragment.reserved_incoming_warships,
         fragment.reserved_incoming_freighters,
