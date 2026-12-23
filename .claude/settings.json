@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "session_directory=$(jq -r .cwd); setup_script=\"$CLAUDE_PROJECT_DIR/scripts/setup_worktree.sh\"; [ ! -x \"$setup_script\" ] || \"$setup_script\" \"$session_directory\""
+          }
+        ]
+      }
+    ]
+  }
+}

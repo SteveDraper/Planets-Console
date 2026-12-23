@@ -93,6 +93,19 @@ cd packages/frontend
 npm install
 ```
 
+### 3. Git worktrees (optional)
+
+```bash
+make install_git_hooks   # once per clone
+```
+
+Each worktree created after that gets its own copy-on-write clone of the main checkout's `.data/`, so parallel work on several branches never shares a game store. This needs a filesystem with copy-on-write clones, such as APFS on macOS; elsewhere the worktree is created without `.data/`. Claude Code sessions run the same setup when they start.
+
+- For a worktree without data, run `./scripts/setup_worktree.sh` inside it.
+- Install dependencies in each worktree as in steps 1 and 2.
+- **Removing a worktree deletes its `.data/` without warning**, because Git ignores that directory. Load game data you want to keep from the main checkout.
+- Stop any server that is writing to the main `.data/` before creating a worktree, or the clone may mix older and newer files.
+
 ## Run locally
 
 **One command (both processes):** from repo root run `./scripts/run_dev.sh`. That starts the backend and the Vite dev server; use **http://localhost:5173**. Ctrl+C stops both.
