@@ -41,7 +41,7 @@ from api.analytics.military_score_inference.ranking_heuristics import (
 from api.analytics.military_score_inference.ship_build_combos import (
     is_generic_zero_military_score_combo_id,
 )
-from api.analytics.military_score_inference.tier_solve_cache import TierSolve
+from api.analytics.military_score_inference.tier_solve_cache import TierSolve, TierSolveCache
 from api.concepts.races import is_horwasp
 
 STATUS_EXACT = "exact"
@@ -482,6 +482,9 @@ def solve_inference_problem(
     ``seed_no_good_solutions`` are prior-tier held explanations mapped into this
     catalog as no-goods so search finds *new* structures instead of rediscovering
     already-held near-best ship-only (or other) assignments.
+
+    ``tier_solve`` shares built models between the solves of one tier. Without it
+    the model comes from a cache that lasts for this call.
     """
     validation_error = _validate_problem(problem)
     if validation_error is not None:
@@ -528,29 +531,19 @@ def solve_inference_problem(
             },
         )
 
-    prepared_seed_counts: tuple[int, int] | None = None
-    if tier_solve is not None:
-        built_model, seed_applied, seed_skipped = tier_solve.cache.fresh_model(
-            problem,
-            tier_solve.pins,
-            seed_no_good_solutions,
-        )
-        merged_combo_catalog = built_model.merged_combo_catalog
-        search_seeds: Sequence[InferenceSolution] = ()
-        prepared_seed_counts = (seed_applied, seed_skipped)
-    else:
-        merged_combo_catalog = catalog_model.build_catalog_merge_plan(
-            problem.ship_build_combos
-        ).unconstrained
-        built_model = catalog_model.build_model(problem, merged_combo_catalog)
-        merged_combo_catalog = built_model.merged_combo_catalog
-        search_seeds = seed_no_good_solutions
+    if tier_solve is None:
+        plan = catalog_model.build_catalog_merge_plan(problem.ship_build_combos)
+        tier_solve = TierSolve(TierSolveCache(plan))
+    built_model, seed_no_goods_applied, seed_no_goods_skipped = tier_solve.cache.fresh_model(
+        problem,
+        tier_solve.pins,
+        seed_no_good_solutions,
+    )
     build_diagnostics = _solver_build_diagnostics(problem, built_model)
     started_at = time.monotonic()
     search = collect_near_best_structural_hits(
         problem,
         built=built_model,
-        seed_no_good_solutions=search_seeds,
         cancel_token=cancel_token,
         search_mode=search_mode,
     )
@@ -562,7 +555,7 @@ def solve_inference_problem(
         solutions = expand_structural_hits_to_top_k(
             problem,
             search.structural_hits,
-            merged_combo_catalog,
+            built_model.merged_combo_catalog,
             max_solutions=problem.max_solutions,
         )
         if on_solution is not None:
@@ -588,12 +581,8 @@ def solve_inference_problem(
     if search.tier_max_objective is not None:
         diagnostics["tierMaxObjective"] = search.tier_max_objective
     if seed_no_good_solutions:
-        if prepared_seed_counts is not None:
-            diagnostics["seedNoGoodCount"] = prepared_seed_counts[0]
-            diagnostics["seedNoGoodSkippedCount"] = prepared_seed_counts[1]
-        else:
-            diagnostics["seedNoGoodCount"] = search.seed_no_goods_applied
-            diagnostics["seedNoGoodSkippedCount"] = search.seed_no_goods_skipped
+        diagnostics["seedNoGoodCount"] = seed_no_goods_applied
+        diagnostics["seedNoGoodSkippedCount"] = seed_no_goods_skipped
     if search.hang_fuse_hit:
         diagnostics["hangFuseHit"] = True
     elif search.time_limited:

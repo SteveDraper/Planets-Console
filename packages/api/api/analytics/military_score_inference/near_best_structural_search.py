@@ -49,8 +49,6 @@ class NearBestStructuralSearchOutcome:
     time_limited: bool
     tier_max_objective: int | None
     near_best_threshold: int
-    seed_no_goods_applied: int
-    seed_no_goods_skipped: int
     top_solution_bucket_counts: dict[str, tuple[int, ...]]
     hang_fuse_hit: bool = False
     deterministic_time: float = 0.0
@@ -629,7 +627,6 @@ def collect_near_best_structural_hits(
     problem: InferenceProblem,
     *,
     built: BuiltModel,
-    seed_no_good_solutions: Sequence[InferenceSolution] = (),
     cancel_token: InferenceCancelToken | None = None,
     search_mode: StructuralSearchMode = StructuralSearchMode.BAND_ENUMERATION,
 ) -> NearBestStructuralSearchOutcome:
@@ -638,20 +635,9 @@ def collect_near_best_structural_hits(
     One maximization learns the best ranking ``Z*``. ``BAND_ENUMERATION`` then
     enumerates ``[Z*-T, Z*]`` in that same model when more than one hit is
     wanted. ``FIRST_HIT_ONLY`` stops after the first hit. ``SUCCESSIVE``
-    re-solves once per hit.
+    re-solves once per hit. The search mutates ``built``, which already carries
+    any no-goods for held solutions.
     """
-    if seed_no_good_solutions:
-        seed_no_goods_applied, seed_no_goods_skipped = seed_no_good_cuts_for_held_solutions(
-            built.model,
-            problem=problem,
-            merged_combo_catalog=built.merged_combo_catalog,
-            action_count_vars=built.action_count_vars,
-            combo_count_vars=built.combo_count_vars,
-            seed_solutions=seed_no_good_solutions,
-        )
-    else:
-        seed_no_goods_applied, seed_no_goods_skipped = 0, 0
-
     progress = StructuralSearchProgress()
     clock = _SearchClock(
         base_clip=effective_solve_clip(
@@ -703,7 +689,5 @@ def collect_near_best_structural_hits(
         solve_wall_seconds=progress.solve_wall_seconds,
         tier_max_objective=tier_max_objective,
         near_best_threshold=problem.near_best_objective_threshold,
-        seed_no_goods_applied=seed_no_goods_applied,
-        seed_no_goods_skipped=seed_no_goods_skipped,
         top_solution_bucket_counts=progress.top_solution_bucket_counts,
     )

@@ -557,8 +557,6 @@ def test_hang_fuse_with_prior_hits_skips_on_solution_and_is_not_time_limited(
             solve_wall_seconds=3.5,
             tier_max_objective=0,
             near_best_threshold=0,
-            seed_no_goods_applied=0,
-            seed_no_goods_skipped=0,
             top_solution_bucket_counts={"build_preferred": (1,)},
         )
 

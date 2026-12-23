@@ -256,49 +256,52 @@ def test_seed_progression_still_runs_a_neighborhood_that_can_explain(monkeypatch
     assert calls == [0]
 
 
-def test_cache_matches_direct_solves_and_builds_the_model_once(monkeypatch) -> None:
+def _outcome(result: InferenceResult) -> tuple[object, ...]:
+    return (
+        result.status,
+        [(solution.objective_value, solution.ship_builds) for solution in result.solutions],
+        result.diagnostics.get("seedNoGoodCount"),
+        result.diagnostics.get("seedNoGoodSkippedCount"),
+    )
+
+
+def test_shared_cache_matches_per_call_caches_and_builds_each_model_once(monkeypatch) -> None:
     light = _combo("light", score=400, warship=1, upper=1, weight=1, hull_id=2)
     heavy = _combo("heavy", score=400, warship=1, upper=1, weight=4, hull_id=3)
-    observation = _observation(military_delta_2x=400, warship_delta=1)
-    catalog = _catalog(light, heavy)
-    problem = build_inference_problem(
-        observation,
+    other = _combo("other", score=410, warship=1, upper=1, weight=2, hull_id=4)
+    catalog = _catalog(light, heavy, other)
+    exact = build_inference_problem(
+        _observation(military_delta_2x=400, warship_delta=1),
         catalog,
         max_solutions=5,
         time_limit_seconds=2.0,
     )
-    direct = solve_inference_problem(problem)
-    held = direct.solutions[0]
-    direct_blocked = solve_inference_problem(problem, seed_no_good_solutions=(held,))
-    cache = TierSolveCache(build_catalog_merge_plan(catalog.ship_build_combos))
-    builds = 0
-    real_build = catalog_model.build_model
-
-    def counting_build(*args, **kwargs):
-        nonlocal builds
-        builds += 1
-        return real_build(*args, **kwargs)
-
-    monkeypatch.setattr(catalog_model, "build_model", counting_build)
-    first = solve_inference_problem(problem, tier_solve=TierSolve(cache))
-    blocked = solve_inference_problem(
-        problem,
-        tier_solve=TierSolve(cache),
-        seed_no_good_solutions=(held,),
-    )
-    blocked_again = solve_inference_problem(
-        problem,
-        tier_solve=TierSolve(cache),
-        seed_no_good_solutions=(held,),
-    )
-
-    assert first.status == direct.status == STATUS_EXACT
-    assert [solution.ship_builds for solution in first.solutions] == [
-        solution.ship_builds for solution in direct.solutions
+    overshoot = replace(exact, military_score_window=OvershootMilitaryScoreWindow(cap_2x=20))
+    per_call_exact = solve_inference_problem(exact)
+    held = per_call_exact.solutions[:1]
+    per_call = [
+        per_call_exact,
+        solve_inference_problem(exact, seed_no_good_solutions=held),
+        solve_inference_problem(overshoot),
+        solve_inference_problem(overshoot, seed_no_good_solutions=held),
     ]
-    assert blocked.status == blocked_again.status == direct_blocked.status
-    assert blocked.diagnostics["seedNoGoodCount"] == direct_blocked.diagnostics["seedNoGoodCount"]
-    assert builds == 1
+
+    cache, counts = _cache_with_build_counts(monkeypatch, catalog)
+    for _ in range(2):
+        shared = [
+            solve_inference_problem(
+                problem,
+                tier_solve=TierSolve(cache),
+                seed_no_good_solutions=seeds,
+            )
+            for problem in (exact, overshoot)
+            for seeds in ((), held)
+        ]
+        assert [_outcome(result) for result in shared] == [_outcome(result) for result in per_call]
+
+    assert per_call_exact.status == STATUS_EXACT
+    assert per_call[1].diagnostics["seedNoGoodCount"] == 1
+    assert counts == {"builds": 2, "seeds": 2}
 
 
 def test_pinned_tier_solve_reuses_one_model_per_pin(monkeypatch) -> None:
@@ -437,3 +440,24 @@ def test_equal_windows_share_a_built_model_and_different_windows_do_not(monkeypa
     cache.fresh_model(with_window(OvershootMilitaryScoreWindow(cap_2x=None)), None, ())
     cache.fresh_model(with_window(OvershootMilitaryScoreWindow()), None, ())
     assert counts["builds"] == 5
+
+
+def test_problems_with_different_action_upper_bounds_get_different_models(monkeypatch) -> None:
+    loads = CandidateAction(id="loads", label="Loads", score_delta_2x=100, upper_bound=4)
+    catalog = _catalog(actions=(loads,))
+    problem = build_inference_problem(
+        _observation(military_delta_2x=400),
+        catalog,
+        max_solutions=1,
+        time_limit_seconds=1.0,
+    )
+    capped = replace(problem, aggregate_actions=(replace(loads, upper_bound=0),))
+    cache, counts = _cache_with_build_counts(monkeypatch, catalog)
+
+    solved = solve_inference_problem(problem, tier_solve=TierSolve(cache))
+    blocked = solve_inference_problem(capped, tier_solve=TierSolve(cache))
+    solved_again = solve_inference_problem(problem, tier_solve=TierSolve(cache))
+
+    assert solved.status == solved_again.status == STATUS_EXACT
+    assert blocked.status == STATUS_NO_EXACT_SOLUTION
+    assert counts["builds"] == 2
