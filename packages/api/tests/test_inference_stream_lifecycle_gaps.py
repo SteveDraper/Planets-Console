@@ -50,6 +50,8 @@ from tests.scores_exports_helpers import ADMIT_EVERY_WRITE, schedule_connect_row
 from tests.table_stream_multiplex_helpers import SCORES_WIRE_ARGUMENTS, read_until_drains_close
 from tests.table_stream_test_helpers import end_stream_inline
 
+pytestmark = pytest.mark.usefixtures("parsed_mine_stock_asset")
+
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
 
 

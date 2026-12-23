@@ -22,11 +22,7 @@ from api.analytics.fleet.fleet_table_stream_scheduler import (
 from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.fleet.types import FleetMaterializationProvenance, PersistedFleetLedger
-from api.analytics.military_score_inference.prior_mining.mine_stock import (
-    load_mine_stock_for_category,
-)
 from api.compute.runtime import peek_compute_orchestrator
-from api.concepts.game_category import GameCategory
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.memory_asset import MemoryAssetBackend
@@ -50,6 +46,8 @@ from tests.scores_exports_helpers import scores_export_context
 from tests.table_stream_lock_helpers import assert_lock_not_held, assert_stream_lock_not_held
 from tests.table_stream_test_helpers import end_stream_inline
 
+pytestmark = pytest.mark.usefixtures("parsed_mine_stock_asset")
+
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
 
 
@@ -61,17 +59,6 @@ def memory_backend():
     with open(ASSETS_DIR / "turn_sample.json") as handle:
         backend.put("games/628580/1/turns/111", json.load(handle))
     return backend
-
-
-@pytest.fixture(autouse=True)
-def parsed_mine_stock_asset():
-    """Parse the standard mine-stock asset before any timed wait.
-
-    The first scores solve in a process parses that multi-megabyte YAML, which takes
-    longer than these tests wait for a stream event. The parse is cached for the
-    process, so a test that ran earlier is not the one that pays for it.
-    """
-    load_mine_stock_for_category(GameCategory.STANDARD)
 
 
 def _install_workerless_scheduler(
