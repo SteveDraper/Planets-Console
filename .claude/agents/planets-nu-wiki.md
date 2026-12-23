@@ -30,11 +30,15 @@ If either is missing, infer reasonable scope from context and state assumptions 
 
 Vault root = directory containing **`AGENTS.md`** and **`wiki/`**.
 
-| Context | Vault root path |
-| ------- | ---------------- |
-| From Planets-Console repo root only | `../../Personal-wiki/Personal-wiki/` |
+The vault sits at a fixed place relative to the **main checkout**, and you may be running in a linked git worktree elsewhere. Resolve its absolute path first, from any directory of the repo:
 
-Paths below are vault-relative. **`raw/`** is read-only. Full vault policy: **`../../Personal-wiki/Personal-wiki/AGENTS.md`**.
+```bash
+realpath "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/../../Personal-wiki/Personal-wiki"
+```
+
+Use that absolute path for every read. If it does not exist, stop and report the vault as unavailable under **Gaps**; do not substitute recalled mechanics.
+
+Paths below are vault-relative. **`raw/`** is read-only. Full vault policy: **`AGENTS.md`** in the vault root.
 
 ## Domain scope
 
