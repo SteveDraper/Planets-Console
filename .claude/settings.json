@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "session_directory=$(jq -r .cwd); setup_script=\"$CLAUDE_PROJECT_DIR/scripts/setup_worktree.sh\"; [ ! -x \"$setup_script\" ] || \"$setup_script\" \"$session_directory\""
+            "command": "directory=$(jq -er .cwd) && cd \"$directory\" && cd \"$(git rev-parse --show-toplevel)\" && ./scripts/setup_worktree.sh"
           }
         ]
       }

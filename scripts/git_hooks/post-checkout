@@ -1,15 +1,11 @@
 #!/bin/sh
-# Planets Console git hook, installed by `make install_git_hooks`.
-#
-# Sets up a worktree's data as `git worktree add` creates it. Git passes the previous
-# HEAD first, which is all zeros for a new worktree and a real commit for a branch switch.
+# Sets up a worktree's data as `git worktree add` creates it. Git runs this at the top of
+# the worktree and passes the previous HEAD first, which is all zeros for a new worktree
+# and a real commit for a branch switch.
 case "$1" in
   *[!0]*) exit 0 ;;
 esac
 
-setup_script=$(git rev-parse --show-toplevel)/scripts/setup_worktree.sh
-[ -x "$setup_script" ] || exit 0
-
 # This hook's exit status becomes that of `git worktree add`, and a worktree without
 # data is still usable, so a failed setup only prints its message.
-"$setup_script" || exit 0
+./scripts/setup_worktree.sh || exit 0

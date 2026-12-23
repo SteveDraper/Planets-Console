@@ -162,6 +162,7 @@ release:
 	uv sync --extra dev
 	PYTHONPATH=scripts:packages/server uv run python scripts/make_release.py $(ARGS)
 
-# Install scripts/git_hooks into this clone (once; all worktrees share them).
+# Point this clone and all its worktrees at the hooks in scripts/git_hooks (run once).
+# The relative path makes each worktree run the hooks of its own branch.
 install_git_hooks:
-	./scripts/install_git_hooks.sh
+	git config core.hooksPath scripts/git_hooks

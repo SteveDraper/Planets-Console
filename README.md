@@ -99,8 +99,10 @@ npm install
 make install_git_hooks   # once per clone
 ```
 
-Each worktree created after that gets its own copy-on-write clone of the main checkout's `.data/`, so parallel work on several branches never shares a game store. This needs a filesystem with copy-on-write clones, such as APFS on macOS; elsewhere the worktree is created without `.data/`. Claude Code sessions run the same setup when they start.
+Each worktree created after that gets its own copy-on-write clone of the main checkout's `.data/`, so parallel work on several branches never shares a game store. This needs a filesystem with copy-on-write clones, such as APFS on macOS; elsewhere the worktree is created without `.data/`. Claude Code sessions run the same setup when they start (this needs `jq`).
 
+- The clone includes the account API keys saved under `.data/credentials/`, so a worktree starts with the same saved logins.
+- Git then uses only the hooks in `scripts/git_hooks/`, and ignores any in `.git/hooks/`.
 - For a worktree without data, run `./scripts/setup_worktree.sh` inside it.
 - Install dependencies in each worktree as in steps 1 and 2.
 - **Removing a worktree deletes its `.data/` without warning**, because Git ignores that directory. Load game data you want to keep from the main checkout.
