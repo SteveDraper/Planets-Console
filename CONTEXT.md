@@ -1019,7 +1019,7 @@ A user-facing ranked explanation on a **mine-score residual** row: same `solutio
 _Avoid_: near-solution seed, band-feasible (as user-facing), approximate solution, mine slack, inference score band
 
 **Ship-first overshoot constraint**:
-Runtime military-score window on the in-regime prefix (steps through `admit_ship_torpedoes`): `observed + slack < explained <= observed + floor(worthwhile remainder bound)` in solver 2x. Warship and freighter stay equalities. Overlay per prefix step, replacing **inference score band** retry -- never YAML `alpha`, never widened partition slack. Current-turn owner fields with `units > 0`: skip the exact pass; leftover 0 is not a legal outcome. Without those fields: exact (`±slack`) first; overshoot only if unsat. Overshoot hits merge into the user-facing list under **ship-first stratified hold**; they are not seeds.
+Runtime military-score window on the in-regime prefix (steps through the step flagged `endsShipFirstPrefix`, currently `admit_ship_torpedoes`): `observed + slack < explained <= observed + floor(worthwhile remainder bound)` in solver 2x. Warship and freighter stay equalities. Overlay per prefix step, replacing **inference score band** retry -- never YAML `alpha`, never widened partition slack. Current-turn owner fields with `units > 0`: skip the exact pass; leftover 0 is not a legal outcome. Without those fields: exact (`±slack`) first; overshoot only if unsat. Overshoot hits merge into the user-facing list under **ship-first stratified hold**; they are not seeds.
 _Avoid_: inference score band, military partition slack as the cap, a new YAML step, putting leftover in the CP-SAT objective
 
 **Mine-overshoot near-solution**:

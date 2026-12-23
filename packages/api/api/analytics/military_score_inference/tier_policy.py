@@ -108,6 +108,8 @@ class InferenceTierPolicyStep:
     hull_collision_twin_widen: bool = False
     # Homogeneous per-axis degrade → aggregate probe at step start (YAML-gated).
     run_degrade_aggregate_probe: bool = False
+    # In the mine-contaminated regime the ladder stops after this step.
+    ends_ship_first_prefix: bool = False
     # After the first maximize in a tier, further structural solves only accept
     # ranking objectives in [Z* - T, max_objective] (sliding ceiling). Always on;
     # omit the YAML key to inherit solverThresholds / DEFAULT_NEAR_BEST_OBJECTIVE_THRESHOLD.
@@ -128,6 +130,7 @@ class InferenceTierPolicyStep:
             "allowShipOnlyExactEarlyStop": self.allow_ship_only_exact_early_stop,
             "hullCollisionTwinWiden": self.hull_collision_twin_widen,
             "runDegradeAggregateProbe": self.run_degrade_aggregate_probe,
+            "endsShipFirstPrefix": self.ends_ship_first_prefix,
             "minEffort": self.min_effort,
             "nearBestObjectiveThreshold": self.near_best_objective_threshold,
         }
@@ -203,13 +206,11 @@ def _parse_include_component_ids(raw: object, *, axis: str, step_id: str) -> tup
     return tuple(sorted(set(ids)))
 
 
-def _parse_raise_max_tech_from_prior_fleet(raw: object, *, axis: str, step_id: str) -> bool:
+def _parse_optional_bool(raw: object, *, field_name: str, step_id: str) -> bool:
     if raw is None:
         return False
     if not isinstance(raw, bool):
-        raise ValueError(
-            f"step {step_id}: filters.{axis}.raiseMaxTechFromPriorFleet must be a boolean"
-        )
+        raise ValueError(f"step {step_id}: {field_name} must be a boolean")
     return raw
 
 
@@ -223,9 +224,9 @@ def _parse_component_filter(raw: object, *, axis: str, step_id: str) -> Componen
         axis=axis,
         step_id=step_id,
     )
-    raise_max_tech = _parse_raise_max_tech_from_prior_fleet(
+    raise_max_tech = _parse_optional_bool(
         raw.get("raiseMaxTechFromPriorFleet"),
-        axis=axis,
+        field_name=f"filters.{axis}.raiseMaxTechFromPriorFleet",
         step_id=step_id,
     )
     if use_all:
@@ -285,30 +286,6 @@ def _parse_aggregate_allowlist(raw: object, *, step_id: str) -> dict[str, int]:
             raise ValueError(f"step {step_id}: aggregateAllowlist values must be non-negative ints")
         allowlist[key] = value
     return allowlist
-
-
-def _parse_allow_ship_only_exact_early_stop(raw: object, *, step_id: str) -> bool:
-    if raw is None:
-        return False
-    if not isinstance(raw, bool):
-        raise ValueError(f"step {step_id}: allowShipOnlyExactEarlyStop must be a boolean")
-    return raw
-
-
-def _parse_hull_collision_twin_widen(raw: object, *, step_id: str) -> bool:
-    if raw is None:
-        return False
-    if not isinstance(raw, bool):
-        raise ValueError(f"step {step_id}: hullCollisionTwinWiden must be a boolean")
-    return raw
-
-
-def _parse_run_degrade_aggregate_probe(raw: object, *, step_id: str) -> bool:
-    if raw is None:
-        return False
-    if not isinstance(raw, bool):
-        raise ValueError(f"step {step_id}: runDegradeAggregateProbe must be a boolean")
-    return raw
 
 
 def _parse_required_near_best_objective_threshold(raw: object, *, location: str) -> int:
@@ -398,16 +375,24 @@ def _parse_policy_step(
         ),
         alpha=alpha,
         max_seeds=max_seeds,
-        allow_ship_only_exact_early_stop=_parse_allow_ship_only_exact_early_stop(
+        allow_ship_only_exact_early_stop=_parse_optional_bool(
             raw.get("allowShipOnlyExactEarlyStop"),
+            field_name="allowShipOnlyExactEarlyStop",
             step_id=step_id,
         ),
-        hull_collision_twin_widen=_parse_hull_collision_twin_widen(
+        hull_collision_twin_widen=_parse_optional_bool(
             raw.get("hullCollisionTwinWiden"),
+            field_name="hullCollisionTwinWiden",
             step_id=step_id,
         ),
-        run_degrade_aggregate_probe=_parse_run_degrade_aggregate_probe(
+        run_degrade_aggregate_probe=_parse_optional_bool(
             raw.get("runDegradeAggregateProbe"),
+            field_name="runDegradeAggregateProbe",
+            step_id=step_id,
+        ),
+        ends_ship_first_prefix=_parse_optional_bool(
+            raw.get("endsShipFirstPrefix"),
+            field_name="endsShipFirstPrefix",
             step_id=step_id,
         ),
         near_best_objective_threshold=near_best_objective_threshold,
@@ -458,6 +443,11 @@ def validate_tier_policy_steps(steps: tuple[InferenceTierPolicyStep, ...]) -> No
         raise ValueError("tier policy must contain at least one step")
     if steps[-1].alpha != 0:
         raise ValueError("final policy step must have alpha: 0")
+    prefix_end_ids = [step.id for step in steps if step.ends_ship_first_prefix]
+    if len(prefix_end_ids) > 1:
+        raise ValueError(
+            "at most one policy step may set endsShipFirstPrefix, got: " + ", ".join(prefix_end_ids)
+        )
 
     for index in range(1, len(steps)):
         prior = steps[index - 1]
@@ -720,6 +710,13 @@ def _validate_production_escape_tier(steps: tuple[InferenceTierPolicyStep, ...])
         raise ValueError(f"{TORP_ESCAPE_TIER_STEP_ID} must have alpha > 0")
 
 
+def _validate_production_ship_first_prefix_end(
+    steps: tuple[InferenceTierPolicyStep, ...],
+) -> None:
+    if not any(step.ends_ship_first_prefix for step in steps):
+        raise ValueError("one policy step must set endsShipFirstPrefix")
+
+
 @dataclass(frozen=True)
 class _DefaultTierPolicySnapshot:
     steps: tuple[InferenceTierPolicyStep, ...]
@@ -738,6 +735,7 @@ def _load_default_tier_policy_snapshot() -> _DefaultTierPolicySnapshot:
     document = load_tier_policy_document(default_tier_policy_path())
     steps = parse_tier_policy_steps(document)
     _validate_production_escape_tier(steps)
+    _validate_production_ship_first_prefix_end(steps)
     return _DefaultTierPolicySnapshot(
         steps=steps,
         bins=parse_aggregate_probability_bins(document),
