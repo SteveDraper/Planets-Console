@@ -5,8 +5,12 @@ from __future__ import annotations
 import time
 from dataclasses import replace
 
+import pytest
 from api.analytics.fleet.types import FleetFieldKnown, FleetShipRecord, FleetShipRecordFields
-from api.analytics.military_score_inference.actions import ActionCatalog
+from api.analytics.military_score_inference.actions import (
+    ActionCatalog,
+    build_action_catalog_from_turn,
+)
 from api.analytics.military_score_inference.incoming_warship_floor import (
     INCOMING_WARSHIP_FLOOR_STOP_REASON,
     fitting_incoming_warship_transfers,
@@ -43,6 +47,7 @@ from api.analytics.military_score_inference.solver import STATUS_MINE_SCORE_RESI
 from api.analytics.military_score_inference.tier_policy import resolve_tier_policies
 from api.models.components import Beam, Engine, Hull
 
+from tests.fixtures.military_sat_admission import donor_score, turn_with_peers
 from tests.fixtures.military_score_inference import _observation
 
 
@@ -141,7 +146,6 @@ def _transfers(**overrides: object):
     hulls, engines, beams, torpedos = _tables()
     kwargs = {
         "military_delta_2x": 2000,
-        "warship_delta": 1,
         "actions": (_action(16),),
         "records_for_player": lambda player_id: (_record(24),) if player_id == 16 else (),
         "hulls_by_id": hulls,
@@ -193,6 +197,7 @@ def test_floor_row_finalizes_as_mine_residual_without_a_solve(sample_turn, monke
             aggregate_actions=(_action(16),),
             ship_build_combos=(),
             probability_buckets_by_action_id={},
+            acquired_warship_cap=1,
             policy_step_id=policy_step.id if policy_step is not None else "",
             policy_step_index=kwargs.get("policy_step_index", 0),
         )
@@ -261,6 +266,7 @@ def _empty_ship_catalog() -> ActionCatalog:
         aggregate_actions=(_action(16),),
         ship_build_combos=(),
         probability_buckets_by_action_id={},
+        acquired_warship_cap=1,
     )
 
 
@@ -283,7 +289,9 @@ def _consider(sample_turn, **overrides):
     newly: list[InferenceSolution] = overrides.pop("newly_admitted", [])
     notified: list[InferenceSolution] = []
     outcome = consider_incoming_warship_floor(
-        observation=_observation(military_delta_2x=2000, warship_delta=1),
+        observation=overrides.pop(
+            "observation", _observation(military_delta_2x=2000, warship_delta=1)
+        ),
         catalog=catalog,
         turn=_component_turn(sample_turn),
         overlay=overrides.pop("overlay", _overlay()),
@@ -331,6 +339,7 @@ def test_floor_outcome_stays_open_when_the_catalog_has_ship_builds(sample_turn) 
             ),
         ),
         probability_buckets_by_action_id={},
+        acquired_warship_cap=1,
     )
     outcome, merged, overshoot, newly, notified = _consider(sample_turn, catalog=catalog)
     assert outcome.closes_tier is False
@@ -343,6 +352,59 @@ def test_floor_outcome_stays_open_when_the_catalog_has_ship_builds(sample_turn) 
 
 def test_floor_outcome_stays_open_without_an_overlay(sample_turn) -> None:
     outcome, merged, *_rest = _consider(sample_turn, overlay=None)
+    assert outcome.closes_tier is False
+    assert merged == []
+
+
+@pytest.mark.parametrize(
+    ("warship", "freighter", "starbases", "warship_cap", "answers"),
+    [
+        pytest.param(1, 0, 0, 1, True, id="one-forced-warship-arrival"),
+        pytest.param(1, 0, 3, 0, False, id="builds-explain-the-rise"),
+        pytest.param(2, 0, 0, 2, False, id="two-arrivals"),
+        pytest.param(2, 0, 1, 1, False, id="one-arrival-beside-a-build"),
+        pytest.param(2, -1, 0, 2, False, id="two-arrivals-beside-a-freighter-drop"),
+        pytest.param(1, -1, 0, 1, False, id="one-arrival-beside-a-freighter-drop"),
+        pytest.param(1, 1, 0, 1, False, id="an-arrival-in-each-class"),
+    ],
+)
+def test_floor_answers_only_when_one_forced_warship_arrival_meets_both_columns(
+    sample_turn, warship, freighter, starbases, warship_cap, answers
+) -> None:
+    # An odd priority-point change leaves the build count unknown, so pairing
+    # names the raw-drop donor whether or not the builds can explain the rise.
+    observation = _observation(
+        military_delta_2x=2000,
+        warship_delta=warship,
+        freighter_delta=freighter,
+        starbases_owned=starbases,
+        priority_point_delta=1,
+    )
+    catalog = replace(
+        build_action_catalog_from_turn(
+            observation,
+            turn_with_peers(sample_turn, observation, donor_score(sample_turn, 3, warship=-1)),
+        ),
+        ship_build_combos=(),
+    )
+    assert "acquired:warship:from:3" in {action.id for action in catalog.aggregate_actions}
+    assert catalog.acquired_warship_cap == warship_cap
+
+    outcome, merged, *_rest = _consider(
+        sample_turn,
+        observation=observation,
+        catalog=catalog,
+        records_for_player=lambda _player_id: (_record(24),),
+    )
+    assert outcome.closes_tier is answers
+    assert [
+        [(action.action_id, action.count) for action in solution.actions] for solution in merged
+    ] == ([[("acquired:warship:from:3", 1)]] if answers else [])
+
+
+def test_floor_outcome_stays_open_for_a_catalog_without_transfer_limits(sample_turn) -> None:
+    catalog = replace(_empty_ship_catalog(), acquired_warship_cap=None)
+    outcome, merged, *_rest = _consider(sample_turn, catalog=catalog)
     assert outcome.closes_tier is False
     assert merged == []
 

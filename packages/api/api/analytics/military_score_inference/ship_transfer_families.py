@@ -81,29 +81,16 @@ def _public_scoreboard_row(score: Score, reported: ReportedScoreboardDeltas) -> 
 
 
 @dataclass(frozen=True)
-class IncomingAcquiredBudget:
-    """Build-reserve ints and CP-SAT acquired caps from pin + ``excess_in``.
-
-    Reserve ints subtract from the class build bound (``0`` = do not reserve
-    that class). Solver caps are optional: ``None`` = no CP-SAT cap, ``0`` =
-    hard disallow, ``N`` = cap at N.
-    """
-
-    reserved_warships: int
-    reserved_freighters: int
-    reserved_ships: int
-    acquired_warship_cap: int | None
-    acquired_freighter_cap: int | None
-    acquired_ship_cap: int | None
-
-
-@dataclass(frozen=True)
 class ShipTransferCatalogFragment:
     """Transfer actions plus combo/departure caps from one pairing.
 
-    ``reserved_incoming_*`` subtract from class build bounds (``0`` = do not
-    reserve that class). ``acquired_*_cap`` are CP-SAT caps: ``None`` = no
-    constraint, ``0`` = hard disallow.
+    ``extra_*_capacity`` are build slots that replace a departed ship, so
+    loss+replace (net 0) can still build.
+
+    ``reserved_incoming_*`` are the fewest forced arrivals of each class. They
+    subtract from the class build bounds, so an arrival is not explained as a
+    ship-build combo. ``acquired_*_cap`` are the most forced arrivals of each class
+    and in total, as CP-SAT caps. Pairing names the donors; it sizes neither.
 
     ``prior_*_departure_cap`` count every unalibied record of the class, priced
     or not. ``prior_departure_group_caps`` count the priced ones, by group.
@@ -114,84 +101,12 @@ class ShipTransferCatalogFragment:
     extra_freighter_capacity: int
     reserved_incoming_warships: int
     reserved_incoming_freighters: int
-    reserved_incoming_ships: int
-    acquired_warship_cap: int | None
-    acquired_freighter_cap: int | None
-    acquired_ship_cap: int | None
+    acquired_warship_cap: int
+    acquired_freighter_cap: int
+    acquired_ship_cap: int
     prior_warship_departure_cap: int
     prior_freighter_departure_cap: int
     prior_departure_group_caps: dict[str, int]
-
-
-def ship_transfer_combo_capacity(
-    lattice: RowLattice,
-    warship_decrease_capacity: int,
-    freighter_decrease_capacity: int,
-) -> tuple[int, int, int, int, int]:
-    """Warship/freighter extra combo capacity and reserved incoming acquired counts.
-
-    Extra combo slots are caller-supplied departure capacity for each class that
-    can depart, so loss+replace (net 0) can still build. Incoming acquired counts
-    are reserved out of the build bound so they are not explained as ship-build
-    combos. Reserved incoming is the budget's ``excess_in`` (class-split when
-    ``RowLattice.arrival_class`` is known; unknown class reserves the total
-    only). Pairing names counterparties; it does not size the reserve.
-    """
-    reserved = incoming_acquired_budget(lattice)
-    return (
-        warship_decrease_capacity if lattice.can_depart("warship") else 0,
-        freighter_decrease_capacity if lattice.can_depart("freighter") else 0,
-        reserved.reserved_warships,
-        reserved.reserved_freighters,
-        reserved.reserved_ships,
-    )
-
-
-def incoming_acquired_budget(lattice: RowLattice) -> IncomingAcquiredBudget:
-    """One pin + ``excess_in`` decision for build reserves and solver caps.
-
-    Idle-dock / dock-cap ``excess_in`` is the arrival budget. Class columns
-    follow ``RowLattice.arrival_class``. Unknown class reserves neither
-    class column (ints stay 0) and leaves class solver caps unconstrained.
-    ``excess_in == 0`` forbids all acquired.
-    """
-    ships = lattice.budget.excess_in
-    if ships == 0:
-        return IncomingAcquiredBudget(
-            reserved_warships=0,
-            reserved_freighters=0,
-            reserved_ships=0,
-            acquired_warship_cap=0,
-            acquired_freighter_cap=0,
-            acquired_ship_cap=0,
-        )
-    pinned = lattice.arrival_class()
-    if pinned == "warship":
-        return IncomingAcquiredBudget(
-            reserved_warships=ships,
-            reserved_freighters=0,
-            reserved_ships=ships,
-            acquired_warship_cap=ships,
-            acquired_freighter_cap=0,
-            acquired_ship_cap=ships,
-        )
-    if pinned == "freighter":
-        return IncomingAcquiredBudget(
-            reserved_warships=0,
-            reserved_freighters=ships,
-            reserved_ships=ships,
-            acquired_warship_cap=0,
-            acquired_freighter_cap=ships,
-            acquired_ship_cap=ships,
-        )
-    return IncomingAcquiredBudget(
-        reserved_warships=0,
-        reserved_freighters=0,
-        reserved_ships=ships,
-        acquired_warship_cap=None,
-        acquired_freighter_cap=None,
-        acquired_ship_cap=ships,
-    )
 
 
 def build_ship_transfer_catalog_fragment(
@@ -246,22 +161,18 @@ def build_ship_transfer_catalog_fragment(
         unalibied_records,
         candidates,
     )
-    extra_warship, extra_freighter, *_ = ship_transfer_combo_capacity(
-        lattice,
-        known_spec_warship_cap,
-        known_spec_freighter_cap,
-    )
-    acquired = incoming_acquired_budget(lattice)
+    arrivals = lattice.forced_arrivals
     return ShipTransferCatalogFragment(
         actions=tuple(action for action in actions if action.upper_bound > 0),
-        extra_warship_capacity=extra_warship,
-        extra_freighter_capacity=extra_freighter,
-        reserved_incoming_warships=acquired.reserved_warships,
-        reserved_incoming_freighters=acquired.reserved_freighters,
-        reserved_incoming_ships=acquired.reserved_ships,
-        acquired_warship_cap=acquired.acquired_warship_cap,
-        acquired_freighter_cap=acquired.acquired_freighter_cap,
-        acquired_ship_cap=acquired.acquired_ship_cap,
+        extra_warship_capacity=known_spec_warship_cap if lattice.can_depart("warship") else 0,
+        extra_freighter_capacity=(
+            known_spec_freighter_cap if lattice.can_depart("freighter") else 0
+        ),
+        reserved_incoming_warships=arrivals.min_transfer("warship"),
+        reserved_incoming_freighters=arrivals.min_transfer("freighter"),
+        acquired_warship_cap=arrivals.warship_max,
+        acquired_freighter_cap=arrivals.freighter_max,
+        acquired_ship_cap=arrivals.total,
         prior_warship_departure_cap=len(unalibied_by_class["warship"]),
         prior_freighter_departure_cap=len(unalibied_by_class["freighter"]),
         prior_departure_group_caps=_prior_departure_group_caps(candidates),

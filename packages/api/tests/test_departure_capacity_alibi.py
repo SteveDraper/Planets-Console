@@ -141,7 +141,7 @@ def test_a_group_can_depart_only_its_unseen_ships_and_the_pin_names_the_same_one
             warship_delta=-1,
             freighter_delta=0,
             trades=(),
-            budget=TransferBudget(implied_ships_built=None, net=-1, excess_in=0, excess_out=0),
+            budget=TransferBudget(implied_ships_built=None, starbases=0, excess_out=0),
         ),
         FleetAcquisitionLedger(player_id=8, records=[first, second]),
         this_turn_ships,

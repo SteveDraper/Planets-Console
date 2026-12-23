@@ -105,7 +105,7 @@ def birds_row() -> PublicScoreboardRow:
 
 
 def mixed_residual_receiver_row() -> PublicScoreboardRow:
-    """Both class columns nonzero, idle-dock ``excess_in=1`` -- hull class is unknown."""
+    """Both class columns nonzero, one forced arrival -- hull class is unknown."""
     return _row(
         8,
         warship=1,

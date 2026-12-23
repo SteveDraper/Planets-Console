@@ -15,8 +15,6 @@ from api.analytics.military_score_inference.models import (
 )
 from api.analytics.military_score_inference.public_scoreboard_pairing import (
     PublicScoreboardRow,
-    public_scoreboard_row_from_observation,
-    transfer_budget_for_row,
 )
 from api.analytics.military_score_inference.score_arithmetic import (
     solution_military_score_arithmetic_payload,
@@ -570,13 +568,13 @@ def test_pp_gap_unknown_class_cannot_take_two_acquired_ships(
             observation=observation,
             aggregate_actions=fragment.actions,
             ship_build_combos=_mixed_residual_build_combos(),
-            acquired_ship_cap=fragment.reserved_incoming_ships,
+            acquired_ship_cap=fragment.acquired_ship_cap,
             max_solutions=20,
             time_limit_seconds=5.0,
         )
     )
     assert result.status == STATUS_EXACT
-    assert fragment.reserved_incoming_ships == 1
+    assert fragment.acquired_ship_cap == 1
     for solution in result.solutions:
         acquired = [
             action
@@ -586,23 +584,17 @@ def test_pp_gap_unknown_class_cannot_take_two_acquired_ships(
         assert sum(action.count for action in acquired) <= 1
 
 
-def test_pp_gap_unknown_class_production_caps_are_none_and_solve_exact(
+def test_pp_gap_unknown_class_production_caps_allow_either_class_and_solve_exact(
     sample_turn, synthetic_catalog_context, synthetic_catalog_build_context
 ):
-    """Unknown class must not copy reserved ints (0, 0, excess_in) onto solver caps."""
+    """Each class cap is the most of that class, not the zero ships reserved for it."""
     observation = mixed_residual_receiver_observation()
-    this_budget = transfer_budget_for_row(
-        public_scoreboard_row_from_observation(observation),
-        settings=sample_turn.settings,
-        is_after_ship_limit=False,
-    )
-    assert this_budget.excess_in == 1
     catalog = build_action_catalog(observation, **synthetic_catalog_build_context)
     assert (
         catalog.acquired_warship_cap,
         catalog.acquired_freighter_cap,
         catalog.acquired_ship_cap,
-    ) == (None, None, this_budget.excess_in)
+    ) == (1, 1, 1)
     fragment = build_ship_transfer_catalog_fragment(
         observation,
         peer_rows=privateer_peer_rows(),

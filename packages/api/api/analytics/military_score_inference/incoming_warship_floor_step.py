@@ -1,4 +1,4 @@
-"""Prefix step: admit fitting incoming-warship transfers on an empty ship catalog.
+"""Prefix step: admit fitting transfers on a row that one forced warship arrival explains.
 
 The step reports an outcome. It updates the hold lists it is given and leaves
 ladder status, the unsolved problem, and step diagnostics to the caller.
@@ -59,6 +59,22 @@ def incoming_warship_floor_diagnostics(held_solution_count: int) -> dict[str, ob
     }
 
 
+def _one_forced_warship_arrival_meets_counts(
+    observation: InferenceObservation, catalog: ActionCatalog
+) -> bool:
+    """Whether the row is +1/0 and its forced arrivals allow that warship.
+
+    The catalog's warship cap is the most forced arrivals of that class. A catalog
+    without transfer limits (``None``) names no forced arrival, so it does not qualify.
+    """
+    return (
+        observation.warship_delta == 1
+        and observation.freighter_delta == 0
+        and catalog.acquired_warship_cap is not None
+        and catalog.acquired_warship_cap >= 1
+    )
+
+
 def consider_incoming_warship_floor(
     *,
     observation: InferenceObservation,
@@ -74,17 +90,21 @@ def consider_incoming_warship_floor(
     max_solutions: int,
     on_admitted: Callable[[InferenceSolution], None] | None,
 ) -> FloorOutcome:
-    """Admit fitting donor transfers when this catalog has no ship builds.
+    """Admit fitting donor transfers when one forced warship arrival explains the row.
 
-    A catalog that already has build explanations, or a row with no fitting
-    donor, returns an empty outcome so the caller keeps the overshoot search.
+    The row's count columns must be +1/0, the catalog's warship cap must allow the
+    arrival, and the catalog must have no ship builds. Any other row, or a row with
+    no fitting donor, returns an empty outcome so the caller keeps the overshoot search.
     """
-    if overlay is None or catalog.ship_build_combos:
+    if (
+        overlay is None
+        or catalog.ship_build_combos
+        or not _one_forced_warship_arrival_meets_counts(observation, catalog)
+    ):
         return FloorOutcome(())
     indexes = turn_component_indexes(turn)
     solutions = fitting_incoming_warship_transfers(
         military_delta_2x=observation.military_delta_2x,
-        warship_delta=observation.warship_delta,
         actions=catalog.aggregate_actions,
         records_for_player=records_for_player,
         hulls_by_id=indexes.hulls_by_id,

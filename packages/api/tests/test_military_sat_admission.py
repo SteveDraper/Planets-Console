@@ -76,7 +76,7 @@ from tests.fixtures.military_sat_admission import (
     pairing_and_idle_dock,
     peer_score,
     resolve_admission,
-    turn_with_peer,
+    turn_with_peers,
     unpinned_warship_drop_turn,
 )
 from tests.fixtures.military_score_inference import (
@@ -164,16 +164,13 @@ def test_unknown_class_departure_refuses_sat():
 
 
 def test_unknown_class_arrival_refuses_sat():
-    admission = military_sat_admission(column_lattice(warship=1, freighter=1, excess_in=1), pins=())
+    admission = military_sat_admission(column_lattice(warship=1, freighter=1, starbases=1), pins=())
     assert admission.refusal_reason == "unpinned_military_departure"
     assert admission.refused_class is None
 
 
 def test_known_class_arrival_admits_sat():
-    assert (
-        military_sat_admission(column_lattice(warship=1, excess_in=1), pins=()).refusal_reason
-        is None
-    )
+    assert military_sat_admission(column_lattice(warship=1), pins=()).refusal_reason is None
 
 
 def test_unpinned_freighter_only_drop_admits_sat():
@@ -468,7 +465,7 @@ def test_class_flip_receiving_warship_still_enters_sat(sample_turn, monkeypatch)
         military_delta_2x=40,
         starbases_owned=0,
     )
-    turn = turn_with_peer(
+    turn = turn_with_peers(
         sample_turn,
         observation,
         peer_score(

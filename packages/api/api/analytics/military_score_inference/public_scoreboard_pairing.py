@@ -1,9 +1,10 @@
 """Public scoreboard pairing fingerprints for ship transfer families.
 
 Other players' public ``shipchange`` / ``freighterchange`` / ``militarychange``
-are observations on this row's still-per-row solve. Idle-dock PP vs net and
-dock-cap ``net > starbases`` supply transfer budgets when mixed build+transfer
-cancels in the raw count columns. Not a joint CP-SAT, not RST pairing.
+are observations on this row's still-per-row solve. Idle-dock PP and the dock cap
+(one build per starbase) supply the build count, which shows a transfer that mixed
+build+transfer cancels in the raw count columns. Not a joint CP-SAT, not RST
+pairing.
 """
 
 from __future__ import annotations
@@ -77,6 +78,11 @@ class TransferLimits:
     def max_transfer(self, ship_class: PinnedHullClass) -> int:
         return self.warship_max if ship_class == "warship" else self.freighter_max
 
+    def min_transfer(self, ship_class: PinnedHullClass) -> int:
+        """Ships of one class there must be when ``total`` move: those the other cannot be."""
+        other_max = self.freighter_max if ship_class == "warship" else self.warship_max
+        return max(0, self.total - other_max)
+
     @property
     def is_total_shared(self) -> bool:
         """True when the classes compete for ``total``, so the class split is not known."""
@@ -122,14 +128,23 @@ class TransferBudget:
 
     ``excess_out`` is PP-only (dock cap cannot see a departure) and includes any
     departures the row's class columns already show as drops; the departures they
-    do not show are ``RowLattice.hidden_departures``. ``excess_in`` always includes the
-    dock-cap floor ``max(0, net - starbases)``.
+    do not show are ``RowLattice.hidden_departures``. Arrivals need the class columns
+    as well as the build count, so they are ``RowLattice`` facts.
     """
 
     implied_ships_built: int | None
-    net: int
-    excess_in: int
+    starbases: int
     excess_out: int
+
+    @property
+    def min_ships_built(self) -> int:
+        """Fewest ships the row can have built: none when the build count is unknown."""
+        return self.implied_ships_built or 0
+
+    @property
+    def max_ships_built(self) -> int:
+        """Most ships the row can have built: one per starbase when the count is unknown."""
+        return self.starbases if self.implied_ships_built is None else self.implied_ships_built
 
 
 def transfer_budget_for_row(
@@ -147,16 +162,10 @@ def transfer_budget_for_row(
         is_after_ship_limit=is_after_ship_limit,
     ):
         implied_k = idle_dock_implied_ships_built(row)
-    excess_in = max(0, net - row.starbases)
-    excess_out = 0
-    if implied_k is not None:
-        excess_out = max(0, implied_k - net)
-        excess_in = max(excess_in, max(0, net - implied_k))
     return TransferBudget(
         implied_ships_built=implied_k,
-        net=net,
-        excess_in=excess_in,
-        excess_out=excess_out,
+        starbases=row.starbases,
+        excess_out=0 if implied_k is None else max(0, implied_k - net),
     )
 
 
@@ -177,6 +186,12 @@ class RowLattice:
     Reads the row's class columns together with its trades and its idle-dock /
     dock-cap budget, and assumes no departure beyond the trade and
     ``budget.excess_out``.
+
+    Arrivals have two counts. *Forced* arrivals are the ships that must have
+    arrived, because even the most builds leave them unexplained: they set the
+    build reserve, the solver caps and the SAT refusal. *Possible* arrivals are
+    the ships that can have arrived beside the fewest builds: they limit which
+    donors pairing names. The two are equal when the build count is known.
     """
 
     warship_delta: int
@@ -244,31 +259,30 @@ class RowLattice:
         return self.untraded_departures(ship_class) + self.hidden_departures
 
     @property
-    def total_arrivals(self) -> int:
-        """Ships the rising columns show beyond the row's own builds, when those are known.
+    def possible_arrivals(self) -> TransferLimits:
+        """Most ships that can have arrived, also beside a falling column."""
+        return self._arrivals_beside(self.budget.min_ships_built)
 
-        Zero under a trade, whose rise is the traded ship.
+    @property
+    def forced_arrivals(self) -> TransferLimits:
+        """Ships that must have arrived: ``total`` of them, at most each class maximum."""
+        return self._arrivals_beside(self.budget.max_ships_built)
+
+    def _arrivals_beside(self, ships_built: int) -> TransferLimits:
+        """Ships of the rising columns that ``ships_built`` builds do not explain.
+
+        None under a trade, whose rise is the traded ship.
         """
         if self.has_trade:
-            return 0
-        rise = max(0, self.warship_delta) + max(0, self.freighter_delta)
-        return max(0, rise - (self.budget.implied_ships_built or 0))
-
-    def max_arrivals(self, ship_class: PinnedHullClass) -> int:
-        """Most ships of one class that can have arrived, also beside a falling column."""
-        return min(max(0, self._class_delta(ship_class)), self.total_arrivals)
-
-    def arrival_class(self) -> PinnedHullClass | None:
-        """Class of the row's ``excess_in`` arrivals, or None when not known.
-
-        A falling column gives None even when the other column alone rises:
-        ``excess_in`` then undercounts the arrivals by the size of the drop.
-        """
-        if self.warship_delta > 0 and self.freighter_delta == 0:
-            return "warship"
-        if self.freighter_delta > 0 and self.warship_delta == 0:
-            return "freighter"
-        return None
+            return _NO_TRANSFER
+        warship_rise = max(0, self.warship_delta)
+        freighter_rise = max(0, self.freighter_delta)
+        total = max(0, warship_rise + freighter_rise - ships_built)
+        return TransferLimits(
+            warship_max=min(warship_rise, total),
+            freighter_max=min(freighter_rise, total),
+            total=total,
+        )
 
     @property
     def has_unknown_class_departure(self) -> bool:
@@ -276,12 +290,11 @@ class RowLattice:
 
     @property
     def has_unknown_class_arrival(self) -> bool:
-        """True when the budget needs an arrival and ``arrival_class`` is None.
+        """True when the forced arrivals can split between the classes in more than one way.
 
-        Includes rows where both columns rise and every rise is an arrival,
-        although both classes are then determined.
+        Known when one column rises, or when both do and every rise is an arrival.
         """
-        return self.budget.excess_in > 0 and self.arrival_class() is None
+        return self.forced_arrivals.is_total_shared
 
 
 def row_lattice(
@@ -415,7 +428,7 @@ def _transfer_class_limits(
         ship_class: min(
             proposed.max_transfer(ship_class),
             donor.max_departures(ship_class),
-            receiver.max_arrivals(ship_class),
+            receiver.possible_arrivals.max_transfer(ship_class),
         )
         for ship_class in HULL_CLASSES
     }
@@ -426,7 +439,7 @@ def _transfer_class_limits(
             proposed.total,
             sum(class_max.values()),
             donor.total_departures,
-            receiver.total_arrivals,
+            receiver.possible_arrivals.total,
         ),
     )
 
@@ -504,8 +517,8 @@ def _complementary_drop_limits(
 
 
 def _pp_gap_limits(*, donor: RowLattice, receiver: RowLattice) -> TransferLimits:
-    """Ships the donor's and receiver's PP-gap / dock-cap budgets share, of either class."""
-    count = min(donor.budget.excess_out, receiver.budget.excess_in)
+    """Ships the donor's PP gap and the receiver's forced arrivals share, of either class."""
+    count = min(donor.budget.excess_out, receiver.forced_arrivals.total)
     return TransferLimits(warship_max=count, freighter_max=count, total=count)
 
 

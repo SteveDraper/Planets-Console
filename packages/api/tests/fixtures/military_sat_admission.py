@@ -27,16 +27,16 @@ from tests.fixtures.military_score_inference import _observation, without_player
 
 
 def column_lattice(
-    *, warship: int = 0, freighter: int = 0, excess_in: int = 0, excess_out: int = 0
+    *, warship: int = 0, freighter: int = 0, starbases: int = 0, excess_out: int = 0
 ) -> RowLattice:
+    """An untraded row of unknown build count, so ``starbases`` bounds its builds."""
     return RowLattice(
         warship_delta=warship,
         freighter_delta=freighter,
         trades=(),
         budget=TransferBudget(
             implied_ships_built=None,
-            net=warship + freighter,
-            excess_in=excess_in,
+            starbases=starbases,
             excess_out=excess_out,
         ),
     )
@@ -105,13 +105,30 @@ def peer_score(
     )
 
 
-def turn_with_peer(
-    sample_turn: TurnInfo, observation: InferenceObservation, peer: Score
+def donor_score(
+    sample_turn: TurnInfo, player_id: int, *, warship: int = 0, freighter: int = 0
+) -> Score:
+    """A peer whose idle-dock PP shows no build, losing 40 (2x) per warship."""
+    return replace(
+        peer_score(
+            sample_turn,
+            ownerid=player_id,
+            shipchange=warship,
+            freighterchange=freighter,
+            militarychange=20 * warship,
+        ),
+        starbases=0,
+        prioritypointchange=0,
+    )
+
+
+def turn_with_peers(
+    sample_turn: TurnInfo, observation: InferenceObservation, *peers: Score
 ) -> TurnInfo:
-    """The sample turn with ``peer`` as its only score row."""
+    """The sample turn with ``peers`` as its only score rows."""
     return replace(
         without_player_minefields(sample_turn, observation.player_id),
-        scores=(peer,),
+        scores=peers,
     )
 
 
