@@ -1,9 +1,10 @@
 """Incoming warship transfers scored by minimum legal hull fill.
 
-When the catalog has no ship builds, each acquired-warship donor is a possible
-transfer if some active known hull's minimum legal warship fill fits inside the
-observed military rise. The remainder stays unexplained. Torpedo counts are not
-fitted onto those ships.
+For a row that one forced warship arrival explains, each acquired-warship donor
+is a possible transfer if some active known hull's minimum legal warship fill
+fits inside the observed military rise. The remainder stays unexplained. Torpedo
+counts are not fitted onto those ships. ``incoming_warship_floor_step`` decides
+which rows qualify.
 """
 
 from __future__ import annotations
@@ -28,7 +29,6 @@ INCOMING_WARSHIP_FLOOR_STOP_REASON = "incoming_warship_floor"
 def fitting_incoming_warship_transfers(
     *,
     military_delta_2x: int,
-    warship_delta: int,
     actions: Sequence[CandidateAction],
     records_for_player: CounterpartyFleetLoader | None,
     hulls_by_id: dict[int, Hull],
@@ -39,15 +39,12 @@ def fitting_incoming_warship_transfers(
 ) -> tuple[InferenceSolution, ...] | None:
     """One transfer solution per donor whose hull floor fits the military rise.
 
-    None means the caller should keep the existing search: no acquired warship,
-    no donor ledger, or every known hull floor sits above the rise.
+    Each solution takes one warship, so the caller must already know that one
+    warship arrival meets the row's count columns. None means the caller should
+    keep the existing search: no acquired warship, no donor ledger, or every
+    known hull floor sits above the rise.
     """
-    if (
-        records_for_player is None
-        or warship_delta <= 0
-        or military_delta_2x <= 0
-        or max_solutions <= 0
-    ):
+    if records_for_player is None or military_delta_2x <= 0 or max_solutions <= 0:
         return None
     acquired = [
         action

@@ -106,6 +106,23 @@ def peer_score(
     )
 
 
+def donor_score(
+    sample_turn: TurnInfo, player_id: int, *, warship: int = 0, freighter: int = 0
+) -> Score:
+    """A peer whose idle-dock PP shows no build, losing 40 (2x) per warship."""
+    return replace(
+        peer_score(
+            sample_turn,
+            ownerid=player_id,
+            shipchange=warship,
+            freighterchange=freighter,
+            militarychange=20 * warship,
+        ),
+        starbases=0,
+        prioritypointchange=0,
+    )
+
+
 def turn_with_peers(
     sample_turn: TurnInfo, observation: InferenceObservation, *peers: Score
 ) -> TurnInfo:

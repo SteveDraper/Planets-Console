@@ -1,7 +1,5 @@
 """Rows whose rises the builds cannot explain: reserve, caps, admission and solve."""
 
-from dataclasses import replace
-
 import pytest
 from api.analytics.military_score_inference.actions import ActionCatalog
 from api.analytics.military_score_inference.models import InferenceObservation, InferenceResult
@@ -15,7 +13,7 @@ from api.concepts.ship_build_military import ship_build_military_score_delta_2x
 from api.models.game import TurnInfo
 from api.models.player import Score
 
-from tests.fixtures.military_sat_admission import peer_score, resolve_admission, turn_with_peers
+from tests.fixtures.military_sat_admission import donor_score, resolve_admission, turn_with_peers
 from tests.fixtures.military_score_inference import _observation, prior_fleet_without_max_tech
 from tests.fixtures.ship_transfer_families import (
     _class_flip_trade_catalog,
@@ -24,23 +22,6 @@ from tests.fixtures.ship_transfer_families import (
     known_spec_freighter_record,
     known_spec_warship_record,
 )
-
-
-def _donor_score(
-    sample_turn: TurnInfo, player_id: int, *, warship: int = 0, freighter: int = 0
-) -> Score:
-    """A peer whose idle-dock PP shows no build, losing 40 (2x) per warship."""
-    return replace(
-        peer_score(
-            sample_turn,
-            ownerid=player_id,
-            shipchange=warship,
-            freighterchange=freighter,
-            militarychange=20 * warship,
-        ),
-        starbases=0,
-        prioritypointchange=0,
-    )
 
 
 def _solve(
@@ -75,8 +56,8 @@ def test_two_arrivals_beside_a_freighter_drop_solve_with_both_donors(sample_turn
         sample_turn,
         _observation(warship_delta=2, freighter_delta=-1, military_delta_2x=80, starbases_owned=0),
         (
-            _donor_score(sample_turn, 3, warship=-1),
-            _donor_score(sample_turn, 4, warship=-1),
+            donor_score(sample_turn, 3, warship=-1),
+            donor_score(sample_turn, 4, warship=-1),
         ),
         known_spec_freighter_record("freighter"),
     )
@@ -113,7 +94,7 @@ def test_freighter_arrival_beside_a_warship_drop_solves_with_a_donor(sample_turn
             military_delta_2x=-2 * warship_military_2x,
             starbases_owned=0,
         ),
-        (_donor_score(sample_turn, 3, freighter=-1),),
+        (donor_score(sample_turn, 3, freighter=-1),),
         *records,
     )
     assert _acquired_caps(catalog) == (0, 1, 1)
@@ -129,8 +110,8 @@ def test_a_row_whose_whole_rise_arrived_in_both_classes_solves_with_a_donor_each
         sample_turn,
         _observation(warship_delta=1, freighter_delta=1, military_delta_2x=40, starbases_owned=0),
         (
-            _donor_score(sample_turn, 3, warship=-1),
-            _donor_score(sample_turn, 4, freighter=-1),
+            donor_score(sample_turn, 3, warship=-1),
+            donor_score(sample_turn, 4, freighter=-1),
         ),
     )
     assert _acquired_caps(catalog) == (1, 1, 2)
