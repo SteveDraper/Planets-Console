@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from api.analytics.fleet.types import (
     FleetAcquisitionLedger,
     FleetFieldKnown,
@@ -19,6 +20,8 @@ from api.models.ship import Ship
 
 from tests.fixtures.military_score_inference import _observation
 from tests.fixtures.ship_transfer_families import (
+    _class_only_freighter_record,
+    _class_only_warship_record,
     _known_warship_record,
     _multi_hull_unknown_warship,
     _scoreboard_class_event,
@@ -117,12 +120,14 @@ def _pin(
     this_turn_ships: tuple[Ship, ...] = (),
     *,
     hulls_by_id,
+    has_same_class_swap: bool = False,
 ) -> tuple[DeparturePin, ...]:
     return departure_pin(
         observation,
         _ledger(*records),
         this_turn_ships,
         hulls_by_id=hulls_by_id,
+        has_same_class_swap=has_same_class_swap,
     )
 
 
@@ -273,3 +278,90 @@ def test_remainder_sets_carry_each_class_column_drop(synthetic_catalog_context):
     assert by_class["warship"].drop == 2
     assert by_class["warship"].remainders == (record,)
     assert by_class["freighter"].drop == 0
+
+
+@pytest.mark.parametrize(
+    ("warship_delta", "freighter_delta", "records", "ship_class"),
+    [
+        (-1, 0, (), "warship"),
+        (0, -1, (), "freighter"),
+        (-2, 0, (_known_spec_warship(record_id="known"),), "warship"),
+        (-2, 0, (_class_only_warship_record(),), "warship"),
+        (0, -2, (_class_only_freighter_record(),), "freighter"),
+        (0, -1, (_known_spec_warship(record_id="other-class"),), "freighter"),
+    ],
+    ids=[
+        "no warship",
+        "no freighter",
+        "one known-spec warship for two",
+        "one unknown-spec warship for two",
+        "one unknown-spec freighter for two",
+        "only the other class",
+    ],
+)
+def test_fewer_records_than_the_drop_is_count_short(
+    synthetic_catalog_context, warship_delta, freighter_delta, records, ship_class
+):
+    pins = _pin(
+        _observation(warship_delta=warship_delta, freighter_delta=freighter_delta),
+        records,
+        hulls_by_id=synthetic_catalog_context["hulls_by_id"],
+    )
+    assert pins == (DeparturePin(kind="count_short", ship_class=ship_class),)
+
+
+def test_an_alibied_record_does_not_count_toward_the_drop(synthetic_catalog_context):
+    pins = _pin(
+        _observation(warship_delta=-1, military_delta_2x=-40),
+        (_known_spec_warship(record_id="seen", ship_id=10),),
+        (_viewpoint_ship(ship_id=10),),
+        hulls_by_id=synthetic_catalog_context["hulls_by_id"],
+    )
+    assert pins == (DeparturePin(kind="count_short", ship_class="warship"),)
+
+
+def test_enough_unknown_spec_freighters_fail_without_being_count_short(synthetic_catalog_context):
+    pins = _pin(
+        _observation(warship_delta=0, freighter_delta=-1),
+        (_class_only_freighter_record(),),
+        hulls_by_id=synthetic_catalog_context["hulls_by_id"],
+    )
+    assert pins == (DeparturePin(kind="fail", ship_class="freighter"),)
+
+
+@pytest.mark.parametrize(
+    "records",
+    [
+        (),
+        (_known_spec_warship(record_id="seen", ship_id=10),),
+        (_class_only_freighter_record(),),
+    ],
+    ids=["no records", "only an alibied warship", "only a freighter"],
+)
+def test_a_same_class_swap_without_an_unalibied_warship_is_count_short(
+    synthetic_catalog_context, records
+):
+    pins = _pin(
+        _observation(warship_delta=0, military_delta_2x=-40),
+        records,
+        (_viewpoint_ship(ship_id=10),),
+        hulls_by_id=synthetic_catalog_context["hulls_by_id"],
+        has_same_class_swap=True,
+    )
+    assert pins == (DeparturePin(kind="count_short", ship_class="warship"),)
+
+
+@pytest.mark.parametrize(
+    "record",
+    [_known_spec_warship(record_id="known"), _class_only_warship_record()],
+    ids=["known spec", "unpriced"],
+)
+def test_a_same_class_swap_with_one_unalibied_warship_has_no_pin(synthetic_catalog_context, record):
+    """A swapped-out ship is not identified, so no pin names a record for fleet to retire."""
+    pins = _pin(
+        _observation(warship_delta=0, military_delta_2x=-40),
+        (record,),
+        hulls_by_id=synthetic_catalog_context["hulls_by_id"],
+        has_same_class_swap=True,
+    )
+    assert pins == ()

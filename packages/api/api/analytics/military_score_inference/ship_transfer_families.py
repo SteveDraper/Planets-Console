@@ -382,7 +382,7 @@ def _trade_actions(
 ) -> list[CandidateAction]:
     actions: list[CandidateAction] = []
     for match in pairing.trades:
-        if match.warship_delta == 0 and match.freighter_delta == 0:
+        if match.is_same_class_swap:
             swap = _same_class_swap_action(match, candidates, observation)
             if swap is not None:
                 actions.append(swap)

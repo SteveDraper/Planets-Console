@@ -60,6 +60,11 @@ class TradeMatch:
     warship_delta: int
     freighter_delta: int
 
+    @property
+    def is_same_class_swap(self) -> bool:
+        """True when one warship left for another, so neither class column moved."""
+        return self.warship_delta == 0 and self.freighter_delta == 0
+
 
 @dataclass(frozen=True)
 class TransferLimits:
@@ -111,6 +116,10 @@ class PublicScoreboardPairing:
         counts against the idle-dock departure excess.
         """
         return bool(self.trades)
+
+    @property
+    def has_same_class_swap(self) -> bool:
+        return any(trade.is_same_class_swap for trade in self.trades)
 
     def transfers(self, family: TransferFamily) -> tuple[TransferMatch, ...]:
         return tuple(

@@ -359,13 +359,14 @@ def run_policy_ladder_tier_step(
         )
         state.sat_admission = admission
         state.scoreboard_pairing = pairing
-        if not admission.admitted:
+        if admission.refusal_reason is not None:
             refusal = military_sat_refusal_from_pairing(
                 observation,
                 pairing,
                 idle_dock,
                 turn,
                 prior_fleet.records,
+                refusal_reason=admission.refusal_reason,
             )
             state.refused_result = refusal
             state.last_status = refusal.status

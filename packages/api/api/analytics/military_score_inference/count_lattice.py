@@ -7,7 +7,7 @@ Contract: design-military-score-build-inference.md §3.12.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -27,7 +27,7 @@ from api.analytics.military_score_inference.public_scoreboard_pairing import col
 from api.models.components import Hull
 from api.models.ship import Ship
 
-DeparturePinKind = Literal["fail", "exact_set", "spec_only"]
+DeparturePinKind = Literal["count_short", "fail", "exact_set", "spec_only"]
 
 
 @dataclass(frozen=True)
@@ -55,12 +55,17 @@ def departure_pin(
     this_turn_ships: Sequence[Ship],
     *,
     hulls_by_id: dict[int, Hull],
+    has_same_class_swap: bool,
 ) -> tuple[DeparturePin, ...]:
-    """Pin remaining same-class rows after fleet-alibi cull, or fail that class.
+    """Pin remaining same-class rows after fleet-alibi cull, or say why not.
 
-    One result per class with drop D > 0: fail, exact-set, or spec-only.
-    Omit a class when D <= 0 (no departure to pin). Exact-set names
-    ``record_id``s. Spec-only and fail do not. Unique-fill is not a pin.
+    One result per class with drop D > 0: count-short, fail, exact-set, or
+    spec-only. Count-short means fewer records remain than ships that must have
+    departed, whatever their specs. A same-class swap departs one warship that
+    no column shows, so it can make the warship class count-short, but it is
+    never pinned: the swapped-out ship is not identified. Any other class with
+    D <= 0 is omitted. Only exact-set names ``record_id``s. Unique-fill is not
+    a pin.
     """
     remainder_sets = remainder_sets_after_alibi(
         observation,
@@ -70,7 +75,8 @@ def departure_pin(
     )
     pins: list[DeparturePin] = []
     for remainder_set in remainder_sets:
-        pin = _pin_class(remainder_set)
+        is_swapped_class = has_same_class_swap and remainder_set.ship_class == "warship"
+        pin = _pin_class(remainder_set, swapped_out=1 if is_swapped_class else 0)
         if pin is not None:
             pins.append(pin)
     return tuple(pins)
@@ -82,6 +88,23 @@ def _alibi_ship_ids(this_turn_ships: Sequence[Ship], player_id: int) -> frozense
     )
 
 
+def unalibied_active_records(
+    records: Iterable[FleetShipRecord],
+    this_turn_ships: Sequence[Ship],
+    player_id: int,
+) -> tuple[FleetShipRecord, ...]:
+    """Active records whose ship this turn does not show still owned by the player.
+
+    A record with no known ship id cannot be alibied, so it stays.
+    """
+    alibi_ids = _alibi_ship_ids(this_turn_ships, player_id)
+    return tuple(
+        record
+        for record in records
+        if record.disposition == "active" and known_ship_id_value(record) not in alibi_ids
+    )
+
+
 def remainder_sets_after_alibi(
     observation: InferenceObservation,
     prior_ledger: FleetAcquisitionLedger,
@@ -90,17 +113,13 @@ def remainder_sets_after_alibi(
     hulls_by_id: dict[int, Hull],
 ) -> tuple[ClassRemainderSet, ...]:
     """Active prior rows still unalibied, grouped by class, with that column's drop."""
-    alibi_ids = _alibi_ship_ids(this_turn_ships, observation.player_id)
     remainders_by_class: dict[FleetShipClass, list[FleetShipRecord]] = {
         "warship": [],
         "freighter": [],
     }
-    for record in prior_ledger.records:
-        if record.disposition != "active":
-            continue
-        ship_id = known_ship_id_value(record)
-        if ship_id is not None and ship_id in alibi_ids:
-            continue
+    for record in unalibied_active_records(
+        prior_ledger.records, this_turn_ships, observation.player_id
+    ):
         ship_class = record_ship_class(record, hulls_by_id)
         if ship_class is None:
             continue
@@ -115,12 +134,14 @@ def remainder_sets_after_alibi(
     )
 
 
-def _pin_class(remainder_set: ClassRemainderSet) -> DeparturePin | None:
+def _pin_class(remainder_set: ClassRemainderSet, *, swapped_out: int) -> DeparturePin | None:
     drop = remainder_set.drop
-    if drop <= 0:
-        return None
     remainders = remainder_set.remainders
     ship_class = remainder_set.ship_class
+    if len(remainders) < drop + swapped_out:
+        return DeparturePin(kind="count_short", ship_class=ship_class)
+    if drop <= 0:
+        return None
     spec_keys = [_known_spec_key(record) for record in remainders]
     if any(spec_key is None for spec_key in spec_keys):
         return DeparturePin(kind="fail", ship_class=ship_class)
@@ -130,7 +151,7 @@ def _pin_class(remainder_set: ClassRemainderSet) -> DeparturePin | None:
             ship_class=ship_class,
             record_ids=tuple(record.record_id for record in remainders),
         )
-    if len(remainders) > drop and len(set(spec_keys)) == 1:
+    if len(set(spec_keys)) == 1:
         return DeparturePin(kind="spec_only", ship_class=ship_class)
     return DeparturePin(kind="fail", ship_class=ship_class)
 

@@ -241,9 +241,14 @@ def _run_corpus_prebuilt_inference(
         admission, pairing, idle_dock = military_sat_admission_from_turn(
             resolved_observation, turn, prior_fleet_records
         )
-        if not admission.admitted:
+        if admission.refusal_reason is not None:
             refusal = military_sat_refusal_from_pairing(
-                resolved_observation, pairing, idle_dock, turn, prior_fleet_records
+                resolved_observation,
+                pairing,
+                idle_dock,
+                turn,
+                prior_fleet_records,
+                refusal_reason=admission.refusal_reason,
             )
             return refusal, None, None, [], []
         race_id = player_by_id(turn, resolved_observation.player_id).raceid

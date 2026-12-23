@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+import pytest
 from api.analytics.fleet.types import FleetAcquisitionLedger
 from api.analytics.military_score_inference.actions import ActionCatalog
 from api.analytics.military_score_inference.analytic import (
@@ -123,6 +124,7 @@ def _pin(observation, records, this_turn_ships=(), *, hulls_by_id):
         _ledger(*records),
         this_turn_ships,
         hulls_by_id=hulls_by_id,
+        has_same_class_swap=False,
     )
 
 
@@ -179,6 +181,7 @@ def test_true_freighter_cannot_move_military():
 def test_quiet_turn_admits_sat():
     admission = military_sat_admission(_lattice(), pins=())
     assert admission.admitted is True
+    assert admission.refusal_reason is None
 
 
 def test_unpinned_warship_drop_refuses_sat():
@@ -187,7 +190,22 @@ def test_unpinned_warship_drop_refuses_sat():
         (DeparturePin(kind="fail", ship_class="warship"),),
     )
     assert admission.admitted is False
+    assert admission.refusal_reason == "unpinned_military_departure"
     assert admission.refused_class == "warship"
+
+
+@pytest.mark.parametrize(
+    ("lattice", "ship_class"),
+    [(_lattice(warship=-1), "warship"), (_lattice(freighter=-1), "freighter")],
+    ids=["warship", "freighter"],
+)
+def test_a_count_short_class_refuses_sat_with_its_own_reason(lattice, ship_class):
+    admission = military_sat_admission(
+        lattice, (DeparturePin(kind="count_short", ship_class=ship_class),)
+    )
+    assert admission.admitted is False
+    assert admission.refusal_reason == "departure_count_short"
+    assert admission.refused_class == ship_class
 
 
 def test_pin_absence_on_a_warship_drop_is_not_fail():
@@ -199,6 +217,7 @@ def test_pin_absence_on_a_warship_drop_is_not_fail():
 def test_unknown_class_departure_refuses_sat():
     admission = military_sat_admission(_lattice(excess_out=1), pins=())
     assert admission.admitted is False
+    assert admission.refusal_reason == "unpinned_military_departure"
     assert admission.refused_class is None
 
 
@@ -547,19 +566,29 @@ def test_class_flip_receiving_warship_still_enters_sat(sample_turn, monkeypatch)
     assert sat_calls
 
 
-def test_count_flat_military_trade_admits_sat(synthetic_catalog_context):
+@pytest.mark.parametrize(
+    ("records", "refusal_reason"),
+    [
+        ((), "departure_count_short"),
+        ((_singleton_unknown_hull_warship(),), None),
+    ],
+    ids=["no prior warship", "one unknown-spec prior warship"],
+)
+def test_a_same_class_swap_needs_a_warship_that_can_have_left(
+    synthetic_catalog_context, records, refusal_reason
+):
     observation = _observation(warship_delta=0, freighter_delta=0, military_delta_2x=-40)
     peer = _peer_row(3, warship=0, military_2x=40)
     pairing, _idle_dock = _pairing_and_idle_dock(observation, peer_rows=(peer,))
-    assert pairing.has_trade
+    assert pairing.has_same_class_swap
     admission = _resolve(
         observation,
-        (),
+        records,
         synthetic_catalog_context["hulls_by_id"],
         peer_rows=(peer,),
     )
-    assert admission.pins == ()
-    assert admission.admitted is True
+    assert admission.refusal_reason == refusal_reason
+    assert admission.admitted is (refusal_reason is None)
 
 
 def test_outgoing_unpinned_warship_gift_refuses_sat(synthetic_catalog_context):
@@ -857,3 +886,30 @@ def test_corpus_prebuilt_does_not_run_sat_when_refused(sample_turn, monkeypatch)
     assert attempted == []
     assert sat_calls == []
     assert problem_calls == []
+
+
+@pytest.mark.parametrize(
+    ("warship_delta", "freighter_delta", "records", "reason"),
+    [
+        (-1, 0, (_singleton_unknown_hull_warship(),), "unpinned_military_departure"),
+        (-1, 0, (), "departure_count_short"),
+        (0, -1, (), "departure_count_short"),
+    ],
+    ids=["unpinned warship", "count-short warship", "count-short freighter"],
+)
+def test_ladder_and_prebuilt_refusals_report_the_same_reason(
+    sample_turn, warship_delta, freighter_delta, records, reason
+):
+    observation = _observation(
+        warship_delta=warship_delta, freighter_delta=freighter_delta, military_delta_2x=-40
+    )
+    turn = without_player_minefields(sample_turn, observation.player_id)
+    ladder_result = refused_ladder_result(observation, turn, *records)
+    prebuilt_result, *_ = _run_corpus_prebuilt_inference(
+        observation,
+        ActionCatalog((), (), {}),
+        turn=turn,
+        prior_fleet=prior_fleet_without_max_tech(*records),
+    )
+    assert ladder_result.diagnostics == {"reason": reason, "satAdmitted": False}
+    assert prebuilt_result == ladder_result

@@ -229,6 +229,7 @@ def test_count_flat_class_flip_is_trade():
     assert pairing.matches == (
         TradeMatch(counterparty_player_id=3, warship_delta=-1, freighter_delta=1),
     )
+    assert not pairing.has_same_class_swap
 
 
 def test_count_flat_military_swap_is_trade():
@@ -239,6 +240,7 @@ def test_count_flat_military_swap_is_trade():
     assert pairing.matches == (
         TradeMatch(counterparty_player_id=3, warship_delta=0, freighter_delta=0),
     )
+    assert pairing.has_same_class_swap
 
 
 def _transfer_match(family: TransferFamily) -> TransferMatch:
