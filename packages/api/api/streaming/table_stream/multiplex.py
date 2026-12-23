@@ -5,8 +5,9 @@ Both loops read a row through :func:`_yield_row_event`, which keeps two rules:
 - A run's paint precedes its results. A re-admit puts its paint on pending wire
   before it submits its run, so pending wire is yielded after an event is taken
   from a row's queue and before that event is delivered.
-- Nothing is delivered for a run after its terminal, or once a newer run has
-  replaced it on the row. Any items left on its queue stay unread.
+- Nothing is delivered for a run after its terminal, once its cancel token is
+  set, or once a newer run has replaced it on the row. Any items left on its
+  queue stay unread. An event taken before the cancel may still be delivered.
 """
 
 from __future__ import annotations
@@ -25,15 +26,33 @@ _DEFAULT_MULTIPLEX_WAIT_SECONDS = 0.05
 EventT = TypeVar("EventT")
 
 
+class CancelToken(Protocol):
+    def is_cancelled(self) -> bool: ...
+
+
 class MultiplexSession(Protocol[EventT]):
     run_id: str
     event_queue: queue.Queue[EventT]
-    cancel_token: object
+    cancel_token: CancelToken
 
 
 class ScheduledStreamRow(Protocol[EventT]):
     player_id: int
     session: MultiplexSession[EventT]
+
+
+def _observe_finished(session: MultiplexSession[EventT]) -> bool:
+    """Seal the run's drain if its cancel token is set; return whether the drain is closed.
+
+    A drain that is already closed is left as it is, so a run that ended on its
+    terminal is not marked cancelled.
+    """
+    if stream_drain.is_closed(session.run_id):
+        return True
+    if not session.cancel_token.is_cancelled():
+        return False
+    stream_drain.seal_canceled(session.run_id)
+    return True
 
 
 def _close_pending_terminal_run(
@@ -102,9 +121,10 @@ def _yield_row_event(
 
     ``raw_event`` was already taken from the row's queue, so its run's paint is on
     pending wire or delivered: yielding pending wire here puts the paint first.
-    ``raw_event`` is then dropped when that wire held the run's terminal, or when
-    a newer run has replaced this one on the row, since the newer run's paint may
-    be delivered already.
+    ``raw_event`` is then dropped when that wire held the run's terminal, when the
+    run is cancelled, or when a newer run has replaced this one on the row, since
+    the newer run's paint may be delivered already. Cancellation is read after the
+    pending wire because a cancel can land while that wire is being delivered.
 
     A terminal closes the row's drain, is yielded, and ends the expansion: no
     later wire event from the same raw event is yielded. After True the caller
@@ -118,7 +138,7 @@ def _yield_row_event(
     )
     run_id = row.session.run_id
     is_installed = any(active_row.session.run_id == run_id for active_row in active_rows())
-    if not is_installed or stream_drain.is_closed(run_id):
+    if _observe_finished(row.session) or not is_installed:
         return True
     for event in event_to_wire_events(row, raw_event):
         if tag_player_id and tag_event is not None:
@@ -162,7 +182,7 @@ def drain_available_multiplex_events(
         terminal_types=terminal_types,
     )
     for row in active_rows():
-        if stream_drain.is_closed(row.session.run_id):
+        if _observe_finished(row.session):
             continue
         while True:
             try:
@@ -216,33 +236,8 @@ def iter_multiplexed_stream_events(
             return row_provider()
         return rows
 
-    def session_is_cancelled(session: MultiplexSession) -> bool:
-        cancel = session.cancel_token
-        is_cancelled = getattr(cancel, "is_cancelled", None)
-        if callable(is_cancelled):
-            return bool(is_cancelled())
-        return False
-
-    def finish_cancelled_run(row: ScheduledStreamRow[EventT]) -> None:
-        if session_is_cancelled(row.session):
-            pending_run_ids.discard(row.session.run_id)
-            # Token-observed cancel seal (generic path for any analytic). Sole
-            # operation is stream_drain.seal_canceled; scores
-            # apply_scores_row_lifecycle(CANCEL) may already have sealed the
-            # same run (idempotent no-op here).
-            stream_drain.seal_canceled(row.session.run_id)
-
     def refresh_pending_run_ids() -> set[str]:
-        pending: set[str] = set()
-        for row in active_rows():
-            if stream_drain.is_closed(row.session.run_id):
-                continue
-            if session_is_cancelled(row.session):
-                # Same token-observed seal as finish_cancelled_run.
-                stream_drain.seal_canceled(row.session.run_id)
-                continue
-            pending.add(row.session.run_id)
-        return pending
+        return {row.session.run_id for row in active_rows() if not _observe_finished(row.session)}
 
     def wait_and_refresh_pending() -> set[str]:
         """Block briefly, then rebuild pending from current rows.
@@ -290,10 +285,7 @@ def iter_multiplexed_stream_events(
             if cursor % len(current_rows) == 0:
                 pending_run_ids = wait_and_refresh_pending()
             continue
-        if session_is_cancelled(row.session):
-            finish_cancelled_run(row)
-            continue
-        if stream_drain.is_closed(row.session.run_id):
+        if _observe_finished(row.session):
             pending_run_ids.discard(row.session.run_id)
             continue
         try:

@@ -10,12 +10,18 @@ from collections.abc import Callable
 import pytest
 from api.analytics.export_turn_fill import prepare_dependency_chain_turns
 from api.analytics.fleet.chain import ensure_fleet_baseline_for_player
-from api.analytics.fleet.fleet_table_player_run import FleetPlayerStreamSession
+from api.analytics.fleet.fleet_table_player_run import (
+    FleetPlayerStreamSession,
+    ScheduledFleetPlayer,
+)
 from api.analytics.fleet.fleet_table_stream_registry import (
     controller_for_scope,
     reset_fleet_table_stream_registry_for_tests,
 )
-from api.analytics.fleet.fleet_table_stream_rows import iter_fleet_table_stream_events
+from api.analytics.fleet.fleet_table_stream_rows import (
+    iter_fleet_table_stream_events,
+    schedule_fleet_player_run,
+)
 from api.analytics.fleet.fleet_table_stream_scheduler import (
     FleetTableStreamScheduler,
     reset_fleet_table_stream_scheduler_for_tests,
@@ -26,7 +32,7 @@ from api.compute.orchestrator import ComputeHandle, ComputeNodeRun, ComputeReque
 from api.compute.orchestrator_background_lane import BACKGROUND_LANE_THREAD_NAME
 from api.compute.orchestrator_observers import OrchestratorObservers
 from api.compute.submission_open import SubmissionOpen
-from api.streaming.table_stream import stream_drain
+from api.streaming.table_stream import drain_available_multiplex_events, stream_drain
 from api.transport.fleet_table_stream import (
     fleet_complete_event,
     fleet_ledger_updated_event,
@@ -205,6 +211,59 @@ def test_fleet_connect_multiplexes_progress_across_players_before_complete(
     end_stream_inline(scheduler, controller.scope, controller.stream_token)
     thread.join(timeout=2.0)
     assert stream_closed.is_set()
+
+
+def test_a_preempted_streams_queued_events_are_not_delivered(
+    sample_turn,
+    monkeypatch,
+    make_fleet_table_stream_scheduler,
+):
+    """A same-scope preempt cancels the old stream's runs while their events are queued."""
+    scheduler = _install_admit_only_scheduler(monkeypatch, make_fleet_table_stream_scheduler)
+    services = build_ephemeral_fleet_compute_services(
+        sample_turn,
+        persistence=memory_fleet_persistence(),
+        game_id=628580,
+        perspective=1,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
+    )
+    scope = FleetTableStreamScope(
+        game_id=628580, perspective=1, turn_number=sample_turn.settings.turn
+    )
+    stream_token = scheduler.begin_scope(scope)
+    query_context = query_context_for_fleet_services(services, host_turn=sample_turn)
+    rows: list[ScheduledFleetPlayer] = []
+    for score in sample_turn.scores[:2]:
+        registration = schedule_fleet_player_run(
+            scheduler,
+            turn=sample_turn,
+            player_id=score.ownerid,
+            game_id=628580,
+            perspective=1,
+            fleet_services=services,
+            persistence=services.persistence,
+            query_context=query_context,
+            stream_token=stream_token,
+        )
+        assert registration is not None
+        session = registration.session
+        session.event_queue.put(
+            fleet_ledger_updated_event(ledger={"ships": []}, host_turn_evidence_gaps=frozenset())
+        )
+        session.event_queue.put(fleet_complete_event(is_final=True, summary="done"))
+        rows.append(ScheduledFleetPlayer(player_id=score.ownerid, session=session))
+
+    scheduler.begin_scope(scope)
+    delivered = list(
+        drain_available_multiplex_events(
+            tuple(rows),
+            tag_player_id=False,
+            event_to_wire_events=lambda row, event: iter((event,)),
+        )
+    )
+
+    assert delivered == []
+    assert all(stream_drain.is_closed(row.session.run_id) for row in rows)
 
 
 def _unread_event_types(session: FleetPlayerStreamSession) -> list[object]:

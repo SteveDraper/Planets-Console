@@ -472,19 +472,28 @@ class _ReadmittingStream:
     params=[drain_available_multiplex_events, iter_multiplexed_stream_events],
     ids=["drain-available", "blocking"],
 )
-def read_stream(request) -> Iterator[Callable[[_ReadmittingStream], list[dict[str, object]]]]:
-    """Read a stream to its end through one of the two multiplex loops."""
+def read_stream(request) -> Iterator[Callable[..., list[dict[str, object]]]]:
+    """Read a stream to its end through one of the two multiplex loops.
 
-    def read(stream: _ReadmittingStream) -> list[dict[str, object]]:
-        return list(
-            request.param(
-                stream.rows,
-                tag_player_id=False,
-                row_provider=lambda: stream.rows,
-                pending_events_provider=stream.pending,
-                event_to_wire_events=lambda row, event: iter((event,)),
-            )
-        )
+    ``on_event`` runs as each event is received, while the loop is suspended on it.
+    """
+
+    def read(
+        stream: _ReadmittingStream,
+        *,
+        on_event: Callable[[dict[str, object]], None] = lambda event: None,
+    ) -> list[dict[str, object]]:
+        seen: list[dict[str, object]] = []
+        for event in request.param(
+            stream.rows,
+            tag_player_id=False,
+            row_provider=lambda: stream.rows,
+            pending_events_provider=stream.pending,
+            event_to_wire_events=lambda row, event: iter((event,)),
+        ):
+            seen.append(event)
+            on_event(event)
+        return seen
 
     reset_stream_resolution_registry_for_tests()
     yield read
@@ -535,3 +544,67 @@ def test_a_pending_terminal_drops_the_event_just_taken_from_its_run(read_stream)
 
     assert read_stream(stream) == [terminal]
     assert stream_drain.is_closed("run-a")
+
+
+class _CancelledDuringFirstGetQueue(queue.Queue[dict[str, object]]):
+    """A run's queue whose first ``get`` cancels the run, then receives one event.
+
+    That ``get`` returns the event, as a blocked one does when a cancel and a
+    late event land while it waits.
+    """
+
+    def __init__(self, cancel_token: _CancelToken) -> None:
+        super().__init__()
+        self._cancel_token = cancel_token
+
+    def get(self, block: bool = True, timeout: float | None = None) -> dict[str, object]:
+        if not self._cancel_token.is_cancelled():
+            self._cancel_token.cancel()
+            self.put({"type": "progress"})
+        return super().get(block, timeout)
+
+
+def _assert_sealed_canceled(run_id: str) -> None:
+    resolution = get_stream_resolution(run_id)
+    assert resolution is not None
+    assert resolution.state is RowStreamResolutionState.CANCELED
+    assert stream_drain.is_closed(run_id)
+
+
+def test_an_event_taken_after_its_run_was_cancelled_is_dropped(read_stream):
+    """The cancel lands inside the queue read that takes the event."""
+    session = _Session("run-a")
+    session.event_queue = _CancelledDuringFirstGetQueue(session.cancel_token)
+    stream = _ReadmittingStream(rows=(_Row(1, session),), at_read={})
+
+    assert read_stream(stream) == []
+    assert session.event_queue.empty()
+    _assert_sealed_canceled("run-a")
+
+
+def test_a_cancel_during_the_pending_yield_drops_the_event_already_taken(read_stream):
+    """The paint is yielded after an event was taken; the cancel lands while it is delivered."""
+    session = _Session("run-a")
+    for event_type in ("work_accepted", "progress", "complete"):
+        session.event_queue.put({"type": event_type})
+    paint = {"type": "roster_paint"}
+    stream = _ReadmittingStream(rows=(_Row(1, session),), at_read={2: lambda: [paint]})
+
+    def cancel_on_paint(event: dict[str, object]) -> None:
+        if event is paint:
+            session.cancel_token.cancel()
+
+    assert read_stream(stream, on_event=cancel_on_paint) == [paint]
+    _assert_sealed_canceled("run-a")
+
+
+def test_a_run_cancelled_before_the_read_leaves_its_queue_unread(read_stream):
+    session = _Session("run-a")
+    for event_type in ("progress", "complete"):
+        session.event_queue.put({"type": event_type})
+    session.cancel_token.cancel()
+    stream = _ReadmittingStream(rows=(_Row(1, session),), at_read={})
+
+    assert read_stream(stream) == []
+    assert session.event_queue.qsize() == 2
+    _assert_sealed_canceled("run-a")
