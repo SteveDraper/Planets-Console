@@ -56,21 +56,21 @@ def run(
     )
 
 
-def use_cp(script: str, directory: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def use_command(name: str, script: str, directory: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     directory.mkdir()
-    (directory / "cp").write_text(script)
-    (directory / "cp").chmod(0o755)
+    (directory / name).write_text(script)
+    (directory / name).chmod(0o755)
     monkeypatch.setenv("PATH", f"{directory}{os.pathsep}{os.environ['PATH']}")
 
 
 @pytest.fixture
 def copying_cp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    use_cp(COPYING_CP, tmp_path / "copying-bin", monkeypatch)
+    use_command("cp", COPYING_CP, tmp_path / "copying-bin", monkeypatch)
 
 
 @pytest.fixture
 def failing_cp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    use_cp(FAILING_CP, tmp_path / "failing-bin", monkeypatch)
+    use_command("cp", FAILING_CP, tmp_path / "failing-bin", monkeypatch)
 
 
 @pytest.fixture
@@ -166,6 +166,22 @@ def test_store_symlinked_to_another_volume_is_refused_before_copying(main_checko
     assert "on another volume" in completed.stderr
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="guards the macOS cp -c fallback")
+@pytest.mark.usefixtures("copying_cp")
+def test_volume_without_clones_is_refused(
+    main_checkout: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    # df -T apfs exits 1 for a path on any other filesystem.
+    use_command("df", "#!/bin/sh\nexit 1\n", tmp_path / "non-apfs-bin", monkeypatch)
+    worktree = add_worktree(main_checkout)
+
+    completed = set_up(worktree, check=False)
+
+    assert completed.returncode == 1
+    assert "needs an APFS volume" in completed.stderr
+    assert list(worktree.glob(".data*")) == []
+
+
 @pytest.mark.usefixtures("copying_cp")
 def test_setup_leaves_another_setups_partial_clone_alone(main_checkout: Path):
     worktree = add_worktree(main_checkout)
@@ -177,6 +193,22 @@ def test_setup_leaves_another_setups_partial_clone_alone(main_checkout: Path):
     assert "another setup is running" in completed.stderr
     assert (worktree / ".data.partial").is_dir()
     assert not (worktree / ".data").exists()
+
+
+@pytest.mark.skipif(
+    sys.platform != "win32" and os.geteuid() == 0, reason="root ignores directory permissions"
+)
+def test_unwritable_worktree_is_not_reported_as_another_setup(main_checkout: Path):
+    worktree = add_worktree(main_checkout)
+    worktree.chmod(0o555)
+    try:
+        completed = set_up(worktree, check=False)
+    finally:
+        worktree.chmod(0o755)
+
+    assert completed.returncode == 1
+    assert "could not create" in completed.stderr
+    assert "another setup" not in completed.stderr
 
 
 def test_setup_leaves_the_main_checkout_alone(main_checkout: Path):

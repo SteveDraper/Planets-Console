@@ -163,6 +163,7 @@ release:
 	PYTHONPATH=scripts:packages/server uv run python scripts/make_release.py $(ARGS)
 
 # Point this clone and all its worktrees at the hooks in scripts/git_hooks (run once).
-# The relative path makes each worktree run the hooks of its own branch.
+# Git takes the hooks from the checkout it runs in, so `git worktree add` needs one whose
+# branch has scripts/git_hooks.
 install_git_hooks:
 	git config core.hooksPath scripts/git_hooks

@@ -23,8 +23,11 @@ source_data=$(dirname "$common_dir")/.data
 
 # Clone under another name, so an interrupted clone is never taken for a whole store.
 # Creating that directory also claims the setup: only the claim's holder creates .data.
-mkdir .data.partial 2>/dev/null ||
-  fail "another setup is running, or one was killed and left $PWD/.data.partial to delete"
+if ! mkdir .data.partial; then
+  [ ! -d .data.partial ] ||
+    fail "another setup is running, or one was killed and left $PWD/.data.partial to delete"
+  fail "could not create $PWD/.data.partial"
+fi
 trap 'rm -rf .data.partial' EXIT
 trap 'exit 1' HUP INT TERM
 [ ! -e .data ] || exit 0
