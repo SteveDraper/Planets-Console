@@ -91,10 +91,9 @@ from tests.scores_outlier_repro_probe import OutlierReproduction, PhaseProbe, Ti
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_STORAGE_ROOT = REPO_ROOT / ".data"
 
-GAME_ID = 686674
-PERSPECTIVE = 21
-TURN = 10
-PLAYER_ID = 46
+# The many-player game that most reproductions replay a row of.
+LARGE_GAME_ID = 686674
+LARGE_GAME_PERSPECTIVE = 21
 OUTLIER_TIER_INDEX = 4
 OUTLIER_TIER_ID = "admit_ship_torpedoes"
 # Orchestrator wall while 8 workers were busy.
@@ -147,8 +146,8 @@ def outlier_repro_storage() -> Path:
 
 
 @contextmanager
-def open_outlier_repro_storage(storage_root: Path) -> Iterator[StorageBackend]:
-    """Point process storage at a temporary copy of the outlier game for one reproduction.
+def open_outlier_repro_storage(storage_root: Path, *, game_id: int) -> Iterator[StorageBackend]:
+    """Point process storage at a temporary copy of one game for one reproduction.
 
     ``storage_root`` itself is only ever copied from: opening a store can migrate
     it, and a reproduction writes fleet ledgers. The copy leaves out stored fleet
@@ -160,7 +159,7 @@ def open_outlier_repro_storage(storage_root: Path) -> Iterator[StorageBackend]:
     reset_tier_row_run_registry_for_tests()
     with TemporaryDirectory(prefix="scores-outlier-repro-") as copy_dir:
         copy_root = Path(copy_dir)
-        for stored_subtree in ("meta", f"games/{GAME_ID}"):
+        for stored_subtree in ("meta", f"games/{game_id}"):
             shutil.copytree(
                 storage_root / stored_subtree,
                 copy_root / stored_subtree,
@@ -178,6 +177,7 @@ def _fleet_services_over_stored_rows(
     storage: StorageBackend,
     stored_turns: StoredTurnInfoReader,
     *,
+    game_id: int,
     perspective: int,
     load_turn: Callable[[int], TurnInfo | None],
 ) -> FleetComputeServices:
@@ -195,7 +195,7 @@ def _fleet_services_over_stored_rows(
     )
     return fleet_compute_services_over_turns(
         persistence=fleet_persistence,
-        game_id=GAME_ID,
+        game_id=game_id,
         perspective=perspective,
         load_turn=load_turn,
         scope_views=PROCESS_SCOPE_NODE_VIEWS,
@@ -250,9 +250,10 @@ def _prior_fleet_resolution(
 def reproduce_admit_ship_outlier(
     storage: StorageBackend,
     *,
-    perspective: int = PERSPECTIVE,
-    turn_number: int = TURN,
-    player_id: int = PLAYER_ID,
+    game_id: int,
+    perspective: int,
+    turn_number: int,
+    player_id: int,
     through_tier_index: int = OUTLIER_TIER_INDEX,
     load_counterparty_fleets: bool = False,
 ) -> OutlierReproduction:
@@ -264,7 +265,7 @@ def reproduce_admit_ship_outlier(
     Writes prior-turn fleet ledgers to ``storage``, and no scores rows.
     """
     stored_turns = StoredTurnInfoReader(storage, TurnInfoCache())
-    turn = stored_turns.get_turn_info(GAME_ID, perspective, turn_number)
+    turn = stored_turns.get_turn_info(game_id, perspective, turn_number)
     score = next(row for row in turn.scores if row.ownerid == player_id)
     skip = resolve_inference_admission_skip(turn, player_id, perspective=perspective)
     if skip is not None:
@@ -272,26 +273,27 @@ def reproduce_admit_ship_outlier(
 
     def load_scoreboard_turn(host_turn: int) -> TurnInfo | None:
         try:
-            return stored_turns.get_turn_info(GAME_ID, perspective, host_turn)
+            return stored_turns.get_turn_info(game_id, perspective, host_turn)
         except NotFoundError:
             return None
 
     fleet_services = _fleet_services_over_stored_rows(
         storage,
         stored_turns,
+        game_id=game_id,
         perspective=perspective,
         load_turn=load_scoreboard_turn,
     )
     resolution = _prior_fleet_resolution(
         fleet_services,
         player_id=player_id,
-        prior_turn=stored_turns.get_turn_info(GAME_ID, perspective, turn_number - 1),
+        prior_turn=stored_turns.get_turn_info(game_id, perspective, turn_number - 1),
     )
     session = InferenceRowStreamSession(
         player_id=player_id,
         observation=reported_row_observation(score, turn),
         turn=turn,
-        game_id=GAME_ID,
+        game_id=game_id,
         perspective=perspective,
         turn_number=turn.settings.turn,
         load_scoreboard_turn=load_scoreboard_turn,
@@ -301,7 +303,7 @@ def reproduce_admit_ship_outlier(
         session.query_context = make_analytic_query_context(
             turn,
             TurnAnalyticsOptions(),
-            game_id=GAME_ID,
+            game_id=game_id,
             perspective=perspective,
             load_turn=load_scoreboard_turn,
             export_services={FLEET_ANALYTIC_ID: fleet_services},
@@ -345,6 +347,7 @@ def reproduce_admit_ship_outlier(
                     solve_wall_seconds=_as_float(last.get("solveWallSeconds")),
                     deterministic_time=_as_float(last.get("deterministicTime")),
                     structural_hits=_as_int(last.get("structural_hit_count")),
+                    time_limited=diagnostics.get("timeLimited") is True,
                 )
             )
             if result.outcome != "continue" or tier_index >= through_tier_index:
@@ -378,12 +381,15 @@ def _as_float(value: object) -> float:
 def format_outlier_report(
     report: OutlierReproduction,
     *,
-    diagnostic_loaded_wall_seconds: float = DIAGNOSTIC_LOADED_WALL_SECONDS,
+    diagnostic_loaded_wall_seconds: float | None = None,
 ) -> str:
-    lines = [
+    lines: list[str] = []
+    if diagnostic_loaded_wall_seconds is not None:
+        lines.append(
+            f"diagnostic_loaded_wall={diagnostic_loaded_wall_seconds:.2f}s (8 busy workers)"
+        )
+    lines += [
         (
-            f"diagnostic_loaded_wall={diagnostic_loaded_wall_seconds:.2f}s "
-            "(8 busy workers) "
             f"fleet_input_status={report.fleet_input_status} records={report.record_count} "
             f"military_2x={report.military_delta_2x} warships={report.warship_delta} "
             f"freighters={report.freighter_delta} starbases={report.starbases_owned}"
@@ -400,6 +406,7 @@ def format_outlier_report(
             f"combos={tier.combo_count:6d} "
             f"hits={tier.structural_hits:2d} "
             f"stop={tier.stopped_reason} "
+            f"time_limited={tier.time_limited} "
             f"outcome={tier.outcome}"
         )
     if report.solution_action_ids:

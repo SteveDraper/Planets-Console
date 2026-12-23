@@ -9,6 +9,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from tests.scores_outlier_repro_harness import (
+    LARGE_GAME_ID,
+    LARGE_GAME_PERSPECTIVE,
     OUTLIER_TIER_INDEX,
     TURN8_PLAYER9_ADMIT_LOADED_WALL_SECONDS,
     format_outlier_report,
@@ -27,9 +29,11 @@ def test_turn8_player9_incoming_warship_floor_skips_torpedo_plateau(
     branches, 20 torpedo-plateau hits). With donor hull floors the ladder
     stops on the first tier.
     """
-    with open_outlier_repro_storage(outlier_repro_storage) as storage:
+    with open_outlier_repro_storage(outlier_repro_storage, game_id=LARGE_GAME_ID) as storage:
         report = reproduce_admit_ship_outlier(
             storage,
+            game_id=LARGE_GAME_ID,
+            perspective=LARGE_GAME_PERSPECTIVE,
             turn_number=8,
             player_id=9,
             through_tier_index=OUTLIER_TIER_INDEX,

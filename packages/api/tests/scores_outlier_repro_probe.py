@@ -75,6 +75,7 @@ class TierSample:
     solve_wall_seconds: float
     deterministic_time: float
     structural_hits: int
+    time_limited: bool
 
 
 @dataclass
