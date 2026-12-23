@@ -60,6 +60,11 @@ class TradeMatch:
     warship_delta: int
     freighter_delta: int
 
+    @property
+    def is_same_class_swap(self) -> bool:
+        """True when one warship left for another, so neither class column moved."""
+        return self.warship_delta == 0 and self.freighter_delta == 0
+
 
 @dataclass(frozen=True)
 class TransferLimits:
@@ -102,15 +107,6 @@ class PublicScoreboardPairing:
     @property
     def trades(self) -> tuple[TradeMatch, ...]:
         return tuple(match for match in self.matches if isinstance(match, TradeMatch))
-
-    @property
-    def has_trade(self) -> bool:
-        """True when any match is a trade (class-flip or count-flat).
-
-        The raw class columns then hide an arrival, so none of the visible drops
-        counts against the idle-dock departure excess.
-        """
-        return bool(self.trades)
 
     def transfers(self, family: TransferFamily) -> tuple[TransferMatch, ...]:
         return tuple(
@@ -178,20 +174,40 @@ def column_drop(
 class RowLattice:
     """Minimal-lattice count facts of one public scoreboard row.
 
-    Reads the row's class columns together with its idle-dock / dock-cap budget
-    and assumes no departure beyond ``budget.excess_out``.
+    Reads the row's class columns together with its trades and its idle-dock /
+    dock-cap budget, and assumes no departure beyond the trade and
+    ``budget.excess_out``.
     """
 
     warship_delta: int
     freighter_delta: int
-    has_trade: bool
+    trades: tuple[TradeMatch, ...]
     budget: TransferBudget
+
+    @property
+    def has_trade(self) -> bool:
+        """True when the row traded (class-flip or count-flat).
+
+        The raw class columns then hide an arrival, so none of the visible drops
+        counts against the idle-dock departure excess.
+        """
+        return bool(self.trades)
 
     def _class_delta(self, ship_class: PinnedHullClass) -> int:
         return self.warship_delta if ship_class == "warship" else self.freighter_delta
 
     def column_drop(self, ship_class: PinnedHullClass) -> int:
         return column_drop(self.warship_delta, self.freighter_delta, ship_class)
+
+    def required_departures(self, ship_class: PinnedHullClass) -> int:
+        """Ships of one class that must have left.
+
+        The column drop, or the one warship of a same-class swap, which no column
+        shows. Hidden departures are not included, because their class is not known.
+        """
+        if ship_class == "warship" and any(trade.is_same_class_swap for trade in self.trades):
+            return 1
+        return self.column_drop(ship_class)
 
     def can_depart(self, ship_class: PinnedHullClass) -> bool:
         """True when a departure of this class can be priced beside the row's builds.
@@ -272,12 +288,12 @@ def row_lattice(
     row: PublicScoreboardRow,
     budget: TransferBudget,
     *,
-    has_trade: bool,
+    trades: tuple[TradeMatch, ...],
 ) -> RowLattice:
     return RowLattice(
         warship_delta=row.warship_delta,
         freighter_delta=row.freighter_delta,
-        has_trade=has_trade,
+        trades=trades,
         budget=budget,
     )
 
@@ -316,7 +332,7 @@ def classify_public_scoreboard_pairing(
             transfer_budget_for_row(
                 row, settings=settings, is_after_ship_limit=is_after_ship_limit
             ),
-            has_trade=bool(row_trade_matches(row, rows)),
+            trades=row_trade_matches(row, rows),
         )
         for row in rows
     }

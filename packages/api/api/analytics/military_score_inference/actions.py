@@ -346,6 +346,7 @@ def build_action_catalog(
             observation,
             peer_rows=peer_rows,
             prior_fleet_records=prior_fleet_records,
+            this_turn_ships=turn.ships if turn is not None else (),
             hulls_by_id=hulls_by_id,
             engines_by_id=engines_by_id,
             beams_by_id=beams_by_id,

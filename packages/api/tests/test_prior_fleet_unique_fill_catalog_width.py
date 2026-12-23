@@ -27,6 +27,7 @@ from tests.fixtures.ship_transfer_families import (
     _multi_hull_unknown_warship,
     _singleton_unknown_hull_warship,
     _transfer_catalog_kwargs,
+    _transfer_fragment_kwargs,
 )
 
 
@@ -55,7 +56,7 @@ def _fragment_for(synthetic_catalog_context, record, observation):
         observation,
         peer_rows=(),
         prior_fleet_records=(record,),
-        **_transfer_catalog_kwargs(synthetic_catalog_context),
+        **_transfer_fragment_kwargs(synthetic_catalog_context),
     )
 
 
@@ -127,7 +128,8 @@ def test_unique_fill_does_not_open_net_zero_warship_catalog(
 
     assert singleton.prior_warship_departure_cap == 1
     assert singleton.extra_warship_capacity == 0
-    assert fan.prior_warship_departure_cap == 0
+    assert fan.actions == ()
+    assert fan.prior_departure_group_caps == {}
     assert fan.extra_warship_capacity == 0
     assert enveloped.prior_warship_departure_cap == 1
     assert enveloped.extra_warship_capacity == 0

@@ -5,7 +5,9 @@ from __future__ import annotations
 from dataclasses import replace
 
 from api.analytics.fleet.types import FleetAcquisitionLedger
-from api.analytics.military_score_inference.actions import ActionCatalog
+from api.analytics.military_score_inference.actions import (
+    ActionCatalog,
+)
 from api.analytics.military_score_inference.analytic import (
     _run_corpus_prebuilt_inference,
     run_inference_with_artifacts,
@@ -33,7 +35,6 @@ from api.analytics.military_score_inference.inference_stream_session import (
 from api.analytics.military_score_inference.military_sat_admission import (
     class_can_move_military,
     military_sat_admission,
-    resolve_military_sat_admission,
 )
 from api.analytics.military_score_inference.models import InferenceObservation, InferenceResult
 from api.analytics.military_score_inference.policy_ladder import (
@@ -46,10 +47,7 @@ from api.analytics.military_score_inference.policy_ladder_tier_step import (
 )
 from api.analytics.military_score_inference.public_scoreboard_pairing import (
     PublicScoreboardRow,
-    RowLattice,
-    TransferBudget,
     classify_public_scoreboard_pairing,
-    public_scoreboard_row_from_observation,
     transfer_budget_for_row,
 )
 from api.analytics.military_score_inference.solver import STATUS_EXACT, STATUS_NO_EXACT_SOLUTION
@@ -73,6 +71,14 @@ from api.transport.inference_stream_wire import (
 )
 
 from tests.accelerated_segment_helpers import split_orchestration
+from tests.fixtures.military_sat_admission import (
+    column_lattice,
+    pairing_and_idle_dock,
+    peer_score,
+    resolve_admission,
+    turn_with_peer,
+    unpinned_warship_drop_turn,
+)
 from tests.fixtures.military_score_inference import (
     _observation,
     prior_fleet_without_max_tech,
@@ -101,56 +107,11 @@ def _ledger(*records):
     return FleetAcquisitionLedger(player_id=PLAYER_ID, records=list(records))
 
 
-def _pairing_and_idle_dock(observation, *, peer_rows=(), settings=None):
-    row = public_scoreboard_row_from_observation(observation)
-    pairing = classify_public_scoreboard_pairing(
-        row,
-        peer_rows,
-        settings=settings,
-        is_after_ship_limit=observation.is_after_ship_limit,
-    )
-    idle_dock = transfer_budget_for_row(
-        row,
-        settings=settings,
-        is_after_ship_limit=observation.is_after_ship_limit,
-    )
-    return pairing, idle_dock
-
-
 def _pin(observation, records, this_turn_ships=(), *, hulls_by_id):
     return departure_pin(
-        observation,
+        column_lattice(warship=observation.warship_delta, freighter=observation.freighter_delta),
         _ledger(*records),
         this_turn_ships,
-        hulls_by_id=hulls_by_id,
-    )
-
-
-def _lattice(*, warship=0, freighter=0, excess_in=0, excess_out=0) -> RowLattice:
-    return RowLattice(
-        warship_delta=warship,
-        freighter_delta=freighter,
-        has_trade=False,
-        budget=TransferBudget(
-            implied_ships_built=None,
-            net=warship + freighter,
-            excess_in=excess_in,
-            excess_out=excess_out,
-        ),
-    )
-
-
-def _resolve(observation, records, hulls_by_id, *, peer_rows=(), settings=None):
-    pairing, idle_dock = _pairing_and_idle_dock(observation, peer_rows=peer_rows, settings=settings)
-    return resolve_military_sat_admission(
-        observation,
-        pairing=pairing,
-        idle_dock=idle_dock,
-        prior_ledger=FleetAcquisitionLedger(
-            player_id=observation.player_id,
-            records=list(records),
-        ),
-        this_turn_ships=(),
         hulls_by_id=hulls_by_id,
     )
 
@@ -177,63 +138,66 @@ def test_true_freighter_cannot_move_military():
 
 
 def test_quiet_turn_admits_sat():
-    admission = military_sat_admission(_lattice(), pins=())
-    assert admission.admitted is True
+    admission = military_sat_admission(column_lattice(), pins=())
+    assert admission.refusal_reason is None
 
 
 def test_unpinned_warship_drop_refuses_sat():
     admission = military_sat_admission(
-        _lattice(warship=-1),
+        column_lattice(warship=-1),
         (DeparturePin(kind="fail", ship_class="warship"),),
     )
-    assert admission.admitted is False
+    assert admission.refusal_reason == "unpinned_military_departure"
     assert admission.refused_class == "warship"
 
 
 def test_pin_absence_on_a_warship_drop_is_not_fail():
-    admission = military_sat_admission(_lattice(warship=-1), pins=())
-    assert admission.admitted is True
+    admission = military_sat_admission(column_lattice(warship=-1), pins=())
+    assert admission.refusal_reason is None
     assert admission.refused_class is None
 
 
 def test_unknown_class_departure_refuses_sat():
-    admission = military_sat_admission(_lattice(excess_out=1), pins=())
-    assert admission.admitted is False
+    admission = military_sat_admission(column_lattice(excess_out=1), pins=())
+    assert admission.refusal_reason == "unpinned_military_departure"
     assert admission.refused_class is None
 
 
 def test_unknown_class_arrival_refuses_sat():
-    admission = military_sat_admission(_lattice(warship=1, freighter=1, excess_in=1), pins=())
-    assert admission.admitted is False
+    admission = military_sat_admission(column_lattice(warship=1, freighter=1, excess_in=1), pins=())
+    assert admission.refusal_reason == "unpinned_military_departure"
     assert admission.refused_class is None
 
 
 def test_known_class_arrival_admits_sat():
-    assert military_sat_admission(_lattice(warship=1, excess_in=1), pins=()).admitted is True
+    assert (
+        military_sat_admission(column_lattice(warship=1, excess_in=1), pins=()).refusal_reason
+        is None
+    )
 
 
 def test_unpinned_freighter_only_drop_admits_sat():
     admission = military_sat_admission(
-        _lattice(freighter=-1),
+        column_lattice(freighter=-1),
         (DeparturePin(kind="fail", ship_class="freighter"),),
     )
-    assert admission.admitted is True
+    assert admission.refusal_reason is None
 
 
 def test_exact_set_warship_pin_admits_sat():
     admission = military_sat_admission(
-        _lattice(warship=-1),
+        column_lattice(warship=-1),
         (DeparturePin(kind="exact_set", ship_class="warship", record_ids=("r1",)),),
     )
-    assert admission.admitted is True
+    assert admission.refusal_reason is None
 
 
 def test_spec_only_warship_pin_admits_sat():
     admission = military_sat_admission(
-        _lattice(warship=-1),
+        column_lattice(warship=-1),
         (DeparturePin(kind="spec_only", ship_class="warship"),),
     )
-    assert admission.admitted is True
+    assert admission.refusal_reason is None
 
 
 def test_unique_fill_warship_drop_does_not_pin_and_refuses_sat(synthetic_catalog_context):
@@ -244,7 +208,10 @@ def test_unique_fill_warship_drop_does_not_pin_and_refuses_sat(synthetic_catalog
         hulls_by_id=synthetic_catalog_context["hulls_by_id"],
     )
     assert pins == (DeparturePin(kind="fail", ship_class="warship"),)
-    assert military_sat_admission(_lattice(warship=-1), pins).admitted is False
+    assert (
+        military_sat_admission(column_lattice(warship=-1), pins).refusal_reason
+        == "unpinned_military_departure"
+    )
 
 
 def test_fan_without_envelopes_does_not_pin_and_refuses_sat(synthetic_catalog_context):
@@ -255,7 +222,10 @@ def test_fan_without_envelopes_does_not_pin_and_refuses_sat(synthetic_catalog_co
         hulls_by_id=synthetic_catalog_context["hulls_by_id"],
     )
     assert pins == (DeparturePin(kind="fail", ship_class="warship"),)
-    assert military_sat_admission(_lattice(warship=-1), pins).admitted is False
+    assert (
+        military_sat_admission(column_lattice(warship=-1), pins).refusal_reason
+        == "unpinned_military_departure"
+    )
 
 
 def test_rst_known_exact_set_admits_sat(synthetic_catalog_context):
@@ -267,7 +237,7 @@ def test_rst_known_exact_set_admits_sat(synthetic_catalog_context):
         hulls_by_id=synthetic_catalog_context["hulls_by_id"],
     )
     assert pins[0].kind == "exact_set"
-    assert military_sat_admission(_lattice(warship=-1), pins).admitted is True
+    assert military_sat_admission(column_lattice(warship=-1), pins).refusal_reason is None
 
 
 def test_spec_only_identical_known_hulls_admit_sat(synthetic_catalog_context):
@@ -282,7 +252,7 @@ def test_spec_only_identical_known_hulls_admit_sat(synthetic_catalog_context):
         hulls_by_id=synthetic_catalog_context["hulls_by_id"],
     )
     assert pins == (DeparturePin(kind="spec_only", ship_class="warship", record_ids=()),)
-    assert military_sat_admission(_lattice(warship=-1), pins).admitted is True
+    assert military_sat_admission(column_lattice(warship=-1), pins).refusal_reason is None
 
 
 def test_unpinned_freighter_drop_with_class_only_record_admits_sat(
@@ -295,17 +265,17 @@ def test_unpinned_freighter_drop_with_class_only_record_admits_sat(
         hulls_by_id=synthetic_catalog_context["hulls_by_id"],
     )
     assert pins == (DeparturePin(kind="fail", ship_class="freighter"),)
-    assert military_sat_admission(_lattice(freighter=-1), pins).admitted is True
+    assert military_sat_admission(column_lattice(freighter=-1), pins).refusal_reason is None
 
 
 def test_resolve_admission_uses_pin_not_unique_fill(synthetic_catalog_context):
     observation = _observation(warship_delta=-1, freighter_delta=0, military_delta_2x=-40)
-    admission = _resolve(
+    admission = resolve_admission(
         observation,
         (_singleton_unknown_hull_warship(),),
         synthetic_catalog_context["hulls_by_id"],
     )
-    assert admission.admitted is False
+    assert admission.refusal_reason == "unpinned_military_departure"
     assert admission.refused_class == "warship"
 
 
@@ -359,12 +329,6 @@ def _patch_catalog_must_not_build(monkeypatch, calls: list):
     )
 
 
-def _unpinned_warship_drop_observation_turn(sample_turn):
-    observation = _observation(warship_delta=-1, freighter_delta=0, military_delta_2x=-40)
-    turn = without_player_minefields(sample_turn, observation.player_id)
-    return observation, turn
-
-
 def _stream_run(observation, turn):
     """A stream row whose one prior warship has no known hull, before its first tier job."""
     session = InferenceRowStreamSession(
@@ -394,7 +358,7 @@ def test_unpinned_warship_drop_does_not_build_catalog_or_run_sat(sample_turn, mo
     catalog_calls: list = []
     _patch_sat(monkeypatch, sat_calls)
     _patch_catalog_must_not_build(monkeypatch, catalog_calls)
-    observation, turn = _unpinned_warship_drop_observation_turn(sample_turn)
+    observation, turn = unpinned_warship_drop_turn(sample_turn)
     result, catalog, problem, attempted, _ = solve_with_policy_ladder(
         observation,
         turn,
@@ -458,27 +422,6 @@ def test_spec_only_pin_still_enters_sat(sample_turn, monkeypatch, synthetic_cata
     assert sat_calls
 
 
-def _peer_score(
-    sample_turn, *, ownerid: int, shipchange: int, freighterchange: int, militarychange: int
-):
-    return replace(
-        sample_turn.scores[0],
-        ownerid=ownerid,
-        shipchange=shipchange,
-        freighterchange=freighterchange,
-        militarychange=militarychange,
-        planetchange=0,
-        starbasechange=0,
-    )
-
-
-def _turn_with_peer(sample_turn, observation, peer_score):
-    return replace(
-        without_player_minefields(sample_turn, observation.player_id),
-        scores=(peer_score,),
-    )
-
-
 def test_known_class_acquired_warship_with_no_drop_admits_sat(synthetic_catalog_context):
     record, military_2x = _known_warship_record(synthetic_catalog_context)
     observation = _observation(
@@ -487,25 +430,25 @@ def test_known_class_acquired_warship_with_no_drop_admits_sat(synthetic_catalog_
         military_delta_2x=military_2x,
     )
     peer = _peer_row(3, warship=-1, military_2x=-military_2x)
-    pairing, _idle_dock = _pairing_and_idle_dock(observation, peer_rows=(peer,))
+    pairing, _idle_dock = pairing_and_idle_dock(observation, peer_rows=(peer,))
     assert pairing.matches[0].family == "acquired"
     assert pairing.matches[0].limits.max_transfer("warship") == 1
-    admission = _resolve(
+    admission = resolve_admission(
         observation,
         (record,),
         synthetic_catalog_context["hulls_by_id"],
         peer_rows=(peer,),
     )
     assert not any(pin.ship_class == "warship" for pin in admission.pins)
-    assert admission.admitted is True
+    assert admission.refusal_reason is None
 
 
 def test_class_flip_receiving_warship_admits_sat(synthetic_catalog_context):
     observation = _observation(warship_delta=1, freighter_delta=-1, military_delta_2x=40)
     peer = _peer_row(3, warship=-1, freighter=1, military_2x=-40)
-    pairing, _idle_dock = _pairing_and_idle_dock(observation, peer_rows=(peer,))
+    pairing, _idle_dock = pairing_and_idle_dock(observation, peer_rows=(peer,))
     assert pairing.trades[0].warship_delta == 1
-    admission = _resolve(
+    admission = resolve_admission(
         observation,
         (_class_only_freighter_record(),),
         synthetic_catalog_context["hulls_by_id"],
@@ -513,7 +456,7 @@ def test_class_flip_receiving_warship_admits_sat(synthetic_catalog_context):
     )
     assert not any(pin.ship_class == "warship" for pin in admission.pins)
     assert any(pin.kind == "fail" and pin.ship_class == "freighter" for pin in admission.pins)
-    assert admission.admitted is True
+    assert admission.refusal_reason is None
 
 
 def test_class_flip_receiving_warship_still_enters_sat(sample_turn, monkeypatch):
@@ -525,10 +468,10 @@ def test_class_flip_receiving_warship_still_enters_sat(sample_turn, monkeypatch)
         military_delta_2x=40,
         starbases_owned=0,
     )
-    turn = _turn_with_peer(
+    turn = turn_with_peer(
         sample_turn,
         observation,
-        _peer_score(
+        peer_score(
             sample_turn,
             ownerid=3,
             shipchange=-1,
@@ -547,48 +490,33 @@ def test_class_flip_receiving_warship_still_enters_sat(sample_turn, monkeypatch)
     assert sat_calls
 
 
-def test_count_flat_military_trade_admits_sat(synthetic_catalog_context):
-    observation = _observation(warship_delta=0, freighter_delta=0, military_delta_2x=-40)
-    peer = _peer_row(3, warship=0, military_2x=40)
-    pairing, _idle_dock = _pairing_and_idle_dock(observation, peer_rows=(peer,))
-    assert pairing.has_trade
-    admission = _resolve(
-        observation,
-        (),
-        synthetic_catalog_context["hulls_by_id"],
-        peer_rows=(peer,),
-    )
-    assert admission.pins == ()
-    assert admission.admitted is True
-
-
 def test_outgoing_unpinned_warship_gift_refuses_sat(synthetic_catalog_context):
     observation = _observation(warship_delta=-1, freighter_delta=0, military_delta_2x=-40)
     peer = _peer_row(3, warship=1, military_2x=40)
-    pairing, _idle_dock = _pairing_and_idle_dock(observation, peer_rows=(peer,))
+    pairing, _idle_dock = pairing_and_idle_dock(observation, peer_rows=(peer,))
     assert pairing.matches[0].family == "gift"
     assert pairing.matches[0].limits.max_transfer("warship") == 1
-    admission = _resolve(
+    admission = resolve_admission(
         observation,
         (_singleton_unknown_hull_warship(),),
         synthetic_catalog_context["hulls_by_id"],
         peer_rows=(peer,),
     )
     assert admission.pins == (DeparturePin(kind="fail", ship_class="warship"),)
-    assert admission.admitted is False
+    assert admission.refusal_reason == "unpinned_military_departure"
     assert admission.refused_class == "warship"
 
 
 def test_birds_row_unknown_class_idle_dock_refuses_sat(sample_turn, synthetic_catalog_context):
     observation = _observation_from_row(birds_row())
-    admission = _resolve(
+    admission = resolve_admission(
         observation,
         (),
         synthetic_catalog_context["hulls_by_id"],
         settings=sample_turn.settings,
     )
     assert admission.pins == ()
-    assert admission.admitted is False
+    assert admission.refusal_reason == "unpinned_military_departure"
     assert admission.refused_class is None
 
 
@@ -597,12 +525,12 @@ def test_hidden_departure_with_an_unknown_class_gift_refuses_sat(
 ):
     observation = _observation_from_row(federation_row())
     peer = mixed_residual_receiver_row()
-    pairing, _idle_dock = _pairing_and_idle_dock(
+    pairing, _idle_dock = pairing_and_idle_dock(
         observation, peer_rows=(peer,), settings=sample_turn.settings
     )
     assert pairing.matches[0].family == "gift"
     assert pairing.matches[0].limits.is_total_shared
-    admission = _resolve(
+    admission = resolve_admission(
         observation,
         (),
         synthetic_catalog_context["hulls_by_id"],
@@ -610,21 +538,21 @@ def test_hidden_departure_with_an_unknown_class_gift_refuses_sat(
         settings=sample_turn.settings,
     )
     assert admission.pins == ()
-    assert admission.admitted is False
+    assert admission.refusal_reason == "unpinned_military_departure"
     assert admission.refused_class is None
 
 
 def test_row_up_in_both_columns_with_unknown_build_count_admits_sat(
     sample_turn, synthetic_catalog_context
 ):
-    admission = _resolve(
+    admission = resolve_admission(
         off_lattice_receiver_observation(),
         (),
         synthetic_catalog_context["hulls_by_id"],
         peer_rows=(both_class_donor_row(),),
         settings=sample_turn.settings,
     )
-    assert admission.admitted is True
+    assert admission.refusal_reason is None
 
 
 def test_tier_step_refuses_before_catalog_or_sat(sample_turn, monkeypatch):
@@ -632,7 +560,7 @@ def test_tier_step_refuses_before_catalog_or_sat(sample_turn, monkeypatch):
     catalog_calls: list = []
     _patch_sat(monkeypatch, sat_calls)
     _patch_catalog_must_not_build(monkeypatch, catalog_calls)
-    observation, turn = _unpinned_warship_drop_observation_turn(sample_turn)
+    observation, turn = unpinned_warship_drop_turn(sample_turn)
     state = PolicyLadderState(
         policy_steps=tuple(resolve_tier_policies(None)),
     )
@@ -656,7 +584,7 @@ def test_tier_step_refuses_before_catalog_or_sat(sample_turn, monkeypatch):
     assert sat_calls == []
     assert catalog_calls == []
     assert state.sat_admission is not None
-    assert state.sat_admission.admitted is False
+    assert state.sat_admission.refusal_reason == "unpinned_military_departure"
     assert state.scoreboard_pairing is not None
 
 
@@ -665,7 +593,7 @@ def test_finalize_returns_stashed_refuse_without_recompute(sample_turn, monkeypa
     catalog_calls: list = []
     _patch_sat(monkeypatch, sat_calls)
     _patch_catalog_must_not_build(monkeypatch, catalog_calls)
-    observation, turn = _unpinned_warship_drop_observation_turn(sample_turn)
+    observation, turn = unpinned_warship_drop_turn(sample_turn)
     state = PolicyLadderState(
         policy_steps=tuple(resolve_tier_policies(None)),
     )
@@ -696,7 +624,7 @@ def test_finalize_returns_stashed_refuse_without_recompute(sample_turn, monkeypa
 
 
 def test_finalize_does_not_emit_hollow_uncharacterized_roster(sample_turn):
-    observation, turn = _unpinned_warship_drop_observation_turn(sample_turn)
+    observation, turn = unpinned_warship_drop_turn(sample_turn)
     state = PolicyLadderState(
         policy_steps=tuple(resolve_tier_policies(None)),
         last_status=STATUS_UNCHARACTERIZED_ROSTER,
@@ -730,7 +658,7 @@ def test_refusal_classifies_pairing_once(sample_turn, monkeypatch):
         "api.analytics.military_score_inference.military_sat_admission.transfer_budget_for_row",
         _idle_dock,
     )
-    observation, turn = _unpinned_warship_drop_observation_turn(sample_turn)
+    observation, turn = unpinned_warship_drop_turn(sample_turn)
     result = refused_ladder_result(
         observation,
         turn,
@@ -746,7 +674,7 @@ def test_stream_tier_job_surfaces_military_sat_refused_without_sat(sample_turn, 
     catalog_calls: list = []
     _patch_sat(monkeypatch, sat_calls)
     _patch_catalog_must_not_build(monkeypatch, catalog_calls)
-    observation, turn = _unpinned_warship_drop_observation_turn(sample_turn)
+    observation, turn = unpinned_warship_drop_turn(sample_turn)
     run = _stream_run(observation, turn)
     outcome = run_inference_tier_job(run, _quiet_tier_job_callbacks())
     assert isinstance(outcome, TierJobRowComplete)
@@ -759,7 +687,7 @@ def test_stream_tier_job_surfaces_military_sat_refused_without_sat(sample_turn, 
 
 
 def test_a_refused_row_streams_the_same_event_as_batch(sample_turn):
-    observation, turn = _unpinned_warship_drop_observation_turn(sample_turn)
+    observation, turn = unpinned_warship_drop_turn(sample_turn)
     run = _stream_run(observation, turn)
     outcome = run_inference_tier_job(run, _quiet_tier_job_callbacks())
     assert isinstance(outcome, TierJobRowComplete)
@@ -786,7 +714,7 @@ def test_a_refused_window_is_recorded_and_the_row_continues_with_the_next_segmen
     catalog_calls: list = []
     _patch_sat(monkeypatch, sat_calls)
     _patch_catalog_must_not_build(monkeypatch, catalog_calls)
-    observation, turn = _unpinned_warship_drop_observation_turn(sample_turn)
+    observation, turn = unpinned_warship_drop_turn(sample_turn)
     score = next(row for row in turn.scores if row.ownerid == observation.player_id)
     orchestration = split_orchestration(
         turn,
@@ -843,7 +771,7 @@ def test_corpus_prebuilt_does_not_run_sat_when_refused(sample_turn, monkeypatch)
         "api.analytics.military_score_inference.analytic.build_inference_problem",
         _problem,
     )
-    observation, turn = _unpinned_warship_drop_observation_turn(sample_turn)
+    observation, turn = unpinned_warship_drop_turn(sample_turn)
     result, catalog, problem, attempted, _ = _run_corpus_prebuilt_inference(
         observation,
         ActionCatalog((), (), {}),

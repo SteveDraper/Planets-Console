@@ -98,6 +98,7 @@ def test_resolve_prior_turn_overlay_returns_none_on_first_turn(first_turn):
     )
     assert overlay.overlay is None
     assert overlay.input_status == "not_applicable"
+    assert overlay.records is None
 
 
 def test_resolve_prior_turn_overlay_readonly_skips_query_when_unpersisted(sample_turn, persistence):
@@ -114,6 +115,7 @@ def test_resolve_prior_turn_overlay_readonly_skips_query_when_unpersisted(sample
     assert resolution.overlay is None
     assert resolution.input_status == "pending"
     assert resolution.max_tech_by_axis == {}
+    assert resolution.records is None
 
 
 def test_resolve_prior_turn_overlay_readonly_pending_on_partial_ledger(sample_turn, persistence):

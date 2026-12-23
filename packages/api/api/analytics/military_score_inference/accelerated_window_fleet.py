@@ -33,8 +33,9 @@ def prior_fleet_for_segment(
     Warships the solved segments built replace ``base``'s torp overlay and max
     tech, under the same rules as a fleet ledger. ``records`` stays ``base``'s:
     they feed departures, SAT admission and roster pairing, which window ships do
-    not take part in. Returns ``base`` itself when no solved segment has a warship
-    option set, or when ``base``'s overlay is disabled.
+    not take part in. They stay None when no ledger was loaded. Returns ``base``
+    itself when no solved segment has a warship option set, or when ``base``'s
+    overlay is disabled.
     """
     if base is not None and base.overlay is not None and not base.overlay.enabled:
         return base
@@ -43,7 +44,7 @@ def prior_fleet_for_segment(
         return base
     return replace(
         resolution_from_fleet_records(window_ships, catalog_turn=solve_turn),
-        records=base.records if base is not None else (),
+        records=base.records if base is not None else None,
     )
 
 

@@ -246,7 +246,7 @@ def test_uncharacterized_roster_persist_does_not_unique_fill_next_turn_sat_catal
         build_ship_transfer_catalog_fragment,
     )
 
-    from tests.fixtures.ship_transfer_families import _transfer_catalog_kwargs
+    from tests.fixtures.ship_transfer_families import _transfer_fragment_kwargs
     from tests.fleet_fixtures import (
         fleet_turn_context,
         ledger_for_player,
@@ -326,7 +326,7 @@ def test_uncharacterized_roster_persist_does_not_unique_fill_next_turn_sat_catal
         next_observation,
         peer_rows=(),
         prior_fleet_records=prior_fleet_records,
-        **_transfer_catalog_kwargs(synthetic_catalog_context),
+        **_transfer_fragment_kwargs(synthetic_catalog_context),
     )
     assert fragment.prior_warship_departure_cap == 0
     assert fragment.extra_warship_capacity == 0
@@ -420,7 +420,7 @@ def test_exact_set_from_turn_names_known_spec_record_ids(
         ships=(),
     )
     admission, pairing, _idle_dock = military_sat_admission_from_turn(observation, turn, (record,))
-    assert admission.admitted is True
+    assert admission.refusal_reason is None
     pins = persistable_departure_pins(admission.pins, pairing)
     assert len(pins) == 1
     assert pins[0].kind == "exact_set"
@@ -548,7 +548,7 @@ def test_exact_finalize_persists_admission_pins_without_readmitting(
         time_limit_seconds=1.0,
     )
     assert state.sat_admission is not None
-    assert state.sat_admission.admitted is True
+    assert state.sat_admission.refusal_reason is None
     assert state.scoreboard_pairing is not None
     expected = persistable_departure_pins(state.sat_admission.pins, state.scoreboard_pairing)
     assert expected

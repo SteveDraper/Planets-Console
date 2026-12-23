@@ -1,6 +1,6 @@
 """Case-2 emit: placeholder departures, unknown-loss leftover, lattice signatures.
 
-In-memory product for refused military SAT (unpinned military-moving class).
+In-memory product for refused military SAT (``military_sat_admission`` has the reasons).
 Persist, stream, and export carry this status as a functional terminal.
 Contract: design §3.12.
 """
@@ -10,16 +10,16 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from api.analytics.fleet.ship_class import record_ship_class
 from api.analytics.fleet.types import (
     FleetAcquisitionLedger,
-    FleetShipClass,
     FleetShipRecord,
 )
 from api.analytics.military_score_inference.component_eligibility import (
     buildable_hull_ids_for_player,
 )
 from api.analytics.military_score_inference.count_lattice import (
-    remainder_sets_after_alibi,
+    unalibied_active_records,
 )
 from api.analytics.military_score_inference.models import InferenceObservation, InferenceResult
 from api.analytics.military_score_inference.post_unsat_placeholders import (
@@ -92,7 +92,7 @@ def emit_uncharacterized_roster(
     lattice = row_lattice(
         public_scoreboard_row_from_observation(observation),
         idle_dock,
-        has_trade=pairing.has_trade,
+        trades=pairing.trades,
     )
     signatures = _lattice_signatures(
         lattice.hidden_departures,
@@ -114,7 +114,6 @@ def emit_uncharacterized_roster(
         lower_bound_2x=unknown_loss_bound_2x(
             max(0, -observation.military_delta_2x),
             _max_possible_lost_construction_2x(
-                observation,
                 lattice,
                 prior_ledger=prior_ledger,
                 this_turn_ships=this_turn_ships,
@@ -256,7 +255,6 @@ def _generic_freighter_build(count: int) -> PlaceholderBuild:
 
 
 def _max_possible_lost_construction_2x(
-    observation: InferenceObservation,
     lattice: RowLattice,
     *,
     prior_ledger: FleetAcquisitionLedger,
@@ -267,48 +265,29 @@ def _max_possible_lost_construction_2x(
     torpedos_by_id: dict[int, Torpedo],
     buildable_hull_ids: frozenset[int],
 ) -> int:
-    count = lattice.column_drop("warship") + lattice.hidden_departures
-    remainder_maxes = _same_class_remainder_envelope_maxes(
-        observation,
-        prior_ledger,
-        this_turn_ships,
-        hulls_by_id=hulls_by_id,
-        ship_class="warship",
-    )
-    if remainder_maxes:
-        ranked = sorted(remainder_maxes, reverse=True)
-        return sum(ranked[:count]) if count > 0 else 0
-    envelope = warship_construction_envelope_2x(
+    """Most construction the warships that can have left could have been worth.
+
+    Every hidden departure can be a warship. A possible lost warship with no
+    envelope of its own counts at the race warship construction max, whether its
+    record has no envelope or the ledger has no record of it.
+    """
+    departure_count = lattice.required_departures("warship") + lattice.hidden_departures
+    race_envelope = warship_construction_envelope_2x(
         hulls_by_id=hulls_by_id,
         engines_by_id=engines_by_id,
         beams_by_id=beams_by_id,
         torpedos_by_id=torpedos_by_id,
         buildable_hull_ids=buildable_hull_ids,
     )
-    race_max = 0 if envelope is None else envelope[1]
-    return race_max * count
-
-
-def _same_class_remainder_envelope_maxes(
-    observation: InferenceObservation,
-    prior_ledger: FleetAcquisitionLedger,
-    this_turn_ships: Sequence[Ship],
-    *,
-    hulls_by_id: dict[int, Hull],
-    ship_class: FleetShipClass,
-) -> tuple[int, ...]:
-    remainder_sets = remainder_sets_after_alibi(
-        observation,
-        prior_ledger,
-        this_turn_ships,
-        hulls_by_id=hulls_by_id,
-    )
-    maxes: list[int] = []
-    for remainder_set in remainder_sets:
-        if remainder_set.ship_class != ship_class:
-            continue
-        for record in remainder_set.remainders:
-            envelope = option_set_envelope_2x(record.build_option_sets)
-            if envelope is not None:
-                maxes.append(envelope[1])
-    return tuple(maxes)
+    race_max = 0 if race_envelope is None else race_envelope[1]
+    record_envelopes = [
+        option_set_envelope_2x(record.build_option_sets)
+        for record in unalibied_active_records(
+            prior_ledger.records, this_turn_ships, prior_ledger.player_id
+        )
+        if record_ship_class(record, hulls_by_id) != "freighter"
+    ]
+    record_maxes = [race_max if envelope is None else envelope[1] for envelope in record_envelopes]
+    unrecorded_maxes = [race_max] * (departure_count - len(record_maxes))
+    ranked = sorted(record_maxes + unrecorded_maxes, reverse=True)
+    return sum(ranked[:departure_count])

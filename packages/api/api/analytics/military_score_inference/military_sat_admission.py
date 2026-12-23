@@ -1,12 +1,14 @@
 """SAT admission for pinned vs uncharacterized departure.
 
-Refuse military SAT when a departure pin fails on a class that can move
-military, or when the ``RowLattice`` has a departure or an arrival of unknown
-class. Every hidden departure is one, so a visible class drop that covers the
-idle-dock budget is judged by its own class and pin. Pin absence on a class that
-did not drop is not a fail. True-freighter unpin still admits SAT. Case-2 emit
-(placeholders, leftover, lattice signatures) is ``uncharacterized_roster``.
-Persist, stream, and export carry that status.
+Refuse military SAT when either class has fewer unalibied prior ships than must
+have departed, when a departure pin fails on a class that can move military, or
+when the ``RowLattice`` has a departure or an arrival of unknown class. A
+same-class swap needs a departure only when a prior fleet was loaded. Every
+hidden departure is one of unknown class, so a visible class drop that covers the
+idle-dock budget is judged by its own class and pin. Pin absence on a class that did not drop is
+not a fail. A true-freighter drop with enough prior ships but no known spec still
+admits SAT. Case-2 emit (placeholders, leftover, lattice signatures) is
+``uncharacterized_roster``. Persist, stream, and export carry that status.
 Contract: design-military-score-build-inference.md §3.12.
 """
 
@@ -14,6 +16,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 from api.analytics.fleet.types import (
     FleetAcquisitionLedger,
@@ -44,15 +47,18 @@ from api.models.components import Hull
 from api.models.game import TurnInfo
 from api.models.ship import Ship
 
-MILITARY_SAT_REFUSED_REASON = "unpinned_military_departure"
+MilitarySatRefusalReason = Literal["departure_count_short", "unpinned_military_departure"]
 
 
 @dataclass(frozen=True)
 class MilitarySatAdmission:
-    """Whether ``tier_solve`` may build a military catalog and run CP-SAT."""
+    """Whether ``tier_solve`` may build a military catalog and run CP-SAT.
 
-    admitted: bool
+    It may when ``refusal_reason`` is None.
+    """
+
     pins: tuple[DeparturePin, ...]
+    refusal_reason: MilitarySatRefusalReason | None = None
     refused_class: FleetShipClass | None = None
 
 
@@ -65,21 +71,31 @@ def military_sat_admission(
     lattice: RowLattice,
     pins: tuple[DeparturePin, ...],
 ) -> MilitarySatAdmission:
-    """Admit SAT unless a military-moving class is unpinned.
+    """Admit SAT unless a class is count-short or a military-moving class is unpinned.
 
-    Pin fail on a class that can move military refuses with that class. A
-    departure or arrival of unknown class could be a warship, so it refuses with
-    no class. Pin absence on a class that did not
-    drop is not a fail. Unique-fill and prior-fleet decrease candidates are not
-    this gate.
+    A count-short class refuses with that class, freighters included: too few of
+    its prior ships can have left to meet its count. Pin fail refuses only on a class that
+    can move military. A departure or arrival of unknown class could be a warship,
+    so it refuses with no class. Pin absence on a class that did not drop is not a
+    fail. Unique-fill and prior-fleet decrease candidates are not this gate.
     """
     for pin in pins:
-        if pin.kind == "fail" and class_can_move_military(pin.ship_class):
-            return MilitarySatAdmission(admitted=False, pins=pins, refused_class=pin.ship_class)
-    has_unknown_class_movement = (
-        lattice.has_unknown_class_departure or lattice.has_unknown_class_arrival
-    )
-    return MilitarySatAdmission(admitted=not has_unknown_class_movement, pins=pins)
+        reason = _pin_refusal_reason(pin)
+        if reason is not None:
+            return MilitarySatAdmission(
+                pins=pins, refusal_reason=reason, refused_class=pin.ship_class
+            )
+    if lattice.has_unknown_class_departure or lattice.has_unknown_class_arrival:
+        return MilitarySatAdmission(pins=pins, refusal_reason="unpinned_military_departure")
+    return MilitarySatAdmission(pins=pins)
+
+
+def _pin_refusal_reason(pin: DeparturePin) -> MilitarySatRefusalReason | None:
+    if pin.kind == "count_short":
+        return "departure_count_short"
+    if pin.kind == "fail" and class_can_move_military(pin.ship_class):
+        return "unpinned_military_departure"
+    return None
 
 
 def resolve_military_sat_admission(
@@ -87,21 +103,17 @@ def resolve_military_sat_admission(
     *,
     pairing: PublicScoreboardPairing,
     idle_dock: TransferBudget,
-    prior_ledger: FleetAcquisitionLedger,
+    prior_ledger: FleetAcquisitionLedger | None,
     this_turn_ships: Sequence[Ship],
     hulls_by_id: dict[int, Hull],
 ) -> MilitarySatAdmission:
+    """Pin the row's departures and judge them; no ``prior_ledger`` is an unknown fleet."""
     lattice = row_lattice(
         public_scoreboard_row_from_observation(observation),
         idle_dock,
-        has_trade=pairing.has_trade,
+        trades=pairing.trades,
     )
-    pins = departure_pin(
-        observation,
-        prior_ledger,
-        this_turn_ships,
-        hulls_by_id=hulls_by_id,
-    )
+    pins = departure_pin(lattice, prior_ledger, this_turn_ships, hulls_by_id=hulls_by_id)
     return military_sat_admission(lattice, pins)
 
 
@@ -132,17 +144,24 @@ def pairing_and_idle_dock_from_turn(
 def military_sat_admission_from_turn(
     observation: InferenceObservation,
     turn: TurnInfo,
-    prior_fleet_records: tuple[FleetShipRecord, ...] = (),
+    prior_fleet_records: tuple[FleetShipRecord, ...] | None,
 ) -> tuple[MilitarySatAdmission, PublicScoreboardPairing, TransferBudget]:
-    """Admit or refuse SAT from one pairing/idle-dock classification and pin."""
+    """Admit or refuse SAT from one pairing/idle-dock classification and pin.
+
+    ``prior_fleet_records`` is None when no prior fleet was loaded.
+    """
     pairing, idle_dock = pairing_and_idle_dock_from_turn(observation, turn)
     admission = resolve_military_sat_admission(
         observation,
         pairing=pairing,
         idle_dock=idle_dock,
-        prior_ledger=FleetAcquisitionLedger(
-            player_id=observation.player_id,
-            records=list(prior_fleet_records),
+        prior_ledger=(
+            None
+            if prior_fleet_records is None
+            else FleetAcquisitionLedger(
+                player_id=observation.player_id,
+                records=list(prior_fleet_records),
+            )
         ),
         this_turn_ships=turn.ships,
         hulls_by_id={hull.id: hull for hull in turn.hulls},
@@ -156,6 +175,8 @@ def military_sat_refusal_from_pairing(
     idle_dock: TransferBudget,
     turn: TurnInfo,
     prior_fleet_records: tuple[FleetShipRecord, ...] = (),
+    *,
+    refusal_reason: MilitarySatRefusalReason,
 ) -> InferenceResult:
     """Case-2 emit from an already-classified pairing."""
     return uncharacterized_roster_result_from_pairing(
@@ -165,7 +186,7 @@ def military_sat_refusal_from_pairing(
         turn,
         prior_fleet_records,
         diagnostics={
-            "reason": MILITARY_SAT_REFUSED_REASON,
+            "reason": refusal_reason,
             "satAdmitted": False,
         },
     )

@@ -11,6 +11,7 @@ from api.analytics.fleet.constants import ANALYTIC_ID as FLEET_ANALYTIC_ID
 from api.analytics.fleet.export_scope import ledgers_for_scope
 from api.analytics.fleet.types import FleetShipRecord, FleetTurnSnapshot
 from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
+    UNAVAILABLE_PRIOR_FLEET,
     FleetTorpInputStatus,
     PriorTurnFleetTorpResolution,
     resolution_from_fleet_records,
@@ -219,7 +220,7 @@ def resolve_prior_turn_fleet_torp_overlay(
         export_services=export_services,
     )
     if fleet_services is None:
-        return PriorTurnFleetTorpResolution(overlay=None, input_status="unavailable")
+        return UNAVAILABLE_PRIOR_FLEET
 
     prior_turn_info = load_turn(prior_turn)
     if prior_turn_info is None:

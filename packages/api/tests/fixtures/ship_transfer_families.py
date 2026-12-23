@@ -19,6 +19,7 @@ from api.analytics.military_score_inference.ship_transfer_families import (
 )
 from api.concepts.hulls import UNKNOWN_MILITARY_SHIP_SENTINEL_HULL_ID
 from api.concepts.ship_build_military import ship_build_military_score_delta_2x
+from api.models.ship import Ship
 from tests.fixtures.military_score_inference import _observation
 
 
@@ -181,6 +182,62 @@ def _class_only_freighter_record() -> FleetShipRecord:
     )
 
 
+def _viewpoint_ship(*, ship_id: int, ownerid: int = 8, hullid: int = 24) -> Ship:
+    return Ship(
+        id=ship_id,
+        friendlycode="aaa",
+        name=f"S{ship_id}",
+        warp=0,
+        x=0,
+        y=0,
+        beams=0,
+        bays=0,
+        torps=0,
+        mission=0,
+        mission1target=0,
+        mission2target=0,
+        enemy=0,
+        damage=0,
+        crew=0,
+        clans=0,
+        neutronium=0,
+        tritanium=0,
+        duranium=0,
+        molybdenum=0,
+        supplies=0,
+        ammo=0,
+        megacredits=0,
+        transferclans=0,
+        transferneutronium=0,
+        transferduranium=0,
+        transfertritanium=0,
+        transfermolybdenum=0,
+        transfersupplies=0,
+        transferammo=0,
+        transfermegacredits=0,
+        transfertargetid=0,
+        transfertargettype=0,
+        targetx=0,
+        targety=0,
+        mass=100,
+        heading=0,
+        turn=1,
+        turnkilled=0,
+        beamid=0,
+        engineid=1,
+        hullid=hullid,
+        ownerid=ownerid,
+        torpedoid=0,
+        experience=0,
+        infoturn=1,
+        podhullid=0,
+        podcargo=0,
+        goal=0,
+        goaltarget=0,
+        goaltarget2=0,
+    )
+
+
 def _peer_row(
     player_id: int,
     *,
@@ -217,6 +274,16 @@ def _transfer_catalog_kwargs(synthetic_catalog_context) -> dict:
     }
 
 
+def _transfer_fragment_kwargs(
+    synthetic_catalog_context, *, this_turn_ships: tuple[Ship, ...] = ()
+) -> dict:
+    """Catalogs and this turn's ships for the fragment builder. By default none are visible."""
+    return {
+        **_transfer_catalog_kwargs(synthetic_catalog_context),
+        "this_turn_ships": this_turn_ships,
+    }
+
+
 def _class_flip_trade_catalog(
     synthetic_catalog_context,
     *,
@@ -246,7 +313,7 @@ def _class_flip_trade_catalog(
         observation,
         peer_rows=(_peer_row(3, warship=1, freighter=-1, military_2x=matching_military),),
         prior_fleet_records=(first, matching),
-        **_transfer_catalog_kwargs(synthetic_catalog_context),
+        **_transfer_fragment_kwargs(synthetic_catalog_context),
     )
     return observation, fragment, first_military, matching_military
 
@@ -276,7 +343,7 @@ def _same_class_swap_catalog(
         observation,
         peer_rows=(_peer_row(3, warship=0, military_2x=-swap_military_2x),),
         prior_fleet_records=(first, second),
-        **_transfer_catalog_kwargs(synthetic_catalog_context),
+        **_transfer_fragment_kwargs(synthetic_catalog_context),
     )
     return observation, fragment
 
@@ -286,6 +353,7 @@ def _two_ship_class_flip_trade_fragment(
     prior_fleet_records: tuple[FleetShipRecord, ...],
     *,
     military_delta_2x: int,
+    this_turn_ships: tuple[Ship, ...] = (),
 ) -> tuple[InferenceObservation, ShipTransferCatalogFragment]:
     observation = replace(
         _observation(
@@ -299,6 +367,6 @@ def _two_ship_class_flip_trade_fragment(
         observation,
         peer_rows=(_peer_row(3, warship=2, freighter=-2, military_2x=-military_delta_2x),),
         prior_fleet_records=prior_fleet_records,
-        **_transfer_catalog_kwargs(synthetic_catalog_context),
+        **_transfer_fragment_kwargs(synthetic_catalog_context, this_turn_ships=this_turn_ships),
     )
     return observation, fragment

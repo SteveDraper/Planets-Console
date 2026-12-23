@@ -119,7 +119,7 @@ def _has_action(action_ids: list[str], prefix: str) -> bool:
 def test_fed_freighter_loss_admits_sat_with_freighter_fail_pin():
     admission = _admission(_turn(), (_freighter(),))
     assert admission.pins == (DeparturePin(kind="fail", ship_class="freighter"),)
-    assert admission.admitted is True
+    assert admission.refusal_reason is None
 
 
 def test_fed_freighter_loss_tier_step_enters_sat_with_a_freighter_departure_action():
@@ -133,7 +133,7 @@ def test_fed_freighter_loss_tier_step_enters_sat_with_a_freighter_departure_acti
         time_limit_seconds=5.0,
     )
     assert state.sat_admission is not None
-    assert state.sat_admission.admitted is True
+    assert state.sat_admission.refusal_reason is None
     assert state.refused_result is None
     assert state.catalog is not None
     assert _has_action(
@@ -152,7 +152,7 @@ def test_class_flip_trade_peer_still_refuses_on_unknown_class_idle_dock():
         observation, turn, (_freighter(),)
     )
     assert [trade.counterparty_player_id for trade in pairing.trades] == [PEER_PLAYER_ID]
-    assert admission.admitted is False
+    assert admission.refusal_reason == "unpinned_military_departure"
     assert admission.refused_class is None
 
 
@@ -160,7 +160,7 @@ def test_hidden_departure_on_a_freighter_drop_row_refuses_sat():
     """0/-1 with one build: one departure is the visible freighter, the other is unseen."""
     turn = _with_score_changes(_turn(), FED_PLAYER_ID, shipchange=0, freighterchange=-1)
     admission = _admission(turn, (_freighter(),))
-    assert admission.admitted is False
+    assert admission.refusal_reason == "unpinned_military_departure"
     assert admission.refused_class is None
 
 
@@ -170,7 +170,7 @@ def test_arrival_beside_a_freighter_drop_refuses_sat():
         _turn(), FED_PLAYER_ID, shipchange=2, freighterchange=-1, prioritypointchange=2
     )
     admission = _admission(turn, (_freighter(),))
-    assert admission.admitted is False
+    assert admission.refusal_reason == "unpinned_military_departure"
     assert admission.refused_class is None
 
 
@@ -187,7 +187,7 @@ def _mirror_turn() -> TurnInfo:
 
 def test_mirror_warship_drop_with_unknown_spec_warship_refuses_on_its_pin():
     admission = _admission(_mirror_turn(), (_hull_only_record("nebula", NEBULA_HULL_ID),))
-    assert admission.admitted is False
+    assert admission.refusal_reason == "unpinned_military_departure"
     assert admission.refused_class == "warship"
 
 
@@ -196,7 +196,7 @@ def test_mirror_warship_drop_with_one_known_spec_warship_admits_on_exact_set():
     assert admission.pins == (
         DeparturePin(kind="exact_set", ship_class="warship", record_ids=("nebula",)),
     )
-    assert admission.admitted is True
+    assert admission.refusal_reason is None
 
 
 @pytest.mark.parametrize(
@@ -217,7 +217,7 @@ def test_freighter_departure_is_offered_whether_or_not_a_peer_can_have_received_
     admission, pairing, _idle_dock = military_sat_admission_from_turn(
         game_691384.freighter_loss_observation_691384(turn), turn, records
     )
-    assert admission.admitted is True
+    assert admission.refusal_reason is None
     receiver = DepartureReceiver(
         ship_class="freighter", player_id=PEER_PLAYER_ID, max_count=1, shared_total=None
     )
