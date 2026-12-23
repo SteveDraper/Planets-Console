@@ -14,6 +14,8 @@ __pycache__/
 
 # Durable file storage (api.storage_root default)
 .data/
+# In-progress clone made by scripts/setup_worktree.sh
+.data.partial/
 
 # Local miner data and script reports (not committed)
 local/
