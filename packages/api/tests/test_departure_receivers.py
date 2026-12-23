@@ -219,7 +219,8 @@ def _admitted_ladder(observation, turn, record) -> PolicyLadderState:
         prior_fleet=prior_fleet_without_max_tech(record),
         time_limit_seconds=1.0,
     )
-    assert state.sat_admission is not None and state.sat_admission.admitted
+    assert state.sat_admission is not None
+    assert state.sat_admission.refusal_reason is None
     return state
 
 

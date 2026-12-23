@@ -31,6 +31,7 @@ from api.analytics.military_score_inference.inference_table_stream_registry impo
     detach_inference_table_stream,
 )
 from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
+    UNAVAILABLE_PRIOR_FLEET,
     PriorTurnFleetTorpResolution,
 )
 from api.analytics.military_score_inference.tier_ladder_registration import (
@@ -115,7 +116,7 @@ class InferenceTableStreamController(
         fleet_resolution = (
             self.resolve_fleet_torp_resolution_for_player(player_id)
             if self.resolve_fleet_torp_resolution_for_player is not None
-            else PriorTurnFleetTorpResolution(overlay=None, input_status="unavailable")
+            else UNAVAILABLE_PRIOR_FLEET
         )
         plan = build_inference_row_plan(
             score=admission.score,

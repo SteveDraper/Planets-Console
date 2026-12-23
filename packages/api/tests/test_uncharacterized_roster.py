@@ -26,11 +26,6 @@ from api.analytics.military_score_inference.policy_ladder import solve_with_poli
 from api.analytics.military_score_inference.post_unsat_placeholders import (
     UNKNOWN_MILITARY_SHIP_PLACEHOLDER_ID,
 )
-from api.analytics.military_score_inference.public_scoreboard_pairing import (
-    classify_public_scoreboard_pairing,
-    public_scoreboard_row_from_observation,
-    transfer_budget_for_row,
-)
 from api.analytics.military_score_inference.uncharacterized_roster import (
     STATUS_UNCHARACTERIZED_ROSTER,
     emit_uncharacterized_roster,
@@ -68,6 +63,7 @@ from api.serialization.uncharacterized_roster import (
     placeholder_departure_to_json,
 )
 
+from tests.fixtures.military_sat_admission import pairing_and_idle_dock
 from tests.fixtures.military_score_inference import (
     _observation,
     prior_fleet_without_max_tech,
@@ -100,24 +96,8 @@ def _observation_from_row(row) -> InferenceObservation:
     )
 
 
-def _pairing_and_idle_dock(observation, *, peer_rows=(), settings=None):
-    row = public_scoreboard_row_from_observation(observation)
-    pairing = classify_public_scoreboard_pairing(
-        row,
-        peer_rows,
-        settings=settings,
-        is_after_ship_limit=observation.is_after_ship_limit,
-    )
-    idle_dock = transfer_budget_for_row(
-        row,
-        settings=settings,
-        is_after_ship_limit=observation.is_after_ship_limit,
-    )
-    return pairing, idle_dock
-
-
 def _emit(observation, catalog, *, records=(), peer_rows=(), settings=None, this_turn_ships=()):
-    pairing, idle_dock = _pairing_and_idle_dock(observation, peer_rows=peer_rows, settings=settings)
+    pairing, idle_dock = pairing_and_idle_dock(observation, peer_rows=peer_rows, settings=settings)
     return emit_uncharacterized_roster(
         observation,
         pairing,
@@ -466,7 +446,7 @@ def test_refused_drop_keeps_its_receiver_beside_one_placeholder_departure(
 ):
     observation = _observation(warship_delta=-1, freighter_delta=0, military_delta_2x=-40)
     peer = _peer_row(3, warship=1, military_2x=40)
-    pairing, idle_dock = _pairing_and_idle_dock(observation, peer_rows=(peer,))
+    pairing, idle_dock = pairing_and_idle_dock(observation, peer_rows=(peer,))
     assert pairing.matches[0].family == "gift"
     admission = resolve_military_sat_admission(
         observation,
@@ -479,7 +459,7 @@ def test_refused_drop_keeps_its_receiver_beside_one_placeholder_departure(
         this_turn_ships=(),
         hulls_by_id=synthetic_catalog_context["hulls_by_id"],
     )
-    assert admission.admitted is False
+    assert admission.refusal_reason == "unpinned_military_departure"
 
     turn = replace(
         without_player_minefields(sample_turn, observation.player_id),

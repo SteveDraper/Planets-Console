@@ -420,7 +420,7 @@ def test_exact_set_from_turn_names_known_spec_record_ids(
         ships=(),
     )
     admission, pairing, _idle_dock = military_sat_admission_from_turn(observation, turn, (record,))
-    assert admission.admitted is True
+    assert admission.refusal_reason is None
     pins = persistable_departure_pins(admission.pins, pairing)
     assert len(pins) == 1
     assert pins[0].kind == "exact_set"
@@ -548,7 +548,7 @@ def test_exact_finalize_persists_admission_pins_without_readmitting(
         time_limit_seconds=1.0,
     )
     assert state.sat_admission is not None
-    assert state.sat_admission.admitted is True
+    assert state.sat_admission.refusal_reason is None
     assert state.scoreboard_pairing is not None
     expected = persistable_departure_pins(state.sat_admission.pins, state.scoreboard_pairing)
     assert expected

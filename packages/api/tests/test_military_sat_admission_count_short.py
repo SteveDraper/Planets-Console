@@ -61,7 +61,6 @@ def test_a_count_short_class_refuses_sat_with_its_own_reason(lattice, ship_class
     admission = military_sat_admission(
         lattice, (DeparturePin(kind="count_short", ship_class=ship_class),)
     )
-    assert admission.admitted is False
     assert admission.refusal_reason == "departure_count_short"
     assert admission.refused_class == ship_class
 
@@ -88,7 +87,6 @@ def test_a_same_class_swap_needs_a_warship_that_can_have_left(
         peer_rows=(peer,),
     )
     assert admission.refusal_reason == refusal_reason
-    assert admission.admitted is (refusal_reason is None)
 
 
 def _same_class_swap_turn(sample_turn) -> tuple[InferenceObservation, TurnInfo]:

@@ -52,15 +52,14 @@ MilitarySatRefusalReason = Literal["departure_count_short", "unpinned_military_d
 
 @dataclass(frozen=True)
 class MilitarySatAdmission:
-    """Whether ``tier_solve`` may build a military catalog and run CP-SAT."""
+    """Whether ``tier_solve`` may build a military catalog and run CP-SAT.
+
+    It may when ``refusal_reason`` is None.
+    """
 
     pins: tuple[DeparturePin, ...]
     refusal_reason: MilitarySatRefusalReason | None = None
     refused_class: FleetShipClass | None = None
-
-    @property
-    def admitted(self) -> bool:
-        return self.refusal_reason is None
 
 
 def class_can_move_military(ship_class: FleetShipClass) -> bool:

@@ -139,7 +139,6 @@ def test_true_freighter_cannot_move_military():
 
 def test_quiet_turn_admits_sat():
     admission = military_sat_admission(column_lattice(), pins=())
-    assert admission.admitted is True
     assert admission.refusal_reason is None
 
 
@@ -148,32 +147,33 @@ def test_unpinned_warship_drop_refuses_sat():
         column_lattice(warship=-1),
         (DeparturePin(kind="fail", ship_class="warship"),),
     )
-    assert admission.admitted is False
     assert admission.refusal_reason == "unpinned_military_departure"
     assert admission.refused_class == "warship"
 
 
 def test_pin_absence_on_a_warship_drop_is_not_fail():
     admission = military_sat_admission(column_lattice(warship=-1), pins=())
-    assert admission.admitted is True
+    assert admission.refusal_reason is None
     assert admission.refused_class is None
 
 
 def test_unknown_class_departure_refuses_sat():
     admission = military_sat_admission(column_lattice(excess_out=1), pins=())
-    assert admission.admitted is False
     assert admission.refusal_reason == "unpinned_military_departure"
     assert admission.refused_class is None
 
 
 def test_unknown_class_arrival_refuses_sat():
     admission = military_sat_admission(column_lattice(warship=1, freighter=1, excess_in=1), pins=())
-    assert admission.admitted is False
+    assert admission.refusal_reason == "unpinned_military_departure"
     assert admission.refused_class is None
 
 
 def test_known_class_arrival_admits_sat():
-    assert military_sat_admission(column_lattice(warship=1, excess_in=1), pins=()).admitted is True
+    assert (
+        military_sat_admission(column_lattice(warship=1, excess_in=1), pins=()).refusal_reason
+        is None
+    )
 
 
 def test_unpinned_freighter_only_drop_admits_sat():
@@ -181,7 +181,7 @@ def test_unpinned_freighter_only_drop_admits_sat():
         column_lattice(freighter=-1),
         (DeparturePin(kind="fail", ship_class="freighter"),),
     )
-    assert admission.admitted is True
+    assert admission.refusal_reason is None
 
 
 def test_exact_set_warship_pin_admits_sat():
@@ -189,7 +189,7 @@ def test_exact_set_warship_pin_admits_sat():
         column_lattice(warship=-1),
         (DeparturePin(kind="exact_set", ship_class="warship", record_ids=("r1",)),),
     )
-    assert admission.admitted is True
+    assert admission.refusal_reason is None
 
 
 def test_spec_only_warship_pin_admits_sat():
@@ -197,7 +197,7 @@ def test_spec_only_warship_pin_admits_sat():
         column_lattice(warship=-1),
         (DeparturePin(kind="spec_only", ship_class="warship"),),
     )
-    assert admission.admitted is True
+    assert admission.refusal_reason is None
 
 
 def test_unique_fill_warship_drop_does_not_pin_and_refuses_sat(synthetic_catalog_context):
@@ -208,7 +208,10 @@ def test_unique_fill_warship_drop_does_not_pin_and_refuses_sat(synthetic_catalog
         hulls_by_id=synthetic_catalog_context["hulls_by_id"],
     )
     assert pins == (DeparturePin(kind="fail", ship_class="warship"),)
-    assert military_sat_admission(column_lattice(warship=-1), pins).admitted is False
+    assert (
+        military_sat_admission(column_lattice(warship=-1), pins).refusal_reason
+        == "unpinned_military_departure"
+    )
 
 
 def test_fan_without_envelopes_does_not_pin_and_refuses_sat(synthetic_catalog_context):
@@ -219,7 +222,10 @@ def test_fan_without_envelopes_does_not_pin_and_refuses_sat(synthetic_catalog_co
         hulls_by_id=synthetic_catalog_context["hulls_by_id"],
     )
     assert pins == (DeparturePin(kind="fail", ship_class="warship"),)
-    assert military_sat_admission(column_lattice(warship=-1), pins).admitted is False
+    assert (
+        military_sat_admission(column_lattice(warship=-1), pins).refusal_reason
+        == "unpinned_military_departure"
+    )
 
 
 def test_rst_known_exact_set_admits_sat(synthetic_catalog_context):
@@ -231,7 +237,7 @@ def test_rst_known_exact_set_admits_sat(synthetic_catalog_context):
         hulls_by_id=synthetic_catalog_context["hulls_by_id"],
     )
     assert pins[0].kind == "exact_set"
-    assert military_sat_admission(column_lattice(warship=-1), pins).admitted is True
+    assert military_sat_admission(column_lattice(warship=-1), pins).refusal_reason is None
 
 
 def test_spec_only_identical_known_hulls_admit_sat(synthetic_catalog_context):
@@ -246,7 +252,7 @@ def test_spec_only_identical_known_hulls_admit_sat(synthetic_catalog_context):
         hulls_by_id=synthetic_catalog_context["hulls_by_id"],
     )
     assert pins == (DeparturePin(kind="spec_only", ship_class="warship", record_ids=()),)
-    assert military_sat_admission(column_lattice(warship=-1), pins).admitted is True
+    assert military_sat_admission(column_lattice(warship=-1), pins).refusal_reason is None
 
 
 def test_unpinned_freighter_drop_with_class_only_record_admits_sat(
@@ -259,7 +265,7 @@ def test_unpinned_freighter_drop_with_class_only_record_admits_sat(
         hulls_by_id=synthetic_catalog_context["hulls_by_id"],
     )
     assert pins == (DeparturePin(kind="fail", ship_class="freighter"),)
-    assert military_sat_admission(column_lattice(freighter=-1), pins).admitted is True
+    assert military_sat_admission(column_lattice(freighter=-1), pins).refusal_reason is None
 
 
 def test_resolve_admission_uses_pin_not_unique_fill(synthetic_catalog_context):
@@ -269,7 +275,7 @@ def test_resolve_admission_uses_pin_not_unique_fill(synthetic_catalog_context):
         (_singleton_unknown_hull_warship(),),
         synthetic_catalog_context["hulls_by_id"],
     )
-    assert admission.admitted is False
+    assert admission.refusal_reason == "unpinned_military_departure"
     assert admission.refused_class == "warship"
 
 
@@ -434,7 +440,7 @@ def test_known_class_acquired_warship_with_no_drop_admits_sat(synthetic_catalog_
         peer_rows=(peer,),
     )
     assert not any(pin.ship_class == "warship" for pin in admission.pins)
-    assert admission.admitted is True
+    assert admission.refusal_reason is None
 
 
 def test_class_flip_receiving_warship_admits_sat(synthetic_catalog_context):
@@ -450,7 +456,7 @@ def test_class_flip_receiving_warship_admits_sat(synthetic_catalog_context):
     )
     assert not any(pin.ship_class == "warship" for pin in admission.pins)
     assert any(pin.kind == "fail" and pin.ship_class == "freighter" for pin in admission.pins)
-    assert admission.admitted is True
+    assert admission.refusal_reason is None
 
 
 def test_class_flip_receiving_warship_still_enters_sat(sample_turn, monkeypatch):
@@ -497,7 +503,7 @@ def test_outgoing_unpinned_warship_gift_refuses_sat(synthetic_catalog_context):
         peer_rows=(peer,),
     )
     assert admission.pins == (DeparturePin(kind="fail", ship_class="warship"),)
-    assert admission.admitted is False
+    assert admission.refusal_reason == "unpinned_military_departure"
     assert admission.refused_class == "warship"
 
 
@@ -510,7 +516,7 @@ def test_birds_row_unknown_class_idle_dock_refuses_sat(sample_turn, synthetic_ca
         settings=sample_turn.settings,
     )
     assert admission.pins == ()
-    assert admission.admitted is False
+    assert admission.refusal_reason == "unpinned_military_departure"
     assert admission.refused_class is None
 
 
@@ -532,7 +538,7 @@ def test_hidden_departure_with_an_unknown_class_gift_refuses_sat(
         settings=sample_turn.settings,
     )
     assert admission.pins == ()
-    assert admission.admitted is False
+    assert admission.refusal_reason == "unpinned_military_departure"
     assert admission.refused_class is None
 
 
@@ -546,7 +552,7 @@ def test_row_up_in_both_columns_with_unknown_build_count_admits_sat(
         peer_rows=(both_class_donor_row(),),
         settings=sample_turn.settings,
     )
-    assert admission.admitted is True
+    assert admission.refusal_reason is None
 
 
 def test_tier_step_refuses_before_catalog_or_sat(sample_turn, monkeypatch):
@@ -578,7 +584,7 @@ def test_tier_step_refuses_before_catalog_or_sat(sample_turn, monkeypatch):
     assert sat_calls == []
     assert catalog_calls == []
     assert state.sat_admission is not None
-    assert state.sat_admission.admitted is False
+    assert state.sat_admission.refusal_reason == "unpinned_military_departure"
     assert state.scoreboard_pairing is not None
 
 
