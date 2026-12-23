@@ -51,7 +51,6 @@ def test_turn8_player9_incoming_warship_floor_skips_torpedo_plateau(
     assert report.solves == [], rendered
     assert report.solution_action_ids == [
         ("acquired:warship:from:14",),
-        ("acquired:warship:from:16",),
         ("acquired:warship:from:48",),
     ], rendered
-    assert report.solution_families == ["mine_overshoot", "mine_overshoot", "mine_overshoot"]
+    assert report.solution_families == ["mine_overshoot", "mine_overshoot"]

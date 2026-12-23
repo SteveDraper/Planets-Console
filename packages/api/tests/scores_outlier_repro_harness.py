@@ -20,29 +20,33 @@ Default ``make test`` skips them. Select one with ``-k``.
         -s
 
 ``SCORES_OUTLIER_STORAGE`` overrides the file-store root. The default is
-``.data`` at the repo root.
+``.data`` at the repo root. Each case runs over a temporary copy of the game,
+where it computes the prior-turn fleet from the stored turns and scores rows, so
+the store itself is never written.
 """
 
 from __future__ import annotations
 
 import os
+import shutil
 import time
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import pytest
 from api.analytics.export_context import make_analytic_query_context
 from api.analytics.export_types import ExportScope
+from api.analytics.fleet.chain import get_or_materialize_fleet_snapshot
 from api.analytics.fleet.constants import ANALYTIC_ID as FLEET_ANALYTIC_ID
-from api.analytics.fleet.evidence import fleet_ledger_is_ensure_final
-from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
-from api.analytics.fleet.serialization import (
-    fleet_evidence_mark_from_json,
-    persisted_fleet_ledger_from_json,
+from api.analytics.fleet.held_solutions import (
+    FleetInferenceMaterialization,
+    FleetInferenceSupport,
 )
-from api.analytics.fleet.types import FleetEvidenceMark, FleetTurnSnapshot
+from api.analytics.fleet.injected_services import FleetComputeServices
+from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.military_score_inference.inference_admission import (
     resolve_inference_admission_skip,
 )
@@ -66,13 +70,18 @@ from api.analytics.scores.tier_row_run_registry import (
     register_row_run,
     reset_tier_row_run_registry_for_tests,
 )
+from api.compute.turn_cache import TurnInfoCache
 from api.config import get_config, set_config
 from api.errors import NotFoundError
 from api.models.game import TurnInfo
+from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.services.stored_turn_info_reader import StoredTurnInfoReader
 from api.storage.base import StorageBackend
 from api.storage_factory import clear_backend_cache
-from api_test_support.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
+from api_test_support.export_chain_test_fixtures import (
+    PROCESS_SCOPE_NODE_VIEWS,
+    scores_export_context,
+)
 from api_test_support.fleet_compute_services_helpers import fleet_compute_services_over_turns
 
 from tests.inference_corpus.storage_loader import configure_file_storage
@@ -139,64 +148,93 @@ def outlier_repro_storage() -> Path:
 
 @contextmanager
 def open_outlier_repro_storage(storage_root: Path) -> Iterator[StorageBackend]:
-    """Point process storage at ``storage_root`` for one reproduction.
+    """Point process storage at a temporary copy of the outlier game for one reproduction.
 
-    Restores config, the tier row-run registry, and the storage backend cache
-    when the reproduction finishes.
+    ``storage_root`` itself is only ever copied from: opening a store can migrate
+    it, and a reproduction writes fleet ledgers. The copy leaves out stored fleet
+    ledgers, so every reproduction computes them at the current materialization
+    version. Restores config, the tier row-run registry, and the storage backend
+    cache, and removes the copy, when the reproduction finishes.
     """
     previous_config = get_config()
     reset_tier_row_run_registry_for_tests()
-    try:
-        yield configure_file_storage(storage_root=storage_root)
-    finally:
-        reset_tier_row_run_registry_for_tests()
-        set_config(previous_config)
-        clear_backend_cache()
+    with TemporaryDirectory(prefix="scores-outlier-repro-") as copy_dir:
+        copy_root = Path(copy_dir)
+        for stored_subtree in ("meta", f"games/{GAME_ID}"):
+            shutil.copytree(
+                storage_root / stored_subtree,
+                copy_root / stored_subtree,
+                ignore=shutil.ignore_patterns(FLEET_ANALYTIC_ID),
+            )
+        try:
+            yield configure_file_storage(storage_root=copy_root)
+        finally:
+            reset_tier_row_run_registry_for_tests()
+            set_config(previous_config)
+            clear_backend_cache()
 
 
-def _read_object(storage: StorageBackend, key: str) -> dict | None:
-    try:
-        value = storage.get(key)
-    except NotFoundError:
-        return None
-    if not isinstance(value, dict):
-        return None
-    return value
+def _fleet_services_over_stored_rows(
+    storage: StorageBackend,
+    stored_turns: StoredTurnInfoReader,
+    *,
+    perspective: int,
+    load_turn: Callable[[int], TurnInfo | None],
+) -> FleetComputeServices:
+    """Fleet services that refine from the stored scores rows and solve none.
+
+    The fleet persistence has no invalidation listeners, so writing a ledger
+    leaves the stored rows that the next turn's ledger reads.
+    """
+    fleet_persistence = FleetSnapshotPersistenceService(storage)
+    scores_services = scores_export_context(
+        fleet_persistence=fleet_persistence,
+        turn_settings=stored_turns.settings,
+        storage=storage,
+        persistence=InferenceRowPersistenceService(storage),
+    )
+    return fleet_compute_services_over_turns(
+        persistence=fleet_persistence,
+        game_id=GAME_ID,
+        perspective=perspective,
+        load_turn=load_turn,
+        scope_views=PROCESS_SCOPE_NODE_VIEWS,
+        inference_materialization=FleetInferenceMaterialization(
+            inference=FleetInferenceSupport(scores_services=scores_services),
+            load_turn=load_turn,
+        ),
+    )
 
 
 def _prior_fleet_resolution(
-    storage: StorageBackend,
+    fleet_services: FleetComputeServices,
     *,
-    game_id: int,
-    perspective: int,
-    turn_number: int,
     player_id: int,
     prior_turn: TurnInfo,
 ) -> PriorTurnFleetTorpResolution:
-    """Load the ensure-final prior-turn fleet ledger the live tier wire applies."""
-    persistence = FleetSnapshotPersistenceService
-    prior_turn_number = turn_number - 1
-    ledger_raw = _read_object(
-        storage,
-        persistence.ledger_key(game_id, perspective, prior_turn_number, player_id),
+    """Compute the roster's prior-turn fleet and resolve one player's ships.
+
+    Donor lookups read the other players' ledgers from the same persistence.
+    """
+    persistence = fleet_services.persistence
+    game_id = fleet_services.game_id
+    perspective = fleet_services.perspective
+    prior_turn_number = prior_turn.settings.turn
+    snapshot = get_or_materialize_fleet_snapshot(
+        persistence,
+        game_id,
+        perspective,
+        prior_turn,
+        turns=fleet_services,
+        scope_views=fleet_services.scope_views,
+        inference_materialization=fleet_services.inference_materialization,
     )
-    if ledger_raw is None:
-        return PriorTurnFleetTorpResolution(overlay=None, input_status="unavailable")
-    persisted = persisted_fleet_ledger_from_json(ledger_raw)
-    mark_raw = _read_object(
-        storage,
-        persistence.evidence_mark_key(game_id, perspective, player_id),
-    )
-    mark = fleet_evidence_mark_from_json(mark_raw) if mark_raw is not None else FleetEvidenceMark()
-    if not fleet_ledger_is_ensure_final(persisted, turn_number=prior_turn_number, mark=mark):
-        return PriorTurnFleetTorpResolution(overlay=None, input_status="unavailable")
-    snapshot = FleetTurnSnapshot(
-        analytic_id=FLEET_ANALYTIC_ID,
-        game_id=game_id,
-        perspective=perspective,
-        turn=prior_turn_number,
-        players=[persisted.ledger],
-    )
+    if not persistence.has_final_ledger(game_id, perspective, prior_turn_number, player_id):
+        raise RuntimeError(
+            f"no final fleet for game {game_id} perspective {perspective} player {player_id} "
+            f"turn {prior_turn_number}: the stored turns or scores rows through that turn "
+            "are incomplete"
+        )
     records = records_for_scope(
         snapshot,
         ExportScope(
@@ -212,7 +250,6 @@ def _prior_fleet_resolution(
 def reproduce_admit_ship_outlier(
     storage: StorageBackend,
     *,
-    game_id: int = GAME_ID,
     perspective: int = PERSPECTIVE,
     turn_number: int = TURN,
     player_id: int = PLAYER_ID,
@@ -224,10 +261,10 @@ def reproduce_admit_ship_outlier(
     Uses ``run_scores_tier_solve`` on a ``RowRun`` built the same way as the
     occupancy probe, plus the prior-turn fleet overlay the live wire applies.
     Stops when that tier finishes or the ladder reaches a terminal outcome.
-    Does not persist.
+    Writes prior-turn fleet ledgers to ``storage``, and no scores rows.
     """
-    stored_turns = StoredTurnInfoReader(storage)
-    turn = stored_turns.get_turn_info(game_id, perspective, turn_number)
+    stored_turns = StoredTurnInfoReader(storage, TurnInfoCache())
+    turn = stored_turns.get_turn_info(GAME_ID, perspective, turn_number)
     score = next(row for row in turn.scores if row.ownerid == player_id)
     skip = resolve_inference_admission_skip(turn, player_id, perspective=perspective)
     if skip is not None:
@@ -235,27 +272,26 @@ def reproduce_admit_ship_outlier(
 
     def load_scoreboard_turn(host_turn: int) -> TurnInfo | None:
         try:
-            return stored_turns.get_turn_info(game_id, perspective, host_turn)
+            return stored_turns.get_turn_info(GAME_ID, perspective, host_turn)
         except NotFoundError:
             return None
 
-    prior_turn = load_scoreboard_turn(turn_number - 1)
-    if prior_turn is None:
-        resolution = PriorTurnFleetTorpResolution(overlay=None, input_status="unavailable")
-    else:
-        resolution = _prior_fleet_resolution(
-            storage,
-            game_id=game_id,
-            perspective=perspective,
-            turn_number=turn_number,
-            player_id=player_id,
-            prior_turn=prior_turn,
-        )
+    fleet_services = _fleet_services_over_stored_rows(
+        storage,
+        stored_turns,
+        perspective=perspective,
+        load_turn=load_scoreboard_turn,
+    )
+    resolution = _prior_fleet_resolution(
+        fleet_services,
+        player_id=player_id,
+        prior_turn=stored_turns.get_turn_info(GAME_ID, perspective, turn_number - 1),
+    )
     session = InferenceRowStreamSession(
         player_id=player_id,
         observation=reported_row_observation(score, turn),
         turn=turn,
-        game_id=game_id,
+        game_id=GAME_ID,
         perspective=perspective,
         turn_number=turn.settings.turn,
         load_scoreboard_turn=load_scoreboard_turn,
@@ -265,23 +301,15 @@ def reproduce_admit_ship_outlier(
         session.query_context = make_analytic_query_context(
             turn,
             TurnAnalyticsOptions(),
-            game_id=game_id,
+            game_id=GAME_ID,
             perspective=perspective,
             load_turn=load_scoreboard_turn,
-            export_services={
-                FLEET_ANALYTIC_ID: fleet_compute_services_over_turns(
-                    persistence=FleetSnapshotPersistenceService(storage),
-                    game_id=game_id,
-                    perspective=perspective,
-                    load_turn=load_scoreboard_turn,
-                    scope_views=PROCESS_SCOPE_NODE_VIEWS,
-                )
-            },
+            export_services={FLEET_ANALYTIC_ID: fleet_services},
         )
     observation = session.observation
     report = OutlierReproduction(
         fleet_input_status=resolution.input_status,
-        record_count=len(resolution.records),
+        record_count=len(resolution.known_records),
         military_delta_2x=observation.military_delta_2x,
         warship_delta=observation.warship_delta,
         freighter_delta=observation.freighter_delta,
