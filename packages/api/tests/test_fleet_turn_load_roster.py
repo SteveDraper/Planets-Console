@@ -398,8 +398,6 @@ def test_earlier_turn_progress_does_not_replace_the_turn_load_roster(sample_turn
         host_turn_number=sample_turn.settings.turn,
         tracker=tracker,
         paint=paint,
-        session_turn=sample_turn,
-        cancelled=False,
     )
     updated = [event for event in events if event.get("type") == "ledger_updated"]
     assert updated
@@ -411,8 +409,6 @@ def test_earlier_turn_progress_does_not_replace_the_turn_load_roster(sample_turn
         host_turn_number=sample_turn.settings.turn,
         tracker=FleetLedgerWireProgressTracker(host_turn=sample_turn),
         paint=paint,
-        session_turn=sample_turn,
-        cancelled=False,
     )
     host_updated = [event for event in host_events if event.get("type") == "ledger_updated"]
     assert host_updated

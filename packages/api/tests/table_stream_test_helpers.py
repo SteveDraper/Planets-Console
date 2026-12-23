@@ -8,7 +8,11 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 
 import pytest
+from api.analytics.military_score_inference.prior_mining.mine_stock import (
+    load_mine_stock_for_category,
+)
 from api.analytics.walk_row_reschedule import reschedule_walk_rows
+from api.concepts.game_category import GameCategory
 from api.off_lock_runner import OffLockRunner
 from api.streaming.table_stream.connect import AdmissionAttempt, AdmissionDispatch
 from api.streaming.table_stream.controller_base import (
@@ -224,6 +228,17 @@ class IdleConnectPolicy:
 
     def terminal_types(self) -> frozenset[str]:
         return frozenset()
+
+
+@pytest.fixture
+def parsed_mine_stock_asset() -> None:
+    """Parse the standard mine-stock asset before any timed wait.
+
+    The first scores solve in a process parses that multi-megabyte YAML, which can
+    take longer than a test waits for a stream event. The parse is cached for the
+    process, so a test that ran earlier is not the one that pays for it.
+    """
+    load_mine_stock_for_category(GameCategory.STANDARD)
 
 
 @pytest.fixture

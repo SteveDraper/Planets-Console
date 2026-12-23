@@ -43,12 +43,6 @@ from api.analytics.scoreboard_evidence import annotate_scoreboard_paint
 from api.exceptions import CoreAPIError
 from api.models.game import Score, TurnInfo
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
-from api.streaming.table_stream.multiplex import (
-    drain_available_multiplex_events as _drain_available_multiplex_events,
-)
-from api.streaming.table_stream.multiplex import (
-    iter_multiplexed_stream_events,
-)
 from api.streaming.table_stream.scoped_connect import iter_table_stream_connect_with_scope
 from api.transport.inference_stream_wire import domain_event_to_wire_events
 
@@ -300,50 +294,6 @@ def _inference_multiplex_event_to_wire_events(
     raw_event: InferenceStreamDomainEvent,
 ) -> Iterator[dict[str, object]]:
     yield from row_domain_event_to_wire_events(row, raw_event)
-
-
-def drain_available_multiplex_events(
-    sessions: tuple[ScheduledInferenceRow, ...],
-    *,
-    tag_player_id: bool,
-) -> Iterator[dict[str, object]]:
-    """Yield any events already queued without blocking."""
-    return _drain_available_multiplex_events(
-        sessions,
-        tag_player_id=tag_player_id,
-        event_to_wire_events=_inference_multiplex_event_to_wire_events,
-        tag_event=lambda event, player_id: tag_inference_stream_event(
-            event,
-            player_id=player_id,
-        ),
-        terminal_types=_TERMINAL_EVENT_TYPES,
-    )
-
-
-def iter_multiplexed_inference_events(
-    sessions: tuple[ScheduledInferenceRow, ...],
-    *,
-    tag_player_id: bool,
-    is_stream_active: Callable[[], bool] | None = None,
-    session_provider: Callable[[], tuple[ScheduledInferenceRow, ...]] | None = None,
-    pending_events_provider: Callable[[], list[dict[str, object]]] | None = None,
-    wake_event: object | None = None,
-) -> Iterator[dict[str, object]]:
-    """Round-robin blocking reads across row event queues until rows finish."""
-    return iter_multiplexed_stream_events(
-        sessions,
-        tag_player_id=tag_player_id,
-        is_stream_active=is_stream_active,
-        row_provider=session_provider,
-        pending_events_provider=pending_events_provider,
-        wake_event=wake_event,
-        event_to_wire_events=_inference_multiplex_event_to_wire_events,
-        tag_event=lambda event, player_id: tag_inference_stream_event(
-            event,
-            player_id=player_id,
-        ),
-        terminal_types=_TERMINAL_EVENT_TYPES,
-    )
 
 
 def iter_scores_table_inference_events(

@@ -24,12 +24,6 @@ from api.analytics.fleet.observation_ingest import turn_load_sighting_ledger
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.fleet.table_wire import fleet_acquisition_ledger_to_table_wire
 from api.models.game import TurnInfo
-from api.streaming.table_stream.multiplex import (
-    drain_available_multiplex_events as _drain_available_multiplex_events,
-)
-from api.streaming.table_stream.multiplex import (
-    iter_multiplexed_stream_events,
-)
 from api.streaming.table_stream.scoped_connect import iter_table_stream_connect_with_scope
 from api.transport.fleet_table_stream import (
     fleet_ledger_roster_paint_event,
@@ -164,50 +158,6 @@ def _fleet_multiplex_event_to_wire_events(
     raw_event: dict[str, object],
 ) -> Iterator[dict[str, object]]:
     yield raw_event
-
-
-def drain_available_multiplex_events(
-    players: tuple[ScheduledFleetPlayer, ...],
-    *,
-    tag_player_id: bool,
-) -> Iterator[dict[str, object]]:
-    """Yield any events already queued without blocking."""
-    return _drain_available_multiplex_events(
-        players,
-        tag_player_id=tag_player_id,
-        event_to_wire_events=_fleet_multiplex_event_to_wire_events,
-        tag_event=lambda event, player_id: tag_fleet_table_stream_event(
-            event,
-            player_id=player_id,
-        ),
-        terminal_types=_TERMINAL_EVENT_TYPES,
-    )
-
-
-def iter_multiplexed_fleet_table_events(
-    players: tuple[ScheduledFleetPlayer, ...],
-    *,
-    tag_player_id: bool,
-    is_stream_active: Callable[[], bool] | None = None,
-    player_provider: Callable[[], tuple[ScheduledFleetPlayer, ...]] | None = None,
-    pending_events_provider: Callable[[], list[dict[str, object]]] | None = None,
-    wake_event: object | None = None,
-) -> Iterator[dict[str, object]]:
-    """Round-robin blocking reads across player event queues until players finish."""
-    return iter_multiplexed_stream_events(
-        players,
-        tag_player_id=tag_player_id,
-        is_stream_active=is_stream_active,
-        row_provider=player_provider,
-        pending_events_provider=pending_events_provider,
-        wake_event=wake_event,
-        event_to_wire_events=_fleet_multiplex_event_to_wire_events,
-        tag_event=lambda event, player_id: tag_fleet_table_stream_event(
-            event,
-            player_id=player_id,
-        ),
-        terminal_types=_TERMINAL_EVENT_TYPES,
-    )
 
 
 def iter_fleet_table_stream_events(

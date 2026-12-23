@@ -175,8 +175,9 @@ def test_failed_host_turn_write_ends_the_ledger_write_signal() -> None:
 def test_abandoned_host_turn_write_ends_on_the_session_that_started_it() -> None:
     """Cancel removes the run during put_ledger and does not raise.
 
-    The off signal still belongs to the session that saw the write start.
-    A replacement run for the same shell turn does not receive it.
+    The off signal is still queued for the session that saw the write start,
+    though the multiplex does not deliver it once that run is cancelled. A
+    replacement run for the same shell turn does not receive it.
     """
     session = _install_run(host_turn_number=112)
     scheduler = get_fleet_table_stream_scheduler()

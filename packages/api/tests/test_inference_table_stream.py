@@ -9,8 +9,6 @@ from api.analytics.military_score_inference.inference_scheduler import (
 )
 from api.analytics.military_score_inference.inference_stream_rows import (
     ScheduledInferenceRow,
-    drain_available_multiplex_events,
-    iter_multiplexed_inference_events,
     iter_scores_table_inference_events,
     tag_inference_stream_event,
 )
@@ -26,6 +24,7 @@ from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute.orchestrator import ComputeNodeRun
 from api.compute.scope import ComputeScope
 from api.compute.submission_open import SubmissionOpen
+from api.streaming.table_stream import drain_available_multiplex_events
 from api.streaming.table_stream.row_run_admission import RowRunPhase
 from api.transport.inference_stream import (
     stream_inference_ndjson,
@@ -33,6 +32,7 @@ from api.transport.inference_stream import (
 
 from tests.inference_observation_helpers import reported_row_observation
 from tests.scores_ladder_helpers import stamp_run_ladder
+from tests.table_stream_multiplex_helpers import SCORES_WIRE_ARGUMENTS, read_until_drains_close
 
 
 def _session_for_player(sample_turn, *, player_id: int) -> InferenceRowStreamSession:
@@ -197,12 +197,7 @@ def test_drain_available_multiplex_events_returns_queued_events_without_blocking
         )
         rows.append(ScheduledInferenceRow(player_id=player_id, session=session))
 
-    events = list(
-        drain_available_multiplex_events(
-            (rows[0],),
-            tag_player_id=True,
-        )
-    )
+    events = list(drain_available_multiplex_events((rows[0],), **SCORES_WIRE_ARGUMENTS))
     assert len(events) == 1
     assert events[0]["playerId"] == player_ids[0]
 
@@ -219,12 +214,10 @@ def test_a_scores_readmits_admission_wire_precedes_its_queued_complete(sample_tu
     admission_wire = {"type": "no_stored_row", "playerId": player_id}
     pending_reads = iter([[], [admission_wire]])
 
-    events = list(
-        iter_multiplexed_inference_events(
-            (ScheduledInferenceRow(player_id=player_id, session=session),),
-            tag_player_id=True,
-            pending_events_provider=lambda: next(pending_reads, []),
-        )
+    events = read_until_drains_close(
+        (ScheduledInferenceRow(player_id=player_id, session=session),),
+        pending_events_provider=lambda: next(pending_reads, []),
+        **SCORES_WIRE_ARGUMENTS,
     )
 
     assert [event["type"] for event in events] == ["no_stored_row", "complete"]
@@ -243,7 +236,7 @@ def test_multiplexed_events_include_player_id_tags(sample_turn):
         )
         rows.append(ScheduledInferenceRow(player_id=player_id, session=session))
 
-    events = list(iter_multiplexed_inference_events(tuple(rows), tag_player_id=True))
+    events = read_until_drains_close(tuple(rows), **SCORES_WIRE_ARGUMENTS)
     complete_player_ids = {
         event["playerId"]
         for event in events
