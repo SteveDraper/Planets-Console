@@ -59,6 +59,8 @@ from tests.scores_row_lifecycle_test_helpers import (
 )
 from tests.table_stream_test_helpers import end_stream_inline, install_scheduled_row
 
+pytestmark = pytest.mark.usefixtures("parsed_mine_stock_asset")
+
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
 
 
