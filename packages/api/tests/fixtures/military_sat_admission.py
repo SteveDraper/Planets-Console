@@ -37,7 +37,6 @@ def column_lattice(
         budget=TransferBudget(
             implied_ships_built=None,
             starbases=starbases,
-            net=warship + freighter,
             excess_out=excess_out,
         ),
     )

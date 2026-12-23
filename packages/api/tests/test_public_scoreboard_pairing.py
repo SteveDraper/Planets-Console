@@ -370,7 +370,6 @@ def test_privateer_idle_dock_budget_is_one_arrival(sample_turn):
     assert lattice.forced_arrivals.total == 1
     budget = lattice.budget
     assert budget.implied_ships_built == 2
-    assert budget.net == 3
     assert budget.excess_out == 0
 
 
@@ -381,7 +380,6 @@ def test_federation_idle_dock_budget_is_one_departure(sample_turn):
         is_after_ship_limit=False,
     )
     assert budget.implied_ships_built == 2
-    assert budget.net == 1
     assert budget.excess_out == 1
 
 

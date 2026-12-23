@@ -134,7 +134,6 @@ class TransferBudget:
 
     implied_ships_built: int | None
     starbases: int
-    net: int
     excess_out: int
 
     @property
@@ -166,7 +165,6 @@ def transfer_budget_for_row(
     return TransferBudget(
         implied_ships_built=implied_k,
         starbases=row.starbases,
-        net=net,
         excess_out=0 if implied_k is None else max(0, implied_k - net),
     )
 
