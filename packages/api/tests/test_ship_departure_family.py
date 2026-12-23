@@ -24,7 +24,7 @@ from tests.fixtures.ship_transfer_families import (
     _class_only_freighter_record,
     _known_warship_record,
     _peer_row,
-    _transfer_catalog_kwargs,
+    _transfer_fragment_kwargs,
 )
 
 
@@ -83,7 +83,7 @@ def test_freighter_drop_beside_a_build_is_a_departure_with_the_freighter_peer_as
         peer_rows=peers,
         prior_fleet_records=(_class_only_freighter_record(),),
         settings=sample_turn.settings,
-        **_transfer_catalog_kwargs(synthetic_catalog_context),
+        **_transfer_fragment_kwargs(synthetic_catalog_context),
     )
     assert _departure_ids(fragment) == ["ship_departure:freighter:point:0"]
     assert _receivers(observation, peers, sample_turn.settings) == (
@@ -101,7 +101,7 @@ def _two_class_drop(synthetic_catalog_context, settings, peer_rows):
         peer_rows=peer_rows,
         prior_fleet_records=(first, second, _class_only_freighter_record()),
         settings=settings,
-        **_transfer_catalog_kwargs(synthetic_catalog_context),
+        **_transfer_fragment_kwargs(synthetic_catalog_context),
     )
     return observation, fragment, military_2x
 
@@ -192,7 +192,7 @@ def _one_group_warship_drop(synthetic_catalog_context, *, build_military_2x: int
         observation,
         peer_rows=(),
         prior_fleet_records=(first, second),
-        **_transfer_catalog_kwargs(synthetic_catalog_context),
+        **_transfer_fragment_kwargs(synthetic_catalog_context),
     )
     return observation, fragment, military_2x
 
@@ -219,7 +219,7 @@ def test_a_class_departs_unless_its_column_rose(synthetic_catalog_context, warsh
         _observation(warship_delta=warship_delta, priority_point_delta=1),
         peer_rows=(),
         prior_fleet_records=(record,),
-        **_transfer_catalog_kwargs(synthetic_catalog_context),
+        **_transfer_fragment_kwargs(synthetic_catalog_context),
     )
     is_offered = warship_delta <= 0
     assert bool(_departure_ids(fragment)) is is_offered
@@ -232,7 +232,7 @@ def test_a_trade_row_offers_only_its_trade(synthetic_catalog_context):
         _observation(military_delta_2x=-40, warship_delta=0, priority_point_delta=1),
         peer_rows=(_peer_row(3, warship=0, military_2x=40),),
         prior_fleet_records=(record, _class_only_freighter_record()),
-        **_transfer_catalog_kwargs(synthetic_catalog_context),
+        **_transfer_fragment_kwargs(synthetic_catalog_context),
     )
     assert [action.id for action in fragment.actions] == ["trade:warship:with:3:swap:-40"]
     assert (fragment.extra_warship_capacity, fragment.extra_freighter_capacity) == (0, 0)

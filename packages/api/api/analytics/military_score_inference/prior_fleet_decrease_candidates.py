@@ -1,7 +1,8 @@
 """Prior-fleet decrease candidates for ship departures and trades.
 
-Active fleet ship records on the prior-turn acquisition ledger. Hull-known or
-option-set-bounded records contribute that military; unknown-hull inferred
+Active fleet ship records on the prior-turn acquisition ledger that this turn
+does not show still owned by the player (``unalibied_active_records``). Hull-known
+or option-set-bounded records contribute that military; unknown-hull inferred
 records contribute only that record's envelope. The race build catalog is not
 a source of departing hulls.
 """
@@ -41,18 +42,16 @@ class PriorFleetDecreaseCandidate:
 
 
 def prior_fleet_decrease_candidates(
-    records: tuple[FleetShipRecord, ...],
+    unalibied_records: tuple[FleetShipRecord, ...],
     *,
     hulls_by_id: dict[int, Hull],
     engines_by_id: dict[int, Engine],
     beams_by_id: dict[int, Beam],
     torpedos_by_id: dict[int, Torpedo],
 ) -> tuple[PriorFleetDecreaseCandidate, ...]:
-    """Active prior-turn records that may leave the roster this host turn."""
+    """The records that have a class and a departure military value or envelope."""
     candidates: list[PriorFleetDecreaseCandidate] = []
-    for record in records:
-        if record.disposition != "active":
-            continue
+    for record in unalibied_records:
         ship_class = record_ship_class(record, hulls_by_id)
         if ship_class is None:
             continue

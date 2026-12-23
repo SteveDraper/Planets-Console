@@ -1,6 +1,7 @@
 """Catalog actions for ship departure, trade, and acquired ship.
 
 Departures are prior-fleet decrease candidates, not inverted ship-build combos.
+A prior ship that this turn shows still owned by the player cannot depart.
 A ship that was lost and one that went to another player score the same, so both
 are one ship departure and the players that may have it are the row's
 ``departure_receivers``. Trade and acquired actions name their counterparty.
@@ -11,10 +12,15 @@ cheap step (not via tier aggregate allowlist).
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from api.analytics.fleet.types import FleetShipClass, FleetShipRecord
-from api.analytics.military_score_inference.count_lattice import record_has_known_spec
+from api.analytics.military_score_inference.count_lattice import (
+    record_has_known_spec,
+    records_by_class,
+    unalibied_active_records,
+)
 from api.analytics.military_score_inference.models import CandidateAction, InferenceObservation
 from api.analytics.military_score_inference.prior_fleet_decrease_candidates import (
     PriorFleetDecreaseCandidate,
@@ -37,6 +43,7 @@ from api.concepts.scoreboard_deltas import ReportedScoreboardDeltas, reported_sc
 from api.models.components import Beam, Engine, Hull, Torpedo
 from api.models.game import GameSettings, TurnInfo
 from api.models.player import Score
+from api.models.ship import Ship
 
 SHIP_DEPARTURE_ACTION_PREFIX = "ship_departure:"
 TRADE_ACTION_PREFIX = "trade:"
@@ -97,6 +104,9 @@ class ShipTransferCatalogFragment:
     ``reserved_incoming_*`` subtract from class build bounds (``0`` = do not
     reserve that class). ``acquired_*_cap`` are CP-SAT caps: ``None`` = no
     constraint, ``0`` = hard disallow.
+
+    ``prior_*_departure_cap`` count every unalibied record of the class, priced
+    or not. ``prior_departure_group_caps`` count the priced ones, by group.
     """
 
     actions: tuple[CandidateAction, ...]
@@ -189,6 +199,7 @@ def build_ship_transfer_catalog_fragment(
     *,
     peer_rows: tuple[PublicScoreboardRow, ...],
     prior_fleet_records: tuple[FleetShipRecord, ...],
+    this_turn_ships: Sequence[Ship],
     hulls_by_id: dict[int, Hull],
     engines_by_id: dict[int, Engine],
     beams_by_id: dict[int, Beam],
@@ -209,8 +220,12 @@ def build_ship_transfer_catalog_fragment(
         is_after_ship_limit=observation.is_after_ship_limit,
     )
     lattice = row_lattice(this_row, this_budget, trades=pairing.trades)
+    unalibied_records = unalibied_active_records(
+        prior_fleet_records, this_turn_ships, observation.player_id
+    )
+    unalibied_by_class = records_by_class(unalibied_records, hulls_by_id)
     candidates = prior_fleet_decrease_candidates(
-        prior_fleet_records,
+        unalibied_records,
         hulls_by_id=hulls_by_id,
         engines_by_id=engines_by_id,
         beams_by_id=beams_by_id,
@@ -218,13 +233,17 @@ def build_ship_transfer_catalog_fragment(
     )
     actions: list[CandidateAction] = []
     actions.extend(_departure_actions(lattice, candidates))
-    actions.extend(_trade_actions(pairing, candidates, observation))
-    actions.extend(_acquired_actions(pairing, observation.military_delta_2x))
-    prior_warship_departure_cap, prior_freighter_departure_cap = decrease_capacity_by_class(
-        candidates
+    actions.extend(
+        _trade_actions(
+            pairing,
+            candidates,
+            observation,
+            can_swap_warship=bool(unalibied_by_class["warship"]),
+        )
     )
+    actions.extend(_acquired_actions(pairing, observation.military_delta_2x))
     known_spec_warship_cap, known_spec_freighter_cap = _known_spec_decrease_capacity(
-        prior_fleet_records,
+        unalibied_records,
         candidates,
     )
     extra_warship, extra_freighter, *_ = ship_transfer_combo_capacity(
@@ -243,8 +262,8 @@ def build_ship_transfer_catalog_fragment(
         acquired_warship_cap=acquired.acquired_warship_cap,
         acquired_freighter_cap=acquired.acquired_freighter_cap,
         acquired_ship_cap=acquired.acquired_ship_cap,
-        prior_warship_departure_cap=prior_warship_departure_cap,
-        prior_freighter_departure_cap=prior_freighter_departure_cap,
+        prior_warship_departure_cap=len(unalibied_by_class["warship"]),
+        prior_freighter_departure_cap=len(unalibied_by_class["freighter"]),
         prior_departure_group_caps=_prior_departure_group_caps(candidates),
     )
 
@@ -379,13 +398,19 @@ def _trade_actions(
     pairing: PublicScoreboardPairing,
     candidates: tuple[PriorFleetDecreaseCandidate, ...],
     observation: InferenceObservation,
+    *,
+    can_swap_warship: bool,
 ) -> list[CandidateAction]:
+    """One swap action per same-class swap, or one action per group for a class flip.
+
+    A swap needs only an unalibied warship (``can_swap_warship``), because it does
+    not use the ship's value. A class flip needs a group of priced candidates.
+    """
     actions: list[CandidateAction] = []
     for match in pairing.trades:
         if match.is_same_class_swap:
-            swap = _same_class_swap_action(match, candidates, observation)
-            if swap is not None:
-                actions.append(swap)
+            if can_swap_warship:
+                actions.append(_same_class_swap_action(match, observation))
             continue
         # A class-flip trade departs all k flipped ships in one action, so its
         # military envelope and prior-fleet usage scale by k.
@@ -423,9 +448,8 @@ def _trade_actions(
 
 def _same_class_swap_action(
     match: TradeMatch,
-    candidates: tuple[PriorFleetDecreaseCandidate, ...],
     observation: InferenceObservation,
-) -> CandidateAction | None:
+) -> CandidateAction:
     """One trade action per counterparty for a count-flat military swap.
 
     The swap's net military IS the observed delta -- what was given cannot be
@@ -433,16 +457,15 @@ def _same_class_swap_action(
     indistinguishable and would only multiply score-equivalent solutions. The
     swapped-out ship's group is unobservable, so the action carries no
     ``prior_group_key``; the class-level departure cap still applies through
-    ``prior_warship_usage``.
+    ``prior_warship_usage``. The label says "possible" because the swap is inferred
+    from two matching military changes alone.
     """
-    if not any(candidate.ship_class == "warship" for candidate in candidates):
-        return None
     return CandidateAction(
         id=(
             f"{TRADE_ACTION_PREFIX}warship:with:{match.counterparty_player_id}:"
             f"swap:{observation.military_delta_2x}"
         ),
-        label=_trade_label("warship", match.counterparty_player_id),
+        label=f"Possible warship swap with player {match.counterparty_player_id}",
         score_delta_2x=observation.military_delta_2x,
         counterparty_player_id=match.counterparty_player_id,
         prior_warship_usage=1,

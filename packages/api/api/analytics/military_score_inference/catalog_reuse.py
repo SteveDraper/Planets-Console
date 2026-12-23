@@ -236,8 +236,8 @@ class ScoresCatalogReuse:
     ) -> ShipTransferCatalogFragment:
         """Return the fragment for this row's fleet records and observation.
 
-        Component catalogs, settings, and peer rows are not in the key: the
-        store lives for one ladder (one player, one turn).
+        Component catalogs, settings, peer rows, and this turn's ships are not
+        in the key: the store lives for one ladder (one player, one turn).
         """
         key = (prior_fleet_records, observation)
         if key == self._transfer_key and self._transfer is not None:

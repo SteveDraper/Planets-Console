@@ -99,6 +99,19 @@ def unalibied_active_records(
     )
 
 
+def records_by_class(
+    records: Iterable[FleetShipRecord],
+    hulls_by_id: dict[int, Hull],
+) -> dict[FleetShipClass, tuple[FleetShipRecord, ...]]:
+    """Records of each class, with a key for both. A record of unknown class is in neither."""
+    grouped: dict[FleetShipClass, list[FleetShipRecord]] = {"warship": [], "freighter": []}
+    for record in records:
+        ship_class = record_ship_class(record, hulls_by_id)
+        if ship_class is not None:
+            grouped[ship_class].append(record)
+    return {ship_class: tuple(members) for ship_class, members in grouped.items()}
+
+
 def remainder_sets_after_alibi(
     lattice: RowLattice,
     prior_ledger: FleetAcquisitionLedger,
@@ -107,25 +120,17 @@ def remainder_sets_after_alibi(
     hulls_by_id: dict[int, Hull],
 ) -> tuple[ClassRemainderSet, ...]:
     """Active prior rows still unalibied, grouped by class, with that class's departures."""
-    remainders_by_class: dict[FleetShipClass, list[FleetShipRecord]] = {
-        "warship": [],
-        "freighter": [],
-    }
-    for record in unalibied_active_records(
+    unalibied_records = unalibied_active_records(
         prior_ledger.records, this_turn_ships, prior_ledger.player_id
-    ):
-        ship_class = record_ship_class(record, hulls_by_id)
-        if ship_class is None:
-            continue
-        remainders_by_class[ship_class].append(record)
+    )
     return tuple(
         ClassRemainderSet(
             ship_class=ship_class,
-            remainders=tuple(remainders),
+            remainders=remainders,
             drop=lattice.column_drop(ship_class),
             required_departures=lattice.required_departures(ship_class),
         )
-        for ship_class, remainders in remainders_by_class.items()
+        for ship_class, remainders in records_by_class(unalibied_records, hulls_by_id).items()
     )
 
 

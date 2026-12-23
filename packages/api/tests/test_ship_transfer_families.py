@@ -56,7 +56,7 @@ from tests.fixtures.ship_transfer_families import (
     _known_warship_record,
     _peer_row,
     _same_class_swap_catalog,
-    _transfer_catalog_kwargs,
+    _transfer_fragment_kwargs,
     _two_ship_class_flip_trade_fragment,
     idle_dock_balanced_warship_build_observation,
 )
@@ -224,7 +224,7 @@ def test_same_class_swap_requires_a_prior_fleet_warship(synthetic_catalog_contex
         observation,
         peer_rows=(_peer_row(3, warship=0, military_2x=-40),),
         prior_fleet_records=(_class_only_freighter_record(),),
-        **_transfer_catalog_kwargs(synthetic_catalog_context),
+        **_transfer_fragment_kwargs(synthetic_catalog_context),
     )
     assert not any(action.id.startswith(TRADE_ACTION_PREFIX) for action in fragment.actions)
 
@@ -273,7 +273,7 @@ def test_transfer_catalog_fragment_carries_actions_and_capacity_fields(
         observation,
         peer_rows=(),
         prior_fleet_records=(record,),
-        **_transfer_catalog_kwargs(synthetic_catalog_context),
+        **_transfer_fragment_kwargs(synthetic_catalog_context),
     )
     assert any(action.id.startswith(SHIP_DEPARTURE_ACTION_PREFIX) for action in fragment.actions)
     assert all(action.upper_bound > 0 for action in fragment.actions)
@@ -301,7 +301,7 @@ def test_transfer_catalog_fragment_does_not_reserve_raw_drop_when_excess_in_is_z
         observation,
         peer_rows=(_peer_row(3, warship=-1, military_2x=-40),),
         prior_fleet_records=(),
-        **_transfer_catalog_kwargs(synthetic_catalog_context),
+        **_transfer_fragment_kwargs(synthetic_catalog_context),
     )
     acquired = next(
         action for action in fragment.actions if action.id.startswith(ACQUIRED_SHIP_ACTION_PREFIX)
@@ -330,7 +330,7 @@ def test_idle_dock_balanced_complementary_drop_does_not_reserve_incoming(
         peer_rows=(_peer_row(3, warship=-1, military_2x=-40),),
         prior_fleet_records=(),
         settings=sample_turn.settings,
-        **_transfer_catalog_kwargs(synthetic_catalog_context),
+        **_transfer_fragment_kwargs(synthetic_catalog_context),
     )
     this_budget = transfer_budget_for_row(
         public_scoreboard_row_from_observation(observation),
@@ -377,7 +377,7 @@ def test_pp_gap_catalog_reserves_one_acquired_warship_not_sum_of_peers(
         peer_rows=privateer_peer_rows(),
         prior_fleet_records=(),
         settings=sample_turn.settings,
-        **_transfer_catalog_kwargs(synthetic_catalog_context),
+        **_transfer_fragment_kwargs(synthetic_catalog_context),
     )
     acquired = [
         action for action in fragment.actions if action.id.startswith(ACQUIRED_SHIP_ACTION_PREFIX)
@@ -426,7 +426,7 @@ def test_pp_gap_catalog_emits_no_acquired_when_no_peer_excess_out(
         peer_rows=(closed_birds,),
         prior_fleet_records=(),
         settings=sample_turn.settings,
-        **_transfer_catalog_kwargs(synthetic_catalog_context),
+        **_transfer_fragment_kwargs(synthetic_catalog_context),
     )
     assert not any(action.id.startswith(ACQUIRED_SHIP_ACTION_PREFIX) for action in fragment.actions)
     this_budget = transfer_budget_for_row(
@@ -447,7 +447,7 @@ def test_pp_gap_unknown_class_catalog_shares_one_ship_cap_between_class_actions(
         peer_rows=(federation_row(),),
         prior_fleet_records=(),
         settings=sample_turn.settings,
-        **_transfer_catalog_kwargs(synthetic_catalog_context),
+        **_transfer_fragment_kwargs(synthetic_catalog_context),
     )
     acquired = [
         action for action in fragment.actions if action.id.startswith(ACQUIRED_SHIP_ACTION_PREFIX)
@@ -485,7 +485,7 @@ def test_raw_donor_of_both_classes_gives_per_class_actions_the_ship_cap_forbids(
         peer_rows=(both_class_donor_row(),),
         prior_fleet_records=(),
         settings=sample_turn.settings,
-        **_transfer_catalog_kwargs(synthetic_catalog_context),
+        **_transfer_fragment_kwargs(synthetic_catalog_context),
     )
     acquired = [
         action for action in fragment.actions if action.id.startswith(ACQUIRED_SHIP_ACTION_PREFIX)

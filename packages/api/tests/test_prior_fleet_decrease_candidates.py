@@ -67,13 +67,3 @@ def test_class_only_freighter_is_zero_military(synthetic_catalog_context):
     assert candidates[0].ship_class == "freighter"
     assert candidates[0].score_delta_2x_min == 0
     assert candidates[0].score_delta_2x_max == 0
-
-
-def test_inactive_records_are_not_decrease_candidates(synthetic_catalog_context):
-    record, _ = _known_warship_record(synthetic_catalog_context)
-    record.disposition = "lost"
-    candidates = prior_fleet_decrease_candidates(
-        (record,),
-        **_transfer_catalog_kwargs(synthetic_catalog_context),
-    )
-    assert candidates == ()

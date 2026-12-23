@@ -246,7 +246,7 @@ def test_uncharacterized_roster_persist_does_not_unique_fill_next_turn_sat_catal
         build_ship_transfer_catalog_fragment,
     )
 
-    from tests.fixtures.ship_transfer_families import _transfer_catalog_kwargs
+    from tests.fixtures.ship_transfer_families import _transfer_fragment_kwargs
     from tests.fleet_fixtures import (
         fleet_turn_context,
         ledger_for_player,
@@ -326,7 +326,7 @@ def test_uncharacterized_roster_persist_does_not_unique_fill_next_turn_sat_catal
         next_observation,
         peer_rows=(),
         prior_fleet_records=prior_fleet_records,
-        **_transfer_catalog_kwargs(synthetic_catalog_context),
+        **_transfer_fragment_kwargs(synthetic_catalog_context),
     )
     assert fragment.prior_warship_departure_cap == 0
     assert fragment.extra_warship_capacity == 0

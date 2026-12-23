@@ -48,7 +48,7 @@ from tests.fixtures.ship_transfer_families import (
     _known_warship_record,
     _peer_row,
     _same_class_swap_catalog,
-    _transfer_catalog_kwargs,
+    _transfer_fragment_kwargs,
     _two_ship_class_flip_trade_fragment,
     idle_dock_balanced_warship_build_observation,
 )
@@ -192,7 +192,7 @@ def _two_departure_fragment(
         observation,
         peer_rows=(_peer_row(3, warship=1, military_2x=first_military),),
         prior_fleet_records=(first, second),
-        **_transfer_catalog_kwargs(synthetic_catalog_context),
+        **_transfer_fragment_kwargs(synthetic_catalog_context),
     )
     return observation, fragment, first_military, second_military
 
@@ -285,7 +285,7 @@ def test_pp_gap_pinned_freighter_cannot_explain_the_military_rise(
         ),
         prior_fleet_records=(),
         settings=sample_turn.settings,
-        **_transfer_catalog_kwargs(synthetic_catalog_context),
+        **_transfer_fragment_kwargs(synthetic_catalog_context),
     )
     acquired = [
         action for action in fragment.actions if action.id.startswith(ACQUIRED_SHIP_ACTION_PREFIX)
@@ -321,7 +321,7 @@ def test_catalog_solver_two_ship_acquired_is_exact(synthetic_catalog_context):
         observation,
         peer_rows=(_peer_row(3, warship=-2, military_2x=-40),),
         prior_fleet_records=(),
-        **_transfer_catalog_kwargs(synthetic_catalog_context),
+        **_transfer_fragment_kwargs(synthetic_catalog_context),
     )
     acquired = next(
         action for action in fragment.actions if action.id.startswith(ACQUIRED_SHIP_ACTION_PREFIX)
@@ -398,7 +398,7 @@ def test_pp_gap_solver_privateer_pairs_one_donor_fed_or_birds(
         peer_rows=privateer_peer_rows(),
         prior_fleet_records=(),
         settings=sample_turn.settings,
-        **_transfer_catalog_kwargs(synthetic_catalog_context),
+        **_transfer_fragment_kwargs(synthetic_catalog_context),
     )
     combo = _privateer_build_combo()
     result = solve_inference_problem(
@@ -457,7 +457,7 @@ def test_pp_gap_solver_does_not_consume_every_excess_out_donor(
         peer_rows=privateer_peer_rows(),
         prior_fleet_records=(),
         settings=sample_turn.settings,
-        **_transfer_catalog_kwargs(synthetic_catalog_context),
+        **_transfer_fragment_kwargs(synthetic_catalog_context),
     )
     wide_combo = ShipBuildCombo(
         combo_id="combo_meteor",
@@ -504,7 +504,7 @@ def test_pp_gap_solver_unpaired_acquired_stays_no_exact_solution(
         peer_rows=(),
         prior_fleet_records=(),
         settings=sample_turn.settings,
-        **_transfer_catalog_kwargs(synthetic_catalog_context),
+        **_transfer_fragment_kwargs(synthetic_catalog_context),
     )
     assert not any(action.id.startswith(ACQUIRED_SHIP_ACTION_PREFIX) for action in fragment.actions)
     result = solve_inference_problem(
@@ -563,7 +563,7 @@ def test_pp_gap_unknown_class_cannot_take_two_acquired_ships(
         peer_rows=privateer_peer_rows(),
         prior_fleet_records=(),
         settings=sample_turn.settings,
-        **_transfer_catalog_kwargs(synthetic_catalog_context),
+        **_transfer_fragment_kwargs(synthetic_catalog_context),
     )
     result = solve_inference_problem(
         InferenceProblem(
@@ -608,7 +608,7 @@ def test_pp_gap_unknown_class_production_caps_are_none_and_solve_exact(
         peer_rows=privateer_peer_rows(),
         prior_fleet_records=(),
         settings=sample_turn.settings,
-        **_transfer_catalog_kwargs(synthetic_catalog_context),
+        **_transfer_fragment_kwargs(synthetic_catalog_context),
     )
     result = solve_inference_problem(
         InferenceProblem(
@@ -642,7 +642,7 @@ def test_idle_dock_balanced_complementary_drop_solver_is_exact_build(
         peer_rows=(_peer_row(3, warship=-1, military_2x=-military_2x),),
         prior_fleet_records=(),
         settings=sample_turn.settings,
-        **_transfer_catalog_kwargs(synthetic_catalog_context),
+        **_transfer_fragment_kwargs(synthetic_catalog_context),
     )
     combos = generate_ship_build_combos(
         observation,
