@@ -10,13 +10,13 @@ from __future__ import annotations
 import os
 import time
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import TYPE_CHECKING, Protocol
 
 from ortools.sat.python import cp_model
 
-from api.analytics.military_score_inference.catalog_model import BuiltModel
+from api.analytics.military_score_inference.catalog_model import BuiltModel, clone_built_model
 from api.analytics.military_score_inference.models import (
     InferenceProblem,
     InferenceSolution,
@@ -25,6 +25,7 @@ from api.analytics.military_score_inference.models import (
     effective_solve_clip,
 )
 from api.compute.sat_gil_overlap import invoke_cp_sat_solve
+from api.exceptions import InferenceSearchInvariantError
 
 if TYPE_CHECKING:
     from api.analytics.military_score_inference.inference_cancel import InferenceCancelToken
@@ -54,6 +55,10 @@ class NearBestStructuralSearchOutcome:
     deterministic_time: float = 0.0
     # Sum of ``invoke_cp_sat_solve`` wall only -- hang-fuse / row charge clock.
     solve_wall_seconds: float = 0.0
+    # Best objective of the restricted model, when its maximize found one.
+    restricted_objective: int | None = None
+    # Share of ``deterministic_time`` the restricted maximize spent; ``None`` when none ran.
+    restricted_effort: float | None = None
 
 
 @dataclass(frozen=True)
@@ -501,13 +506,15 @@ def _maximize_once(
     progress: StructuralSearchProgress,
     clock: _SearchClock,
     *,
+    has_prior_hit: bool,
     cancel_token: InferenceCancelToken | None,
 ) -> ObjectiveIncumbent | None:
     """Maximize ``built`` once. Returns ``None``, with the stop recorded, on no hit.
 
     A cancel or hang fuse that trips during the solve discards what it found.
     An assignment found as the allowance ran out is returned, and ``progress``
-    is marked time-limited.
+    is marked time-limited. ``has_prior_hit`` says the search already holds a
+    solution, so an UNKNOWN status means the allowance ran out.
     """
     if cancel_token is not None and cancel_token.is_cancelled():
         progress.stopped_reason = "cancelled"
@@ -525,7 +532,7 @@ def _maximize_once(
         effort_spent=progress.effort_spent,
         solve_wall_seconds=progress.solve_wall_seconds,
         elapsed_seconds=clock.elapsed_seconds(),
-        has_structural_hits=bool(progress.structural_hits),
+        has_structural_hits=has_prior_hit,
     )
     if decision.hang_fuse:
         progress.hang_fuse_hit = True
@@ -535,9 +542,7 @@ def _maximize_once(
         progress.stopped_reason = "time_budget"
     if progress.last_solver_status not in _SUCCESS_STATUSES:
         if not progress.time_limited:
-            progress.stopped_reason = (
-                "near_best_band_exhausted" if progress.structural_hits else "infeasible"
-            )
+            progress.stopped_reason = "near_best_band_exhausted" if has_prior_hit else "infeasible"
         return None
 
     return ObjectiveIncumbent(
@@ -547,41 +552,114 @@ def _maximize_once(
     )
 
 
+def _maximize_restricted(
+    problem: InferenceProblem,
+    restricted: BuiltModel,
+    built: BuiltModel,
+    progress: StructuralSearchProgress,
+    clock: _SearchClock,
+    *,
+    cancel_token: InferenceCancelToken | None,
+) -> ObjectiveIncumbent | None:
+    """Maximize ``restricted`` and return its best as an assignment of ``built``.
+
+    A combo that only ``built`` offers has count 0.
+    """
+    found = _maximize_once(
+        problem, restricted, progress, clock, has_prior_hit=False, cancel_token=cancel_token
+    )
+    if found is None:
+        return None
+    return replace(
+        found,
+        combo_counts=dict.fromkeys(built.combo_count_vars, 0) | found.combo_counts,
+    )
+
+
+def _maximize_from_incumbent(
+    problem: InferenceProblem,
+    built: BuiltModel,
+    progress: StructuralSearchProgress,
+    clock: _SearchClock,
+    incumbent: ObjectiveIncumbent,
+    *,
+    cancel_token: InferenceCancelToken | None,
+) -> ObjectiveIncumbent | None:
+    """Maximize ``built`` among objectives no worse than ``incumbent``.
+
+    The bound is posted on a clone, so ``built`` still offers the whole near-best
+    band. When the allowance runs out before a hit, ``incumbent`` is the hit.
+    A cancel or hang fuse discards it.
+    """
+    bounded = clone_built_model(built)
+    bounded.model.add(bounded.objective_var >= incumbent.objective)
+    found = _maximize_once(
+        problem, bounded, progress, clock, has_prior_hit=True, cancel_token=cancel_token
+    )
+    if found is not None:
+        return found
+    if progress.hang_fuse_hit or progress.stopped_reason == "cancelled":
+        return None
+    if progress.last_solver_status == cp_model.INFEASIBLE:
+        raise InferenceSearchInvariantError(
+            f"No solution reaches objective {incumbent.objective}, "
+            "which the restricted model of the same problem attains."
+        )
+    return incumbent if progress.time_limited else None
+
+
 def _maximize_structural_hits(
     problem: InferenceProblem,
     built: BuiltModel,
     progress: StructuralSearchProgress,
     clock: _SearchClock,
     *,
+    incumbent: ObjectiveIncumbent | None,
     search_cap: int,
     cancel_token: InferenceCancelToken | None,
 ) -> ObjectiveIncumbent | None:
-    """Maximize until ``search_cap`` hits. Returns the first and best hit, if any."""
+    """Maximize until ``search_cap`` hits. Returns the first and best hit, if any.
+
+    ``incumbent`` is a known assignment of ``built`` that bounds the first
+    maximize only.
+    """
     best: ObjectiveIncumbent | None = None
     while len(progress.structural_hits) < search_cap:
-        incumbent = _maximize_once(problem, built, progress, clock, cancel_token=cancel_token)
-        if incumbent is None:
+        if best is None and incumbent is not None:
+            found = _maximize_from_incumbent(
+                problem, built, progress, clock, incumbent, cancel_token=cancel_token
+            )
+        else:
+            found = _maximize_once(
+                problem,
+                built,
+                progress,
+                clock,
+                has_prior_hit=best is not None,
+                cancel_token=cancel_token,
+            )
+        if found is None:
             break
-        progress.structural_hits.append((incumbent.action_counts, incumbent.combo_counts))
+        progress.structural_hits.append((found.action_counts, found.combo_counts))
         progress.top_solution_bucket_counts = _ranking_bin_indicators_by_action_id(
-            problem, incumbent.action_counts
+            problem, found.action_counts
         )
         if best is None:
-            best = incumbent
+            best = found
             built.model.add(
                 built.objective_var >= best.objective - problem.near_best_objective_threshold
             )
         # Sliding ceiling: the next maximize walks next-best inside the band.
-        built.model.add(built.objective_var <= incumbent.objective)
+        built.model.add(built.objective_var <= found.objective)
         add_no_good_cut(
             built.model,
             built.action_count_vars,
             built.combo_count_vars,
-            incumbent.action_counts,
-            incumbent.combo_counts,
+            found.action_counts,
+            found.combo_counts,
             len(progress.structural_hits),
         )
-        if len(progress.structural_hits) >= search_cap:
+        if len(progress.structural_hits) >= search_cap and not progress.time_limited:
             progress.stopped_reason = "max_solutions"
     return best
 
@@ -618,6 +696,7 @@ def collect_near_best_structural_hits(
     problem: InferenceProblem,
     *,
     built: BuiltModel,
+    restricted: BuiltModel | None = None,
     cancel_token: InferenceCancelToken | None = None,
     search_mode: StructuralSearchMode = StructuralSearchMode.BAND_ENUMERATION,
 ) -> NearBestStructuralSearchOutcome:
@@ -628,6 +707,11 @@ def collect_near_best_structural_hits(
     wanted. ``FIRST_HIT_ONLY`` stops after the first hit. ``SUCCESSIVE``
     re-solves once per hit. The search mutates ``built``, which already carries
     any no-goods for held solutions.
+
+    ``restricted`` is an optional smaller model whose every solution is a
+    solution of ``built`` at the same objective. It is maximized first, and its
+    best bounds the maximize of ``built`` from below. The bound never reaches the
+    band, so a search that completes holds the same objectives with or without it.
     """
     progress = StructuralSearchProgress()
     clock = _SearchClock(
@@ -642,11 +726,26 @@ def collect_near_best_structural_hits(
         max_solutions=problem.max_solutions,
     )
 
+    incumbent: ObjectiveIncumbent | None = None
+    restricted_effort: float | None = None
+    if restricted is not None:
+        incumbent = _maximize_restricted(
+            problem, restricted, built, progress, clock, cancel_token=cancel_token
+        )
+        restricted_effort = progress.effort_spent
+        # Only the charges carry over. The search of ``built`` meets a cancel or a
+        # spent allowance or fuse again before it solves, and records its own stop.
+        progress = StructuralSearchProgress(
+            effort_spent=progress.effort_spent,
+            solve_wall_seconds=progress.solve_wall_seconds,
+        )
+
     best = _maximize_structural_hits(
         problem,
         built,
         progress,
         clock,
+        incumbent=incumbent,
         search_cap=search_cap,
         cancel_token=cancel_token,
     )
@@ -680,4 +779,6 @@ def collect_near_best_structural_hits(
         tier_max_objective=best.objective if best is not None else None,
         near_best_threshold=problem.near_best_objective_threshold,
         top_solution_bucket_counts=progress.top_solution_bucket_counts,
+        restricted_objective=incumbent.objective if incumbent is not None else None,
+        restricted_effort=restricted_effort,
     )

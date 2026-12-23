@@ -290,7 +290,7 @@ sum(ranking_bin_i) == 1
 
 Exactly one bin indicator is always active. When the count is zero the `none` bin is active; when the count is positive, the bin whose range contains the count is active.
 
-The objective applies **one rescaled penalty per active bin**, not a per-unit sum across bins. Each active indicator contributes `-ranking_penalty_from_marginal_weight(bin.marginal_weight, max_marginal_weight)` where `max_marginal_weight` is the largest marginal weight among that action's bins. The `none` bin is seeded as the max-weight bin (penalty `0`); any positive bin sits below it by the **occurrence cost**, so an action that fires pays a fixed occurrence penalty on top of its magnitude cost. This keeps the CP-SAT objective linear while avoiding the wrong assumption that 100 defense posts are as unlikely as 100 fully independent one-post actions.
+The objective applies **one rescaled penalty per active bin**, not a per-unit sum across bins. Each active indicator contributes `-ranking_penalty_from_marginal_weight(bin.marginal_weight, max_marginal_weight)` where `max_marginal_weight` is the largest marginal weight among that action's bins. The `none` bin has penalty `0` only when it is the max-weight bin; any positive bin then sits below it by the **occurrence cost**, so an action that fires pays a fixed occurrence penalty on top of its magnitude cost. When a positive bin is heavier, leaving the action out pays the difference. This keeps the CP-SAT objective linear while avoiding the wrong assumption that 100 defense posts are as unlikely as 100 fully independent one-post actions.
 
 Every aggregate action is bucketed this way. The sole exception is `evil_empire_free_starbase_fighters`, which is non-bucketed and contributes no ranking term. Ship-build combo counts use per-unit combo penalties (plus partial-weapon-slot penalties when configured).
 
@@ -637,6 +637,22 @@ Tunable constants in YAML; high-prior aggregates run before noisy full-catalog s
 `minEffort` is an **absolute floor**: a tier always gets at least its min even when soft-global remainder / spendable is insufficient (intentional overshoot). Soft global and later-step reservations steer how much *above* min early steps take; exhausting a tier's allowance stops **that step** and continues the ladder. Soft-global exhaustion alone does not abort an in-flight funded tier, complete the row, or deny later steps with `minEffort > 0` -- those still receive their absolute floor. Steps with `minEffort == 0` and zero spendable skip.
 
 Effort is OR-Tools `max_deterministic_time` with `num_workers` 1. It is spent only while `Solve()` runs. Queue wait, exclusive drain, and catalog build do not spend it. Wall clock is only the **inference search hang fuse** (900s per row). A fuse hit fails the step closed and does not persist a partial scores or fleet result. Effort exhaustion still records `time_limited`. Batch and corpus per-case wall limits are unchanged.
+
+**Torpedo-free pass (inside a step, not a tier):** most of the cost of a step that admits torpedoes is finding and proving its best objective `Z*`. Each free catalog solve that can load a torpedo therefore runs in three parts:
+
+1. Maximize the torpedo-free problem: the same problem with `upper_bound` 0 on every `ship_torps_loaded_*` action (`solver.torpedo_free_problem`). Fittings that cannot reach the military window without torpedoes are pruned, so this model is small. Its best objective is `Z0`. If it is infeasible there is no bound.
+2. Maximize a clone of the full model with `objective >= Z0`.
+3. Enumerate the near-best band `[Z*-T, Z*]` on the full model, which never carries the bound.
+
+The pass is **lossless for a search that completes**: it holds the same objectives as a search without the pass, and the same solutions unless more than K tie at the cut-off.
+
+- Every torpedo-free solution solves the full problem at the same objective, so `Z0 <= Z*`. The torpedo actions stay in the model at 0 because an unused type still pays its none-bin penalty; without that cost `Z0` could exceed `Z*`. Both models use the same step catalog, ranking scale, pins and held no-goods.
+- The bound applies to one maximize. It does not reach the band or a later step.
+- **Stratified hold** (item 16 below) needs no exemption: the band is unchanged, so the hold sees the same candidates of both families.
+
+**At the effort limit** a step can hold a different set, and occasionally a worse best solution, than it would without the pass, because the pass spends the step's own allowance. If the allowance ends before the full maximize finds a hit, the pass's solution is the step's one hit and the step is `time_limited`. A cancel or hang fuse in either maximize discards it. A full maximize that is proven infeasible above `Z0` breaks the contract and fails the step (`InferenceSearchInvariantError`).
+
+Only `BAND_ENUMERATION` solves run the pass; seed passes and the successive comparison walk do not. Diagnostics record `restrictedObjective` (`Z0`, when found) and `restrictedEffort`. The search itself (`near_best_structural_search.py`) takes any `restricted` model that meets this contract and does not know about torpedoes.
 
 #### 8.5.3a Homogeneous per-axis degrade → aggregate probe
 

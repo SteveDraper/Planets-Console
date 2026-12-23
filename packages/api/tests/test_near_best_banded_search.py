@@ -1,6 +1,7 @@
 """Band enumeration and single-hit seeds match the successive near-best walk."""
 
 import pytest
+from api.analytics.military_score_inference import near_best_structural_search as near_best
 from api.analytics.military_score_inference.actions import (
     ActionCatalog,
     build_inference_problem,
@@ -8,6 +9,7 @@ from api.analytics.military_score_inference.actions import (
 from api.analytics.military_score_inference.catalog_model import build_catalog_merge_plan
 from api.analytics.military_score_inference.models import (
     CandidateAction,
+    EffortSolveClip,
     InferenceObservation,
     InferenceProblem,
     InferenceSolution,
@@ -30,7 +32,10 @@ from api.analytics.military_score_inference.ranked_solution_buffer import (
     admit_ranked_solution,
     solution_signature,
 )
-from api.analytics.military_score_inference.solver import solve_inference_problem
+from api.analytics.military_score_inference.solver import (
+    STATUS_TIME_LIMITED,
+    solve_inference_problem,
+)
 from api.analytics.military_score_inference.tier_solve_cache import TierSolveCache
 from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 from ortools.sat.python import cp_model
@@ -216,6 +221,37 @@ def test_band_floor_is_exact_when_the_float_objective_sits_above_the_integer(
     assert result.diagnostics["tierMaxObjective"] == -50
     assert [solution.objective_value for solution in result.solutions] == [-50, -70]
     assert result.diagnostics["stopped_reason"] == "near_best_band_exhausted"
+
+
+@pytest.mark.parametrize(
+    "search_mode",
+    [StructuralSearchMode.BAND_ENUMERATION, StructuralSearchMode.FIRST_HIT_ONLY],
+)
+def test_feasible_hit_at_the_limit_reports_the_limit_as_the_stop_reason(
+    monkeypatch: pytest.MonkeyPatch,
+    search_mode: StructuralSearchMode,
+) -> None:
+    """The hit reaches the maximize cap, but the spent allowance is what ended the search."""
+    real_invoke = near_best.invoke_cp_sat_solve
+
+    def solve_without_proof(solver, model, callback=None) -> int:
+        real_invoke(solver, model, callback)
+        return cp_model.FEASIBLE
+
+    monkeypatch.setattr(near_best, "invoke_cp_sat_solve", solve_without_proof)
+    monkeypatch.setattr(near_best, "_solver_effort", lambda _solver: 1.0)
+    problem = build_inference_problem(
+        _observation(),
+        _catalog(),
+        max_solutions=20,
+        solve_clip=EffortSolveClip(max_deterministic_time=1.0),
+    )
+
+    result = solve_inference_problem(problem, search_mode=search_mode)
+
+    assert result.status == STATUS_TIME_LIMITED
+    assert result.diagnostics["structural_hit_count"] == 1
+    assert result.diagnostics["stopped_reason"] == "time_budget"
 
 
 def test_hang_fuse_fail_closed_drops_hits_and_keeps_effort() -> None:
