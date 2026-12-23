@@ -498,17 +498,14 @@ def test_repeated_solves_each_spend_their_own_deterministic_time(monkeypatch):
         upper_bound=1,
     )
     original_invoke = nbs.invoke_cp_sat_solve
-    calls = {"count": 0, "one_solve": None}
+    readings: list[float] = []
 
-    def invoke_keep_same_reading(solver, model, callback=None):
-        calls["count"] += 1
-        if calls["count"] == 1:
-            status = original_invoke(solver, model, callback)
-            calls["one_solve"] = float(solver.deterministic_time)
-            return status
-        return nbs.cp_model.FEASIBLE
+    def invoke_and_record_reading(solver, model, callback=None):
+        status = original_invoke(solver, model, callback)
+        readings.append(float(solver.deterministic_time))
+        return status
 
-    monkeypatch.setattr(nbs, "invoke_cp_sat_solve", invoke_keep_same_reading)
+    monkeypatch.setattr(nbs, "invoke_cp_sat_solve", invoke_and_record_reading)
 
     result = solve_inference_problem(
         InferenceProblem(
@@ -521,10 +518,9 @@ def test_repeated_solves_each_spend_their_own_deterministic_time(monkeypatch):
         search_mode=nbs.StructuralSearchMode.SUCCESSIVE,
     )
 
-    one_solve = calls["one_solve"]
-    assert calls["count"] == 3
-    assert one_solve is not None and one_solve > 0
-    assert float(result.diagnostics["deterministicTime"]) == pytest.approx(3 * one_solve)
+    assert len(readings) == 3
+    assert all(reading > 0 for reading in readings[:2])
+    assert float(result.diagnostics["deterministicTime"]) == pytest.approx(sum(readings))
 
 
 def test_hang_fuse_with_prior_hits_skips_on_solution_and_is_not_time_limited(

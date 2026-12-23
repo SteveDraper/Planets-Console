@@ -56,6 +56,18 @@ class NearBestStructuralSearchOutcome:
     solve_wall_seconds: float = 0.0
 
 
+@dataclass(frozen=True)
+class ObjectiveIncumbent:
+    """Assignment one maximize found, with its exact ranking objective.
+
+    The counts cover every aggregate action and every merged combo, zeros included.
+    """
+
+    objective: int
+    action_counts: dict[str, int]
+    combo_counts: dict[str, int]
+
+
 @dataclass
 class StructuralSearchProgress:
     """Hits, stop, and effort shared by maximization and band enumeration."""
@@ -307,8 +319,7 @@ class _ObjectiveBandCollector(cp_model.CpSolverSolutionCallback):
         combo_count_vars: dict[str, cp_model.IntVar],
         objective_var: cp_model.IntVar,
         *,
-        first_objective: int,
-        first_hit: tuple[dict[str, int], dict[str, int]],
+        incumbent: ObjectiveIncumbent,
         hit_cap: int,
         cancel_token: InferenceCancelToken | None,
     ) -> None:
@@ -325,15 +336,14 @@ class _ObjectiveBandCollector(cp_model.CpSolverSolutionCallback):
         self._cancel_token = cancel_token
         self.cancelled = False
         self.found = 1
-        action_counts, combo_counts = first_hit
         self._seen = {
             sparse_assignment_key(
-                ((name, action_counts[name]) for name, _index in self._action_reads),
-                ((name, combo_counts[name]) for name, _index in self._combo_reads),
+                ((name, incumbent.action_counts[name]) for name, _index in self._action_reads),
+                ((name, incumbent.combo_counts[name]) for name, _index in self._combo_reads),
             )
         }
         self.best: list[tuple[int, dict[str, int], dict[str, int]]] = [
-            (first_objective, action_counts, combo_counts)
+            (incumbent.objective, incumbent.action_counts, incumbent.combo_counts)
         ]
 
     def _read_counts(self, reads: tuple[tuple[str, int], ...]) -> Iterable[tuple[str, int]]:
@@ -381,12 +391,43 @@ class _SearchClock:
         return time.monotonic() - self.started_at
 
 
-@dataclass(frozen=True)
-class _BandOrigin:
-    """Maximization hit that anchors the near-best objective band."""
+def _run_budgeted_solve(
+    model: cp_model.CpModel,
+    progress: StructuralSearchProgress,
+    clock: _SearchClock,
+    callback: cp_model.CpSolverSolutionCallback | None,
+    *,
+    enumerate_all_solutions: bool = False,
+) -> cp_model.CpSolver | None:
+    """Run one ``Solve()`` on the remaining allowance and charge it to ``progress``.
 
-    objective: int
-    hit: tuple[dict[str, int], dict[str, int]]
+    Returns ``None``, with the stop recorded, when no allowance is left to solve.
+    """
+    advance = clock.base_clip.next_solve(
+        effort_spent=progress.effort_spent,
+        elapsed_seconds=clock.elapsed_seconds(),
+        solve_wall_seconds=progress.solve_wall_seconds,
+    )
+    if advance.hang_fuse:
+        progress.hang_fuse_hit = True
+        return None
+    if advance.clip is None:
+        progress.stopped_reason = "time_budget"
+        progress.time_limited = True
+        return None
+
+    solver = cp_model.CpSolver()
+    advance.clip.apply_to_solver(solver)
+    # Set only ``num_workers``. Setting both ``num_workers`` and the deprecated
+    # ``num_search_workers`` to non-zero values makes OR-Tools return
+    # MODEL_INVALID on this model (empty search; fleet warships stay "?").
+    solver.parameters.num_workers = configured_sat_search_workers()
+    solver.parameters.enumerate_all_solutions = enumerate_all_solutions
+    wall_before = time.monotonic()
+    progress.last_solver_status = invoke_cp_sat_solve(solver, model, callback)
+    progress.solve_wall_seconds += time.monotonic() - wall_before
+    progress.effort_spent += _solver_effort(solver)
+    return solver
 
 
 def _enumerate_objective_band(
@@ -394,35 +435,18 @@ def _enumerate_objective_band(
     built: BuiltModel,
     progress: StructuralSearchProgress,
     clock: _SearchClock,
-    origin: _BandOrigin,
+    incumbent: ObjectiveIncumbent,
     *,
     hit_cap: int,
     cancel_token: InferenceCancelToken | None,
 ) -> None:
     """Enumerate ``[Z*-T, Z*]`` once and keep the best ``hit_cap`` signatures.
 
-    The caller has already maximized once and posted the band plus a no-good for
-    that first assignment. Clearing the objective makes the follow-up a
+    The caller has already recorded ``incumbent`` as the one hit and posted the
+    band plus a no-good for it. Clearing the objective makes the follow-up a
     satisfiability enumeration of the remaining band. Stop, effort, and hits
     are recorded on ``progress``.
     """
-    advance = clock.base_clip.next_solve(
-        effort_spent=progress.effort_spent,
-        elapsed_seconds=clock.elapsed_seconds(),
-        solve_wall_seconds=progress.solve_wall_seconds,
-    )
-    if advance.clip is None or advance.hang_fuse:
-        if advance.hang_fuse:
-            progress.hang_fuse_hit = True
-            return
-        progress.structural_hits = [origin.hit]
-        progress.stopped_reason = "time_budget"
-        progress.time_limited = True
-        progress.top_solution_bucket_counts = _ranking_bin_indicators_by_action_id(
-            problem, origin.hit[0]
-        )
-        return
-
     built.model.clear_objective()
     collector = _ObjectiveBandCollector(
         problem,
@@ -430,26 +454,19 @@ def _enumerate_objective_band(
         built.action_count_vars,
         built.combo_count_vars,
         built.objective_var,
-        first_objective=origin.objective,
-        first_hit=origin.hit,
+        incumbent=incumbent,
         hit_cap=hit_cap,
         cancel_token=cancel_token,
     )
-    solver = cp_model.CpSolver()
-    advance.clip.apply_to_solver(solver)
-    solver.parameters.num_workers = configured_sat_search_workers()
-    solver.parameters.enumerate_all_solutions = True
-    wall_before = time.monotonic()
-    status = invoke_cp_sat_solve(solver, built.model, collector)
-    wall_delta = time.monotonic() - wall_before
-    progress.last_solver_status = status
-    progress.effort_spent += _solver_effort(solver)
-    progress.solve_wall_seconds += wall_delta
+    solver = _run_budgeted_solve(
+        built.model, progress, clock, collector, enumerate_all_solutions=True
+    )
+    if solver is None:
+        return
+    status = progress.last_solver_status
     hits = [(actions, combos) for _objective, actions, combos in collector.best]
     progress.structural_hits = hits
-    progress.top_solution_bucket_counts = (
-        _ranking_bin_indicators_by_action_id(problem, hits[0][0]) if hits else {}
-    )
+    progress.top_solution_bucket_counts = _ranking_bin_indicators_by_action_id(problem, hits[0][0])
 
     if collector.cancelled or (cancel_token is not None and cancel_token.is_cancelled()):
         progress.stopped_reason = "cancelled"
@@ -461,7 +478,7 @@ def _enumerate_objective_band(
         effort_spent=progress.effort_spent,
         solve_wall_seconds=progress.solve_wall_seconds,
         elapsed_seconds=clock.elapsed_seconds(),
-        has_structural_hits=bool(hits),
+        has_structural_hits=True,
     )
     if decision.hang_fuse:
         progress.hang_fuse_hit = True
@@ -478,6 +495,58 @@ def _enumerate_objective_band(
     progress.time_limited = False
 
 
+def _maximize_once(
+    problem: InferenceProblem,
+    built: BuiltModel,
+    progress: StructuralSearchProgress,
+    clock: _SearchClock,
+    *,
+    cancel_token: InferenceCancelToken | None,
+) -> ObjectiveIncumbent | None:
+    """Maximize ``built`` once. Returns ``None``, with the stop recorded, on no hit.
+
+    A cancel or hang fuse that trips during the solve discards what it found.
+    An assignment found as the allowance ran out is returned, and ``progress``
+    is marked time-limited.
+    """
+    if cancel_token is not None and cancel_token.is_cancelled():
+        progress.stopped_reason = "cancelled"
+        return None
+    callback = _StopSearchOnCancel(cancel_token) if cancel_token is not None else None
+    solver = _run_budgeted_solve(built.model, progress, clock, callback)
+    if solver is None:
+        return None
+    if cancel_token is not None and cancel_token.is_cancelled():
+        progress.stopped_reason = "cancelled"
+        return None
+
+    decision = clock.base_clip.after_solve(
+        solver_status=progress.last_solver_status,
+        effort_spent=progress.effort_spent,
+        solve_wall_seconds=progress.solve_wall_seconds,
+        elapsed_seconds=clock.elapsed_seconds(),
+        has_structural_hits=bool(progress.structural_hits),
+    )
+    if decision.hang_fuse:
+        progress.hang_fuse_hit = True
+        return None
+    if decision.time_limited:
+        progress.time_limited = True
+        progress.stopped_reason = "time_budget"
+    if progress.last_solver_status not in _SUCCESS_STATUSES:
+        if not progress.time_limited:
+            progress.stopped_reason = (
+                "near_best_band_exhausted" if progress.structural_hits else "infeasible"
+            )
+        return None
+
+    return ObjectiveIncumbent(
+        objective=solver.value(built.objective_var),
+        action_counts=_read_action_counts(problem, built.action_count_vars, solver),
+        combo_counts=_read_combo_counts(built.merged_combo_catalog, built.combo_count_vars, solver),
+    )
+
+
 def _maximize_structural_hits(
     problem: InferenceProblem,
     built: BuiltModel,
@@ -486,113 +555,35 @@ def _maximize_structural_hits(
     *,
     search_cap: int,
     cancel_token: InferenceCancelToken | None,
-) -> int | None:
-    """Maximize until ``search_cap`` hits. Returns the first objective, if any."""
-    solver = cp_model.CpSolver()
-    tier_max_objective: int | None = None
-    max_objective: int | None = None
-    near_best_band_applied = False
-    near_best_threshold = problem.near_best_objective_threshold
-
+) -> ObjectiveIncumbent | None:
+    """Maximize until ``search_cap`` hits. Returns the first and best hit, if any."""
+    best: ObjectiveIncumbent | None = None
     while len(progress.structural_hits) < search_cap:
-        if cancel_token is not None and cancel_token.is_cancelled():
-            progress.stopped_reason = "cancelled"
+        incumbent = _maximize_once(problem, built, progress, clock, cancel_token=cancel_token)
+        if incumbent is None:
             break
-
-        advance = clock.base_clip.next_solve(
-            effort_spent=progress.effort_spent,
-            elapsed_seconds=clock.elapsed_seconds(),
-            solve_wall_seconds=progress.solve_wall_seconds,
-        )
-        if advance.clip is None:
-            if advance.hang_fuse:
-                progress.hang_fuse_hit = True
-                progress.stopped_reason = "hang_fuse"
-            else:
-                progress.time_limited = True
-                progress.stopped_reason = "time_budget"
-            break
-        advance.clip.apply_to_solver(solver)
-        # Set only ``num_workers``. Setting both ``num_workers`` and the deprecated
-        # ``num_search_workers`` to non-zero values makes OR-Tools return
-        # MODEL_INVALID on this model (empty search; fleet warships stay "?").
-        solver.parameters.num_workers = configured_sat_search_workers()
-        callback = _StopSearchOnCancel(cancel_token) if cancel_token is not None else None
-        wall_before = time.monotonic()
-        progress.last_solver_status = invoke_cp_sat_solve(solver, built.model, callback)
-        wall_delta = time.monotonic() - wall_before
-        # Each Solve() reports only its own deterministic time.
-        try:
-            solve_effort = max(0.0, float(solver.deterministic_time))
-        except RuntimeError:
-            solve_effort = 0.0
-        progress.effort_spent += solve_effort
-        progress.solve_wall_seconds += wall_delta
-
-        if cancel_token is not None and cancel_token.is_cancelled():
-            progress.stopped_reason = "cancelled"
-            break
-        decision = clock.base_clip.after_solve(
-            solver_status=progress.last_solver_status,
-            effort_spent=progress.effort_spent,
-            solve_wall_seconds=progress.solve_wall_seconds,
-            elapsed_seconds=clock.elapsed_seconds(),
-            has_structural_hits=bool(progress.structural_hits),
-        )
-        if decision.hang_fuse:
-            progress.hang_fuse_hit = True
-            progress.time_limited = False
-            progress.stopped_reason = "hang_fuse"
-            break
-        if decision.time_limited:
-            progress.time_limited = True
-            progress.stopped_reason = "time_budget"
-
-        if progress.last_solver_status not in _SUCCESS_STATUSES:
-            if progress.time_limited:
-                progress.stopped_reason = "time_budget"
-            elif near_best_band_applied and progress.structural_hits:
-                progress.stopped_reason = "near_best_band_exhausted"
-            else:
-                progress.stopped_reason = "infeasible"
-            break
-
-        action_counts = _read_action_counts(problem, built.action_count_vars, solver)
-        combo_counts = _read_combo_counts(
-            built.merged_combo_catalog, built.combo_count_vars, solver
-        )
-        progress.structural_hits.append((action_counts, combo_counts))
+        progress.structural_hits.append((incumbent.action_counts, incumbent.combo_counts))
         progress.top_solution_bucket_counts = _ranking_bin_indicators_by_action_id(
-            problem, action_counts
+            problem, incumbent.action_counts
         )
-
-        found_objective = int(solver.ObjectiveValue())
-        if tier_max_objective is None:
-            tier_max_objective = found_objective
-            max_objective = found_objective
-            built.model.add(built.objective_var >= tier_max_objective - near_best_threshold)
-            near_best_band_applied = True
-        else:
-            max_objective = found_objective
-
-        if near_best_band_applied and max_objective is not None:
-            # Sliding ceiling: next maximize walks next-best inside [Z*-T, max].
-            built.model.add(built.objective_var <= max_objective)
-
+        if best is None:
+            best = incumbent
+            built.model.add(
+                built.objective_var >= best.objective - problem.near_best_objective_threshold
+            )
+        # Sliding ceiling: the next maximize walks next-best inside the band.
+        built.model.add(built.objective_var <= incumbent.objective)
         add_no_good_cut(
             built.model,
             built.action_count_vars,
             built.combo_count_vars,
-            action_counts,
-            combo_counts,
+            incumbent.action_counts,
+            incumbent.combo_counts,
             len(progress.structural_hits),
         )
-
         if len(progress.structural_hits) >= search_cap:
             progress.stopped_reason = "max_solutions"
-            break
-
-    return tier_max_objective
+    return best
 
 
 class StructuralSearchMode(Enum):
@@ -651,7 +642,7 @@ def collect_near_best_structural_hits(
         max_solutions=problem.max_solutions,
     )
 
-    tier_max_objective = _maximize_structural_hits(
+    best = _maximize_structural_hits(
         problem,
         built,
         progress,
@@ -661,8 +652,7 @@ def collect_near_best_structural_hits(
     )
     if (
         enumerate_band
-        and progress.structural_hits
-        and tier_max_objective is not None
+        and best is not None
         and not progress.hang_fuse_hit
         and progress.stopped_reason != "cancelled"
         and not progress.time_limited
@@ -672,7 +662,7 @@ def collect_near_best_structural_hits(
             built,
             progress,
             clock,
-            _BandOrigin(objective=tier_max_objective, hit=progress.structural_hits[0]),
+            best,
             hit_cap=hit_cap,
             cancel_token=cancel_token,
         )
@@ -687,7 +677,7 @@ def collect_near_best_structural_hits(
         hang_fuse_hit=progress.hang_fuse_hit,
         deterministic_time=progress.effort_spent,
         solve_wall_seconds=progress.solve_wall_seconds,
-        tier_max_objective=tier_max_objective,
+        tier_max_objective=best.objective if best is not None else None,
         near_best_threshold=problem.near_best_objective_threshold,
         top_solution_bucket_counts=progress.top_solution_bucket_counts,
     )

@@ -1,5 +1,6 @@
 """Band enumeration and single-hit seeds match the successive near-best walk."""
 
+import pytest
 from api.analytics.military_score_inference.actions import (
     ActionCatalog,
     build_inference_problem,
@@ -8,8 +9,10 @@ from api.analytics.military_score_inference.catalog_model import build_catalog_m
 from api.analytics.military_score_inference.models import (
     CandidateAction,
     InferenceObservation,
+    InferenceProblem,
     InferenceSolution,
     InferenceSolutionShipBuild,
+    ProbabilityBucket,
     ShipBuildCombo,
     WallSolveClip,
 )
@@ -30,6 +33,7 @@ from api.analytics.military_score_inference.ranked_solution_buffer import (
 from api.analytics.military_score_inference.solver import solve_inference_problem
 from api.analytics.military_score_inference.tier_solve_cache import TierSolveCache
 from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
+from ortools.sat.python import cp_model
 
 
 def _combo(combo_id: str, *, hull_id: int, score_delta_2x: int) -> ShipBuildCombo:
@@ -157,6 +161,61 @@ def test_seed_first_hit_and_band_enumeration_match_successive_results() -> None:
     assert baseline_seed_hits > 1
     assert optimized_seed_hits == 1
     assert _ranked(optimized_held) == _ranked(baseline_held)
+
+
+@pytest.mark.parametrize(
+    "search_mode",
+    [StructuralSearchMode.BAND_ENUMERATION, StructuralSearchMode.SUCCESSIVE],
+)
+def test_band_floor_is_exact_when_the_float_objective_sits_above_the_integer(
+    monkeypatch: pytest.MonkeyPatch,
+    search_mode: StructuralSearchMode,
+) -> None:
+    """The best objective is -50 and the lower edge of its band holds a solution.
+
+    CP-SAT's float objective can read -49.99999 for -50. Truncating that would
+    raise the edge to -69 and drop the -70 solution.
+    """
+    exact_objective_value = cp_model.CpSolver.ObjectiveValue
+    monkeypatch.setattr(
+        cp_model.CpSolver,
+        "ObjectiveValue",
+        lambda solver: exact_objective_value(solver) + 1e-5,
+    )
+
+    def buckets(active_weight: int) -> tuple[ProbabilityBucket, ...]:
+        return (
+            ProbabilityBucket("none", 0, 0, 100),
+            ProbabilityBucket("active", 1, 1, active_weight),
+        )
+
+    result = solve_inference_problem(
+        InferenceProblem(
+            observation=_observation(),
+            aggregate_actions=tuple(
+                CandidateAction(
+                    id=action_id,
+                    label=action_id,
+                    score_delta_2x=1000,
+                    warship_delta=1,
+                    upper_bound=1,
+                )
+                for action_id in ("best", "band_edge", "below_band")
+            ),
+            probability_buckets_by_action_id={
+                "best": buckets(50),
+                "band_edge": buckets(30),
+                "below_band": buckets(29),
+            },
+            max_solutions=5,
+            near_best_objective_threshold=20,
+        ),
+        search_mode=search_mode,
+    )
+
+    assert result.diagnostics["tierMaxObjective"] == -50
+    assert [solution.objective_value for solution in result.solutions] == [-50, -70]
+    assert result.diagnostics["stopped_reason"] == "near_best_band_exhausted"
 
 
 def test_hang_fuse_fail_closed_drops_hits_and_keeps_effort() -> None:
