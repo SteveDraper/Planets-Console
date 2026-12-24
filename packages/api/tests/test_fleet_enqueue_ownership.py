@@ -32,8 +32,8 @@ from api.analytics.fleet.fleet_table_stream_scheduler import (
 from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
 from api.analytics.fleet.injected_services import FleetComputeServices
 from api.compute.pools import reset_compute_worker_pool_for_tests
+from api.exceptions import INTERNAL_ERROR_DETAIL
 from api.models.game import TurnInfo
-from api.transport.fleet_table_stream import fleet_table_stream_error_detail
 from api_test_support.export_chain_test_fixtures import (
     PROCESS_SCOPE_NODE_VIEWS,
     memory_fleet_persistence,
@@ -400,7 +400,7 @@ def test_a_readmit_whose_prelude_fails_leaves_no_run_and_closes_the_row(
     assert controller.pending_wire_events == [
         {
             "type": "error",
-            "detail": fleet_table_stream_error_detail(_InjectedFailure("prelude")),
+            "detail": INTERNAL_ERROR_DETAIL,
             "playerId": stream.player_id,
         }
     ]

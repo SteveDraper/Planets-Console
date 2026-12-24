@@ -35,7 +35,15 @@ from api.analytics.fleet.types import (
 )
 from api.analytics.turn_roster import iter_turn_players
 from api.concepts.accelerated_scoreboard import accelerated_ensure_floor
-from api.errors import ConflictError, DiscardedWorkRefused, NotFoundError, ValidationError
+from api.exceptions import (
+    FLEET_FAILURE_CLIENT_DETAIL,
+    ConflictError,
+    DiscardedWorkRefused,
+    FleetGapFillEpochInvalidated,
+    NotFoundError,
+    ValidationError,
+    turn_not_stored_client_detail,
+)
 from api.models.game import TurnInfo
 
 if TYPE_CHECKING:
@@ -207,6 +215,7 @@ def ensure_fleet_baseline_for_player(
             return FleetAcquisitionLedger(player_id=player.id, player_name=player.username)
     raise ValidationError(
         f"player_id {player_id} is not on the turn {turn.settings.turn} roster",
+        client_detail=FLEET_FAILURE_CLIENT_DETAIL,
     )
 
 
@@ -397,7 +406,8 @@ def _materialize_and_persist_player_turn(
     if prior_ledger is None:
         raise ConflictError(
             f"fleet snapshot chain for game {game_id} perspective {perspective} "
-            f"player {player_id} turn {materialize_turn} has no ledger to advance from"
+            f"player {player_id} turn {materialize_turn} has no ledger to advance from",
+            client_detail=FLEET_FAILURE_CLIENT_DETAIL,
         )
 
     prior_is_ensure_final = False
@@ -519,7 +529,8 @@ def _materialize_fleet_ledger_chain_for_player(
         if turn_info is None:
             raise NotFoundError(
                 f"fleet snapshot chain requires stored turn {materialize_turn} "
-                f"for game {game_id} perspective {perspective}"
+                f"for game {game_id} perspective {perspective}",
+                client_detail=turn_not_stored_client_detail(materialize_turn),
             )
         return turn_info
 
@@ -539,7 +550,8 @@ def _materialize_fleet_ledger_chain_for_player(
         if cached_load(prior_turn_number) is None:
             raise NotFoundError(
                 f"fleet snapshot chain requires stored turn {prior_turn_number} "
-                f"for game {game_id} perspective {perspective}"
+                f"for game {game_id} perspective {perspective}",
+                client_detail=turn_not_stored_client_detail(prior_turn_number),
             )
 
     # Rewrite from the first non-ensure-final turn. A generation-stale file may
@@ -630,7 +642,8 @@ def _materialize_fleet_ledger_chain_for_player(
             if current_ledger is None:
                 raise ConflictError(
                     f"fleet snapshot chain for game {game_id} perspective {perspective} "
-                    f"player {player_id} turn {turn_number} has no ledger to advance from"
+                    f"player {player_id} turn {turn_number} has no ledger to advance from",
+                    client_detail=FLEET_FAILURE_CLIENT_DETAIL,
                 )
         current_persisted = _materialize_and_persist_player_turn(
             coherence,
@@ -651,7 +664,8 @@ def _materialize_fleet_ledger_chain_for_player(
     if current_persisted is None:
         raise ConflictError(
             f"fleet snapshot chain for game {game_id} perspective {perspective} "
-            f"player {player_id} turn {turn_number} produced no persisted ledger"
+            f"player {player_id} turn {turn_number} produced no persisted ledger",
+            client_detail=FLEET_FAILURE_CLIENT_DETAIL,
         )
     if wrote_stop_turn:
         _refresh_later_files_after_living_save(
@@ -685,8 +699,6 @@ def _materialize_fleet_snapshot_chain(
     ensure. REST ``compute_fleet`` reads the durable snapshot only. Not the
     player-scoped export ensure path -- see ``ensure_fleet_export``.
     """
-    from api.errors import FleetGapFillEpochInvalidated
-
     turn_number = turn.settings.turn
     turn_context_cache: dict[int, FleetTurnContext] = {}
     try:
@@ -724,7 +736,8 @@ def _materialize_fleet_snapshot_chain(
     if snapshot is None:
         raise ConflictError(
             f"fleet snapshot gap-fill produced no document for game {game_id} "
-            f"perspective {perspective} turn {turn_number}"
+            f"perspective {perspective} turn {turn_number}",
+            client_detail=FLEET_FAILURE_CLIENT_DETAIL,
         )
     return snapshot
 
@@ -763,7 +776,8 @@ def _resolve_leaf_prior_for_player(
             f"fleet leaf materialize for game {game_id} perspective {perspective} "
             f"player {player_id} turn {turn_number} requires a final prior ledger "
             f"at turn {prior_turn}; use ensure_fleet_export / orchestrator for "
-            "multi-turn gap-fill"
+            "multi-turn gap-fill",
+            client_detail=FLEET_FAILURE_CLIENT_DETAIL,
         )
     return prior, prior.ledger
 
@@ -791,8 +805,6 @@ def get_or_materialize_fleet_ledger_for_player(
     compatibility but does not nest ensure.
     """
     del query_context, on_progress
-    from api.errors import FleetGapFillEpochInvalidated
-
     turn_number = turn.settings.turn
     cached = persistence.get_ledger(game_id, perspective, turn_number, player_id)
     if cached is not None and persistence.ledger_is_ensure_final(
@@ -882,7 +894,8 @@ def require_fleet_snapshot(
         return snapshot
     raise ValidationError(
         f"fleet roster snapshot is not durable for game {game_id} "
-        f"perspective {perspective} turn {turn_number}"
+        f"perspective {perspective} turn {turn_number}",
+        client_detail=FLEET_FAILURE_CLIENT_DETAIL,
     )
 
 

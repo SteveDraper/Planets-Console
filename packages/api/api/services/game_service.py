@@ -10,7 +10,7 @@ from api.callback_containment import run_contained
 from api.concepts import accelerated_start_turns
 from api.concepts.accelerated_start_turns import PerspectiveLatestTurn
 from api.concepts.perspective import SPECTATOR_PERSPECTIVE
-from api.errors import NotFoundError, ValidationError
+from api.exceptions import NotFoundError, ValidationError
 from api.models.enums import GameStatus
 from api.models.game import GameInfo
 from api.models.game_info_operations import GameInfoUpdateOperation
@@ -99,7 +99,8 @@ class GameService:
         if perspective < SPECTATOR_PERSPECTIVE or perspective > len(info.players):
             raise ValidationError(
                 f"Invalid perspective {perspective} for game {game_id} "
-                "(check game info players list)."
+                "(check game info players list).",
+                client_detail="This viewpoint is not in the game.",
             )
 
     @staticmethod
@@ -130,7 +131,10 @@ class GameService:
         for index, player in enumerate(info.players):
             if player.id == player_id:
                 return index + 1
-        raise ValidationError(f"Player id {player_id} is not in game {game_id}.")
+        raise ValidationError(
+            f"Player id {player_id} is not in game {game_id}.",
+            client_detail="This player is not in the game.",
+        )
 
     @staticmethod
     def _validate_refreshed_game_info_has_current_turn(info: GameInfo) -> None:

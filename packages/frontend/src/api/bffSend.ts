@@ -38,12 +38,12 @@ function appendIncludeDiagnosticsQuery(path: string): string {
 /**
  * When `fetch` rejects (no HTTP response), browsers often set only a generic
  * "Failed to fetch" / "Load failed" message. This keeps the original text but
- * adds method+path, the request URL path, and `cause` when present.
+ * adds the endpoint label and `cause` when present. The request path stays out: it and its query
+ * can hold a perspective number.
  */
 export function toFetchRejectionError(
   err: unknown,
-  endpointLabel: string,
-  attemptedPath: string
+  endpointLabel: string
 ): Error {
   const name = err instanceof Error ? err.name : 'Error'
   const message = err instanceof Error ? err.message : String(err)
@@ -55,7 +55,7 @@ export function toFetchRejectionError(
     }
   }
   return new Error(
-    `${name}: ${message} — ${endpointLabel} (request: ${attemptedPath}). ` +
+    `${name}: ${message} — ${endpointLabel}. ` +
       `No HTTP response${cause}. ` +
       `Check BFF is running, the dev proxy targets it, and there is no CORS or connection problem.`
   )
@@ -84,6 +84,6 @@ export async function sendBffRequest(
   try {
     return await fetch(url, init)
   } catch (e) {
-    throw toFetchRejectionError(e, endpointLabel, requestPath)
+    throw toFetchRejectionError(e, endpointLabel)
   }
 }

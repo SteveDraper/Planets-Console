@@ -40,7 +40,7 @@ from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
     PriorTurnFleetTorpResolution,
 )
 from api.analytics.scoreboard_evidence import annotate_scoreboard_paint
-from api.exceptions import CoreAPIError
+from api.exceptions import SCORES_FAILURE_CLIENT_DETAIL, CoreAPIError
 from api.models.game import Score, TurnInfo
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.streaming.table_stream.scoped_connect import iter_table_stream_connect_with_scope
@@ -51,6 +51,8 @@ _TERMINAL_EVENT_TYPES = frozenset({"complete", "error"})
 
 class NoPriorTurnRowPlanError(CoreAPIError):
     """A row plan was asked for a row admission skips as ``no_prior_turn``."""
+
+    client_detail = SCORES_FAILURE_CLIENT_DETAIL
 
 
 def row_domain_event_to_wire_events(

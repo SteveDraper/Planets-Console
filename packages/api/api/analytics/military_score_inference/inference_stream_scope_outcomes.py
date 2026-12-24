@@ -9,10 +9,11 @@ row-run finalize. Stream terminal *delivery* stays in
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING
 
-from api.analytics.military_score_inference.inference_stream_domain_events import (
-    RowFailed,
+from api.analytics.military_score_inference.inference_stream_resolution import (
+    row_failed_for_outcome,
 )
 from api.analytics.military_score_inference.inference_stream_scope import InferenceStreamScope
 from api.analytics.military_score_inference.inference_stream_session import (
@@ -21,7 +22,8 @@ from api.analytics.military_score_inference.inference_stream_session import (
 from api.analytics.military_score_inference.stream_terminal_policy import TerminalSource
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute.orchestrator_observers import ScopeLifecycleSnapshot
-from api.compute.scope import ComputeScope
+from api.compute.scope import ComputeScope, format_compute_scope_key
+from api.exceptions import log_withheld_error
 from api.streaming.table_stream.row_run_admission import RowLifecycleOp
 
 if TYPE_CHECKING:
@@ -29,6 +31,8 @@ if TYPE_CHECKING:
         InferenceRowScheduler,
     )
     from api.analytics.scores.tier_row_run_registry import StampedLadderRun
+
+logger = logging.getLogger(__name__)
 
 
 class InferenceStreamScopeOutcomesMixin:
@@ -61,8 +65,24 @@ class InferenceStreamScopeOutcomesMixin:
         if snapshot.state in {"complete", "failed"}:
             release_tier_ladder_for_scope(stamped)
 
+        self._log_withheld_failure(snapshot)
         self._apply_scope_outcome_to_matching_runs(snapshot)
         self._deliver_orphan_terminal_if_needed(snapshot)
+
+    def _log_withheld_failure(
+        self: InferenceRowScheduler, snapshot: ScopeLifecycleSnapshot
+    ) -> None:
+        """Log a failed node once when an open stream row is shown other text than its error."""
+        if snapshot.state != "failed" or snapshot.error is None:
+            return
+        if self._open_stream_session_for_scope(snapshot.scope) is None:
+            return
+        log_withheld_error(
+            logger,
+            snapshot.error,
+            row_failed_for_outcome(snapshot).detail,
+            context=f"Scores compute {format_compute_scope_key(snapshot.scope)} failed",
+        )
 
     def _cancel_stamped_ladder_run(
         self: InferenceRowScheduler,
@@ -136,14 +156,11 @@ class InferenceStreamScopeOutcomesMixin:
                 # A peer binding (e.g. a table stream's) still owns the shared RowRun.
                 # Do not fail the stream or unregister -- the peer may still succeed.
                 return
-            detail = (
-                str(snapshot.error) if snapshot.error is not None else "Inference tier solve failed"
-            )
             self._deliver_row_terminal(
                 source=TerminalSource.SCOPE_OUTCOME,
                 scope=scope,
                 session=deliver_session,
-                event=RowFailed(detail=detail),
+                event=row_failed_for_outcome(snapshot),
             )
             self._finalize_row_run(session)
             return

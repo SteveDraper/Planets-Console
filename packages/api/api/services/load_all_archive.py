@@ -8,9 +8,10 @@ import re
 import zipfile
 from dataclasses import dataclass
 
-from api.errors import UpstreamPlanetsError, ValidationError
+from api.exceptions import UpstreamPlanetsError, ValidationError
 
 _ARCHIVE_TURN_RE = re.compile(r"^player(\d+)-turn(\d+)\.trn$", re.IGNORECASE)
+_UNREADABLE_ENTRY_CLIENT_DETAIL = "A turn file in the downloaded archive could not be read."
 
 
 @dataclass(frozen=True)
@@ -46,18 +47,28 @@ def parse_load_all_zip(zip_bytes: bytes) -> list[ArchiveTurnFile]:
         player_slot = int(match.group(1))
         turn_number = int(match.group(2))
         if player_slot < 0:
-            raise ValidationError(f"Invalid player slot in loadall archive entry: {name!r}")
+            raise ValidationError(
+                f"Invalid player slot in loadall archive entry: {name!r}",
+                client_detail=_UNREADABLE_ENTRY_CLIENT_DETAIL,
+            )
         if turn_number < 0:
-            raise ValidationError(f"Invalid turn number in loadall archive entry: {name!r}")
+            raise ValidationError(
+                f"Invalid turn number in loadall archive entry: {name!r}",
+                client_detail=_UNREADABLE_ENTRY_CLIENT_DETAIL,
+            )
         raw = archive.read(name)
         try:
             rst = json.loads(raw)
         except json.JSONDecodeError as err:
             raise ValidationError(
-                f"Loadall archive entry {name!r} did not contain valid JSON."
+                f"Loadall archive entry {name!r} did not contain valid JSON.",
+                client_detail=_UNREADABLE_ENTRY_CLIENT_DETAIL,
             ) from err
         if not isinstance(rst, dict):
-            raise ValidationError(f"Loadall archive entry {name!r} must be a JSON object.")
+            raise ValidationError(
+                f"Loadall archive entry {name!r} must be a JSON object.",
+                client_detail=_UNREADABLE_ENTRY_CLIENT_DETAIL,
+            )
         entries.append(
             ArchiveTurnFile(
                 player_slot=player_slot,

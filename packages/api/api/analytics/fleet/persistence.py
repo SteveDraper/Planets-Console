@@ -44,7 +44,7 @@ from api.analytics.persistence_paths import (
     perspective_turns_prefix,
     turn_scoped_analytic_document_key,
 )
-from api.errors import DiscardedWorkRefused, ValidationError
+from api.exceptions import FLEET_FAILURE_CLIENT_DETAIL, DiscardedWorkRefused, ValidationError
 from api.serialization.backfill_earlier_turns import read_backfill_earlier_turns
 from api.storage.base import StorageBackend
 from api.storage.operations import delete_if_present, list_int_segments
@@ -331,6 +331,7 @@ class FleetSnapshotPersistenceService:
             raise ValidationError(
                 "persisted fleet ledger player_id "
                 f"{persisted.ledger.player_id} does not match key player_id {player_id}",
+                client_detail=FLEET_FAILURE_CLIENT_DETAIL,
             )
         validate_fleet_ledger(persisted.ledger)
         with fleet_ledger_write(game_id, perspective, turn_number, player_id):

@@ -10,6 +10,7 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 
 from api.exceptions import (
+    INTERNAL_ERROR_DETAIL,
     ConflictError,
     CoreAPIError,
     DiscardedWorkRefused,
@@ -23,9 +24,12 @@ from api.exceptions import (
     UnhandledFormatError,
     UpstreamPlanetsError,
     ValidationError,
+    client_error_detail,
+    log_withheld_error,
 )
 
 __all__ = [
+    "INTERNAL_ERROR_DETAIL",
     "ConflictError",
     "CoreAPIError",
     "DiscardedWorkRefused",
@@ -39,6 +43,8 @@ __all__ = [
     "UnhandledFormatError",
     "UpstreamPlanetsError",
     "ValidationError",
+    "client_error_detail",
+    "log_withheld_error",
     "make_http_exception_handler",
 ]
 
@@ -53,32 +59,25 @@ def make_http_exception_handler(
     Use with app.add_exception_handler(Exception, make_http_exception_handler(YourRootError)).
 
     - Exceptions that are instances of root_exception_cls (or subclasses) are
-      returned with status_code = exc.http_error and body {"detail": str(exc)}.
+      returned with status_code = exc.http_error and body
+      {"detail": client_error_detail(exc)}. One whose own message is withheld is
+      logged with request details.
     - All other exceptions are logged at ERROR with stack trace and request
       details, and a 500 response is returned.
     """
 
     async def handler(request: Request, exc: Exception) -> JSONResponse:
+        request_details = {
+            "url": str(request.url),
+            "method": request.method,
+            "path": request.url.path,
+            "query": str(request.query_params),
+        }
         if isinstance(exc, root_exception_cls):
-            status = getattr(exc, "http_error", 500)
-            return JSONResponse(
-                status_code=status,
-                content={"detail": str(exc) or "Internal server error"},
-            )
-        logger.error(
-            "Unexpected exception: %s",
-            exc,
-            exc_info=True,
-            extra={
-                "url": str(request.url),
-                "method": request.method,
-                "path": request.url.path,
-                "query": str(request.query_params),
-            },
-        )
-        return JSONResponse(
-            status_code=500,
-            content={"detail": "Internal server error"},
-        )
+            detail = client_error_detail(exc, INTERNAL_ERROR_DETAIL)
+            log_withheld_error(logger, exc, detail, context="Request failed", extra=request_details)
+            return JSONResponse(status_code=exc.http_error, content={"detail": detail})
+        logger.error("Unexpected exception: %s", exc, exc_info=True, extra=request_details)
+        return JSONResponse(status_code=500, content={"detail": INTERNAL_ERROR_DETAIL})
 
     return handler

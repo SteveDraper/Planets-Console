@@ -49,7 +49,7 @@ The BFF may reuse upstream domain dataclasses only when they already match the f
   - `api.services` for business services, and `api.storage_factory.get_process_service_stack` to obtain the shared service stack
   - `api.handlers` for turn-scoped route logic shared by Core and the BFF
   - `api.transport` for request and response models, and `api.models` for types
-  - `api.errors` for exception classes and `make_http_exception_handler`
+  - `api.errors` for exception classes, `make_http_exception_handler`, and the client error text helpers `client_error_detail`, `log_withheld_error` and `INTERNAL_ERROR_DETAIL`
   - `api.diagnostics` for request diagnostics
   - `api.analytics.catalog` for analytic metadata, and `api.analytics.fleet.table_wire` for fleet table wire shaping
   - `api.planets_nu.PlanetsNuClient` for constructing the client passed to services

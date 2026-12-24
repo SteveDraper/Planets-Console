@@ -4,7 +4,12 @@ from __future__ import annotations
 
 from api.compute.scope import ComputeScope, format_compute_scope_key
 from api.compute.step_execution_key import ExecutionRef
-from api.errors import ConflictError, CoreAPIError, ValidationError
+from api.exceptions import (
+    RESULT_FAILURE_CLIENT_DETAIL,
+    ConflictError,
+    CoreAPIError,
+    ValidationError,
+)
 
 
 class UnresolvedSubmissionOpenError(ValidationError):
@@ -18,6 +23,8 @@ class ComputeRequesterEndedError(ConflictError):
     for a request whose ``requester`` is set. The orchestrator sets it on the
     dependency submits a node queues post-lock.
     """
+
+    client_detail = RESULT_FAILURE_CLIENT_DETAIL
 
     def __init__(self, requester: ExecutionRef) -> None:
         super().__init__(
@@ -37,6 +44,8 @@ class PersistDependencyRecoveryExhaustedError(CoreAPIError):
     fails. It is not an abort, so the failure cascades to waiting dependents;
     a later submit replaces the nodes.
     """
+
+    client_detail = RESULT_FAILURE_CLIENT_DETAIL
 
     def __init__(self, recovery_scope: ComputeScope) -> None:
         super().__init__(

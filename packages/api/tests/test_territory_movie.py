@@ -331,9 +331,7 @@ def test_missing_stored_turn_fails_the_request(client) -> None:
     game_id = _store_span([turn_1, turn_3], game_turn=3)
     response = client.get(f"/v1/games/{game_id}/{_PERSPECTIVE}/territory-movie")
     assert response.status_code == 404
-    assert response.json()["detail"] == (
-        f"Stored turn 2 is missing for game {game_id} perspective {_PERSPECTIVE}."
-    )
+    assert response.json()["detail"] == "Turn 2 is not stored."
 
 
 def test_game_with_no_host_turn_is_rejected(client) -> None:

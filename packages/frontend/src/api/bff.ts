@@ -48,6 +48,7 @@ import type { components } from './schema-games'
 import type { components as shellComponents } from './schema-shell'
 import type { components as territoryMovieComponents } from './schema-territory-movie'
 import {
+  BffHttpError,
   throwBffHttpError,
   throwBffHttpErrorFromResponse,
   withEndpointIfGeneric,
@@ -116,19 +117,9 @@ export async function bffRequest(
   return sendBffRequest(target.path, init, endpointLabel)
 }
 
-/** True when a BFF fetch failed because the requested store path does not exist (HTTP 404). */
+/** True when the BFF answered HTTP 404. */
 export function isBffNotFoundError(err: unknown): boolean {
-  if (!(err instanceof Error)) {
-    return false
-  }
-  const msg = err.message.trim()
-  if (/^404\b/.test(msg)) {
-    return true
-  }
-  if (msg.startsWith('Not Found')) {
-    return true
-  }
-  return msg.startsWith('Document not found:') || msg.startsWith('Path does not exist:')
+  return err instanceof BffHttpError && err.status === 404
 }
 
 /** base = always-on map (planets + edges), not shown in pane. selectable = user can toggle. */
@@ -283,16 +274,7 @@ export async function fetchStoredGameInfo(gameId: string): Promise<GameInfoRespo
   const endpointLabel = `GET ${path}`
   const r = await bffRequest({ path, gameId }, undefined, endpointLabel)
   if (!r.ok) {
-    let detail = r.statusText
-    try {
-      const j: { detail?: string | unknown } = await r.json()
-      if (j?.detail != null) {
-        detail = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail)
-      }
-    } catch {
-      /* use statusText */
-    }
-    throw new Error(withEndpointIfGeneric(detail, endpointLabel))
+    await throwBffHttpErrorFromResponse(r, endpointLabel)
   }
   return r.json()
 }
@@ -347,16 +329,7 @@ export async function fetchStoredTurnPerspectives(
   const endpointLabel = `GET ${path}`
   const r = await bffRequest({ path, gameId }, undefined, endpointLabel)
   if (!r.ok) {
-    let detail = r.statusText
-    try {
-      const j: { detail?: string | unknown } = await r.json()
-      if (j?.detail != null) {
-        detail = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail)
-      }
-    } catch {
-      /* use statusText */
-    }
-    throw new Error(withEndpointIfGeneric(detail, endpointLabel))
+    await throwBffHttpErrorFromResponse(r, endpointLabel)
   }
   return r.json()
 }
@@ -401,7 +374,7 @@ export async function fetchTerritoryMovie(
   perspective: number
 ): Promise<TerritoryMovieResponse> {
   const path = `/bff/games/${encodeURIComponent(gameId)}/${encodeURIComponent(String(perspective))}/territory-movie`
-  const endpointLabel = `GET ${path}`
+  const endpointLabel = `GET /bff/games/${encodeURIComponent(gameId)}/territory-movie`
   const r = await bffRequest({ path, gameId }, undefined, endpointLabel)
   if (!r.ok) {
     await throwBffHttpErrorFromResponse(r, endpointLabel)
@@ -523,16 +496,7 @@ export async function fetchLoadAllTurnsStatus(
   const endpointLabel = `GET ${path}`
   const r = await bffRequest({ path, gameId }, undefined, endpointLabel)
   if (!r.ok) {
-    let detail = r.statusText
-    try {
-      const j: { detail?: string | unknown } = await r.json()
-      if (j?.detail != null) {
-        detail = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail)
-      }
-    } catch {
-      /* use statusText */
-    }
-    throw new Error(withEndpointIfGeneric(detail, endpointLabel))
+    await throwBffHttpErrorFromResponse(r, endpointLabel)
   }
   return r.json()
 }
@@ -954,7 +918,7 @@ export async function fetchStellarCartographySample(
 ): Promise<StellarCartographySampleResponse> {
   const path = `/bff/games/${encodeURIComponent(scope.gameId)}/${scope.perspective}/turns/${scope.turn}/concepts/stellar-cartography/sample`
   const params = new URLSearchParams({ x: String(x), y: String(y) })
-  const endpointLabel = `GET ${path}`
+  const endpointLabel = `GET /bff/games/${encodeURIComponent(scope.gameId)}/turns/${scope.turn}/concepts/stellar-cartography/sample`
   const r = await bffRequest(
     { path: `${path}?${params.toString()}`, gameId: scope.gameId },
     { cache: 'no-store' },
@@ -970,7 +934,7 @@ export async function fetchStellarCartographyTurnSummary(
   scope: AnalyticShellScope
 ): Promise<StellarCartographyTurnSummaryResponse> {
   const path = `/bff/games/${encodeURIComponent(scope.gameId)}/${scope.perspective}/turns/${scope.turn}/concepts/stellar-cartography/summary`
-  const endpointLabel = `GET ${path}`
+  const endpointLabel = `GET /bff/games/${encodeURIComponent(scope.gameId)}/turns/${scope.turn}/concepts/stellar-cartography/summary`
   const r = await bffRequest({ path, gameId: scope.gameId }, { cache: 'no-store' }, endpointLabel)
   if (!r.ok) {
     throw new Error(withEndpointIfGeneric(String(r.status), endpointLabel))

@@ -9,13 +9,17 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 
-from api.errors import NotFoundError, ValidationError
+from api.exceptions import NotFoundError, ValidationError
 from api.storage.base import JSONValue
 from api.storage.boundaries import (
     BreakpointPatterns,
     is_navigable_prefix,
     is_prefix_of_longer_breakpoint,
     resolve_breakpoint,
+)
+from api.storage.client_details import (
+    DATA_NOT_FOUND_CLIENT_DETAIL,
+    DATA_NOT_SAVED_CLIENT_DETAIL,
 )
 from api.storage.path_utils import (
     deep_copy_value,
@@ -140,7 +144,8 @@ def document_after_put(
     copied: JSONValue = {} if missing else deep_copy_value(document)
     if not isinstance(copied, dict):
         raise ValidationError(
-            f"Cannot create nested path under non-object document: {breakpoint_path!r}"
+            f"Cannot create nested path under non-object document: {breakpoint_path!r}",
+            client_detail=DATA_NOT_SAVED_CLIENT_DETAIL,
         )
     parent, segment, is_array_index = ensure_ancestors(copied, suffix)
     if is_array_index:
@@ -160,7 +165,10 @@ def document_after_put(
             elif 0 <= idx < n:
                 parent[idx] = value
             else:
-                raise NotFoundError(f"Array index out of range: {segment}")
+                raise NotFoundError(
+                    f"Array index out of range: {segment}",
+                    client_detail=DATA_NOT_SAVED_CLIENT_DETAIL,
+                )
     else:
         if not isinstance(parent, dict):
             raise NotFoundError("Parent is not an object")
@@ -179,13 +187,17 @@ def document_after_delete(document: JSONValue, suffix: str) -> JSONValue:
         if idx < 0:
             idx += len(parent)
         if idx < 0 or idx >= len(parent):
-            raise NotFoundError(f"Array index out of range: {segment}")
+            raise NotFoundError(
+                f"Array index out of range: {segment}", client_detail=DATA_NOT_FOUND_CLIENT_DETAIL
+            )
         parent.pop(idx)
     else:
         if not isinstance(parent, dict):
             raise NotFoundError("Parent is not an object")
         if segment not in parent:
-            raise NotFoundError(f"Path does not exist: {segment!r}")
+            raise NotFoundError(
+                f"Path does not exist: {segment!r}", client_detail=DATA_NOT_FOUND_CLIENT_DETAIL
+            )
         del parent[segment]
     return updated
 
@@ -206,7 +218,9 @@ def child_names_for_prefix(paths: Iterable[str], prefix: str) -> list[str]:
             continue
         names.add(segments[depth])
     if not names:
-        raise NotFoundError(f"Path does not exist: {prefix!r}")
+        raise NotFoundError(
+            f"Path does not exist: {prefix!r}", client_detail=DATA_NOT_FOUND_CLIENT_DETAIL
+        )
     return sorted(names)
 
 
@@ -220,7 +234,9 @@ def list_logical(
 ) -> list[str]:
     """List the next hop under ``path`` using the same rules as the file backend."""
     if not is_navigable_prefix(path, patterns):
-        raise ValidationError(f"Unregistered store path prefix: {path!r}")
+        raise ValidationError(
+            f"Unregistered store path prefix: {path!r}", client_detail=DATA_NOT_FOUND_CLIENT_DETAIL
+        )
     if path == "":
         return child_names("")
     try:
@@ -233,7 +249,9 @@ def list_logical(
         return child_names(path)
     exists = document_exists(breakpoint_path)
     if not exists:
-        raise NotFoundError(f"Path does not exist: {path!r}")
+        raise NotFoundError(
+            f"Path does not exist: {path!r}", client_detail=DATA_NOT_FOUND_CLIENT_DETAIL
+        )
     document = load_document(breakpoint_path)
     if suffix is None:
         return list_children(document)

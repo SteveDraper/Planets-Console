@@ -86,7 +86,12 @@ from api.concepts.ship_id_holds import (
     opening_starter_evidence_lookup,
     ship_id_census_lookup,
 )
-from api.errors import CoreAPIError, NotFoundError, ValidationError
+from api.exceptions import (
+    CoreAPIError,
+    NotFoundError,
+    ValidationError,
+    turn_not_stored_client_detail,
+)
 from api.lru_cache import ReadThroughLruCache
 from api.models.game import GameSettings, TurnInfo
 from api.serialization.codecs import dataclass_deserialization_detail
@@ -321,10 +326,15 @@ class StoredTurnInfoReader:
         perspective: int,
         turn_number: int,
     ) -> TurnInfo:
-        data = self._storage.get(turn_store_key(game_id, perspective, turn_number))
+        try:
+            data = self._storage.get(turn_store_key(game_id, perspective, turn_number))
+        except NotFoundError as exc:
+            raise NotFoundError(
+                str(exc), client_detail=turn_not_stored_client_detail(turn_number)
+            ) from exc
         return self.deserialize_turn_json(
             game_id,
-            require_dict(data, f"turn {turn_number} of game {game_id} perspective {perspective}"),
+            require_dict(data, f"turn {turn_number} of game {game_id}"),
             error_prefix="Stored turn payload did not match the expected shape",
         )
 
@@ -348,7 +358,8 @@ class StoredTurnInfoReader:
         if self.is_superseded_document(game_id, turn_number, turn):
             raise NotFoundError(
                 f"Turn {turn_number} of game {game_id} perspective {perspective} is a "
-                "superseded pre-host turn."
+                "superseded pre-host turn.",
+                client_detail=turn_not_stored_client_detail(turn_number),
             )
         return turn
 
@@ -382,7 +393,11 @@ class StoredTurnInfoReader:
         if prior_turn_number is None:
             raise CoreAPIError(
                 f"Turn {settings.turn} of game {game_id} perspective {perspective} has no "
-                "prior chain turn to normalize its scoreboard against."
+                "prior chain turn to normalize its scoreboard against.",
+                client_detail=(
+                    f"The scoreboard of turn {settings.turn} could not be worked out. "
+                    "The server log has the details."
+                ),
             )
         return self._visible_turn_without_install(game_id, perspective, prior_turn_number)
 

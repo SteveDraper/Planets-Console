@@ -66,7 +66,7 @@ from api.concepts.homeworld_layout import (
 )
 from api.concepts.visibility_coverage import planet_scan_origins, visibility_owner_ids
 from api.config import get_config
-from api.errors import ValidationError
+from api.exceptions import ValidationError
 from api.models.game import TurnInfo
 from api.services.game_service import GameService
 
@@ -141,7 +141,11 @@ def _durable_viewpoint_perspective(
             raise ValidationError(
                 f"viewpoint player id {viewpoint_player_id} maps to perspective "
                 f"{mapped} for game {services.game_id}, but compute scope is "
-                f"perspective {services.perspective}"
+                f"perspective {services.perspective}",
+                client_detail=(
+                    "Homeworlds could not be worked out for this viewpoint. "
+                    "The server log has the details."
+                ),
             )
         return mapped
     return services.perspective

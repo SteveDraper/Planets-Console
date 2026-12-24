@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Iterator
 from dataclasses import asdict
 from typing import TypeVar
 
 from api.diagnostics import NOOP_DIAGNOSTICS, Diagnostics
-from api.errors import NotFoundError, PlanetsConsoleError
+from api.errors import (
+    INTERNAL_ERROR_DETAIL,
+    NotFoundError,
+    PlanetsConsoleError,
+    client_error_detail,
+    log_withheld_error,
+)
 from api.handlers.stellar_cartography import (
     sample_at as stellar_cartography_sample_at,
 )
@@ -62,6 +69,8 @@ from bff.transport.game_responses import (
     LoadAllTurnsStatusResponse as BffLoadAllTurnsStatusResponse,
 )
 
+logger = logging.getLogger(__name__)
+
 T = TypeVar("T")
 
 
@@ -93,10 +102,9 @@ class CoreClient:
         try:
             return fn()
         except PlanetsConsoleError as exc:
-            raise HTTPException(
-                status_code=getattr(exc, "http_error", 500),
-                detail=str(exc),
-            ) from exc
+            detail = client_error_detail(exc, INTERNAL_ERROR_DETAIL)
+            log_withheld_error(logger, exc, detail, context="Core call failed")
+            raise HTTPException(status_code=exc.http_error, detail=detail) from exc
 
     def probe_credentials(self, username: str) -> bool:
         return self._invoke(lambda: self._credentials.probe(username))

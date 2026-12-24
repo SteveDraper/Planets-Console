@@ -33,7 +33,7 @@ from api.concepts.scoreboard_deltas import (
     reported_scoreboard_deltas,
     scoreboard_row_changes,
 )
-from api.exceptions import CoreAPIError
+from api.exceptions import RESULT_FAILURE_CLIENT_DETAIL, CoreAPIError
 from api.models.game import GameSettings, TurnInfo
 from api.models.player import Score
 
@@ -43,6 +43,8 @@ REPORTED_HOST_TURN_SEGMENT_ID = "reported_host_turn"
 
 class FirstReliableRowChangesUnknownError(CoreAPIError):
     """A first reliable accelerated row has no known change columns."""
+
+    client_detail = RESULT_FAILURE_CLIENT_DETAIL
 
 
 @dataclass(frozen=True)

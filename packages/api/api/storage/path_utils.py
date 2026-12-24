@@ -1,13 +1,18 @@
 """Path resolution for the logical JSON store.
 
 Paths are slash-separated; segments may be object keys or @N for array index.
-Raises NotFoundError, ValidationError from api.errors.
+Raises NotFoundError, ValidationError from api.exceptions.
 """
 
 from __future__ import annotations
 
-from api.errors import NotFoundError, ValidationError
+from api.exceptions import NotFoundError, ValidationError
 from api.storage.base import JSONValue
+from api.storage.client_details import (
+    DATA_NOT_ACCESSED_CLIENT_DETAIL,
+    DATA_NOT_FOUND_CLIENT_DETAIL,
+    DATA_NOT_SAVED_CLIENT_DETAIL,
+)
 
 
 def normalize_store_key(key: str) -> str:
@@ -27,7 +32,10 @@ def parse_index_segment(segment: str) -> int:
     try:
         return int(suffix)
     except ValueError as err:
-        raise ValidationError(f"Invalid path segment (expected @integer): {segment!r}") from err
+        raise ValidationError(
+            f"Invalid path segment (expected @integer): {segment!r}",
+            client_detail=DATA_NOT_ACCESSED_CLIENT_DETAIL,
+        ) from err
 
 
 def resolve_path(root: JSONValue, path: str) -> JSONValue:
@@ -46,21 +54,28 @@ def resolve_path(root: JSONValue, path: str) -> JSONValue:
             idx = parse_index_segment(seg)
             if not isinstance(node, list):
                 raise ValidationError(
-                    f"Path segment {seg!r} denotes array index but parent is not an array"
+                    f"Path segment {seg!r} denotes array index but parent is not an array",
+                    client_detail=DATA_NOT_FOUND_CLIENT_DETAIL,
                 )
             n = len(node)
             if idx < 0:
                 idx += n
             if idx < 0 or idx >= n:
-                raise NotFoundError(f"Array index out of range: {seg} (length {n})")
+                raise NotFoundError(
+                    f"Array index out of range: {seg} (length {n})",
+                    client_detail=DATA_NOT_FOUND_CLIENT_DETAIL,
+                )
             node = node[idx]
         else:
             if not isinstance(node, dict):
                 raise NotFoundError(
-                    f"Path segment {seg!r} denotes object key but parent is not an object"
+                    f"Path segment {seg!r} denotes object key but parent is not an object",
+                    client_detail=DATA_NOT_FOUND_CLIENT_DETAIL,
                 )
             if seg not in node:
-                raise NotFoundError(f"Path does not exist: {seg!r}")
+                raise NotFoundError(
+                    f"Path does not exist: {seg!r}", client_detail=DATA_NOT_FOUND_CLIENT_DETAIL
+                )
             node = node[seg]
     return node
 
@@ -99,13 +114,16 @@ def ensure_ancestors(
             idx = parse_index_segment(seg)
             if not isinstance(node, list):
                 raise ValidationError(
-                    f"Path segment {seg!r} denotes array index but parent is not an array"
+                    f"Path segment {seg!r} denotes array index but parent is not an array",
+                    client_detail=DATA_NOT_SAVED_CLIENT_DETAIL,
                 )
             n = len(node)
             if idx < 0:
                 idx += n
             if idx < 0 or idx >= n:
-                raise NotFoundError(f"Array index out of range: {seg}")
+                raise NotFoundError(
+                    f"Array index out of range: {seg}", client_detail=DATA_NOT_SAVED_CLIENT_DETAIL
+                )
             node = node[idx]
         else:
             if not isinstance(node, dict):

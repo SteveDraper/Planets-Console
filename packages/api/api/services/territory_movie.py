@@ -7,7 +7,7 @@ from itertools import chain
 from api.analytics.territory_movie import build_territory_movie
 from api.analytics.turn_roster import iter_turn_players
 from api.concepts.player_usernames import is_player_username
-from api.errors import NotFoundError, ValidationError
+from api.exceptions import NotFoundError, ValidationError, turn_not_stored_client_detail
 from api.models.game import GameInfo, TurnInfo
 from api.services.game_service import GameService
 from api.services.league_team_directory import LeagueTeamDirectoryService, LeagueTeamProfileClient
@@ -55,7 +55,8 @@ class TerritoryMovieService:
         except NotFoundError as exc:
             raise NotFoundError(
                 f"Stored turn {turn_number} is missing for game {game_id} "
-                f"perspective {perspective}."
+                f"perspective {perspective}.",
+                client_detail=turn_not_stored_client_detail(turn_number),
             ) from exc
 
     def _team_names(

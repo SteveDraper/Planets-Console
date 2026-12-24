@@ -45,6 +45,7 @@ from types import TracebackType
 from typing import TYPE_CHECKING, Generic, NoReturn, Protocol, TypeVar
 
 from api.callback_containment import run_contained
+from api.exceptions import INTERNAL_ERROR_DETAIL, client_error_detail, log_withheld_error
 from api.streaming.table_stream import stream_drain
 from api.streaming.table_stream.connect import AdmissionAttempt, AdmissionDispatch
 
@@ -311,7 +312,8 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
         the row (``_run_readmit_step``), and connect raises to the stream. When
         its chain fill may not fetch on the caller, the accept runs again on the
         background lane, and a failure there closes the row through
-        ``close_failed_readmit`` (ADR 0006 §2), for connect and re-admit alike.
+        ``close_failed_readmit`` (ADR 0006 §2), for connect and re-admit alike,
+        after logging what the row's error text withholds.
         The accept submits only while its run is still registered, so a row
         cancelled, detached or ended before it runs, here or on the lane,
         submits nothing.
@@ -322,9 +324,24 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
         admission_submit.orchestrator.run_deferring_turn_fetch(
             admission_submit.accept,
             on_deferred_failure=partial(
-                self.close_failed_readmit, attempt, run_id=admission_submit.run_id
+                self._close_failed_lane_submit, attempt, run_id=admission_submit.run_id
             ),
         )
+
+    def _close_failed_lane_submit(
+        self,
+        attempt: AdmissionAttempt,
+        error: Exception,
+        run_id: str,
+    ) -> None:
+        """Close the row of a submit that failed on the lane, which does not log the failure."""
+        log_withheld_error(
+            logger,
+            error,
+            client_error_detail(error, INTERNAL_ERROR_DETAIL),
+            context=f"Table stream submit for player {attempt.player_id} failed on the lane",
+        )
+        self.close_failed_readmit(attempt, error, run_id)
 
     def close_failed_readmit(
         self,
