@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest'
+import { perspectiveRow } from '../lib/perspectiveRowTestFixtures'
+import { playerNamesFrom } from '../lib/playerNames'
 import {
   buildMineralRows,
   buildPlanetTitleLine,
   DEFAULT_PLANET_LABEL_OPTIONS,
   formatNativesLine,
+  formatOwnershipLine,
   getPlanetDataAvailability,
   planetLabelOptionsShowAnyLabel,
 } from './planetMapLabelModel'
@@ -98,6 +101,24 @@ describe('planetMapLabelModel', () => {
       0
     )
     expect(line).toBe('p42 Xenon')
+  })
+
+  it.each([
+    ['the short name of a known owner', { ownerid: 8 }, 'Ownership: Fred'],
+    ['the race of an eliminated owner', { ownerid: 3 }, 'Ownership: dead (Fed)'],
+    ['Player N outside the roster', { ownerid: 97 }, 'Ownership: Player 97'],
+    ['unowned', { ownerid: 0 }, 'Ownership: Unowned'],
+    ['no planet data', undefined, 'Ownership: —'],
+  ])('formatOwnershipLine shows %s', (_case, planet, line) => {
+    const names = playerNamesFrom(
+      [
+        perspectiveRow(1, 'Fred', { playerId: 8, raceAdjective: 'Lizard' }),
+        perspectiveRow(2, 'dead', { playerId: 3, raceAdjective: 'Fed' }),
+      ],
+      null,
+      null
+    )
+    expect(formatOwnershipLine(planet, names)).toBe(line)
   })
 
   it('formatNativesLine is only None when nativetype is NONE (0), with no counts', () => {

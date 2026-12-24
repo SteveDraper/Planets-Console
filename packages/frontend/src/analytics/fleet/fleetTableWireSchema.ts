@@ -78,7 +78,6 @@ export const fleetCountDiscrepancySchema = z.object({
 export const fleetTablePlayerSchema = z
   .object({
     playerId: z.number().int(),
-    playerName: z.string(),
     discrepancy: fleetCountDiscrepancySchema.optional(),
     records: z.array(fleetTableRecordSchema),
   })

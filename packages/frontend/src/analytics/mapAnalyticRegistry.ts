@@ -82,7 +82,6 @@ function prefixMapNodes(
     const node: CombinedMapData['nodes'][number] = { ...base }
     if (n.planet != null) {
       node.planet = { ...n.planet }
-      node.ownerName = n.ownerName ?? null
     }
     if (n.normalWellCells != null) {
       node.normalWellCells = n.normalWellCells

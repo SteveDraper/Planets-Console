@@ -402,6 +402,7 @@ function MapGraphFlow({
         <PlanetMapInteraction
           planetGrid={planetGrid}
           planetLabelOptions={planetLabelOptions}
+          playerNames={playerNames}
           labelSourceByNodeId={labelSourceByNodeId}
           mapNodes={planetMapNodes}
           waypointGrid={waypointGrid}
@@ -413,6 +414,7 @@ function MapGraphFlow({
         </PlanetMapInteraction>
         <FleetMapInteractionContributor
           stacks={fleetStacks}
+          playerNames={playerNames}
           analyticScope={analyticScope}
           enabled={fleetEnabled}
         />

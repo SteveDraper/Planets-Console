@@ -54,8 +54,6 @@ export type MapNode = {
   y: number
   /** Present for base-map planets; full turn snapshot fields for map labels. */
   planet?: MapPlanetSnapshot
-  /** Resolved from turn players when `planet` is present. */
-  ownerName?: string | null
   /** Normal warp well cells from base-map; empty for debris-disk planets. */
   normalWellCells?: NormalWellMapCell[]
 }

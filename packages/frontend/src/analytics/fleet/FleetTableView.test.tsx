@@ -11,6 +11,7 @@ import { useShellStore } from '../../stores/shell'
 import type { FleetComponentCatalog, FleetTableRecord } from './fleetTableWireSchema'
 import { gameInfoShellContextFixture } from '../../lib/gameInfoShellContextTestFixtures'
 import { perspectiveRow } from '../../lib/perspectiveRowTestFixtures'
+import { playerNamesFrom, type PlayerNames } from '../../lib/playerNames'
 
 const testComponentCatalog: FleetComponentCatalog = {
   hulls: { '13': 'Cruiser A', '14': 'Cruiser B' },
@@ -77,6 +78,11 @@ const lostRecord: FleetTableRecord = {
     location: { kind: 'unknown' },
   },
   buildOptionSets: [],
+}
+
+/** Game-info names of the seeded shell players. */
+function shellPlayerNames(): PlayerNames {
+  return playerNamesFrom(useShellStore.getState().gameInfoContext?.perspectives ?? [], null, null)
 }
 
 describe('FleetPlayerTableTile', () => {
@@ -321,7 +327,7 @@ describe('FleetTableView', () => {
         isBackfillOn={false}
         componentCatalog={testComponentCatalog}
         streamPlayersById={streamPlayersById}
-        racePlayerLabels={new Map()}
+        playerNames={shellPlayerNames()}
       />
     )
 
@@ -329,39 +335,6 @@ describe('FleetTableView', () => {
     expect(tiles).toHaveLength(2)
     expect(within(tiles[0]).getByRole('heading', { level: 3 })).toHaveTextContent('Bob')
     expect(within(tiles[1]).getByRole('heading', { level: 3 })).toHaveTextContent('Alice')
-  })
-
-  it('prefers turn-scoped scoreboard labels over shell game-info names', () => {
-    useShellStore.setState({
-      selectedGameId: '628580',
-      gameInfoContext: gameInfoShellContextFixture({
-        perspectives: [
-          perspectiveRow(1, 'dead', { playerId: 8, raceAdjective: 'Fed', eliminationTurn: 49 }),
-        ],
-        sectorDisplayName: 'Test Sector',
-      }),
-      selectedTurn: 8,
-      perspectiveOverrideOrdinal: 1,
-      storageOnlyLoad: false,
-      storageAvailablePerspectives: null,
-    })
-    useFleetPlayerVisibilityStore.getState().setFleetPlayerVisible(8, true)
-
-    const streamPlayersById = new Map([[8, pendingFleetPlayerStreamSlice()]])
-    const racePlayerLabels = new Map([[8, 'The Solar Federation (dougp314)']])
-
-    renderTable(
-      <FleetTableView
-        isBackfillOn={false}
-        componentCatalog={testComponentCatalog}
-        streamPlayersById={streamPlayersById}
-        racePlayerLabels={racePlayerLabels}
-      />
-    )
-
-    expect(
-      screen.getByRole('region', { name: 'The Solar Federation (dougp314) fleet table' })
-    ).toBeInTheDocument()
   })
 
   it('shows player and race name in tile headings when race is known', () => {
@@ -390,7 +363,7 @@ describe('FleetTableView', () => {
         isBackfillOn={false}
         componentCatalog={testComponentCatalog}
         streamPlayersById={streamPlayersById}
-        racePlayerLabels={new Map()}
+        playerNames={shellPlayerNames()}
       />
     )
 
@@ -405,7 +378,6 @@ describe('FleetTableView', () => {
         8,
         {
           ...pendingFleetPlayerStreamSlice(),
-          playerName: 'Alice',
           records: [activeRecord],
           rosterPaint: 'sightings' as const,
         },
@@ -417,7 +389,7 @@ describe('FleetTableView', () => {
         isBackfillOn={false}
         componentCatalog={testComponentCatalog}
         streamPlayersById={streamPlayersById}
-        racePlayerLabels={new Map()}
+        playerNames={shellPlayerNames()}
       />
     )
 
@@ -443,7 +415,7 @@ describe('FleetTableView', () => {
         isBackfillOn={false}
         componentCatalog={testComponentCatalog}
         streamPlayersById={streamPlayersById}
-        racePlayerLabels={new Map()}
+        playerNames={shellPlayerNames()}
       />
     )
 
@@ -471,7 +443,7 @@ describe('FleetTableView', () => {
         isBackfillOn={false}
         componentCatalog={testComponentCatalog}
         streamPlayersById={streamPlayersById}
-        racePlayerLabels={new Map()}
+        playerNames={shellPlayerNames()}
       />
     )
 
@@ -493,7 +465,7 @@ describe('FleetTableView', () => {
         isBackfillOn={false}
         componentCatalog={testComponentCatalog}
         streamPlayersById={streamPlayersById}
-        racePlayerLabels={new Map()}
+        playerNames={shellPlayerNames()}
       />
     )
 

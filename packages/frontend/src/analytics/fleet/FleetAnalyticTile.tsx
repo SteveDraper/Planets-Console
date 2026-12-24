@@ -1,8 +1,7 @@
 import { useEffect } from 'react'
 import type { AnalyticShellScope } from '../../api/bff'
-import type { PlayerIdentity } from '../../lib/gameInfoShell'
-import { useTurnRacePlayerLabels } from '../../lib/turnRacePlayerLabels'
 import { cn } from '../../lib/utils'
+import { usePlayerNames } from '../../shell/usePlayerNames'
 import { useFleetLocationRingEmphasisStore } from '../../stores/fleetLocationRingEmphasis'
 import { useFleetPlayerVisibilityStore } from '../../stores/fleetPlayerVisibility'
 import {
@@ -10,7 +9,6 @@ import {
   useFleetHeadingTrailExtendStore,
 } from '../../stores/fleetHeadingTrailExtend'
 import { usePlayerColor } from '../../stores/playerColors'
-import { fleetPlayerDisplayLabel } from './fleetPlayerDisplayLabel'
 import { useOrderedFleetPlayers } from './useOrderedFleetPlayers'
 import { AnalyticSidebarTile, analyticDetailCheckboxClassName } from '../AnalyticSidebarTile'
 
@@ -31,36 +29,35 @@ type FleetAnalyticTileProps = {
 }
 
 type FleetPlayerVisibilityRowProps = {
-  player: PlayerIdentity
-  racePlayerLabels: Map<number, string>
+  playerId: number
+  playerName: string
   isVisible: boolean
   onVisibleChange: (visible: boolean) => void
 }
 
 function FleetPlayerVisibilityRow({
-  player,
-  racePlayerLabels,
+  playerId,
+  playerName,
   isVisible,
   onVisibleChange,
 }: FleetPlayerVisibilityRowProps) {
-  const color = usePlayerColor(player.playerId)
-  const playerLabel = fleetPlayerDisplayLabel(player, racePlayerLabels, undefined)
+  const color = usePlayerColor(playerId)
   const setSidebarHover = useFleetLocationRingEmphasisStore((state) => state.setSidebarHover)
   const clearSidebarHover = useFleetLocationRingEmphasisStore((state) => state.clearSidebarHover)
 
   useEffect(
     () => () => {
-      clearSidebarHover(player.playerId)
+      clearSidebarHover(playerId)
     },
-    [clearSidebarHover, player.playerId]
+    [clearSidebarHover, playerId]
   )
 
   return (
     <label
-      title={playerLabel}
+      title={playerName}
       className="flex cursor-pointer items-center gap-2"
-      onPointerEnter={() => setSidebarHover(player.playerId)}
-      onPointerLeave={() => clearSidebarHover(player.playerId)}
+      onPointerEnter={() => setSidebarHover(playerId)}
+      onPointerLeave={() => clearSidebarHover(playerId)}
     >
       <input
         type="checkbox"
@@ -70,14 +67,14 @@ function FleetPlayerVisibilityRow({
       />
       <span
         aria-hidden
-        data-testid={`fleet-player-color-${player.playerId}`}
+        data-testid={`fleet-player-color-${playerId}`}
         className={cn(
           'h-2.5 w-2.5 shrink-0 rounded-sm border border-black/40',
           !isVisible && 'opacity-50'
         )}
         style={{ backgroundColor: color }}
       />
-      <span className="min-w-0 truncate">{playerLabel}</span>
+      <span className="min-w-0 truncate">{playerName}</span>
     </label>
   )
 }
@@ -95,7 +92,7 @@ export function FleetAnalyticTile({
   const setFleetPlayerVisible = useFleetPlayerVisibilityStore((state) => state.setFleetPlayerVisible)
   const trailExtendTurns = useFleetHeadingTrailExtendStore((state) => state.extendTurns)
   const setTrailExtendTurns = useFleetHeadingTrailExtendStore((state) => state.setExtendTurns)
-  const racePlayerLabels = useTurnRacePlayerLabels(analyticScope, supportsMode && enabled)
+  const playerNames = usePlayerNames(analyticScope)
 
   return (
     <AnalyticSidebarTile
@@ -130,8 +127,8 @@ export function FleetAnalyticTile({
       {orderedPlayers.map((player) => (
         <FleetPlayerVisibilityRow
           key={player.playerId}
-          player={player}
-          racePlayerLabels={racePlayerLabels}
+          playerId={player.playerId}
+          playerName={playerNames.full(player.playerId)}
           isVisible={isPlayerVisible(player.playerId)}
           onVisibleChange={(visible) => setFleetPlayerVisible(player.playerId, visible)}
         />

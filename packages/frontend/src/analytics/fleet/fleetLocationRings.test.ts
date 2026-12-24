@@ -109,7 +109,6 @@ describe('buildFleetLocationRingStacks', () => {
       {
         recordId: 'a',
         playerId: 8,
-        playerName: 'Alice',
         shipIdLabel: '1',
         hullId: 13,
         hullLabel: 'Cruiser',
@@ -121,7 +120,6 @@ describe('buildFleetLocationRingStacks', () => {
       {
         recordId: 'b',
         playerId: 9,
-        playerName: 'Bob',
         shipIdLabel: '2',
         hullId: 24,
         hullLabel: 'Serpent',
@@ -133,7 +131,6 @@ describe('buildFleetLocationRingStacks', () => {
       {
         recordId: 'c',
         playerId: 8,
-        playerName: 'Alice',
         shipIdLabel: '3',
         hullId: 13,
         hullLabel: 'Cruiser',
@@ -145,7 +142,6 @@ describe('buildFleetLocationRingStacks', () => {
       {
         recordId: 'd',
         playerId: 8,
-        playerName: 'Alice',
         shipIdLabel: '4',
         hullId: 13,
         hullLabel: 'Cruiser',
@@ -194,7 +190,6 @@ describe('buildFleetLocationRingStacks', () => {
       {
         recordId: 'a',
         playerId: 1,
-        playerName: 'P',
         shipIdLabel: '1',
         hullId: 13,
         hullLabel: 'Cruiser',
@@ -216,7 +211,6 @@ describe('buildFleetLocationRingStacks', () => {
       [
         8,
         {
-          playerName: 'Alice',
           records: [
             record({
               recordId: 'with-pos',
@@ -248,7 +242,7 @@ describe('buildFleetLocationRingStacks', () => {
 
     const ships = collectFleetLocationRingShips(
       streamPlayersById,
-      [{ playerId: 8, name: 'Alice' }],
+      [{ playerId: 8 }],
       EMPTY_FLEET_COMPONENT_CATALOG,
       9
     )
@@ -264,7 +258,6 @@ describe('fleetLocationRingShipFromRecord', () => {
       fleetLocationRingShipFromRecord(
         record({ recordId: 'x' }),
         1,
-        'P',
         EMPTY_FLEET_COMPONENT_CATALOG,
         9
       )
@@ -279,7 +272,6 @@ describe('fleetLocationRingShipFromRecord', () => {
           lastSeen: { turn: 8, x: 1, y: 2 },
         }),
         1,
-        'P',
         EMPTY_FLEET_COMPONENT_CATALOG,
         9
       )
@@ -299,7 +291,6 @@ describe('fleetLocationRingShipFromRecord', () => {
         },
       }),
       1,
-      'P',
       EMPTY_FLEET_COMPONENT_CATALOG,
       9
     )
@@ -311,7 +302,6 @@ describe('fleetLocationRingShipFromRecord', () => {
         lastSeen: { turn: 9, x: 1, y: 2 },
       }),
       1,
-      'P',
       EMPTY_FLEET_COMPONENT_CATALOG,
       9
     )

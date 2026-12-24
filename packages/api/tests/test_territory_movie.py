@@ -296,6 +296,35 @@ def test_route_legend_uses_roster_and_directory_names(client) -> None:
     _parse_rings(_inflate(body["rings"]), 1)
 
 
+def _named(turn, usernames: dict[int, str]):
+    """The turn with these usernames in its roster."""
+    players = [
+        replace(player, username=usernames.get(player.id, player.username))
+        for player in turn.players
+    ]
+    viewpoint = next(player for player in players if player.id == turn.player.id)
+    return replace(turn, players=players, player=viewpoint)
+
+
+def test_route_legend_names_eliminated_players_from_stored_turns(client) -> None:
+    sites = [(1, 10, 20, 1, 0), (2, 50, 20, 2, 0), (3, 90, 20, 3, 0)]
+    turns = [
+        _named(_turn(sites, host_turn=1), {1: "Ada-1", 2: "Bob-1", 3: "dead"}),
+        _named(_turn(sites, host_turn=2), {1: "Ada-2", 2: "Bob-2", 3: "open"}),
+        _named(_turn(sites, host_turn=3), {1: "Ada-3", 2: "dead", 3: ""}),
+    ]
+    game_id = _store_span(turns, game_turn=3, roster_names={1: "Ada", 2: "dead", 3: "dead"})
+
+    response = client.get(f"/v1/games/{game_id}/{_PERSPECTIVE}/territory-movie")
+
+    assert response.status_code == 200
+    assert response.json()["players"] == [
+        {"id": 1, "name": "Ada"},
+        {"id": 2, "name": "Bob-2"},
+        {"id": 3, "name": None},
+    ]
+
+
 def test_missing_stored_turn_fails_the_request(client) -> None:
     turn_1 = _turn([(1, 10, 20, 1, 0)], host_turn=1)
     turn_3 = _turn([(1, 10, 20, 1, 0)], host_turn=3)

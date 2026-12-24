@@ -9,10 +9,7 @@ from pathlib import Path
 
 import pytest
 from api.analytics.fleet.chain import ensure_fleet_baseline_for_player
-from api.analytics.fleet.fleet_table_player_run import (
-    _initial_wire_before_ledger,
-    wire_ledger_progress_events,
-)
+from api.analytics.fleet.fleet_table_player_run import _initial_wire_before_ledger
 from api.analytics.fleet.fleet_table_stream_rows import (
     ScheduledFleetPlayer,
     iter_fleet_table_stream_events,
@@ -379,38 +376,6 @@ def test_cached_final_ledger_replays_terminal_events_without_scheduling(
     assert events[1]["isFinal"] is True
     assert events[2]["isFinal"] is True
     assert scheduler._runs == {}
-
-
-def test_wire_ledger_progress_events_use_host_turn_roster_names(sample_turn):
-    from dataclasses import replace
-
-    turn_111 = replace(
-        sample_turn,
-        settings=replace(sample_turn.settings, turn=111),
-        game=replace(sample_turn.game, turn=111),
-    )
-    player_id = turn_111.scores[0].ownerid
-    baseline = ensure_fleet_baseline_for_player(628580, 1, sample_turn, player_id)
-    persisted = PersistedFleetLedger(
-        ledger=baseline,
-        provenance=FleetMaterializationProvenance(
-            turn_evidence_at_n=False,
-            prior_ledger_at_n_minus_1=True,
-        ),
-    )
-
-    events = wire_ledger_progress_events(
-        before=None,
-        persisted=persisted,
-        host_turn=turn_111,
-        host_turn_evidence_gaps=frozenset(),
-    )
-
-    ledger_event = next(event for event in events if event["type"] == "ledger_updated")
-    expected_name = next(
-        player.username for player in iter_turn_players(turn_111) if player.id == player_id
-    )
-    assert ledger_event["ledger"]["playerName"] == expected_name
 
 
 def test_initial_wire_before_ledger_shapes_cached_host_turn(sample_turn, persistence):

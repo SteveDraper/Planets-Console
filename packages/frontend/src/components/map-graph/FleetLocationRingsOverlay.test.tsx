@@ -51,14 +51,12 @@ function sampleStack(overrides: Partial<FleetLocationRingStack> = {}): FleetLoca
     arcs: [
       {
         playerId: 8,
-        playerName: 'Alice',
         shipCount: 1,
         share: 0.5,
         ships: [
           {
             recordId: 'a1',
             playerId: 8,
-            playerName: 'Alice',
             shipIdLabel: '101',
             hullId: 13,
             hullLabel: 'Cruiser A',
@@ -71,14 +69,12 @@ function sampleStack(overrides: Partial<FleetLocationRingStack> = {}): FleetLoca
       },
       {
         playerId: 9,
-        playerName: 'Bob',
         shipCount: 1,
         share: 0.5,
         ships: [
           {
             recordId: 'b1',
             playerId: 9,
-            playerName: 'Bob',
             shipIdLabel: '202',
             hullId: 13,
             hullLabel: 'Cruiser A',

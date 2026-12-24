@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import type { PlayerNames } from '../lib/playerNames'
 import {
   buildMineralRows,
   buildPlanetTitleLine,
@@ -15,7 +16,7 @@ type PlanetMapLabelProps = {
   options: PlanetLabelOptions
   nodeId: string
   planet: PlanetWire | undefined
-  ownerName: string | null | undefined
+  playerNames: PlayerNames
   planetX: number
   planetY: number
   /** Optional block below a separator (e.g. co-located fleet location-ring ships). */
@@ -34,12 +35,12 @@ function formatClans(planet: PlanetWire | undefined): string {
   return typeof c === 'number' && Number.isFinite(c) ? `Colonist clans: ${c}` : 'Colonist clans: —'
 }
 
-function LowDetailBlock({ planet, ownerName }: { planet: PlanetWire | undefined; ownerName: string | null | undefined }) {
+function LowDetailBlock({ planet, playerNames }: { planet: PlanetWire | undefined; playerNames: PlayerNames }) {
   return (
     <div className="space-y-0.5 text-[10px] leading-snug text-gray-300">
       <div>Temperature: {formatTemp(planet)}</div>
       <div>{formatNativesLine(planet)}</div>
-      <div>{formatOwnershipLine(planet, ownerName)}</div>
+      <div>{formatOwnershipLine(planet, playerNames)}</div>
       <div>{formatClans(planet)}</div>
     </div>
   )
@@ -48,11 +49,11 @@ function LowDetailBlock({ planet, ownerName }: { planet: PlanetWire | undefined;
 function MaskedPropertySection({
   availability,
   planet,
-  ownerName,
+  playerNames,
 }: {
   availability: PlanetDataAvailability
   planet: PlanetWire | undefined
-  ownerName: string | null | undefined
+  playerNames: PlayerNames
 }) {
   if (availability === 'NO_DATA') {
     return <div className="text-[10px] text-gray-400">Unknown</div>
@@ -60,7 +61,7 @@ function MaskedPropertySection({
   if (availability === 'OWNERSHIP_ONLY') {
     return (
       <div className="space-y-0.5 text-[10px] leading-snug text-gray-300">
-        <div>{formatOwnershipLine(planet, ownerName)}</div>
+        <div>{formatOwnershipLine(planet, playerNames)}</div>
       </div>
     )
   }
@@ -69,12 +70,12 @@ function MaskedPropertySection({
       <div className="space-y-0.5 text-[10px] leading-snug text-gray-300">
         <div>Temperature: {formatTemp(planet)}</div>
         <div>{formatNativesLine(planet)}</div>
-        <div>{formatOwnershipLine(planet, ownerName)}</div>
+        <div>{formatOwnershipLine(planet, playerNames)}</div>
         <div>{formatClans(planet)}</div>
       </div>
     )
   }
-  return <LowDetailBlock planet={planet} ownerName={ownerName} />
+  return <LowDetailBlock planet={planet} playerNames={playerNames} />
 }
 
 function MineralTable({ planet }: { planet: PlanetWire | undefined }) {
@@ -128,7 +129,7 @@ export function PlanetMapLabel({
   options,
   nodeId,
   planet,
-  ownerName,
+  playerNames,
   planetX,
   planetY,
   footer,
@@ -173,7 +174,7 @@ export function PlanetMapLabel({
           className="max-h-[min(280px,50vh)] space-y-2 overflow-y-auto overflow-x-hidden bg-[#000000] pr-0.5 [scrollbar-gutter:stable]"
           style={opaquePanelStyle}
         >
-          <LowDetailBlock planet={planet} ownerName={ownerName} />
+          <LowDetailBlock planet={planet} playerNames={playerNames} />
           <MineralTable planet={planet} />
           <DebugDetailBlock planet={planet} />
         </div>
@@ -182,7 +183,7 @@ export function PlanetMapLabel({
     )
   }
 
-  const masked = <MaskedPropertySection availability={availability} planet={planet} ownerName={ownerName} />
+  const masked = <MaskedPropertySection availability={availability} planet={planet} playerNames={playerNames} />
   const mediumBody =
     availability === 'FULL_INFO' ? (
       <div className="space-y-2">

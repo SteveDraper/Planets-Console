@@ -487,8 +487,10 @@ describe('TeamInformationMapTile', () => {
         perspective: 1,
         gameTurn: 9,
         username: 'alice',
+        names: expect.anything(),
       })
     })
+    expect(vi.mocked(prepareTerritoryMovie).mock.calls[0]![0].names.short(1)).toBe('ada')
     expect(reserveTerritoryMovieWindow).toHaveBeenCalledTimes(1)
     expect(showTerritoryMovieDocument).toHaveBeenCalledWith(
       expect.anything(),

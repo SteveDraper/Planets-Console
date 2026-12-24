@@ -17,14 +17,12 @@ function sampleStack(): FleetLocationRingStack {
     arcs: [
       {
         playerId: 8,
-        playerName: 'Alice',
         shipCount: 1,
         share: 1,
         ships: [
           {
             recordId: 'a1',
             playerId: 8,
-            playerName: 'Alice',
             shipIdLabel: '101',
             hullId: 13,
             hullLabel: 'Cruiser A',

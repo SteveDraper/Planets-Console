@@ -128,7 +128,6 @@ def test_fleet_table_dispatch_forwards_to_core():
     assert data["players"] == [
         {
             "playerId": 1,
-            "playerName": "koshling",
             "records": [],
         }
     ]

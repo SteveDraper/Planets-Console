@@ -4,7 +4,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import type { AnalyticShellScope } from '../../api/bff'
 import { useFleetPlayerVisibilityStore } from '../../stores/fleetPlayerVisibility'
+import { useSessionStore } from '../../stores/session'
 import { useShellStore } from '../../stores/shell'
+import { gameInfoShellContextFixture } from '../../lib/gameInfoShellContextTestFixtures'
+import { perspectiveRow } from '../../lib/perspectiveRowTestFixtures'
+import { turnEnsureQueryKey, type TurnEnsureResult } from '../../shell/shellContext'
 import { FleetAnalyticTableTile } from './FleetAnalyticTableTile'
 import { FleetStreamPlayersProvider } from './FleetStreamPlayersProvider'
 import { pendingFleetPlayerStreamSlice } from './fleetTablePlayerStreamState'
@@ -14,13 +18,12 @@ vi.mock('../../api/bff', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/bff')>()
   return {
     ...actual,
-    fetchAnalyticTable: vi.fn(),
     fetchFleetComponentCatalog: vi.fn(),
     fetchFleetTableStream: vi.fn(),
   }
 })
 
-import { fetchAnalyticTable, fetchFleetComponentCatalog, fetchFleetTableStream } from '../../api/bff'
+import { fetchFleetComponentCatalog, fetchFleetTableStream } from '../../api/bff'
 
 const sampleScope: AnalyticShellScope = {
   gameId: '628580',
@@ -70,12 +73,6 @@ describe('FleetAnalyticTableTile', () => {
       beams: {},
       torpedoes: {},
     })
-    vi.mocked(fetchAnalyticTable).mockResolvedValue({
-      analyticId: 'scores',
-      columns: ['Race (player)'],
-      rows: [],
-      rowPlayerIds: [],
-    })
     vi.mocked(fetchFleetTableStream).mockImplementation(async () => {})
   })
 
@@ -96,6 +93,32 @@ describe('FleetAnalyticTableTile', () => {
     expect(screen.queryByText('Fleet materialization in progress')).not.toBeInTheDocument()
     expect(screen.queryByText('Waiting for fleet records.')).not.toBeInTheDocument()
     expect(screen.queryByText('No active fleet records.')).not.toBeInTheDocument()
+  })
+
+  it("titles an eliminated player's tile with the viewed turn's name", () => {
+    useShellStore.setState({
+      gameInfoContext: gameInfoShellContextFixture({
+        perspectives: [
+          perspectiveRow(1, 'dead', { playerId: 8, raceAdjective: 'Fed', eliminationTurn: 49 }),
+        ],
+      }),
+    })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const { name, credentialsRevision } = useSessionStore.getState()
+    client.setQueryData<TurnEnsureResult>(
+      turnEnsureQueryKey(sampleScope, name, credentialsRevision),
+      {
+        turnUsernamesByPlayerId: new Map([[8, 'dougp314']]),
+        turnRelations: [],
+        turnContentFingerprint: 'turn-content',
+      }
+    )
+
+    render(<FleetAnalyticTableTile analyticScope={sampleScope} fetchEnabled />, {
+      wrapper: createWrapper(client),
+    })
+
+    expect(screen.getByRole('region', { name: 'dougp314 (Fed) fleet table' })).toBeInTheDocument()
   })
 
   it('loads component catalog without owning the fleet stream connect', async () => {

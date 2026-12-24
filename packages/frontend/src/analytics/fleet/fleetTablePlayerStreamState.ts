@@ -27,12 +27,10 @@ export type FleetRosterPaint = 'sightings' | 'ledger'
  */
 export type FleetMapPaint = {
   source: FleetRosterPaint
-  playerName: string
   records: readonly FleetTableRecord[]
 }
 
 export type FleetPlayerStreamSlice = {
-  playerName?: string
   records?: readonly FleetTableRecord[]
   rosterPaint?: FleetRosterPaint
   mapPaint?: FleetMapPaint
@@ -48,7 +46,6 @@ export type FleetPlayerStreamSlice = {
 }
 
 export type FleetPlayerStreamState = {
-  playerName: string | null
   records: FleetTableRecord[] | null
   rosterPaint: FleetRosterPaint | null
   mapPaint: FleetMapPaint | null
@@ -71,7 +68,6 @@ export function isFleetPlayerStreamSettled(state: FleetPlayerStreamState): boole
 
 export function initialFleetPlayerStreamState(): FleetPlayerStreamState {
   return {
-    playerName: null,
     records: null,
     rosterPaint: null,
     mapPaint: null,
@@ -113,10 +109,9 @@ function upsertRecord(
 
 function ledgerDisplayState(
   ledger: FleetTablePlayer
-): Pick<FleetPlayerStreamState, 'playerName' | 'records' | 'discrepancyOverlay' | 'discrepancy'> {
+): Pick<FleetPlayerStreamState, 'records' | 'discrepancyOverlay' | 'discrepancy'> {
   const hasDiscrepancy = ledger.discrepancy != null
   return {
-    playerName: ledger.playerName,
     records: [...ledger.records],
     discrepancyOverlay: hasDiscrepancy ? 'set' : 'clear',
     discrepancy: ledger.discrepancy,
@@ -129,7 +124,6 @@ function mapPaintFromLedger(
 ): FleetMapPaint {
   return {
     source,
-    playerName: ledger.playerName,
     records: [...ledger.records],
   }
 }
@@ -270,7 +264,6 @@ export function fleetPlayerStreamSliceFromState(
   if (
     !state.ledgerWriting &&
     state.records == null &&
-    state.playerName == null &&
     state.discrepancyOverlay === 'inherit' &&
     state.error == null &&
     !state.isComplete &&
@@ -290,9 +283,6 @@ export function fleetPlayerStreamSliceFromState(
     error: state.error,
   }
 
-  if (state.playerName != null) {
-    slice.playerName = state.playerName
-  }
   if (state.records != null) {
     slice.records = state.records
   }
@@ -323,21 +313,17 @@ function resolveFleetDiscrepancy(
 }
 
 export function fleetPlayerFromStreamSlice(
-  streamSlice: FleetPlayerStreamSlice | undefined,
-  fallbackPlayerName: string
+  streamSlice: FleetPlayerStreamSlice | undefined
 ): {
-  playerName: string
   records: readonly FleetTableRecord[]
   discrepancy?: FleetCountDiscrepancy
   streamError: string | null
   streamSlice: FleetPlayerStreamSlice | undefined
 } {
-  const playerName = streamSlice?.playerName ?? fallbackPlayerName
   const records = streamSlice?.records ?? []
   const discrepancy = resolveFleetDiscrepancy(streamSlice)
 
   return {
-    playerName,
     records,
     ...(discrepancy != null ? { discrepancy } : {}),
     streamError: streamSlice?.error ?? null,

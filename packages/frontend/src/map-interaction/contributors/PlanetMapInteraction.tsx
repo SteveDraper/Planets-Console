@@ -18,6 +18,7 @@ import {
   type PlanetSpatialGrid,
 } from '../../lib/planetSpatialGrid'
 import { clientToFlowPosition, safeZoomScale } from '../../lib/mapFlowGeometry'
+import type { PlayerNames } from '../../lib/playerNames'
 import { PlanetMapLabel } from '../../components/PlanetMapLabel'
 import {
   planetLabelOptionsShowAnyLabel,
@@ -41,6 +42,7 @@ import { PlanetMapPaintContext, type PlanetMapPaintState } from './planetMapPain
 type PlanetMapInteractionProps = {
   planetGrid: PlanetSpatialGrid | null
   planetLabelOptions: PlanetLabelOptions
+  playerNames: PlayerNames
   labelSourceByNodeId: Map<string, MapNodeLabelSource>
   mapNodes: CombinedMapData['nodes']
   waypointGrid: PlanetSpatialGrid | null
@@ -50,6 +52,7 @@ type PlanetMapInteractionProps = {
 export function PlanetMapInteraction({
   planetGrid,
   planetLabelOptions,
+  playerNames,
   labelSourceByNodeId,
   mapNodes,
   waypointGrid,
@@ -166,7 +169,7 @@ export function PlanetMapInteraction({
               options={planetLabelOptions}
               nodeId={planetHit.nodeId}
               planet={planetHit.labelSource?.planet}
-              ownerName={planetHit.labelSource?.ownerName}
+              playerNames={playerNames}
               planetX={planetHit.mapX}
               planetY={planetHit.mapY}
             />
@@ -213,9 +216,10 @@ export function PlanetMapInteraction({
     labelSourceByNodeId,
     planetGrid,
     planetLabelOptions,
+    playerNames,
   ])
 
-  useMapInteractionContributor(contributor)
+  useMapInteractionContributor(contributor, [playerNames])
 
   const paint = useMemo<PlanetMapPaintState>(
     () => ({ hoveredWaypointId }),

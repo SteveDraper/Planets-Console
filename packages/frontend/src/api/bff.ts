@@ -655,16 +655,11 @@ function analyticMapQueryString(scope: AnalyticShellScope, analyticId: string): 
 
 export async function fetchAnalyticTable(
   analyticId: string,
-  scope: AnalyticShellScope,
-  extraAppend?: (params: URLSearchParams) => void
+  scope: AnalyticShellScope
 ): Promise<TableDataResponse> {
   const path = `/bff/analytics/${encodeURIComponent(analyticId)}/table`
   const params = analyticScopeParams(scope)
-  if (extraAppend != null) {
-    extraAppend(params)
-  } else {
-    appendRegisteredTableQueryParams(analyticId, params)
-  }
+  appendRegisteredTableQueryParams(analyticId, params)
   const qs = `?${params.toString()}`
   const endpointLabel = `GET ${path}`
   const r = await bffRequest(

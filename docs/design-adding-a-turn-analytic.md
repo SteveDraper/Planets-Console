@@ -289,8 +289,6 @@ Generic paths (no frontend module required):
 - **Table:** `MainArea` uses `TableView` when registered, otherwise `GenericTableTile` calling `fetchAnalyticTable(analyticId, analyticScope)`.
 - **Map (no extra params):** `fetchAnalyticMap(analyticId, analyticScope)` via the map fetch/merge registry.
 
-A caller that must **not** pick up store-backed table params (e.g. race/player labels with `includeBuildInference: false`) passes `extraAppend` to `fetchAnalyticTable` and skips the registered appender.
-
 After BFF response shape changes, regenerate OpenAPI types (`make generate` or `cd packages/frontend && npm run generate:api`). Produces per-router `schema-<slice>.ts` files; see [ADR 0003](adr/0003-frontend-bff-contract-codegen.md).
 
 (Requires a running server with BFF OpenAPI endpoint.)

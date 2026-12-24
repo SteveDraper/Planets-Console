@@ -408,7 +408,7 @@ Export tree mirrors ledger: per-player records, discrepancies, `meta.searchStatu
 
 ```text
 players[]:
-  playerId, playerName, discrepancy?, records[]
+  playerId, discrepancy?, records[]
 records[]:
   recordId, disposition, qualifiers, fields{...}, buildOptionSets[], displayDefaultOptionSetIndex?,
   militaryEstimate2x?, motion?

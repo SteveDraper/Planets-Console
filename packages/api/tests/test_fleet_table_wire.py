@@ -60,6 +60,7 @@ def test_table_wire_omits_events_and_estimate_when_not_estimable(sample_turn):
         records=[record],
     )
     table_ledger = fleet_acquisition_ledger_to_table_wire(ledger, turn=sample_turn)
+    assert set(table_ledger) == {"playerId", "records"}
     assert len(table_ledger["records"]) == 1
     assert table_ledger["records"][0]["recordId"] == "rec-minimal"
     assert "events" not in table_ledger["records"][0]

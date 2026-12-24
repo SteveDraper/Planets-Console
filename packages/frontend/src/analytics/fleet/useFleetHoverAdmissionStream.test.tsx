@@ -74,7 +74,6 @@ describe('useFleetHoverAdmissionStream', () => {
             evidenceGaps: [],
             ledger: {
               playerId,
-              playerName: `Player ${playerId}`,
               records: [refinedRecord],
             },
           })

@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from itertools import chain
+
 from api.analytics.territory_movie import build_territory_movie
+from api.analytics.turn_roster import iter_turn_players
+from api.concepts.player_usernames import is_player_username
 from api.errors import NotFoundError, ValidationError
 from api.models.game import GameInfo, TurnInfo
-from api.models.player import Player
 from api.services.game_service import GameService
 from api.services.league_team_directory import LeagueTeamDirectoryService, LeagueTeamProfileClient
 from api.services.turn_load_service import TurnLoadService
@@ -65,22 +68,11 @@ class TerritoryMovieService:
 
 
 def _player_names(info: GameInfo, turns: list[TurnInfo]) -> dict[int, str | None]:
-    """Roster username for each player id. A blank name stays missing so a later row can fill it."""
+    """Each player's real username: game info's, else the newest stored turn's, else None."""
+    newest_first = (player for turn in reversed(turns) for player in iter_turn_players(turn))
     names: dict[int, str | None] = {}
-
-    def consider(player: Player) -> None:
-        if names.get(player.id):
-            return
-        stripped = player.username.strip()
-        if stripped:
-            names[player.id] = stripped
-        elif player.id not in names:
-            names[player.id] = None
-
-    for player in info.players:
-        consider(player)
-    for turn in turns:
-        for player in turn.players:
-            consider(player)
-        consider(turn.player)
+    for player in chain(info.players, newest_first):
+        if names.get(player.id) is None:
+            username = player.username
+            names[player.id] = username.strip() if is_player_username(username) else None
     return names

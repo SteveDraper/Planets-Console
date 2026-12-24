@@ -22,6 +22,25 @@ describe('formatPlayerName', () => {
   })
 })
 
+// Core applies the same rule; `test_player_usernames.py` holds the same cases.
+describe('which usernames are real names', () => {
+  it.each([
+    ['Fred', true],
+    [' Fred ', true],
+    ['Dead', true],
+    ['deadeye', true],
+    ['dead', false],
+    [' dead ', false],
+    ['open', false],
+    ['', false],
+    ['  ', false],
+  ])('%j: %s', (username, isRealName) => {
+    const roster = [perspectiveRow(1, null, { raceAdjective: 'Lizard' })]
+    const short = playerNamesFrom(roster, 5, new Map([[1, username]])).short(1)
+    expect(short === username.trim()).toBe(isRealName)
+  })
+})
+
 describe('playerNamesFrom', () => {
   const roster = [
     perspectiveRow(1, 'Fred', { playerId: 8, raceAdjective: 'Lizard' }),

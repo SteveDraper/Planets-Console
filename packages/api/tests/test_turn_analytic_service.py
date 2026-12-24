@@ -84,7 +84,7 @@ class TestTurnAnalytics:
         assert "planet" in first
         assert isinstance(first["planet"], dict)
         assert first["planet"]["id"] == 1
-        assert "ownerName" in first
+        assert "ownerName" not in first
         assert "normalWellCells" in first
         assert isinstance(first["normalWellCells"], list)
         assert len(first["normalWellCells"]) == 29

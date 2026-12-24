@@ -30,10 +30,7 @@ export function useFleetLocationRingStacks(
     }
     const ships = collectFleetLocationRingShips(
       mapPlayersById,
-      visiblePlayers.map((player) => ({
-        playerId: player.playerId,
-        name: player.username ?? '',
-      })),
+      visiblePlayers,
       componentCatalog,
       analyticScope.turn
     )

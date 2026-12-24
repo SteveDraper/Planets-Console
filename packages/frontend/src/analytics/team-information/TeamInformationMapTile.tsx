@@ -168,6 +168,7 @@ export function TeamInformationMapTile({
         perspective: analyticScope.perspective,
         gameTurn: hostTurn,
         username: analyticScope.username ?? '',
+        names: playerNames,
       })
       const reserved = reservedMovieRef.current
       if (!movieMountedRef.current || reserved == null) {

@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import type { AnalyticShellScope } from '../../api/bff'
 import { emphasisedPlayerIdsForRingHover } from '../../analytics/fleet/fleetLocationRingEmphasis'
 import type { FleetLocationRingStack } from '../../analytics/fleet/fleetLocationRings'
+import type { PlayerNames } from '../../lib/playerNames'
 import { FleetLocationRingTooltipBody } from '../../analytics/fleet/FleetLocationRingTooltipBody'
 import { useFleetLocationRingEmphasisStore } from '../../stores/fleetLocationRingEmphasis'
 import type { MapInteractionContributor } from '../mapInteractionContributorTypes'
@@ -25,10 +26,12 @@ type PendingRingEmphasis =
 
 export function FleetMapInteractionContributor({
   stacks,
+  playerNames,
   analyticScope,
   enabled,
 }: {
   stacks: readonly FleetLocationRingStack[]
+  playerNames: PlayerNames
   analyticScope: AnalyticShellScope
   enabled: boolean
 }) {
@@ -67,6 +70,7 @@ export function FleetMapInteractionContributor({
               content: (
                 <FleetLocationRingTooltipBody
                   stack={result.stack}
+                  playerNames={playerNames}
                   analyticScope={analyticScope}
                 />
               ),
@@ -75,10 +79,10 @@ export function FleetMapInteractionContributor({
         }
       },
     }
-  }, [enabled, stacks, analyticScope])
+  }, [enabled, stacks, playerNames, analyticScope])
 
-  // Re-register when stacks identity changes so the hover engine recollects.
-  useMapInteractionContributor(contributor, [stacks])
+  // Re-register when stacks or names change so the hover engine recollects.
+  useMapInteractionContributor(contributor, [stacks, playerNames])
 
   // Apply emphasis from the latest hitTest sample (ref only -- no second geometry).
   // ``version`` re-runs after register so the first HoverEngine compose can fill the ref.

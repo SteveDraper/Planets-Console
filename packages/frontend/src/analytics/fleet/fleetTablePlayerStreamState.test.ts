@@ -50,7 +50,6 @@ const refinedRecord: FleetTableRecord = {
 
 const ledgerPlayer: FleetTablePlayer = {
   playerId: 8,
-  playerName: 'Alice',
   records: [refinedRecord],
   discrepancy: {
     hostTurn: 111,
@@ -68,7 +67,7 @@ const sightingsPaint: FleetTableStreamEvent = {
   type: 'roster_paint',
   playerId: 8,
   paint: 'sightings',
-  ledger: { playerId: 8, playerName: 'Alice', records: [baseRecord] },
+  ledger: { playerId: 8, records: [baseRecord] },
 }
 
 describe('reduceFleetPlayerStreamState', () => {
@@ -79,16 +78,13 @@ describe('reduceFleetPlayerStreamState', () => {
       paint: 'sightings',
       ledger: {
         playerId: 8,
-        playerName: 'Alice',
         records: [baseRecord],
       },
     })
     expect(sighting.records).toEqual([baseRecord])
-    expect(sighting.playerName).toBe('Alice')
     expect(sighting.rosterPaint).toBe('sightings')
     expect(sighting.mapPaint).toEqual({
       source: 'sightings',
-      playerName: 'Alice',
       records: [baseRecord],
     })
     expect(sighting.discrepancyOverlay).toBe('clear')
@@ -109,10 +105,9 @@ describe('reduceFleetPlayerStreamState', () => {
       type: 'ledger_updated',
       playerId: 8,
       replacesTurnLoad: false,
-      ledger: { ...ledgerPlayer, playerName: 'Interim' },
+      ledger: ledgerPlayer,
     })
     expect(interim.records).toEqual([baseRecord])
-    expect(interim.playerName).toBe('Alice')
     expect(interim.discrepancy).toBeUndefined()
     expect(interim.discrepancyOverlay).toBe('clear')
     expect(interim.rosterPaint).toBe('sightings')
@@ -122,7 +117,7 @@ describe('reduceFleetPlayerStreamState', () => {
     const interimSlice = fleetPlayerStreamSliceFromState(interim)
     expect(interimSlice?.freshness).toEqual(TURN_LOAD)
     expect(interimSlice?.rosterPaint).toBe('sightings')
-    expect(fleetPlayerFromStreamSlice(interimSlice ?? undefined, 'fallback').records).toEqual([
+    expect(fleetPlayerFromStreamSlice(interimSlice ?? undefined).records).toEqual([
       baseRecord,
     ])
 
@@ -137,19 +132,17 @@ describe('reduceFleetPlayerStreamState', () => {
     expect(saved.rosterPaint).toBeNull()
     expect(saved.mapPaint).toEqual({
       source: 'ledger',
-      playerName: 'Alice',
       records: [refinedRecord],
     })
-    expect(saved.playerName).toBe('Alice')
     expect(saved.discrepancyOverlay).toBe('set')
     expect(saved.discrepancy).toEqual(ledgerPlayer.discrepancy)
     expect(fleetPlayerStreamSliceFromState(saved)?.freshness).toBeNull()
     const savedSlice = fleetPlayerStreamSliceFromState(saved)
     expect(savedSlice?.rosterPaint).toBeUndefined()
-    expect(fleetPlayerFromStreamSlice(savedSlice ?? undefined, 'fallback').records).toEqual([
+    expect(fleetPlayerFromStreamSlice(savedSlice ?? undefined).records).toEqual([
       refinedRecord,
     ])
-    expect(fleetPlayerFromStreamSlice(savedSlice ?? undefined, 'fallback').discrepancy).toEqual(
+    expect(fleetPlayerFromStreamSlice(savedSlice ?? undefined).discrepancy).toEqual(
       ledgerPlayer.discrepancy
     )
   })
@@ -161,7 +154,6 @@ describe('reduceFleetPlayerStreamState', () => {
       paint: 'sightings',
       ledger: {
         playerId: 8,
-        playerName: 'Alice',
         records: [baseRecord],
       },
     })
@@ -204,13 +196,12 @@ describe('reduceFleetPlayerStreamState', () => {
       type: 'ledger_updated',
       playerId: 8,
       replacesTurnLoad: false,
-      ledger: { ...ledgerPlayer, playerName: 'Prior', records: [baseRecord] },
+      ledger: { ...ledgerPlayer, records: [baseRecord] },
     })
 
     expect(refined.records).toEqual([refinedAgain])
     expect(refined.mapPaint).toEqual(saved.mapPaint)
     expect(priorTurn.records).toEqual([baseRecord])
-    expect(priorTurn.playerName).toBe('Prior')
     expect(priorTurn.mapPaint).toEqual(saved.mapPaint)
   })
 
@@ -223,7 +214,6 @@ describe('reduceFleetPlayerStreamState', () => {
     })
 
     expect(next.records).toEqual([baseRecord])
-    expect(next.playerName).toBe('Alice')
     expect(next.discrepancyOverlay).toBe('set')
     expect(next.discrepancy).toEqual(ledgerPlayer.discrepancy)
     expect(next.rosterPaint).toBeNull()
@@ -248,14 +238,12 @@ describe('reduceFleetPlayerStreamState', () => {
       ledger: ledgerPlayer,
     })
     const slice = fleetPlayerStreamSliceFromState(painted)
-    const merged = fleetPlayerFromStreamSlice(slice ?? undefined, 'fallback')
+    const merged = fleetPlayerFromStreamSlice(slice ?? undefined)
 
     expect(painted.records).toEqual([refinedRecord])
-    expect(painted.playerName).toBe('Alice')
     expect(painted.rosterPaint).toBe('ledger')
     expect(painted.mapPaint).toEqual({
       source: 'ledger',
-      playerName: 'Alice',
       records: [refinedRecord],
     })
     expect(painted.discrepancyOverlay).toBe('set')
@@ -265,7 +253,6 @@ describe('reduceFleetPlayerStreamState', () => {
     expect(slice?.records).toEqual([refinedRecord])
     expect(merged.records).toEqual([refinedRecord])
     expect(merged.discrepancy).toEqual(ledgerPlayer.discrepancy)
-    expect(merged.playerName).toBe('Alice')
   })
 
   it('paints a stored ledger behind the mark as provisional and keeps that beside busy chrome', () => {
@@ -496,7 +483,6 @@ describe('reduceFleetPlayerStreamState', () => {
       paint: 'sightings',
       ledger: {
         playerId: 8,
-        playerName: 'Alice',
         records: [baseRecord],
       },
     })
@@ -507,7 +493,6 @@ describe('reduceFleetPlayerStreamState', () => {
       paint: 'sightings',
       ledger: {
         playerId: 8,
-        playerName: 'Alice',
         records: [baseRecord],
       },
     })
@@ -526,7 +511,6 @@ describe('reduceFleetPlayerStreamState', () => {
     const next = reduceFleetPlayerStreamState(initialFleetPlayerStreamState(), event)
 
     expect(next.records).toEqual([refinedRecord])
-    expect(next.playerName).toBe('Alice')
     expect(next.discrepancyOverlay).toBe('set')
     expect(next.discrepancy).toEqual(ledgerPlayer.discrepancy)
   })
@@ -643,25 +627,21 @@ describe('fleetPlayerFromStreamSlice', () => {
     error: null,
   } as const
 
-  it('uses stream records and player name when present', () => {
+  it('uses stream records when present', () => {
     const merged = fleetPlayerFromStreamSlice(
       {
         ...streamSliceBase,
-        playerName: 'Alice stream',
         discrepancyOverlay: 'inherit',
-      },
-      'Alice shell'
+      }
     )
 
     expect(merged.records).toEqual([refinedRecord])
-    expect(merged.playerName).toBe('Alice stream')
   })
 
-  it('falls back to shell player name and empty records without a stream slice', () => {
-    const merged = fleetPlayerFromStreamSlice(undefined, 'Alice shell')
+  it('gives empty records without a stream slice', () => {
+    const merged = fleetPlayerFromStreamSlice(undefined)
 
     expect(merged.records).toEqual([])
-    expect(merged.playerName).toBe('Alice shell')
   })
 
   it('omits discrepancy when stream overlay is inherit', () => {
@@ -669,8 +649,7 @@ describe('fleetPlayerFromStreamSlice', () => {
       {
         ...streamSliceBase,
         discrepancyOverlay: 'inherit',
-      },
-      'Alice shell'
+      }
     )
 
     expect(merged.discrepancy).toBeUndefined()
@@ -688,8 +667,7 @@ describe('fleetPlayerFromStreamSlice', () => {
         ...streamSliceBase,
         discrepancyOverlay: 'set',
         discrepancy: streamDiscrepancy,
-      },
-      'Alice shell'
+      }
     )
 
     expect(merged.discrepancy).toEqual(streamDiscrepancy)
@@ -700,8 +678,7 @@ describe('fleetPlayerFromStreamSlice', () => {
       {
         ...streamSliceBase,
         discrepancyOverlay: 'clear',
-      },
-      'Alice shell'
+      }
     )
 
     expect(merged.discrepancy).toBeUndefined()
@@ -731,11 +708,9 @@ describe('fleetPlayerStreamSliceFromState', () => {
     })
 
     expect(fleetPlayerStreamSliceFromState(state)).toEqual({
-      playerName: 'Alice',
       records: [refinedRecord],
       mapPaint: {
         source: 'ledger',
-        playerName: 'Alice',
         records: [refinedRecord],
       },
       discrepancyOverlay: 'set',
