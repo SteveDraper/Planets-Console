@@ -3,7 +3,7 @@
 import heapq
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from ortools.sat.python import cp_model
@@ -37,12 +37,14 @@ from api.analytics.military_score_inference.ranking_heuristics import (
     compute_overflow_objective_contribution,
     ranking_heuristics_diagnostics_payload,
     ship_build_objective_coefficient,
+    torpedo_load_action_ids,
 )
 from api.analytics.military_score_inference.ship_build_combos import (
     is_generic_zero_military_score_combo_id,
 )
-from api.analytics.military_score_inference.tier_solve_cache import TierSolve
+from api.analytics.military_score_inference.tier_solve_cache import TierSolve, TierSolveCache
 from api.concepts.races import is_horwasp
+from api.exceptions import InferenceSearchInvariantError
 
 STATUS_EXACT = "exact"
 STATUS_INVALID_PROBLEM = "invalid_problem"
@@ -178,8 +180,8 @@ def _objective_value(
     ship_builds: tuple[InferenceSolutionShipBuild, ...],
 ) -> int:
     max_combo_weight = max_combo_probability_weight(problem)
-    # The bin penalty naturally includes the occurrence cost: active positive bins
-    # sit below the none max-weight bin, so no separate parsimony term is needed.
+    # The bin penalty includes the occurrence cost through the weight of the none
+    # bin, so no separate parsimony term is needed.
     objective_value = compute_bin_penalty_objective_contribution(
         action_counts,
         problem.probability_buckets_by_action_id,
@@ -468,6 +470,31 @@ def expand_structural_hits_to_top_k(
     return output
 
 
+def torpedo_free_problem(problem: InferenceProblem) -> InferenceProblem | None:
+    """Return ``problem`` with every torpedo load capped at 0, or ``None`` if none can load.
+
+    Each of its solutions solves ``problem`` at the same objective. The load
+    actions stay in the problem because an unused torpedo type still pays its
+    none-bin penalty.
+    """
+    load_ids = torpedo_load_action_ids(frozenset(action.id for action in problem.aggregate_actions))
+    loads = [action for action in problem.aggregate_actions if action.id in load_ids]
+    for load in loads:
+        if load.lower_bound != 0:
+            raise InferenceSearchInvariantError(
+                f"Torpedo load {load.id} has lower bound {load.lower_bound}; it must be 0."
+            )
+    if not any(load.upper_bound > 0 for load in loads):
+        return None
+    return replace(
+        problem,
+        aggregate_actions=tuple(
+            replace(action, upper_bound=0) if action.id in load_ids else action
+            for action in problem.aggregate_actions
+        ),
+    )
+
+
 def solve_inference_problem(
     problem: InferenceProblem,
     *,
@@ -482,6 +509,12 @@ def solve_inference_problem(
     ``seed_no_good_solutions`` are prior-tier held explanations mapped into this
     catalog as no-goods so search finds *new* structures instead of rediscovering
     already-held near-best ship-only (or other) assignments.
+
+    ``tier_solve`` shares built models between the solves of one tier. Without it
+    the model comes from a cache that lasts for this call.
+
+    A ``BAND_ENUMERATION`` solve that can load torpedoes maximizes the
+    torpedo-free problem first, to bound the full maximize.
     """
     validation_error = _validate_problem(problem)
     if validation_error is not None:
@@ -528,29 +561,32 @@ def solve_inference_problem(
             },
         )
 
-    prepared_seed_counts: tuple[int, int] | None = None
-    if tier_solve is not None:
-        built_model, seed_applied, seed_skipped = tier_solve.cache.fresh_model(
-            problem,
+    if tier_solve is None:
+        plan = catalog_model.build_catalog_merge_plan(problem.ship_build_combos)
+        tier_solve = TierSolve(TierSolveCache(plan))
+    built_model, seed_no_goods_applied, seed_no_goods_skipped = tier_solve.cache.fresh_model(
+        problem,
+        tier_solve.pins,
+        seed_no_good_solutions,
+    )
+    torpedo_free = (
+        torpedo_free_problem(problem)
+        if search_mode is StructuralSearchMode.BAND_ENUMERATION
+        else None
+    )
+    torpedo_free_model: BuiltModel | None = None
+    if torpedo_free is not None:
+        torpedo_free_model, _applied, _skipped = tier_solve.cache.fresh_model(
+            torpedo_free,
             tier_solve.pins,
             seed_no_good_solutions,
         )
-        merged_combo_catalog = built_model.merged_combo_catalog
-        search_seeds: Sequence[InferenceSolution] = ()
-        prepared_seed_counts = (seed_applied, seed_skipped)
-    else:
-        merged_combo_catalog = catalog_model.build_catalog_merge_plan(
-            problem.ship_build_combos
-        ).unconstrained
-        built_model = catalog_model.build_model(problem, merged_combo_catalog)
-        merged_combo_catalog = built_model.merged_combo_catalog
-        search_seeds = seed_no_good_solutions
     build_diagnostics = _solver_build_diagnostics(problem, built_model)
     started_at = time.monotonic()
     search = collect_near_best_structural_hits(
         problem,
         built=built_model,
-        seed_no_good_solutions=search_seeds,
+        restricted=torpedo_free_model,
         cancel_token=cancel_token,
         search_mode=search_mode,
     )
@@ -562,7 +598,7 @@ def solve_inference_problem(
         solutions = expand_structural_hits_to_top_k(
             problem,
             search.structural_hits,
-            merged_combo_catalog,
+            built_model.merged_combo_catalog,
             max_solutions=problem.max_solutions,
         )
         if on_solution is not None:
@@ -587,13 +623,13 @@ def solve_inference_problem(
     diagnostics["nearBestObjectiveThreshold"] = search.near_best_threshold
     if search.tier_max_objective is not None:
         diagnostics["tierMaxObjective"] = search.tier_max_objective
+    if search.restricted_objective is not None:
+        diagnostics["restrictedObjective"] = search.restricted_objective
+    if search.restricted_effort is not None:
+        diagnostics["restrictedEffort"] = search.restricted_effort
     if seed_no_good_solutions:
-        if prepared_seed_counts is not None:
-            diagnostics["seedNoGoodCount"] = prepared_seed_counts[0]
-            diagnostics["seedNoGoodSkippedCount"] = prepared_seed_counts[1]
-        else:
-            diagnostics["seedNoGoodCount"] = search.seed_no_goods_applied
-            diagnostics["seedNoGoodSkippedCount"] = search.seed_no_goods_skipped
+        diagnostics["seedNoGoodCount"] = seed_no_goods_applied
+        diagnostics["seedNoGoodSkippedCount"] = seed_no_goods_skipped
     if search.hang_fuse_hit:
         diagnostics["hangFuseHit"] = True
     elif search.time_limited:

@@ -96,6 +96,7 @@ def test_policy_loader_validates_final_alpha_zero():
     torps = next(step for step in steps if step.id == "admit_ship_torpedoes")
     assert torps.run_degrade_aggregate_probe is True
     assert sum(1 for step in steps if step.run_degrade_aggregate_probe) == 1
+    assert [step.id for step in steps if step.ends_ship_first_prefix] == ["admit_ship_torpedoes"]
     assert torps.min_effort == 0.351
     assert torps.max_effort == 1.0
     collision = next(step for step in steps if step.id == "collision_hull_widen")
@@ -188,43 +189,57 @@ def test_policy_loader_rejects_invalid_near_best_objective_threshold():
         parse_tier_policy_steps(document)
 
 
-def test_policy_loader_run_degrade_aggregate_probe_defaults_and_parses():
-    base_filters = {
-        "hulls": {"all": True},
-        "engines": {"all": True},
-        "beams": {"all": True},
-        "launchers": {"all": True},
-    }
-    omitted = parse_tier_policy_steps(
-        {"steps": [{"id": "omit", "filters": base_filters, "alpha": 0}]}
+_ALL_COMPONENT_FILTERS = {
+    "hulls": {"all": True},
+    "engines": {"all": True},
+    "beams": {"all": True},
+    "launchers": {"all": True},
+}
+
+
+def _step_document(step_id: str, **fields: object) -> dict[str, object]:
+    return {"id": step_id, "filters": _ALL_COMPONENT_FILTERS, "alpha": 0, **fields}
+
+
+@pytest.mark.parametrize(
+    ("yaml_key", "field_name"),
+    [
+        ("runDegradeAggregateProbe", "run_degrade_aggregate_probe"),
+        ("endsShipFirstPrefix", "ends_ship_first_prefix"),
+    ],
+)
+def test_policy_loader_step_flag_defaults_and_parses(yaml_key: str, field_name: str):
+    omitted, enabled = parse_tier_policy_steps(
+        {"steps": [_step_document("omit"), _step_document("enable", **{yaml_key: True})]}
     )
-    assert omitted[0].run_degrade_aggregate_probe is False
-    enabled = parse_tier_policy_steps(
-        {
-            "steps": [
-                {
-                    "id": "probe",
-                    "filters": base_filters,
-                    "alpha": 0,
-                    "runDegradeAggregateProbe": True,
-                }
-            ]
-        }
-    )
-    assert enabled[0].run_degrade_aggregate_probe is True
-    with pytest.raises(ValueError, match="runDegradeAggregateProbe must be a boolean"):
+    assert getattr(omitted, field_name) is False
+    assert omitted.constraint_snapshot()[yaml_key] is False
+    assert getattr(enabled, field_name) is True
+    assert enabled.constraint_snapshot()[yaml_key] is True
+    with pytest.raises(ValueError, match=f"{yaml_key} must be a boolean"):
+        parse_tier_policy_steps({"steps": [_step_document("bad", **{yaml_key: "true"})]})
+
+
+def test_policy_loader_rejects_more_than_one_ship_first_prefix_end():
+    with pytest.raises(ValueError, match="endsShipFirstPrefix, got: first, second"):
         parse_tier_policy_steps(
             {
                 "steps": [
-                    {
-                        "id": "bad",
-                        "filters": base_filters,
-                        "alpha": 0,
-                        "runDegradeAggregateProbe": "true",
-                    }
+                    _step_document("first", endsShipFirstPrefix=True),
+                    _step_document("second", endsShipFirstPrefix=True),
                 ]
             }
         )
+
+
+def test_default_policy_asset_requires_a_ship_first_prefix_end(monkeypatch):
+    document = tier_policy_module.load_tier_policy_document(default_tier_policy_path())
+    for step in document["steps"]:
+        step.pop("endsShipFirstPrefix", None)
+    _clear_default_tier_policy_caches()
+    monkeypatch.setattr(tier_policy_module, "load_tier_policy_document", lambda _path: document)
+    with pytest.raises(ValueError, match="must set endsShipFirstPrefix"):
+        resolve_tier_policies()
 
 
 def test_policy_loader_rejects_null_step_near_best_objective_threshold():

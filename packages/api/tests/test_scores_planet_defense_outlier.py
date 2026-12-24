@@ -9,6 +9,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from tests.scores_outlier_repro_harness import (
+    LARGE_GAME_ID,
+    LARGE_GAME_PERSPECTIVE,
     TURN15_PLAYER38_MODEST_LOADED_WALL_SECONDS,
     TURN15_PLAYER38_MODEST_TIER_INDEX,
     format_outlier_report,
@@ -17,7 +19,7 @@ from tests.scores_outlier_repro_harness import (
 )
 
 
-def test_turn15_player38_modest_planet_defense_reproduces_late3_outlier(
+def test_turn15_player38_modest_planet_defense_skips_negative_band(
     outlier_repro_storage: Path,
 ) -> None:
     """Turn 15 player 38 planet defense does not enumerate a negative score band.
@@ -26,9 +28,11 @@ def test_turn15_player38_modest_planet_defense_reproduces_late3_outlier(
     ship combos and the observed military score is negative, so the under-explain
     band is skipped instead of searched.
     """
-    with open_outlier_repro_storage(outlier_repro_storage) as storage:
+    with open_outlier_repro_storage(outlier_repro_storage, game_id=LARGE_GAME_ID) as storage:
         report = reproduce_admit_ship_outlier(
             storage,
+            game_id=LARGE_GAME_ID,
+            perspective=LARGE_GAME_PERSPECTIVE,
             turn_number=15,
             player_id=38,
             through_tier_index=TURN15_PLAYER38_MODEST_TIER_INDEX,

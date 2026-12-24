@@ -179,7 +179,7 @@ aggregates:
 
 Every aggregate histogram has a leading `none` bin `[0, 0]` ahead of the positive magnitude bins. The loader aggregates histogram counts into the solver's fixed **probability bucket** ranges defined in `aggregate_action_registry.py` (`PLANET_DEFENSE_POST_BIN_BOUNDS`, etc.), then applies the same Laplace log conversion per `(action_id, ship_limit_band)` across bins. The solver requires **exactly one** bin to be active, including the `none` bin, so each action contributes a self-normalised `log P(observed bin)` term that includes the "did not happen" outcome.
 
-This subsumes the old standalone parsimony penalty: the `0:` seeds are computed via `none_bin_pseudo_count` so the gap from the `none` bin (the max-weight bin, cost `0`) down to the most likely active bin reproduces the legacy penalty `LEGACY_PARSIMONY_OCCURRENCE_PENALTY` (`SCALE // 2 = 50`). Because adding the `none` cell changes the denominator for all bins equally, the spacing among the positive bins is unchanged, so behaviour is preserved within +/-1 (integer log rounding).
+This subsumes the old standalone parsimony penalty: the `0:` seeds are computed via `none_bin_pseudo_count` so the gap from the `none` bin (cost `0` when it is the max-weight bin, as these seeds make it) down to the most likely active bin reproduces the legacy penalty `LEGACY_PARSIMONY_OCCURRENCE_PENALTY` (`SCALE // 2 = 50`). Because adding the `none` cell changes the denominator for all bins equally, the spacing among the positive bins is unchanged, so behaviour is preserved within +/-1 (integer log rounding).
 
 v1 hand-seed: choose positive histogram pseudo-counts so bucketing reproduces intended modest / heavy / extreme ratios (mapping is not unique), then add the `0:` seed for occurrence.
 

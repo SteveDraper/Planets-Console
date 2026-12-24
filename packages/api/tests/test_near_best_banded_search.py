@@ -1,5 +1,7 @@
 """Band enumeration and single-hit seeds match the successive near-best walk."""
 
+import pytest
+from api.analytics.military_score_inference import near_best_structural_search as near_best
 from api.analytics.military_score_inference.actions import (
     ActionCatalog,
     build_inference_problem,
@@ -7,9 +9,12 @@ from api.analytics.military_score_inference.actions import (
 from api.analytics.military_score_inference.catalog_model import build_catalog_merge_plan
 from api.analytics.military_score_inference.models import (
     CandidateAction,
+    EffortSolveClip,
     InferenceObservation,
+    InferenceProblem,
     InferenceSolution,
     InferenceSolutionShipBuild,
+    ProbabilityBucket,
     ShipBuildCombo,
     WallSolveClip,
 )
@@ -27,9 +32,15 @@ from api.analytics.military_score_inference.ranked_solution_buffer import (
     admit_ranked_solution,
     solution_signature,
 )
-from api.analytics.military_score_inference.solver import solve_inference_problem
+from api.analytics.military_score_inference.solver import (
+    STATUS_EXACT,
+    STATUS_NO_EXACT_SOLUTION,
+    STATUS_TIME_LIMITED,
+    solve_inference_problem,
+)
 from api.analytics.military_score_inference.tier_solve_cache import TierSolveCache
 from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
+from ortools.sat.python import cp_model
 
 
 def _combo(combo_id: str, *, hull_id: int, score_delta_2x: int) -> ShipBuildCombo:
@@ -157,6 +168,128 @@ def test_seed_first_hit_and_band_enumeration_match_successive_results() -> None:
     assert baseline_seed_hits > 1
     assert optimized_seed_hits == 1
     assert _ranked(optimized_held) == _ranked(baseline_held)
+
+
+@pytest.mark.parametrize(
+    "search_mode",
+    [StructuralSearchMode.BAND_ENUMERATION, StructuralSearchMode.SUCCESSIVE],
+)
+def test_band_floor_is_exact_when_the_float_objective_sits_above_the_integer(
+    monkeypatch: pytest.MonkeyPatch,
+    search_mode: StructuralSearchMode,
+) -> None:
+    """The best objective is -50 and the lower edge of its band holds a solution.
+
+    CP-SAT's float objective can read -49.99999 for -50. Truncating that would
+    raise the edge to -69 and drop the -70 solution.
+    """
+    exact_objective_value = cp_model.CpSolver.ObjectiveValue
+    monkeypatch.setattr(
+        cp_model.CpSolver,
+        "ObjectiveValue",
+        lambda solver: exact_objective_value(solver) + 1e-5,
+    )
+
+    def buckets(active_weight: int) -> tuple[ProbabilityBucket, ...]:
+        return (
+            ProbabilityBucket("none", 0, 0, 100),
+            ProbabilityBucket("active", 1, 1, active_weight),
+        )
+
+    result = solve_inference_problem(
+        InferenceProblem(
+            observation=_observation(),
+            aggregate_actions=tuple(
+                CandidateAction(
+                    id=action_id,
+                    label=action_id,
+                    score_delta_2x=1000,
+                    warship_delta=1,
+                    upper_bound=1,
+                )
+                for action_id in ("best", "band_edge", "below_band")
+            ),
+            probability_buckets_by_action_id={
+                "best": buckets(50),
+                "band_edge": buckets(30),
+                "below_band": buckets(29),
+            },
+            max_solutions=5,
+            near_best_objective_threshold=20,
+        ),
+        search_mode=search_mode,
+    )
+
+    assert result.diagnostics["tierMaxObjective"] == -50
+    assert [solution.objective_value for solution in result.solutions] == [-50, -70]
+    assert result.diagnostics["stopped_reason"] == "near_best_band_exhausted"
+
+
+@pytest.mark.parametrize(
+    "search_mode",
+    [StructuralSearchMode.BAND_ENUMERATION, StructuralSearchMode.FIRST_HIT_ONLY],
+)
+def test_feasible_hit_at_the_limit_reports_the_limit_as_the_stop_reason(
+    monkeypatch: pytest.MonkeyPatch,
+    search_mode: StructuralSearchMode,
+) -> None:
+    """The hit reaches the maximize cap, but the spent allowance is what ended the search."""
+    real_invoke = near_best.invoke_cp_sat_solve
+
+    def solve_without_proof(solver, model, callback=None) -> int:
+        real_invoke(solver, model, callback)
+        return cp_model.FEASIBLE
+
+    monkeypatch.setattr(near_best, "invoke_cp_sat_solve", solve_without_proof)
+    monkeypatch.setattr(near_best, "_solver_effort", lambda _solver: 1.0)
+    problem = build_inference_problem(
+        _observation(),
+        _catalog(),
+        max_solutions=20,
+        solve_clip=EffortSolveClip(max_deterministic_time=1.0),
+    )
+
+    result = solve_inference_problem(problem, search_mode=search_mode)
+
+    assert result.status == STATUS_TIME_LIMITED
+    assert result.diagnostics["structural_hit_count"] == 1
+    assert result.diagnostics["stopped_reason"] == "time_budget"
+
+
+@pytest.mark.parametrize(
+    ("search_mode", "hits_before_rejection", "status"),
+    [
+        (StructuralSearchMode.BAND_ENUMERATION, 0, STATUS_NO_EXACT_SOLUTION),
+        (StructuralSearchMode.FIRST_HIT_ONLY, 0, STATUS_NO_EXACT_SOLUTION),
+        (StructuralSearchMode.SUCCESSIVE, 1, STATUS_EXACT),
+    ],
+)
+def test_rejected_maximize_reports_the_model_as_the_stop_reason(
+    monkeypatch: pytest.MonkeyPatch,
+    search_mode: StructuralSearchMode,
+    hits_before_rejection: int,
+    status: str,
+) -> None:
+    """A model CP-SAT rejects was not searched. Hits found before it stay held."""
+    real_invoke = near_best.invoke_cp_sat_solve
+    solves = 0
+
+    def reject_after_hits(solver, model, callback=None) -> int:
+        nonlocal solves
+        solves += 1
+        if solves > hits_before_rejection:
+            return cp_model.MODEL_INVALID
+        return real_invoke(solver, model, callback)
+
+    monkeypatch.setattr(near_best, "invoke_cp_sat_solve", reject_after_hits)
+    problem = build_inference_problem(_observation(), _catalog(), max_solutions=20)
+
+    result = solve_inference_problem(problem, search_mode=search_mode)
+
+    assert solves == hits_before_rejection + 1
+    assert result.status == status
+    assert result.diagnostics["structural_hit_count"] == hits_before_rejection
+    assert result.diagnostics["stopped_reason"] == "model_invalid"
 
 
 def test_hang_fuse_fail_closed_drops_hits_and_keeps_effort() -> None:

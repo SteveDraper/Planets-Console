@@ -127,6 +127,14 @@ class FleetLedgerInvariantError(CoreAPIError):
     """
 
 
+class InferenceSearchInvariantError(CoreAPIError):
+    """A military score inference search met a state its own contract rules out.
+
+    The catalog or a model was built wrong in memory: a broken internal contract,
+    not bad caller input. The tier step fails and nothing from it is persisted.
+    """
+
+
 class FleetMaterializationTimeoutError(CoreAPIError):
     """Coordinated fleet gap-fill did not complete within the waiter timeout."""
 

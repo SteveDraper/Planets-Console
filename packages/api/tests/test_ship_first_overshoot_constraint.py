@@ -42,7 +42,6 @@ from api.analytics.military_score_inference.score_arithmetic import (
 )
 from api.analytics.military_score_inference.ship_first_overshoot import (
     PLANET_OR_STARBASE_POST_STEP_IDS,
-    SHIP_FIRST_PREFIX_LAST_STEP_ID,
     SHIP_FIRST_PREFIX_STOP_REASON,
     ShipFirstOvershootPlan,
     catalog_score_lookups,
@@ -54,7 +53,10 @@ from api.analytics.military_score_inference.solver import (
     STATUS_MODERATE_RESIDUAL,
     STATUS_NO_EXACT_SOLUTION,
 )
-from api.analytics.military_score_inference.tier_policy import resolve_tier_policies
+from api.analytics.military_score_inference.tier_policy import (
+    InferenceTierPolicyStep,
+    resolve_tier_policies,
+)
 from api.analytics.military_score_inference.worthwhile_remainder_bound import (
     WorthwhileRemainderBound,
 )
@@ -567,13 +569,12 @@ def test_overshoot_admit_is_not_leftover_0_via_envelope_coverage() -> None:
     assert kept == []
 
 
-def test_prefix_stop_only_marks_ladder_complete() -> None:
-    step = next(
-        policy_step
-        for policy_step in resolve_tier_policies()
-        if policy_step.id == SHIP_FIRST_PREFIX_LAST_STEP_ID
-    )
-    state = PolicyLadderState(
+def _prefix_end_step() -> InferenceTierPolicyStep:
+    return next(step for step in resolve_tier_policies() if step.ends_ship_first_prefix)
+
+
+def _in_regime_state(step: InferenceTierPolicyStep) -> PolicyLadderState:
+    return PolicyLadderState(
         policy_steps=(step,),
         ship_first_overshoot=ShipFirstOvershootPlan(
             mode="overshoot_only",
@@ -582,10 +583,28 @@ def test_prefix_stop_only_marks_ladder_complete() -> None:
         ),
         last_status=STATUS_NO_EXACT_SOLUTION,
     )
+
+
+def test_prefix_stop_only_marks_ladder_complete() -> None:
+    step = _prefix_end_step()
+    state = _in_regime_state(step)
     assert maybe_ship_first_prefix_stop_after_step(state, policy_step=step) is True
     assert state.ladder_complete is True
     assert state.ladder_early_stop_reason == SHIP_FIRST_PREFIX_STOP_REASON
     assert state.last_status == STATUS_NO_EXACT_SOLUTION
+
+
+@pytest.mark.parametrize("is_prefix_end", [True, False])
+def test_prefix_stop_follows_the_flag_not_the_step_id(is_prefix_end: bool) -> None:
+    prefix_end = _prefix_end_step()
+    step = replace(
+        prefix_end,
+        id="renamed_step" if is_prefix_end else prefix_end.id,
+        ends_ship_first_prefix=is_prefix_end,
+    )
+    state = _in_regime_state(step)
+    assert maybe_ship_first_prefix_stop_after_step(state, policy_step=step) is is_prefix_end
+    assert state.ladder_complete is is_prefix_end
 
 
 def test_skip_leftover_0_interval_mix_persists_residual_not_empty_exact(

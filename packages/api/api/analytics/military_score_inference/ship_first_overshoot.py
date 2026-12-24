@@ -1,6 +1,6 @@
 """Ship-first overshoot overlay for the mine-contaminated regime (design §3.10).
 
-Runtime plan for prefix steps through ``admit_ship_torpedoes``: military window
+Runtime plan for prefix steps through the step flagged ``endsShipFirstPrefix``: military window
 ``observed + slack < explained <= observed + cap_2x``, not inference score band.
 """
 
@@ -30,7 +30,6 @@ from api.analytics.military_score_inference.worthwhile_remainder_bound import (
 )
 from api.models.game import TurnInfo
 
-SHIP_FIRST_PREFIX_LAST_STEP_ID = "admit_ship_torpedoes"
 SHIP_FIRST_PREFIX_STOP_REASON = "ship_first_prefix"
 PLANET_OR_STARBASE_POST_STEP_IDS = frozenset(
     {

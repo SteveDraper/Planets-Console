@@ -233,6 +233,7 @@ steps:
     maxSeeds: 5
     allowShipOnlyExactEarlyStop: false
     runDegradeAggregateProbe: true
+    endsShipFirstPrefix: true
     minEffort: 0.351
     maxEffort: 1.000
 

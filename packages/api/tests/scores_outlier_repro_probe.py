@@ -75,6 +75,7 @@ class TierSample:
     solve_wall_seconds: float
     deterministic_time: float
     structural_hits: int
+    time_limited: bool
 
 
 @dataclass
@@ -100,6 +101,14 @@ class OutlierReproduction:
             if sample.index == index:
                 return sample
         return None
+
+    def tier_solves(self, index: int) -> list[SolveSample]:
+        """Every ``Solve()`` of one tier, across all of its searches, in run order."""
+        return [sample for sample in self.solves if sample.tier.startswith(f"{index}:")]
+
+    def tier_effort(self, index: int) -> float:
+        """Deterministic time of one tier, summed over all of its searches."""
+        return sum(sample.deterministic_time for sample in self.tier_solves(index))
 
 
 class PhaseProbe:

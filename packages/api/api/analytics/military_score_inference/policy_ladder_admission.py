@@ -25,7 +25,6 @@ from api.analytics.military_score_inference.ranked_solution_buffer import (
     solution_signature,
 )
 from api.analytics.military_score_inference.ship_first_overshoot import (
-    SHIP_FIRST_PREFIX_LAST_STEP_ID,
     SHIP_FIRST_PREFIX_STOP_REASON,
 )
 from api.analytics.military_score_inference.tier_policy import (
@@ -114,11 +113,11 @@ def maybe_ship_first_prefix_stop_after_step(
     *,
     policy_step: InferenceTierPolicyStep,
 ) -> bool:
-    """Stop after ``admit_ship_torpedoes`` so in-regime search never admits planet/SB posts."""
+    """Stop after the prefix-end step so in-regime search never admits planet/SB posts."""
     plan = state.ship_first_overshoot
     if plan is None or not plan.is_in_regime:
         return False
-    if policy_step.id != SHIP_FIRST_PREFIX_LAST_STEP_ID:
+    if not policy_step.ends_ship_first_prefix:
         return False
     state.ladder_complete = True
     state.ladder_early_stop_reason = SHIP_FIRST_PREFIX_STOP_REASON

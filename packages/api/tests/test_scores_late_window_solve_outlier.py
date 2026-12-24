@@ -1,4 +1,4 @@
-"""Opt-in reproduction of a late-window ladder through full_components.
+"""Opt-in guard for a late-window ladder that runs through full_components.
 
 Skipped unless ``SCORES_OUTLIER_REPRO=1``. How to run, and the storage root,
 live in ``tests.scores_outlier_repro_harness``.
@@ -9,6 +9,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from tests.scores_outlier_repro_harness import (
+    LARGE_GAME_ID,
+    LARGE_GAME_PERSPECTIVE,
     OUTLIER_TIER_ID,
     OUTLIER_TIER_INDEX,
     TURN10_PLAYER51_ADMIT_LOADED_WALL_SECONDS,
@@ -19,17 +21,20 @@ from tests.scores_outlier_repro_harness import (
 )
 
 
-def test_turn10_player51_solve_reproduces_late_outlier(
+def test_turn10_player51_ladder_ends_when_full_components_adds_nothing(
     outlier_repro_storage: Path,
 ) -> None:
-    """Idle reproduction of the turn 10 player 51 ladder through full_components.
+    """A row outside the ship-first regime runs past the torpedo step.
 
-    Loaded walls while 8 workers were busy: admit_ship 30.8 s, planet defense
-    12.0 s, full_components 13.0 s. The row's completed node stopped on tier 6.
+    ``modest_planet_defense`` fills the solution cap and the ladder still
+    continues. ``full_components`` adds no combos, no actions, and no held
+    solutions, which ends the row early.
     """
-    with open_outlier_repro_storage(outlier_repro_storage) as storage:
+    with open_outlier_repro_storage(outlier_repro_storage, game_id=LARGE_GAME_ID) as storage:
         report = reproduce_admit_ship_outlier(
             storage,
+            game_id=LARGE_GAME_ID,
+            perspective=LARGE_GAME_PERSPECTIVE,
             turn_number=10,
             player_id=51,
             through_tier_index=TURN10_PLAYER51_THROUGH_TIER_INDEX,
@@ -43,8 +48,20 @@ def test_turn10_player51_solve_reproduces_late_outlier(
     admit = report.tier(OUTLIER_TIER_INDEX)
     assert admit is not None, f"ladder stopped before tier 4\n{rendered}"
     assert admit.tier_id == OUTLIER_TIER_ID, rendered
-    assert admit.wall_seconds >= 1.0, rendered
     assert admit.combo_count >= 10_000, rendered
+    assert admit.stopped_reason == "near_best_band_exhausted", rendered
+    assert admit.structural_hits == 11, rendered
+    assert report.tier_effort(OUTLIER_TIER_INDEX) < 0.5, rendered
+    modest = report.tier(TURN10_PLAYER51_THROUGH_TIER_INDEX - 1)
+    assert modest is not None, f"ladder stopped before tier 5\n{rendered}"
+    assert modest.tier_id == "modest_planet_defense", rendered
+    assert modest.stopped_reason == "max_solutions", rendered
+    assert modest.outcome == "continue", rendered
     full_components = report.tier(TURN10_PLAYER51_THROUGH_TIER_INDEX)
     assert full_components is not None, f"ladder stopped before tier 6\n{rendered}"
     assert full_components.tier_id == "full_components", rendered
+    assert full_components.combo_count == modest.combo_count, rendered
+    assert full_components.stopped_reason == "max_solutions", rendered
+    assert full_components.structural_hits == 20, rendered
+    assert report.tier_effort(TURN10_PLAYER51_THROUGH_TIER_INDEX) < 0.9, rendered
+    assert full_components.outcome == "persist", rendered
