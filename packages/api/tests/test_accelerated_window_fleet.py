@@ -16,8 +16,6 @@ from api.analytics.military_score_inference.fleet_torp_overlay import FleetTorpO
 from api.analytics.military_score_inference.inference_accelerated import (
     solve_accelerated_segments,
 )
-from api.analytics.military_score_inference.inference_stream_domain_events import RowComplete
-from api.analytics.military_score_inference.inference_stream_rows import build_inference_row_plan
 from api.analytics.military_score_inference.models import (
     InferenceResult,
     InferenceSolution,
@@ -31,12 +29,8 @@ from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.military_score_inference.uncharacterized_roster import (
     STATUS_UNCHARACTERIZED_ROSTER,
 )
-from api.analytics.scores.compute_orchestration import run_scores_tier_solve
 from api.analytics.scores.tier_row_run_registry import (
-    ClaimPrecedence,
     get_row_run,
-    new_tier_row_run,
-    register_row_run,
 )
 from api.models.game import TurnInfo
 from api.models.player import Score
@@ -44,7 +38,7 @@ from api.models.player import Score
 from tests import scoreboard_691384_fixtures as game_691384
 from tests.accelerated_segment_helpers import TWO_SEGMENTS, split_orchestration
 from tests.fixtures.military_score_inference import _observation
-from tests.scores_ladder_helpers import ShellLadder, finish_ladder
+from tests.scores_ladder_helpers import ShellLadder, finish_ladder, solve_stream_row
 
 pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
 
@@ -265,38 +259,16 @@ def test_a_restarted_ladders_window_gets_no_window_evidence(ladder):
 # --- A real solve ---
 
 
-def _solve_stream_row(turn: TurnInfo, player_id: int) -> RowComplete:
-    """Solve a row with no prior fleet ledger to its terminal, one real tier step at a time."""
-    plan = build_inference_row_plan(
-        score=_row_score(turn, player_id),
-        turn=turn,
-        player_id=player_id,
-        game_id=game_691384.GAME_ID,
-        perspective=game_691384.PERSPECTIVE,
-        prior_fleet=_not_applicable(),
-    )
-    run = new_tier_row_run(plan.session, orchestration=plan.orchestration)
-    register_row_run(run, precedence=ClaimPrecedence.BACKGROUND)
-    while (step := run_scores_tier_solve({"runId": run.run_id})).outcome == "continue":
-        pass
-    return step.payload["rowComplete"]
-
-
 def test_691384_turn_3_player_2_loads_the_torpedoes_its_window_cruiser_fires():
     turn = game_691384.prior_turn_691384_with_player_2_components()
     mark_4 = next(torpedo for torpedo in turn.torpedos if torpedo.name == "Mark 4 Photon")
 
-    row_complete = _solve_stream_row(turn, player_id=2)
-
-    explanations = [
-        (
-            [(build.label, build.count) for build in solution.ship_builds],
-            {action.action_id: action.count for action in solution.actions},
-        )
-        for solution in row_complete.result.solutions
-    ]
-    cruiser = (
-        "Build Lizard Class Cruiser: 2x Transwarp Drive, 4x Heavy Blaster, "
-        "3x Mark 4 Photon launchers"
+    result = solve_stream_row(
+        turn,
+        player_id=2,
+        game_id=game_691384.GAME_ID,
+        perspective=game_691384.PERSPECTIVE,
+        prior_fleet=_not_applicable(),
     )
-    assert ([(cruiser, 1)], {f"ship_torps_loaded_{mark_4.id}": 20}) in explanations
+
+    assert game_691384.is_explained_by_the_mark_4_cruiser(result, mark_4_id=mark_4.id)

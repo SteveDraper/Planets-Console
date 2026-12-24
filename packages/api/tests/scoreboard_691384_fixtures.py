@@ -30,11 +30,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from api.analytics.military_score_inference.models import InferenceObservation
+from api.analytics.military_score_inference.models import InferenceObservation, InferenceResult
 from api.models.game import TurnInfo
 from api.serialization.turn import turn_info_from_json
-from api.services.stored_turn_info_reader import turn_store_key
+from api.services.stored_turn_info_reader import StoredTurnInfoReader, turn_store_key
 from api.storage.base import StorageBackend
+from api.storage.memory_asset import MemoryAssetBackend
 
 from tests.inference_observation_helpers import reported_row_observation
 
@@ -65,14 +66,45 @@ def raw_turn_691384(turn_number: int) -> TurnInfo:
     return turn_info_from_json(turn_document_691384(turn_number))
 
 
+def _player_2_component_catalogs() -> dict:
+    with open(FIXTURE_DIR / "3_player_2_components.json") as handle:
+        return json.load(handle)
+
+
 def prior_turn_691384_with_player_2_components() -> TurnInfo:
     """Turn 3 with the component catalogs player 2's build inference solves with.
 
     The document has no races, so inference enables every hull in the catalog.
     """
-    with open(FIXTURE_DIR / "3_player_2_components.json") as handle:
-        component_catalogs = json.load(handle)
-    return turn_info_from_json(turn_document_691384(PRIOR_TURN) | component_catalogs)
+    return turn_info_from_json(turn_document_691384(PRIOR_TURN) | _player_2_component_catalogs())
+
+
+def omitting_turn_691384_with_player_2_components() -> TurnInfo:
+    """Turn 4 normalized against turn 3, with turn 3's component catalogs for player 2.
+
+    The document has no races, so inference enables every hull in the catalog.
+    """
+    storage = MemoryAssetBackend(initial={})
+    store_turn_691384(storage, PRIOR_TURN)
+    storage.put(
+        turn_store_key(GAME_ID, PERSPECTIVE, OMITTING_TURN),
+        turn_document_691384(OMITTING_TURN) | _player_2_component_catalogs(),
+    )
+    return StoredTurnInfoReader(storage).get_turn_info(GAME_ID, PERSPECTIVE, OMITTING_TURN)
+
+
+def is_explained_by_the_mark_4_cruiser(result: InferenceResult, *, mark_4_id: int) -> bool:
+    """Whether a player 2 result holds the cruiser its Mark 4 launchers loaded with 20 torpedoes."""
+    cruiser = (
+        "Build Lizard Class Cruiser: 2x Transwarp Drive, 4x Heavy Blaster, "
+        "3x Mark 4 Photon launchers"
+    )
+    return any(
+        [(build.label, build.count) for build in solution.ship_builds] == [(cruiser, 1)]
+        and {action.action_id: action.count for action in solution.actions}
+        == {f"ship_torps_loaded_{mark_4_id}": 20}
+        for solution in result.solutions
+    )
 
 
 def freighter_loss_turn_691384_with_player_1_components() -> TurnInfo:
