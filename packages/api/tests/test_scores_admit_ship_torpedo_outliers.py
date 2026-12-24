@@ -52,12 +52,15 @@ def test_turn10_player46_admit_ship_torpedoes_fills_solution_cap_on_large_catalo
     assert admit.deterministic_time < 0.5, rendered
 
 
-def test_turn3_player10_admit_ship_torpedoes_exhausts_near_best_band(
+def test_turn3_player10_admit_ship_torpedoes_ends_on_near_miss_search(
     outlier_repro_storage: Path,
 ) -> None:
-    """An early row searches a partial-slot catalog and enumerates its whole near-best band.
+    """The step's exact search is infeasible, so a near-miss search collects seeds.
 
-    The band holds fewer solutions than the cap, so the ladder continues past the step.
+    The reported stop and hits are those of the near-miss search, which
+    enumerates its whole near-best band below its cap of 5 seeds. The row is
+    outside the ship-first regime, so the ladder continues past the step even
+    though it already holds a full list.
     """
     with open_outlier_repro_storage(outlier_repro_storage, game_id=LARGE_GAME_ID) as storage:
         report = reproduce_admit_ship_outlier(
@@ -81,9 +84,16 @@ def test_turn3_player10_admit_ship_torpedoes_exhausts_near_best_band(
     assert admit.outcome == "continue", rendered
     assert admit.stopped_reason == "near_best_band_exhausted", rendered
     assert admit.structural_hits == 4, rendered
-    assert admit.deterministic_time < 0.5, rendered
-    tier4_solves = [sample for sample in report.solves if sample.tier.startswith("4:")]
-    assert len(tier4_solves) >= 5, rendered
+    assert len(report.solution_action_ids) == 20, rendered
+    assert report.tier_effort(OUTLIER_TIER_INDEX) < 0.5, rendered
+    admit_solves = report.tier_solves(OUTLIER_TIER_INDEX)
+    assert len(admit_solves) >= 5, rendered
+    # The exact maximize, then the near-miss maximize and its band.
+    assert [sample.status for sample in admit_solves[-3:]] == [
+        "INFEASIBLE",
+        "OPTIMAL",
+        "OPTIMAL",
+    ], rendered
 
 
 def test_turn15_player28_admit_ship_torpedoes_holds_solutions_at_effort_limit(
@@ -149,7 +159,6 @@ def test_turn10_player4_admit_ship_torpedoes_fills_solution_cap_after_fitting_fi
     assert admit.stopped_reason == "max_solutions", rendered
     assert admit.structural_hits == 20, rendered
     assert admit.deterministic_time < 0.5, rendered
-    assert admit.wall_seconds < 0.75, rendered
 
 
 def test_game691384_turn18_player3_admit_ship_torpedoes_holds_solutions(

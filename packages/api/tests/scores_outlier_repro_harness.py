@@ -449,17 +449,17 @@ def format_outlier_report(
         span_counts[key] = span_counts.get(key, 0) + 1
     for (tier, name), wall in sorted(span_totals.items(), key=lambda item: item[1], reverse=True):
         lines.append(f"  {tier:32} {name:10} n={span_counts[(tier, name)]:3d} wall={wall:8.2f}s")
-    for prefix in ("4:", "5:", "6:"):
-        tier_solves = [sample for sample in report.solves if sample.tier.startswith(prefix)]
+    for tier_index in (4, 5, 6):
+        tier_solves = report.tier_solves(tier_index)
         if not tier_solves:
             continue
         tier_wall = sum(sample.wall_seconds for sample in tier_solves)
-        det = sum(sample.deterministic_time for sample in tier_solves)
         statuses = Counter(sample.status for sample in tier_solves)
         status_text = " ".join(f"{status}={count}" for status, count in statuses.most_common())
         lines.append(
-            f"tier {prefix[0]} solves: n={len(tier_solves)} wall={tier_wall:.2f}s "
-            f"mean={tier_wall / len(tier_solves):.2f}s det_sum={det:.3f} {status_text}"
+            f"tier {tier_index} solves: n={len(tier_solves)} wall={tier_wall:.2f}s "
+            f"mean={tier_wall / len(tier_solves):.2f}s "
+            f"det_sum={report.tier_effort(tier_index):.3f} {status_text}"
         )
     lines.append("slowest solves:")
     for sample in solves[:12]:

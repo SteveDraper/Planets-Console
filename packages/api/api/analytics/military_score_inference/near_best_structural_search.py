@@ -541,8 +541,14 @@ def _maximize_once(
         progress.time_limited = True
         progress.stopped_reason = "time_budget"
     if progress.last_solver_status not in _SUCCESS_STATUSES:
-        if not progress.time_limited:
-            progress.stopped_reason = "near_best_band_exhausted" if has_prior_hit else "infeasible"
+        if progress.time_limited:
+            return None
+        if progress.last_solver_status == cp_model.MODEL_INVALID:
+            progress.stopped_reason = "model_invalid"
+        elif has_prior_hit:
+            progress.stopped_reason = "near_best_band_exhausted"
+        else:
+            progress.stopped_reason = "infeasible"
         return None
 
     return ObjectiveIncumbent(
@@ -589,7 +595,7 @@ def _maximize_from_incumbent(
 
     The bound is posted on a clone, so ``built`` still offers the whole near-best
     band. When the allowance runs out before a hit, ``incumbent`` is the hit.
-    A cancel or hang fuse discards it.
+    A cancel or hang fuse discards it, and so does a model that CP-SAT rejects.
     """
     bounded = clone_built_model(built)
     bounded.model.add(bounded.objective_var >= incumbent.objective)

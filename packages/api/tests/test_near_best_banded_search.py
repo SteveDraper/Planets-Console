@@ -33,6 +33,8 @@ from api.analytics.military_score_inference.ranked_solution_buffer import (
     solution_signature,
 )
 from api.analytics.military_score_inference.solver import (
+    STATUS_EXACT,
+    STATUS_NO_EXACT_SOLUTION,
     STATUS_TIME_LIMITED,
     solve_inference_problem,
 )
@@ -252,6 +254,42 @@ def test_feasible_hit_at_the_limit_reports_the_limit_as_the_stop_reason(
     assert result.status == STATUS_TIME_LIMITED
     assert result.diagnostics["structural_hit_count"] == 1
     assert result.diagnostics["stopped_reason"] == "time_budget"
+
+
+@pytest.mark.parametrize(
+    ("search_mode", "hits_before_rejection", "status"),
+    [
+        (StructuralSearchMode.BAND_ENUMERATION, 0, STATUS_NO_EXACT_SOLUTION),
+        (StructuralSearchMode.FIRST_HIT_ONLY, 0, STATUS_NO_EXACT_SOLUTION),
+        (StructuralSearchMode.SUCCESSIVE, 1, STATUS_EXACT),
+    ],
+)
+def test_rejected_maximize_reports_the_model_as_the_stop_reason(
+    monkeypatch: pytest.MonkeyPatch,
+    search_mode: StructuralSearchMode,
+    hits_before_rejection: int,
+    status: str,
+) -> None:
+    """A model CP-SAT rejects was not searched. Hits found before it stay held."""
+    real_invoke = near_best.invoke_cp_sat_solve
+    solves = 0
+
+    def reject_after_hits(solver, model, callback=None) -> int:
+        nonlocal solves
+        solves += 1
+        if solves > hits_before_rejection:
+            return cp_model.MODEL_INVALID
+        return real_invoke(solver, model, callback)
+
+    monkeypatch.setattr(near_best, "invoke_cp_sat_solve", reject_after_hits)
+    problem = build_inference_problem(_observation(), _catalog(), max_solutions=20)
+
+    result = solve_inference_problem(problem, search_mode=search_mode)
+
+    assert solves == hits_before_rejection + 1
+    assert result.status == status
+    assert result.diagnostics["structural_hit_count"] == hits_before_rejection
+    assert result.diagnostics["stopped_reason"] == "model_invalid"
 
 
 def test_hang_fuse_fail_closed_drops_hits_and_keeps_effort() -> None:

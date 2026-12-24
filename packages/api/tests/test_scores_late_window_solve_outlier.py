@@ -21,12 +21,14 @@ from tests.scores_outlier_repro_harness import (
 )
 
 
-def test_turn10_player51_ladder_fills_solution_cap_at_full_components(
+def test_turn10_player51_ladder_ends_when_full_components_adds_nothing(
     outlier_repro_storage: Path,
 ) -> None:
-    """The torpedo step exhausts its band on a large catalog, so the ladder continues past it.
+    """A row outside the ship-first regime runs past the torpedo step.
 
-    ``full_components`` then fills the solution cap and ends the row.
+    ``modest_planet_defense`` fills the solution cap and the ladder still
+    continues. ``full_components`` adds no combos, no actions, and no held
+    solutions, which ends the row early.
     """
     with open_outlier_repro_storage(outlier_repro_storage, game_id=LARGE_GAME_ID) as storage:
         report = reproduce_admit_ship_outlier(
@@ -49,11 +51,17 @@ def test_turn10_player51_ladder_fills_solution_cap_at_full_components(
     assert admit.combo_count >= 10_000, rendered
     assert admit.stopped_reason == "near_best_band_exhausted", rendered
     assert admit.structural_hits == 11, rendered
-    assert admit.deterministic_time < 0.5, rendered
+    assert report.tier_effort(OUTLIER_TIER_INDEX) < 0.5, rendered
+    modest = report.tier(TURN10_PLAYER51_THROUGH_TIER_INDEX - 1)
+    assert modest is not None, f"ladder stopped before tier 5\n{rendered}"
+    assert modest.tier_id == "modest_planet_defense", rendered
+    assert modest.stopped_reason == "max_solutions", rendered
+    assert modest.outcome == "continue", rendered
     full_components = report.tier(TURN10_PLAYER51_THROUGH_TIER_INDEX)
     assert full_components is not None, f"ladder stopped before tier 6\n{rendered}"
     assert full_components.tier_id == "full_components", rendered
+    assert full_components.combo_count == modest.combo_count, rendered
     assert full_components.stopped_reason == "max_solutions", rendered
     assert full_components.structural_hits == 20, rendered
-    assert full_components.deterministic_time < 0.9, rendered
+    assert report.tier_effort(TURN10_PLAYER51_THROUGH_TIER_INDEX) < 0.9, rendered
     assert full_components.outcome == "persist", rendered

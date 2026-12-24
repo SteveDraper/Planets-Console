@@ -345,6 +345,20 @@ def test_infeasible_full_maximize_with_an_incumbent_raises(
         solve_inference_problem(_problem())
 
 
+def test_rejected_full_maximize_discards_the_incumbent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    statuses = _patch_solves(monkeypatch, lambda _solver, _model: cp_model.MODEL_INVALID)
+
+    result = solve_inference_problem(_problem())
+
+    assert statuses == [cp_model.OPTIMAL, cp_model.MODEL_INVALID]
+    assert result.status == STATUS_NO_EXACT_SOLUTION
+    assert result.solutions == ()
+    assert "restrictedObjective" in result.diagnostics
+    assert result.diagnostics["stopped_reason"] == "model_invalid"
+
+
 def test_held_solution_pruned_only_from_the_torpedo_free_model(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
