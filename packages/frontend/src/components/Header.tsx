@@ -5,6 +5,7 @@ import { restoreFocusToElementOrFallback } from '../lib/restoreFocus'
 import { cn } from '../lib/utils'
 import { mapSliderToZoom, mapZoomToSlider } from '../lib/mapZoom'
 import { formatViewpointRowLabel } from '../lib/displayFormatters'
+import type { ShellViewpointRow } from '../shell/shellContext'
 import { useDisplayPreferencesStore } from '../stores/displayPreferences'
 import { useSessionStore } from '../stores/session'
 import { GameControl, type GameSelectionOptions } from './GameControl'
@@ -37,7 +38,7 @@ type HeaderProps = {
   setTurn: (turn: number) => void
   stepTurn: (delta: number) => void
   /** Viewpoint entries in game order; disabled when another player's slot is not selectable. */
-  shellViewpoints: { ordinal: number; displayName: string; raceName: string | null; disabled: boolean }[]
+  shellViewpoints: ShellViewpointRow[]
   /** Current viewpoint perspective slot (1-based; 0 spectator). */
   shellSelectedViewpointOrdinal: number | null
   onShellViewpointChange: (ordinal: number) => void
@@ -295,9 +296,9 @@ export function Header({
               'focus:outline-none focus-visible:ring-1 focus-visible:ring-slate-400'
             )}
           >
-            {shellViewpoints.map(({ ordinal, displayName, raceName, disabled }) => (
+            {shellViewpoints.map(({ ordinal, player, disabled }) => (
               <option key={ordinal} value={String(ordinal)} disabled={disabled}>
-                {formatViewpointRowLabel(playerListLabelMode, displayName, raceName)}
+                {formatViewpointRowLabel(playerListLabelMode, player)}
               </option>
             ))}
           </select>

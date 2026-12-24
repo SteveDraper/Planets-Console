@@ -39,7 +39,7 @@ export function useFleetHeadingTrails(
       mapPlayersById,
       visiblePlayers.map((player) => ({
         playerId: player.playerId,
-        name: player.name,
+        name: player.username ?? '',
       })),
       analyticScope.turn,
       extendTurns,

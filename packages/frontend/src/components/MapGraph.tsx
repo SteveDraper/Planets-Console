@@ -55,8 +55,6 @@ import {
   territoryOverlaysForHighlight,
 } from '../analytics/team-information/teamTerritoryPaint'
 import { useLeagueTeamNames } from '../analytics/team-information/useLeagueTeamNames'
-import { useTurnRosterUsernames } from '../analytics/team-information/useTurnRosterUsernames'
-import { rosterUsernames } from '../analytics/team-information/rosterUsernames'
 import { applyVisibilityRegionPreferences } from '../analytics/visibility/visibilityRegionPreferences'
 import { homeworldOverlaysReadyForMaterialize } from '../lib/homeworldRegionSelection'
 import { isHomeworldSectorOverlay } from '../lib/homeworldSectorIndex'
@@ -71,6 +69,7 @@ import {
 import { usePlayerColorsStore } from '../stores/playerColors'
 import { useVisibilityPreferencesStore } from '../stores/visibilityPreferences'
 import type { PerspectiveRow } from '../lib/gameInfoShell'
+import { usePlayerNames } from '../shell/usePlayerNames'
 import { useWormholeLineRevealStore } from '../stores/wormholeLineReveal'
 import { FixedSizeDotsOverlay } from './map-graph/FixedSizeDotsOverlay'
 import { buildLabelSourceByNodeId } from './map-graph/mapNodeLabelSource'
@@ -274,11 +273,7 @@ function MapGraphFlow({
     analyticScope.gameId,
     teamInformationEnabled
   )
-  const turnUsernames = useTurnRosterUsernames(analyticScope)
-  const usernamesByPlayerId = useMemo(
-    () => rosterUsernames(roster, turnUsernames),
-    [roster, turnUsernames]
-  )
+  const playerNames = usePlayerNames(analyticScope)
   const fleetStacks = useFleetLocationRingStacks(analyticScope, fleetEnabled)
   const { emphasisedPlayerIds, temporaryStacks } = useFleetLocationRingEmphasis(
     analyticScope,
@@ -423,7 +418,7 @@ function MapGraphFlow({
         />
         <MinefieldMapInteractionContributor
           minefields={data.minefields}
-          roster={roster}
+          playerNames={playerNames}
           shellTurn={analyticScope.turn}
           enabled={minefieldsEnabled}
         />
@@ -431,7 +426,7 @@ function MapGraphFlow({
         <TeamTerritoryMapInteractionContributor
           regionOverlays={regionOverlays}
           namesByLeagueTeamId={teamNamesByLeagueTeamId}
-          usernamesByPlayerId={usernamesByPlayerId}
+          playerNames={playerNames}
           byTeam={byTeam}
           enabled={teamInformationEnabled}
         />

@@ -135,7 +135,7 @@ function OwnerSubmenu({
                 disabled={disabled}
                 onClick={() => onPickOwner(player.ordinal)}
               >
-                {formatHomeworldOwnershipPickLabel(player.name, player.raceName)}
+                {formatHomeworldOwnershipPickLabel(player.username, player.raceName)}
               </button>
             )
           })}

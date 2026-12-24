@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { AnalyticShellScope } from '../../api/bff'
-import type { PerspectiveRow } from '../../lib/gameInfoShell'
+import { perspectiveRow } from '../../lib/perspectiveRowTestFixtures'
 import { DEFAULT_PLANET_LABEL_OPTIONS } from '../planetMapLabelModel'
 import { MapShellContent } from './MapShellContent'
 
@@ -31,15 +31,7 @@ const sampleScope: AnalyticShellScope = {
   username: 'alice',
 }
 
-const sampleRoster: readonly PerspectiveRow[] = [
-  {
-    ordinal: 1,
-    playerId: 1,
-    name: 'alice',
-    raceName: 'Federation',
-    eliminationTurn: null,
-  },
-]
+const sampleRoster = [perspectiveRow(1, 'alice', { raceName: 'Federation' })]
 
 const displayMapData = {
   nodes: [{ id: 'base-map:1', label: 'A', x: 1, y: 2 }],

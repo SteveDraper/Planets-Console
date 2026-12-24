@@ -1,3 +1,4 @@
+import type { PlayerNames } from '../../lib/playerNames'
 import type { TeamInformationTeam } from './wireSchema'
 
 export type TeamInformationLegendRow = {
@@ -6,7 +7,7 @@ export type TeamInformationLegendRow = {
   fillPattern: TeamInformationTeam['fillPattern']
   /** Resolved directory name. Null when the directory has no usable name. */
   name: string | null
-  usernames: string[]
+  memberNames: string[]
 }
 
 function directoryName(
@@ -37,22 +38,22 @@ export function teamInformationLegendLabel(
   })
 }
 
-/** Legend hover text: member usernames. Undefined when the roster resolved none. */
+/** Legend hover text: member names. Undefined when the team has no members. */
 export function teamInformationLegendHoverTitle(
-  usernames: readonly string[]
+  memberNames: readonly string[]
 ): string | undefined {
-  if (usernames.length === 0) return undefined
-  return usernames.join(', ')
+  if (memberNames.length === 0) return undefined
+  return memberNames.join(', ')
 }
 
 /**
  * Legend rows from the map ``teams`` payload.
- * ``name`` comes from the league team directory. ``usernames`` feed the legend hover text
+ * ``name`` comes from the league team directory. ``memberNames`` feed the legend hover text
  * (``teamInformationLegendHoverTitle``) and are not drawn as row text.
  */
 export function teamInformationLegendRows(
   teams: readonly TeamInformationTeam[],
-  usernamesByPlayerId: ReadonlyMap<number, string>,
+  playerNames: PlayerNames,
   namesByLeagueTeamId: ReadonlyMap<number, string | null>
 ): TeamInformationLegendRow[] {
   return teams.map((team) => ({
@@ -60,9 +61,6 @@ export function teamInformationLegendRows(
     fillColor: team.fillColor,
     fillPattern: team.fillPattern,
     name: directoryName(namesByLeagueTeamId, team.leagueTeamId),
-    usernames: team.playerIds.flatMap((playerId) => {
-      const username = usernamesByPlayerId.get(playerId)?.trim()
-      return username ? [username] : []
-    }),
+    memberNames: team.playerIds.map((playerId) => playerNames.short(playerId)),
   }))
 }

@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import type { AnalyticShellScope } from '../../api/bff'
-import type { PerspectiveRow } from '../../lib/gameInfoShell'
+import type { PlayerIdentity } from '../../lib/gameInfoShell'
 import { useTurnRacePlayerLabels } from '../../lib/turnRacePlayerLabels'
 import { cn } from '../../lib/utils'
 import { useFleetLocationRingEmphasisStore } from '../../stores/fleetLocationRingEmphasis'
@@ -31,7 +31,7 @@ type FleetAnalyticTileProps = {
 }
 
 type FleetPlayerVisibilityRowProps = {
-  player: Pick<PerspectiveRow, 'playerId' | 'name' | 'raceName'>
+  player: PlayerIdentity
   racePlayerLabels: Map<number, string>
   isVisible: boolean
   onVisibleChange: (visible: boolean) => void

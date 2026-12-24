@@ -3,7 +3,12 @@ import { fleetPlayerDisplayLabel } from './fleetPlayerDisplayLabel'
 import { pendingFleetPlayerStreamSlice } from './fleetTablePlayerStreamState'
 
 describe('fleetPlayerDisplayLabel', () => {
-  const player = { playerId: 8, name: 'dead', raceName: 'The Solar Federation' }
+  const player = {
+    playerId: 8,
+    username: 'dead',
+    raceName: 'The Solar Federation',
+    raceAdjective: 'Fed',
+  }
 
   it('prefers scoreboard race-player labels for the viewed turn', () => {
     const labels = new Map([[8, 'The Solar Federation (dougp314)']])
@@ -17,14 +22,10 @@ describe('fleetPlayerDisplayLabel', () => {
       ...pendingFleetPlayerStreamSlice(),
       playerName: 'dougp314',
     }
-    expect(fleetPlayerDisplayLabel(player, new Map(), streamSlice)).toBe(
-      'The Solar Federation (dougp314)'
-    )
+    expect(fleetPlayerDisplayLabel(player, new Map(), streamSlice)).toBe('dougp314 (Fed)')
   })
 
   it('falls back to shell player name when stream and scores labels are absent', () => {
-    expect(fleetPlayerDisplayLabel(player, new Map(), undefined)).toBe(
-      'The Solar Federation (dead)'
-    )
+    expect(fleetPlayerDisplayLabel(player, new Map(), undefined)).toBe('dead (Fed)')
   })
 })

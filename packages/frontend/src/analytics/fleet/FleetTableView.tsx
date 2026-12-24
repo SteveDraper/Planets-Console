@@ -34,7 +34,7 @@ export function FleetTableView({
     <div className="flex flex-col gap-3 p-4">
       {visiblePlayers.map((player) => {
         const streamSlice = streamPlayersById.get(player.playerId)
-        const merged = fleetPlayerFromStreamSlice(streamSlice, player.name)
+        const merged = fleetPlayerFromStreamSlice(streamSlice, player.username ?? '')
         const playerLabel = fleetPlayerDisplayLabel(player, racePlayerLabels, streamSlice)
         return (
           <FleetPlayerTableTile

@@ -4,10 +4,10 @@
  */
 
 export function formatHomeworldOwnershipPickLabel(
-  name: string,
+  name: string | null,
   raceName: string | null | undefined
 ): string {
-  const trimmedName = name.trim() || 'Player'
+  const trimmedName = name?.trim() || 'Player'
   const race = raceName?.trim() ?? ''
   if (race === '') return trimmedName
   return `${trimmedName} (${race})`

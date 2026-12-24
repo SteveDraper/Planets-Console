@@ -2,15 +2,10 @@ import { describe, it, expect } from 'vitest'
 import {
   buildPerspectivesFromGameInfo,
   buildGameInfoShellContext,
-  perspectiveDisplayName,
+  playerIdentity,
   getSectorDisplayNameFromGameInfo,
   isGameFinishedFromGameInfo,
-  perspectiveOrdinalForName,
-  perspectiveNameForOrdinal,
-  playerIdForViewpointName,
-  SPECTATOR_VIEWPOINT_NAME,
-  viewpointNameForStoredPerspective,
-  viewpointNameForLogin,
+  viewpointOrdinalForLogin,
 } from './gameInfoShell'
 import {
   gameFixture,
@@ -71,23 +66,35 @@ describe('buildGameInfoShellContext', () => {
   })
 })
 
-describe('perspectiveDisplayName', () => {
+describe('playerIdentity', () => {
   const eliminated = perspectiveRow(1, 'dead', {
-    playerId: 1,
-    raceName: 'Feds',
+    raceName: 'The Solar Federation',
+    raceAdjective: 'Fed',
     eliminationTurn: 49,
   })
+  const turnUsernames = new Map([[1, 'dougp314']])
 
-  it('uses turn username when viewing before elimination', () => {
-    expect(
-      perspectiveDisplayName(eliminated, 8, new Map([[1, 'dougp314']]))
-    ).toBe('dougp314')
+  it('uses the turn username before elimination', () => {
+    expect(playerIdentity(eliminated, 48, turnUsernames)).toEqual({
+      playerId: 1,
+      username: 'dougp314',
+      raceName: 'The Solar Federation',
+      raceAdjective: 'Fed',
+    })
   })
 
-  it('falls back to game-info name at or after elimination', () => {
-    expect(
-      perspectiveDisplayName(eliminated, 49, new Map([[1, 'dougp314']]))
-    ).toBe('dead')
+  it('uses the turn username of a player who was never eliminated', () => {
+    expect(playerIdentity(perspectiveRow(1, 'old'), 8, turnUsernames).username).toBe('dougp314')
+  })
+
+  it('uses the game-info username at or after elimination', () => {
+    expect(playerIdentity(eliminated, 49, turnUsernames).username).toBe('dead')
+  })
+
+  it('uses the game-info username without a turn or when the turn username is blank', () => {
+    expect(playerIdentity(eliminated, null, turnUsernames).username).toBe('dead')
+    expect(playerIdentity(eliminated, 8, null).username).toBe('dead')
+    expect(playerIdentity(eliminated, 8, new Map([[1, '  ']])).username).toBe('dead')
   })
 })
 
@@ -104,22 +111,30 @@ describe('buildPerspectivesFromGameInfo', () => {
     expect(rows).toEqual([
       {
         ordinal: 1,
-        name: 'alice',
+        username: 'alice',
         playerId: 4,
         raceName: 'The Solar Federation',
+        raceAdjective: 'Fed',
         eliminationTurn: null,
       },
-      { ordinal: 2, name: 'bob', playerId: 9, raceName: 'The Evil Empire', eliminationTurn: null },
+      {
+        ordinal: 2,
+        username: 'bob',
+        playerId: 9,
+        raceName: 'The Evil Empire',
+        raceAdjective: 'Empire',
+        eliminationTurn: null,
+      },
     ])
   })
 
-  it('uses placeholder when username empty', () => {
+  it('has no username when it is blank and no race for race id 0', () => {
     const rows = buildPerspectivesFromGameInfo(
       gameInfoFixture({
-        players: [playerFixture({ username: '   ' })],
+        players: [playerFixture({ username: '   ', raceid: 0 })],
       })
     )
-    expect(rows[0].name).toBe('Player 1')
+    expect(rows[0]).toMatchObject({ username: null, raceName: null, raceAdjective: null })
   })
 
   it('records elimination turn from wire status 3', () => {
@@ -129,7 +144,7 @@ describe('buildPerspectivesFromGameInfo', () => {
       })
     )
     expect(rows[0]?.eliminationTurn).toBe(49)
-    expect(rows[0]?.name).toBe('dead')
+    expect(rows[0]?.username).toBe('dead')
   })
 })
 
@@ -158,85 +173,23 @@ describe('getSectorDisplayNameFromGameInfo', () => {
   })
 })
 
-describe('perspectiveOrdinalForName', () => {
-  const p = [perspectiveRow(1, 'Alpha'), perspectiveRow(2, 'Beta')]
-
-  it('returns null for empty name', () => {
-    expect(perspectiveOrdinalForName(p, null)).toBeNull()
-    expect(perspectiveOrdinalForName(p, '')).toBeNull()
-    expect(perspectiveOrdinalForName(p, '   ')).toBeNull()
-  })
-
-  it('returns ordinal for exact name match', () => {
-    expect(perspectiveOrdinalForName(p, 'Beta')).toBe(2)
-  })
-
-  it('returns null when name not in list', () => {
-    expect(perspectiveOrdinalForName(p, 'Gamma')).toBeNull()
-  })
-
-  it('returns 0 for spectator pseudo-viewpoint', () => {
-    expect(perspectiveOrdinalForName(p, SPECTATOR_VIEWPOINT_NAME)).toBe(0)
-  })
-})
-
-describe('viewpointNameForStoredPerspective', () => {
-  const p = [perspectiveRow(1, 'Alpha'), perspectiveRow(2, 'Beta')]
-
-  it('returns spectator label for pseudo slot 0', () => {
-    expect(viewpointNameForStoredPerspective(0, p)).toBe(SPECTATOR_VIEWPOINT_NAME)
-  })
-
-  it('returns player name for 1-based slots', () => {
-    expect(viewpointNameForStoredPerspective(2, p)).toBe('Beta')
-  })
-})
-
-describe('viewpointNameForLogin', () => {
-  const p = [perspectiveRow(1, 'Alpha'), perspectiveRow(2, 'Beta')]
-
-  it('returns first when no login', () => {
-    expect(viewpointNameForLogin(p, null)).toBe('Alpha')
-  })
-
-  it('matches login case-insensitively', () => {
-    expect(viewpointNameForLogin(p, 'BETA')).toBe('Beta')
-  })
-
-  it('returns first when login not in list', () => {
-    expect(viewpointNameForLogin(p, 'nobody')).toBe('Alpha')
-  })
-})
-
-describe('perspectiveNameForOrdinal', () => {
-  const p = [perspectiveRow(1, 'Alpha'), perspectiveRow(2, 'Beta')]
-
-  it('returns name for known ordinal', () => {
-    expect(perspectiveNameForOrdinal(p, 2)).toBe('Beta')
-  })
-
-  it('returns null for unknown ordinal', () => {
-    expect(perspectiveNameForOrdinal(p, 99)).toBeNull()
-  })
-})
-
-describe('playerIdForViewpointName', () => {
-  const p = [
-    perspectiveRow(1, 'Alpha', { playerId: 8 }),
-    perspectiveRow(2, 'Beta', { playerId: 9 }),
+describe('viewpointOrdinalForLogin', () => {
+  const perspectives = [
+    perspectiveRow(1, null),
+    perspectiveRow(2, 'Alpha'),
+    perspectiveRow(3, 'Beta'),
   ]
 
-  it('returns null for empty name', () => {
-    expect(playerIdForViewpointName(p, null)).toBeNull()
-    expect(playerIdForViewpointName(p, '')).toBeNull()
-    expect(playerIdForViewpointName(p, '   ')).toBeNull()
+  it('matches the login case-insensitively', () => {
+    expect(viewpointOrdinalForLogin(perspectives, ' BETA ')).toBe(3)
   })
 
-  it('returns host player id for exact name match', () => {
-    expect(playerIdForViewpointName(p, 'Beta')).toBe(9)
+  it('returns the first slot without a login or when the login is not a player', () => {
+    expect(viewpointOrdinalForLogin(perspectives, null)).toBe(1)
+    expect(viewpointOrdinalForLogin(perspectives, 'nobody')).toBe(1)
   })
 
-  it('returns null when name not in list', () => {
-    expect(playerIdForViewpointName(p, 'Gamma')).toBeNull()
+  it('returns null for an empty roster', () => {
+    expect(viewpointOrdinalForLogin([], 'Beta')).toBeNull()
   })
 })

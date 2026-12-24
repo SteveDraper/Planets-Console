@@ -297,7 +297,7 @@ export function buildHomeworldPlayersPanelModel(
       return {
         playerOrdinal: player.ordinal,
         playerId: player.playerId,
-        title: formatHomeworldOwnershipPickLabel(player.name, player.raceName),
+        title: formatHomeworldOwnershipPickLabel(player.username, player.raceName),
         candidates: sortCandidatesPreferredFirst(qualifying),
       }
     }

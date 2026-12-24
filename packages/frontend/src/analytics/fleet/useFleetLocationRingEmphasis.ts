@@ -59,7 +59,7 @@ export function useFleetLocationRingEmphasis(
     const player = players.find((candidate) => candidate.playerId === hiddenPlayerId)
     const ships = collectFleetLocationRingShips(
       fleetMapPaintSlices(new Map([[hiddenPlayerId, admitted]])),
-      [{ playerId: hiddenPlayerId, name: player?.name ?? '' }],
+      [{ playerId: hiddenPlayerId, name: player?.username ?? '' }],
       componentCatalog,
       analyticScope.turn
     )

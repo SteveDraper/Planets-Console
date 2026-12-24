@@ -83,7 +83,7 @@ export function formatHomeworldCandidateOwnerSlotLabel(
 
   const player = roster.find((row) => row.ordinal === perspective)
   if (player != null) {
-    return formatHomeworldOwnershipPickLabel(player.name, player.raceName)
+    return formatHomeworldOwnershipPickLabel(player.username, player.raceName)
   }
 
   const slotWord = casing === 'title' ? 'Slot' : 'slot'

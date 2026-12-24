@@ -10,6 +10,7 @@ import { useFleetPlayerVisibilityStore } from '../../stores/fleetPlayerVisibilit
 import { useShellStore } from '../../stores/shell'
 import type { FleetComponentCatalog, FleetTableRecord } from './fleetTableWireSchema'
 import { gameInfoShellContextFixture } from '../../lib/gameInfoShellContextTestFixtures'
+import { perspectiveRow } from '../../lib/perspectiveRowTestFixtures'
 
 const testComponentCatalog: FleetComponentCatalog = {
   hulls: { '13': 'Cruiser A', '14': 'Cruiser B' },
@@ -335,7 +336,7 @@ describe('FleetTableView', () => {
       selectedGameId: '628580',
       gameInfoContext: gameInfoShellContextFixture({
         perspectives: [
-          { ordinal: 1, playerId: 8, name: 'dead', raceName: 'The Solar Federation', eliminationTurn: 49 },
+          perspectiveRow(1, 'dead', { playerId: 8, raceAdjective: 'Fed', eliminationTurn: 49 }),
         ],
         sectorDisplayName: 'Test Sector',
       }),
@@ -363,13 +364,13 @@ describe('FleetTableView', () => {
     ).toBeInTheDocument()
   })
 
-  it('shows race and player name in tile headings when race is known', () => {
+  it('shows player and race name in tile headings when race is known', () => {
     useShellStore.setState({
       selectedGameId: '628580',
       gameInfoContext: gameInfoShellContextFixture({
         perspectives: [
-          { ordinal: 1, playerId: 8, name: 'Alice', raceName: 'The Feds', eliminationTurn: null },
-          { ordinal: 2, playerId: 9, name: 'Bob', raceName: 'The Evil Empire', eliminationTurn: null },
+          perspectiveRow(1, 'Alice', { playerId: 8, raceAdjective: 'Fed' }),
+          perspectiveRow(2, 'Bob', { playerId: 9, raceAdjective: 'Empire' }),
         ],
         sectorDisplayName: 'Test Sector',
       }),
@@ -393,8 +394,8 @@ describe('FleetTableView', () => {
       />
     )
 
-    expect(screen.getByRole('region', { name: 'The Evil Empire (Bob) fleet table' })).toBeInTheDocument()
-    expect(screen.getByRole('region', { name: 'The Feds (Alice) fleet table' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Bob (Empire) fleet table' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Alice (Fed) fleet table' })).toBeInTheDocument()
   })
 
   it('renders painted roster rows from the stream slice', () => {

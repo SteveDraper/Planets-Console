@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { PerspectiveRow } from '../../lib/gameInfoShell'
+import { perspectiveRow } from '../../lib/perspectiveRowTestFixtures'
+import { playerNamesFrom } from '../../lib/playerNames'
 import {
   formatMinefieldHoverLines,
   knownMinefieldsAtPoint,
@@ -22,22 +23,11 @@ function field(partial: Partial<KnownMinefield> & Pick<KnownMinefield, 'id'>): K
   }
 }
 
-const roster: PerspectiveRow[] = [
-  {
-    ordinal: 1,
-    playerId: 1,
-    name: 'Alice',
-    raceName: null,
-    eliminationTurn: null,
-  },
-  {
-    ordinal: 2,
-    playerId: 2,
-    name: 'Bob',
-    raceName: null,
-    eliminationTurn: null,
-  },
-]
+const playerNames = playerNamesFrom(
+  [perspectiveRow(1, 'Alice'), perspectiveRow(2, 'dead', { raceAdjective: 'Lizard' })],
+  null,
+  null
+)
 
 describe('knownMinefieldsAtPoint', () => {
   it('returns every enabled-type field whose pre-decay disk contains the pointer, smallest first', () => {
@@ -77,7 +67,7 @@ describe('formatMinefieldHoverLines', () => {
           isWeb: true,
         }),
       ],
-      roster,
+      playerNames,
       50
     )
     expect(lines).toEqual(['web · Alice · 85 units · pre 9 / post 8 · turn 40 (stale) · abc'])
@@ -86,9 +76,9 @@ describe('formatMinefieldHoverLines', () => {
   it('omits empty friendly codes and does not mark current infoturn stale', () => {
     const lines = formatMinefieldHoverLines(
       [field({ id: 1, ownerId: 2, infoTurn: 50, friendlyCode: '' })],
-      roster,
+      playerNames,
       50
     )
-    expect(lines).toEqual(['normal · Bob · 100 units · pre 10 / post 9 · turn 50'])
+    expect(lines).toEqual(['normal · dead (Lizard) · 100 units · pre 10 / post 9 · turn 50'])
   })
 })

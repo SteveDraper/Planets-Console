@@ -1,6 +1,7 @@
 import { render } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import type { PerspectiveRow } from '../../lib/gameInfoShell'
+import { perspectiveRow } from '../../lib/perspectiveRowTestFixtures'
+import { playerNamesFrom } from '../../lib/playerNames'
 import type { KnownMinefield } from '../../analytics/minefields/wireSchema'
 import {
   useMapInteractionRegistry,
@@ -30,15 +31,7 @@ const field: KnownMinefield = {
   postRadius: 9,
 }
 
-const roster: readonly PerspectiveRow[] = [
-  {
-    ordinal: 1,
-    playerId: 1,
-    name: 'Alice',
-    raceName: null,
-    eliminationTurn: null,
-  },
-]
+const playerNames = playerNamesFrom([perspectiveRow(1, 'Alice')], null, null)
 
 function RegistryVersionProbe({ versions }: { versions: number[] }) {
   const { version } = useMapInteractionRegistry()
@@ -57,7 +50,7 @@ describe('MinefieldMapInteractionContributor', () => {
         <MapInteractionRegistryProvider hit={HIT}>
           <MinefieldMapInteractionContributor
             minefields={minefields}
-            roster={roster}
+            playerNames={playerNames}
             shellTurn={22}
             enabled
           />

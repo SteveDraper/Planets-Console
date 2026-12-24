@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import type { AnalyticShellScope } from '../../api/bff'
 import { cn } from '../../lib/utils'
+import { usePlayerNames } from '../../shell/usePlayerNames'
 import { usePlayerColorsStore } from '../../stores/playerColors'
 import { useShellStore } from '../../stores/shell'
 import { useTeamInformationHighlightStore } from '../../stores/teamInformationHighlight'
@@ -11,11 +12,7 @@ import {
   useTeamInformationPreferencesStore,
 } from '../../stores/teamInformationPreferences'
 import { AnalyticSidebarTile, analyticDetailCheckboxClassName } from '../AnalyticSidebarTile'
-import {
-  playerTerritoryLegendLabel,
-  playerTerritoryLegendRows,
-} from './playerLegend'
-import { rosterUsernames } from './rosterUsernames'
+import { playerTerritoryLegendRows } from './playerLegend'
 import {
   teamInformationLegendHoverTitle,
   teamInformationLegendRows,
@@ -23,7 +20,6 @@ import {
 } from './teamLegend'
 import { teamInformationMapQuerySpec } from './mapAnalytic'
 import { useLeagueTeamNames } from './useLeagueTeamNames'
-import { useTurnRosterUsernames } from './useTurnRosterUsernames'
 import { FillPatternMarks } from '../../lib/mapRegionFillPatternMarks'
 import type { HoveredTerritory } from './kinds'
 import { useTerritoryLegendHover } from './useTerritoryLegendHover'
@@ -93,8 +89,7 @@ export function TeamInformationMapTile({
   const setByTeamForGame = useTeamInformationPreferencesStore((s) => s.setByTeamForGame)
   const setHoveredTerritory = useTeamInformationHighlightStore((s) => s.setHoveredTerritory)
   const paintSnapshot = usePlayerColorsStore((s) => s.paintSnapshot)
-  const perspectives = useShellStore((s) => s.gameInfoContext?.perspectives)
-  const turnUsernames = useTurnRosterUsernames(analyticScope)
+  const playerNames = usePlayerNames(analyticScope)
 
   const fetchEnabled = supportsMode && enabled && turnDataReady
   const mapQuery = useQuery(teamInformationMapQuerySpec(analyticScope, fetchEnabled))
@@ -107,28 +102,24 @@ export function TeamInformationMapTile({
   const byTeam = byTeamForGame(byTeamByGameId, gameId)
   const hiddenPlayerIds = hiddenPlayerIdsForGame(hiddenPlayerIdsByGameId, gameId)
   const namesByLeagueTeamId = useLeagueTeamNames(gameId, supportsMode && enabled)
-  const usernamesByPlayerId = useMemo(
-    () => rosterUsernames(perspectives ?? [], turnUsernames),
-    [perspectives, turnUsernames]
-  )
 
   const teamRows = useMemo(
     () =>
       teamInformationLegendRows(
         mapQuery.data?.teamInformationTeams ?? [],
-        usernamesByPlayerId,
+        playerNames,
         namesByLeagueTeamId
       ),
-    [mapQuery.data?.teamInformationTeams, namesByLeagueTeamId, usernamesByPlayerId]
+    [mapQuery.data?.teamInformationTeams, namesByLeagueTeamId, playerNames]
   )
   const playerRows = useMemo(
     () =>
       playerTerritoryLegendRows(
         mapQuery.data?.teamInformationPlayers ?? [],
-        usernamesByPlayerId,
+        playerNames,
         paintSnapshot
       ),
-    [mapQuery.data?.teamInformationPlayers, paintSnapshot, usernamesByPlayerId]
+    [mapQuery.data?.teamInformationPlayers, paintSnapshot, playerNames]
   )
 
   const showTeamLegend = supportsMode && enabled && byTeam && teamRows.length > 0
@@ -263,7 +254,7 @@ export function TeamInformationMapTile({
                 />
                 <TerritoryLegendHoverTarget
                   territory={territory}
-                  title={teamInformationLegendHoverTitle(row.usernames)}
+                  title={teamInformationLegendHoverTitle(row.memberNames)}
                 >
                   <span
                     aria-hidden
@@ -294,14 +285,13 @@ export function TeamInformationMapTile({
       {showPlayerLegend ? (
         <ul ref={legendRef} aria-label="Players" className="flex flex-col gap-1">
           {playerRows.map((row) => {
-            const legendText = playerTerritoryLegendLabel(row.playerId, usernamesByPlayerId)
             const territory = { partition: 'player' as const, id: row.playerId }
             return (
               <li key={row.playerId} className="flex min-w-0 items-start gap-2">
                 <input
                   type="checkbox"
                   checked={!hiddenPlayerIds.includes(row.playerId)}
-                  aria-label={`Show ${legendText} territory`}
+                  aria-label={`Show ${row.name} territory`}
                   onChange={(event) => {
                     if (gameId == null || gameId.length === 0) return
                     setPlayerTerritoryVisible(gameId, row.playerId, event.target.checked)
@@ -315,14 +305,7 @@ export function TeamInformationMapTile({
                     className="mt-0.5 h-3 w-3 shrink-0 rounded-sm border border-black/30"
                     style={{ backgroundColor: row.fillColor }}
                   />
-                  <span
-                    className={cn(
-                      'min-w-0 truncate text-xs text-slate-300',
-                      row.name == null && 'font-mono'
-                    )}
-                  >
-                    {legendText}
-                  </span>
+                  <span className="min-w-0 truncate text-xs text-slate-300">{row.name}</span>
                 </TerritoryLegendHoverTarget>
               </li>
             )

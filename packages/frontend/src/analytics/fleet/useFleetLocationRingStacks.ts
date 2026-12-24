@@ -32,7 +32,7 @@ export function useFleetLocationRingStacks(
       mapPlayersById,
       visiblePlayers.map((player) => ({
         playerId: player.playerId,
-        name: player.name,
+        name: player.username ?? '',
       })),
       componentCatalog,
       analyticScope.turn
