@@ -34,6 +34,7 @@ from api.analytics.military_score_inference.inference_scheduler import (
     InferenceRowScheduler,
     reset_inference_row_scheduler_for_tests,
 )
+from api.analytics.military_score_inference.inference_stream_rows import build_inference_row_plan
 from api.analytics.military_score_inference.inference_stream_scope import InferenceStreamScope
 from api.analytics.military_score_inference.inference_stream_session import (
     InferenceRowStreamSession,
@@ -51,12 +52,16 @@ from api.analytics.scores import REGISTRATION as SCORES_REGISTRATION
 from api.analytics.scores.compute_orchestration import (
     SCORES_TIER_SOLVE,
     build_scores_tier_solve_job_wire,
+    run_scores_tier_solve,
 )
 from api.analytics.scores.epoch import scores_epoch_from
 from api.analytics.scores.export_services import resolve_scores_services
 from api.analytics.scores.tier_row_run_registry import (
+    ClaimPrecedence,
     LadderClaim,
     claim_tier_ladder,
+    new_tier_row_run,
+    register_row_run,
     reset_tier_row_run_registry_for_tests,
 )
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
@@ -64,6 +69,7 @@ from api.compute import ComputeOrchestrator, ComputeRequest, ComputeScope, build
 from api.compute.pools import PoolStepWork
 from api.compute.submission_open import SubmissionOpen
 from api.compute.wire import DependencyOutputs
+from api.models.game import TurnInfo
 from api_test_support.export_chain_test_fixtures import export_chain_query_context
 
 from tests.compute_pool_test_helpers import complete_running_pool_step
@@ -437,6 +443,33 @@ class ShellLadder:
             GAME_ID, self.scope.perspective, self.scope.turn, self.player_id
         )
         return None if row is None else row.summary
+
+
+def solve_stream_row(
+    turn: TurnInfo,
+    player_id: int,
+    *,
+    game_id: int,
+    perspective: int,
+    prior_fleet: PriorTurnFleetTorpResolution,
+) -> InferenceResult:
+    """Solve a row to its terminal, one real tier step at a time, on a stream row's effort.
+
+    Registers a RowRun, so the test needs ``no_scores_row_runs``.
+    """
+    plan = build_inference_row_plan(
+        score=next(row for row in turn.scores if row.ownerid == player_id),
+        turn=turn,
+        player_id=player_id,
+        game_id=game_id,
+        perspective=perspective,
+        prior_fleet=prior_fleet,
+    )
+    run = new_tier_row_run(plan.session, orchestration=plan.orchestration)
+    register_row_run(run, precedence=ClaimPrecedence.BACKGROUND)
+    while (step := run_scores_tier_solve({"runId": run.run_id})).outcome == "continue":
+        pass
+    return step.payload["rowComplete"].result
 
 
 @pytest.fixture
