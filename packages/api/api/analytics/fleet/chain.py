@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-import copy
-import threading
 from collections.abc import Callable
-from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Iterator
+from typing import TYPE_CHECKING
 
 from api.analytics.fleet.approximate_fleet import (
     fleet_ledger_after_prior,
@@ -47,89 +44,11 @@ from api.exceptions import (
 from api.models.game import TurnInfo
 
 if TYPE_CHECKING:
-    from api.analytics.export_context import AnalyticQueryContext
     from api.compute.scope_node_view import ScopeNodeViews
-
-
-FleetMaterializationProgressCallback = Callable[
-    [PersistedFleetLedger, int],
-    None,
-]
 
 
 class _FleetSnapshotInvalidated(Exception):
     """Gap-fill observed a concurrent fleet snapshot invalidation."""
-
-
-_active_gap_fill_coherence = threading.local()
-
-
-def active_gap_fill_coherence() -> _GapFillCoherence | None:
-    return getattr(_active_gap_fill_coherence, "coherence", None)
-
-
-def set_active_gap_fill_coherence(
-    coherence: _GapFillCoherence | None,
-    token: object | None = None,
-) -> object:
-    if token is not None:
-        _active_gap_fill_coherence.coherence = coherence
-        return token
-    previous = active_gap_fill_coherence()
-    _active_gap_fill_coherence.coherence = coherence
-    return previous
-
-
-@contextmanager
-def gap_fill_coherence_scope(coherence: _GapFillCoherence) -> Iterator[None]:
-    token = set_active_gap_fill_coherence(coherence)
-    try:
-        yield
-    finally:
-        set_active_gap_fill_coherence(None, token)
-
-
-_active_gap_fill_progress = threading.local()
-
-
-def active_gap_fill_progress_callback() -> FleetMaterializationProgressCallback | None:
-    getter = getattr(_active_gap_fill_progress, "getter", None)
-    if getter is None:
-        return None
-    return getter()
-
-
-def _set_active_gap_fill_progress_getter(
-    getter: Callable[[], FleetMaterializationProgressCallback | None] | None,
-    token: object | None = None,
-) -> object:
-    if token is not None:
-        _active_gap_fill_progress.getter = getter
-        return token
-    previous = getattr(_active_gap_fill_progress, "getter", None)
-    _active_gap_fill_progress.getter = getter
-    return previous
-
-
-@contextmanager
-def gap_fill_progress_scope(
-    callback_getter: Callable[[], FleetMaterializationProgressCallback | None],
-) -> Iterator[None]:
-    token = _set_active_gap_fill_progress_getter(callback_getter)
-    try:
-        yield
-    finally:
-        _set_active_gap_fill_progress_getter(None, token)
-
-
-def emit_gap_fill_leg_progress(
-    persisted: PersistedFleetLedger,
-    materialize_turn: int,
-) -> None:
-    """Notify the active inflight gap-fill callback after one materialized leg."""
-    callback = active_gap_fill_progress_callback()
-    if callback is not None:
-        callback(persisted, materialize_turn)
 
 
 @dataclass
@@ -216,33 +135,6 @@ def ensure_fleet_baseline_for_player(
     raise ValidationError(
         f"player_id {player_id} is not on the turn {turn.settings.turn} roster",
         client_detail=FLEET_FAILURE_CLIENT_DETAIL,
-    )
-
-
-def advance_snapshot_to_turn(
-    prior: FleetTurnSnapshot,
-    turn: TurnInfo,
-    *,
-    game_id: int,
-    perspective: int,
-) -> FleetTurnSnapshot:
-    """Copy turn T-1 ledger state forward to shell turn T."""
-    ledgers_by_player_id = {ledger.player_id: ledger for ledger in prior.players}
-    players: list[FleetAcquisitionLedger] = []
-    for player in iter_turn_players(turn):
-        prior_ledger = ledgers_by_player_id.get(player.id)
-        if prior_ledger is None:
-            players.append(FleetAcquisitionLedger(player_id=player.id, player_name=player.username))
-            continue
-        ledger = copy.deepcopy(prior_ledger)
-        ledger.player_name = player.username
-        players.append(ledger)
-    return FleetTurnSnapshot(
-        analytic_id=prior.analytic_id,
-        game_id=game_id,
-        perspective=perspective,
-        turn=turn.settings.turn,
-        players=players,
     )
 
 
@@ -575,14 +467,6 @@ def _materialize_fleet_ledger_chain_for_player(
     current_persisted = anchor_persisted
     wrote_stop_turn = False
 
-    def emit_leg_progress(
-        persisted_leg: PersistedFleetLedger,
-        materialize_turn: int,
-    ) -> None:
-        nonlocal current_ledger
-        emit_gap_fill_leg_progress(persisted_leg, materialize_turn)
-        current_ledger = persisted_leg.ledger
-
     if (
         anchor_turn == 0
         and turn_number > chain_floor
@@ -627,7 +511,7 @@ def _materialize_fleet_ledger_chain_for_player(
             turns=memoized_turns,
             inference_materialization=resolved_inference_materialization,
         )
-        emit_leg_progress(current_persisted, chain_floor)
+        current_ledger = current_persisted.ledger
         wrote_stop_turn = turn_number == chain_floor
         start_turn = chain_floor + 1
 
@@ -650,7 +534,7 @@ def _materialize_fleet_ledger_chain_for_player(
             turns=memoized_turns,
             inference_materialization=resolved_inference_materialization,
         )
-        emit_leg_progress(current_persisted, materialize_turn)
+        current_ledger = current_persisted.ledger
         if materialize_turn == turn_number:
             wrote_stop_turn = True
 
@@ -785,8 +669,6 @@ def get_or_materialize_fleet_ledger_for_player(
     turns: FleetTurnReads,
     scope_views: ScopeNodeViews,
     inference_materialization: FleetInferenceMaterialization | None = None,
-    query_context: AnalyticQueryContext | None = None,
-    on_progress: FleetMaterializationProgressCallback | None = None,
 ) -> PersistedFleetLedger:
     """Return a cached final ledger or materialize a single turn for one player.
 
@@ -794,10 +676,8 @@ def get_or_materialize_fleet_ledger_for_player(
     submit+wait. This leaf is cache-hit or one turn when prior is final (or
     baseline at the accelerated ensure floor). A living save replaces later
     approximate files from this turn. An eliminated empty save and an
-    ensure-final cache hit do not. ``query_context`` is retained for call-site
-    compatibility but does not nest ensure.
+    ensure-final cache hit do not.
     """
-    del query_context, on_progress
     turn_number = turn.settings.turn
     cached = persistence.get_ledger(game_id, perspective, turn_number, player_id)
     if cached is not None and persistence.ledger_is_ensure_final(
@@ -829,19 +709,18 @@ def get_or_materialize_fleet_ledger_for_player(
         generation,
     )
     try:
-        with gap_fill_coherence_scope(coherence):
-            saved = _materialize_and_persist_player_turn(
-                coherence,
-                materialize_turn=turn_number,
-                player_id=player_id,
-                prior_persisted=prior_persisted,
-                prior_ledger=prior_ledger,
-                turn_context=FleetTurnContext.build(turn, turns),
-                game_id=game_id,
-                perspective=perspective,
-                turns=turns,
-                inference_materialization=inference_materialization,
-            )
+        saved = _materialize_and_persist_player_turn(
+            coherence,
+            materialize_turn=turn_number,
+            player_id=player_id,
+            prior_persisted=prior_persisted,
+            prior_ledger=prior_ledger,
+            turn_context=FleetTurnContext.build(turn, turns),
+            game_id=game_id,
+            perspective=perspective,
+            turns=turns,
+            inference_materialization=inference_materialization,
+        )
     except _FleetSnapshotInvalidated as exc:
         raise FleetGapFillEpochInvalidated(
             f"fleet leaf materialize for game {game_id} perspective {perspective} "
@@ -901,17 +780,13 @@ def get_or_materialize_fleet_snapshot(
     turns: FleetTurnReads,
     scope_views: ScopeNodeViews,
     inference_materialization: FleetInferenceMaterialization | None = None,
-    query_context: AnalyticQueryContext | None = None,
 ) -> FleetTurnSnapshot:
     """Return a cached snapshot or multi-turn gap-fill for the full roster.
 
     Skip-service / ``materialize_fleet`` unwind via ``_materialize_fleet_snapshot_chain``
     when a durable ensure-final snapshot is not already present. Player-scoped
     leaf ``get_or_materialize_fleet_ledger_for_player`` remains single-turn.
-    ``query_context`` is retained for call-site compatibility and does not nest
-    ensure.
     """
-    del query_context
     turn_number = turn.settings.turn
     cached = persistence.get_snapshot(game_id, perspective, turn_number)
     if cached is not None and _is_fleet_snapshot_cache_hit(

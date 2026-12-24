@@ -63,6 +63,7 @@ describe('formatHomeworldSectorHoverLine', () => {
     expect(
       hoverLine(
         sector({
+          isPinned: true,
           candidateCount: 2,
           possibleOwners: [
             {
@@ -77,7 +78,7 @@ describe('formatHomeworldSectorHoverLine', () => {
         })
       )
     ).toBe(
-      'homeworld owner: alice (Fed) · ' +
+      'player: alice (Fed) · ' +
         'definite (ship observations: 2, planet observations: 0) · ' +
         '2 candidate homeworlds'
     )
@@ -178,6 +179,7 @@ describe('formatHomeworldSectorHoverLine', () => {
     expect(
       hoverLine(
         sector({
+          isPinned: true,
           candidateCount: 1,
           ownershipWinningStrength: 'strong',
           possibleOwners: [
@@ -190,7 +192,7 @@ describe('formatHomeworldSectorHoverLine', () => {
         })
       )
     ).toBe(
-      'homeworld owner: alice (Fed) · ' +
+      'player: alice (Fed) · ' +
         'definite (ship observations: 0, planet observations: 1) · ' +
         '1 candidate homeworld'
     )

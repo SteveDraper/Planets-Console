@@ -8,10 +8,8 @@ first-reliable row the same record leaves the seed in place.
 
 from dataclasses import replace
 
-from api.analytics.fleet.chain import (
-    advance_snapshot_to_turn,
-    ensure_fleet_baseline,
-)
+from api.analytics.fleet.chain import ensure_fleet_baseline
+from api.analytics.fleet.compute_plane.turn_delta import advance_ledger_to_turn
 from api.analytics.fleet.inferred_acquisition_ingest import (
     BuildPlaceholderAcquisition,
     StartingInventoryAcquisition,
@@ -122,6 +120,14 @@ def _ingest(sample_turn, turn):
     )
 
 
+def _carried_to_turn(snapshot, turn):
+    return replace(
+        snapshot,
+        turn=turn.settings.turn,
+        players=[advance_ledger_to_turn(ledger, turn) for ledger in snapshot.players],
+    )
+
+
 def test_opening_reveal_unseen_owner_gets_the_starting_freighter(sample_turn):
     turn = _opening_turn(sample_turn, turn_number=2, freighters=1, capitalships=1)
     ledger = ledger_for_player(_ingest(sample_turn, turn), _OWNER_ID)
@@ -196,12 +202,7 @@ def test_opening_reveal_turn1_sighting_fills_the_starting_freighter(sample_turn)
         ships=(),
     )
     snapshot = terminal_fleet_snapshot(
-        advance_snapshot_to_turn(
-            carried,
-            turn2,
-            game_id=sample_turn.game.id,
-            perspective=1,
-        ),
+        _carried_to_turn(carried, turn2),
         fleet_turn_context(turn2),
     )
     ledger = ledger_for_player(snapshot, _OWNER_ID)
@@ -294,12 +295,7 @@ def test_opening_reveal_horwasp_sighted_mdsf_does_not_seed_a_second_starter(samp
         ships=(),
     )
     snapshot = terminal_fleet_snapshot(
-        advance_snapshot_to_turn(
-            carried,
-            turn2,
-            game_id=sample_turn.game.id,
-            perspective=1,
-        ),
+        _carried_to_turn(carried, turn2),
         fleet_turn_context(turn2),
     )
     ledger = ledger_for_player(snapshot, _OWNER_ID)

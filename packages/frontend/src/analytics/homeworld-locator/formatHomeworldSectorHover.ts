@@ -43,8 +43,7 @@ function ownershipEvidenceParts(
   }
 
   if (isUniqueOwner) {
-    const ownerPrefix = overlay.isPinned ? 'player' : 'homeworld owner'
-    return [`${ownerPrefix}: ${ownerDisplay(possibleOwners[0]!)}`]
+    return [`player: ${ownerDisplay(possibleOwners[0]!)}`]
   }
   return ['ambiguous', `homeworld owners: ${possibleOwners.map(ownerDisplay).join(', ')}`]
 }

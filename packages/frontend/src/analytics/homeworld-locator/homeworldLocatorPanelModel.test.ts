@@ -277,6 +277,7 @@ describe('homeworldLocatorPanelModel', () => {
   it('groups candidates into sectors by map position', () => {
     const roster = [perspectiveRow(1, 'alice', { playerId: 2, raceAdjective: 'Fed' })]
     const north = annularSector('homeworld-sector-1', Math.PI / 4, (3 * Math.PI) / 4, {
+      isPinned: true,
       possibleOwners: [{ ownerSlot: 1, provenanceKinds: ['asserted'] }],
       candidateCount: 1,
     })
@@ -301,7 +302,7 @@ describe('homeworldLocatorPanelModel', () => {
     expect(model.kind).toBe('sectors')
     if (model.kind === 'sectors') {
       expect(model.sections.map((s) => s.title)).toEqual(['alice (Fed)', 'Unknown'])
-      expect(model.sections[0]!.titleHover).toContain('homeworld owner: alice (Fed)')
+      expect(model.sections[0]!.titleHover).toContain('player: alice (Fed)')
       expect(model.sections[0]!.candidates.map((c) => c.planetId)).toEqual([101])
       expect(model.sections[1]!.candidates.map((c) => c.planetId)).toEqual([100])
       expect(model.unassigned).toEqual([])
