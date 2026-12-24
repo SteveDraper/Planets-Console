@@ -27,7 +27,6 @@ from api.analytics.scores.compute_orchestration import (
 from api.analytics.scores.epoch import SCORES_SCOPE_KEY_SPEC
 from api.analytics.scores.inference import get_scores_row_inference as get_scores_row_inference
 from api.analytics.scores_assets import ANALYTIC_ID
-from api.analytics.turn_roster import players_by_id as turn_players_by_id
 from api.analytics.walk_shell_watch import WALK_SHELL_STREAM_WATCH
 from api.concepts.scoreboard_deltas import ScoreboardRowChanges, scoreboard_row_changes
 from api.models.game import TurnInfo
@@ -42,27 +41,6 @@ if TYPE_CHECKING:
     from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
         PriorTurnFleetTorpResolution,
     )
-
-
-def _score_row(
-    score: Score,
-    *,
-    players_by_id: dict[int, object],
-    races_by_id: dict[int, object],
-) -> dict[str, object]:
-    player = players_by_id.get(score.ownerid)
-    race = races_by_id.get(player.raceid) if player is not None else None
-    if race is not None and player is not None:
-        race_player = f"{race.name} ({player.username})"
-    elif player is not None:
-        race_player = player.username
-    else:
-        race_player = f"Player {score.ownerid}"
-    return {
-        "playerId": score.ownerid,
-        "racePlayer": race_player,
-        **_score_cells(score),
-    }
 
 
 def _score_cells(score: Score) -> dict[str, dict[str, int | None]]:
@@ -88,16 +66,9 @@ def _score_cells(score: Score) -> dict[str, dict[str, int | None]]:
 def compute_scores_table(ctx: AnalyticComputeContext) -> dict:
     """Return scoreboard values for each player in a turn."""
     turn = ctx.turn
-    players_by_id = turn_players_by_id(turn)
-    races_by_id = {race.id: race for race in turn.races}
-
-    rows = [
-        _score_row(score, players_by_id=players_by_id, races_by_id=races_by_id)
-        for score in turn.scores
-    ]
     return {
         "analyticId": ANALYTIC_ID,
-        "rows": rows,
+        "rows": [{"playerId": score.ownerid, **_score_cells(score)} for score in turn.scores],
         "buildInferenceAvailable": is_build_inference_available(turn),
     }
 

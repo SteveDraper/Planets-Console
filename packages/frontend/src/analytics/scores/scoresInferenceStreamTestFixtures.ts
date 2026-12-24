@@ -1,6 +1,7 @@
 import type * as bff from '../../api/bff'
-import type { AnalyticShellScope, TableDataResponse } from '../../api/bff'
+import type { AnalyticShellScope } from '../../api/bff'
 import type { InferenceStreamEvent } from '../../api/inferenceStreamEventSchema'
+import type { ScoresTableData } from './scoresTableData'
 
 export type StreamHandlers = Parameters<typeof bff.fetchScoresTableInferenceStream>[2]
 
@@ -10,12 +11,24 @@ export const scope: AnalyticShellScope = {
   perspective: 1,
 }
 
-export const tableData: TableDataResponse = {
+export const tableData: ScoresTableData = {
   analyticId: 'scores',
   includeBuildInference: true,
-  columns: ['Race (player)', 'Build inference'],
-  rows: [['Alice']],
+  columns: ['Planets', 'Build inference'],
+  rows: [['12'], ['7']],
+  rowPlayerIds: [8, 9],
   inferenceByRow: [{ playerId: 8 }, { playerId: 9 }],
+}
+
+/** A one-row Scores table response without build inference. */
+export function scoresTableResponse(overrides: Partial<ScoresTableData> = {}): ScoresTableData {
+  return {
+    analyticId: 'scores',
+    columns: ['Planets'],
+    rows: [['12']],
+    rowPlayerIds: [1],
+    ...overrides,
+  }
 }
 
 export function delay(ms: number): Promise<void> {

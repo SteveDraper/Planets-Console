@@ -355,7 +355,7 @@ def test_scores_table_dispatch_shapes_core_rows():
             "analyticId": "scores",
             "rows": [
                 {
-                    "racePlayer": "The Solar Federation (sylk)",
+                    "playerId": 8,
                     "planets": {"value": 76, "change": 1},
                     "starbases": {"value": 23, "change": 0},
                     "warShips": {"value": 71, "change": -1},
@@ -368,7 +368,6 @@ def test_scores_table_dispatch_shapes_core_rows():
 
     data = get_table_response("scores", TurnScope(628580, 1, 111), load_core, NOOP_DIAGNOSTICS)
     assert data["rows"][0] == [
-        "The Solar Federation (sylk)",
         "76 (+1)",
         "23",
         "71 (-1)",
@@ -376,6 +375,7 @@ def test_scores_table_dispatch_shapes_core_rows():
         "639101 (-1594)",
         "17",
     ]
+    assert data["rowPlayerIds"] == [8]
 
 
 def test_scores_table_dispatch_with_build_inference_returns_player_stubs():
@@ -388,7 +388,6 @@ def test_scores_table_dispatch_with_build_inference_returns_player_stubs():
             "rows": [
                 {
                     "playerId": 8,
-                    "racePlayer": "The Solar Federation (sylk)",
                     "planets": {"value": 76, "change": 1},
                     "starbases": {"value": 23, "change": 0},
                     "warShips": {"value": 71, "change": -1},

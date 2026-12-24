@@ -529,7 +529,7 @@ An internal reconnect keeps each row's gaps and run phase. A new connection key 
 
 Before a ledger file exists, the tile lists this turn's sighted ships, one row per ship, in turn-file order. Scanned fields are filled. Unknown fields use the existing empty-field treatment. The Status column shows the existing empty mark, with no possibly-lost and no alibi. This is not the map's sighting-only **fleet ship military estimate** (unknown slots filled full at minimal tech). Those rows stay through first compute in progress. The **Turn load** label leaves when the schedule is accepted; the spinner line is the freshness signal from then until the ledger save replaces the rows. Zero sightings is a header with an empty body, and the tile does not say "Waiting for fleet records." A stored empty ledger that is complete keeps today's "No active fleet records."
 
-**Scoreboard row.** The label is the leading text inside the Build inference cell, to the left of the inference status control, in the same cluster as the fleet-torpedo indicator and the hull-catalog button. Not a new column. Not on the Race (player) cell.
+**Scoreboard row.** The label is the leading text inside the Build inference cell, to the left of the inference status control, in the same cluster as the fleet-torpedo indicator and the hull-catalog button. Not a new column. Not on the Player (race) cell.
 
 During the turn-load gap the cell shows **Turn load** and no inference status: no solution badge and no em dash. The hull-catalog button stays when the row has a player id. The fleet-torpedo indicator stays absent until a status exists. When the schedule is accepted, **Turn load** comes off and the existing status chrome takes over, including the fleet-torpedo indicator once a status exists.
 

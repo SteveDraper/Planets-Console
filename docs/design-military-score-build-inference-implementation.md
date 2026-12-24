@@ -388,7 +388,7 @@ Keep the Core solver as an internal component. The Core `scores` analytic should
 ```json
 {
   "status": "exact",
-  "summary": "Best: built one Rush with 18 fighters; 3 alternatives",
+  "summary": "Feasible build explanation found",
   "solutionCount": 4,
   "isComplete": true,
   "solutions": []

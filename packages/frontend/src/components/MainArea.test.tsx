@@ -5,6 +5,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import type { ReactNode } from 'react'
 import type { AnalyticItem, AnalyticShellScope } from '../api/bff'
 import { MainArea } from './MainArea'
+import { scoresTableResponse } from '../analytics/scores/scoresInferenceStreamTestFixtures'
 import { fetchAnalyticTable } from '../api/bff'
 import { useMapAnalyticQueries } from '../lib/useMapAnalyticQueries'
 import { useRetainedMapDisplay } from '../lib/useRetainedMapDisplay'
@@ -224,11 +225,7 @@ describe('MainArea tabular analytic sections', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(usePersistStoreHydrated).mockReturnValue(true)
-    vi.mocked(fetchAnalyticTable).mockResolvedValue({
-      analyticId: 'scores',
-      columns: ['Player'],
-      rows: [['Alice']],
-    })
+    vi.mocked(fetchAnalyticTable).mockResolvedValue(scoresTableResponse())
   })
 
   it('collapses and expands the analytic table body from the title line', async () => {
@@ -239,7 +236,7 @@ describe('MainArea tabular analytic sections', () => {
       { wrapper: createWrapper() }
     )
 
-    expect(await screen.findByText('Alice')).toBeInTheDocument()
+    expect(await screen.findByText('12')).toBeInTheDocument()
 
     const toggle = screen.getByRole('button', { name: 'Collapse Scores' })
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
@@ -248,12 +245,12 @@ describe('MainArea tabular analytic sections', () => {
 
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
     expect(toggle).toHaveAccessibleName('Expand Scores')
-    expect(screen.queryByText('Alice')).not.toBeInTheDocument()
+    expect(screen.queryByText('12')).not.toBeInTheDocument()
 
     await user.click(toggle)
 
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    expect(await screen.findByText('Alice')).toBeInTheDocument()
+    expect(await screen.findByText('12')).toBeInTheDocument()
   })
 
   it('does not fetch scores table until preferences are hydrated', async () => {

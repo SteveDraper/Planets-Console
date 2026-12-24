@@ -70,7 +70,7 @@ def test_solver_exact_ship_departure_uses_prior_fleet_military():
 def test_solver_trade_class_flip_is_exact():
     trade = CandidateAction(
         id=f"{TRADE_ACTION_PREFIX}with:3",
-        label="Trade with player 3",
+        label="Trade",
         score_delta_2x=-40,
         warship_delta=-1,
         freighter_delta=1,
@@ -106,7 +106,7 @@ def test_solver_trade_class_flip_is_exact():
 def test_solver_acquired_ship_is_not_a_build_combo():
     acquired = CandidateAction(
         id=f"{ACQUIRED_SHIP_ACTION_PREFIX}warship:from:3",
-        label="Acquired warship from player 3",
+        label="Acquired warship",
         score_delta_2x=40,
         warship_delta=1,
         counterparty_player_id=3,
@@ -264,7 +264,7 @@ def test_departures_from_two_groups_share_the_prior_fleet_class_cap():
 def test_group_departure_cap_forbids_two_ship_trade_over_single_record_group():
     trade = CandidateAction(
         id=f"{TRADE_ACTION_PREFIX}warship:with:3:point:40",
-        label="Trade warship with player 3",
+        label="Trade warship",
         score_delta_2x=-80,
         warship_delta=-2,
         freighter_delta=2,

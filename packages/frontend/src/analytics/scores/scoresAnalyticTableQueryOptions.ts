@@ -2,6 +2,7 @@ import { queryOptions } from '@tanstack/react-query'
 import { fetchAnalyticTable } from '../../api/bff'
 import type { AnalyticShellScope } from '../../api/bff'
 import { SCORES_ANALYTIC_ID, scoresAnalyticTableQueryKey, type ScoresTableParams } from './api'
+import { parseScoresTableData } from './scoresTableData'
 
 /**
  * The one definition of the Scores table GET query. The table tile, the shell
@@ -14,11 +15,11 @@ export function scoresAnalyticTableQueryOptions(
 ) {
   return queryOptions({
     queryKey: scoresAnalyticTableQueryKey(analyticScope, scoresParams),
-    queryFn: () => {
+    queryFn: async () => {
       if (analyticScope == null) {
         throw new Error('scores table query requires a scope')
       }
-      return fetchAnalyticTable(SCORES_ANALYTIC_ID, analyticScope)
+      return parseScoresTableData(await fetchAnalyticTable(SCORES_ANALYTIC_ID, analyticScope))
     },
   })
 }

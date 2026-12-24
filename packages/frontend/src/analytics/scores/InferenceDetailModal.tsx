@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useRef } from 'react'
 import type { ScoresInferenceRowDetail, ScoresInferenceSolution } from '../../api/bff'
 import type { DepartureReceiver } from '../../api/inferenceStreamEventSchema'
 import { useModalKeydownFocusTrap } from '../../lib/modalKeydownFocusTrap'
+import type { PlayerNames } from '../../lib/playerNames'
 import { restoreFocusToElementOrFallback } from '../../lib/restoreFocus'
 import { cn } from '../../lib/utils'
 import { departureOutcomeSuffix } from './departureReceivers'
@@ -13,13 +14,16 @@ import {
   readInferenceConstraints,
   readMilitaryScoreArithmetic,
   type MilitaryScoreArithmetic,
+  type MilitaryScoreLineItem,
 } from './inferenceConstraints'
 import { InferenceSolutionLineIcon } from './inferenceSolutionLineIcon'
 import { readInferenceRunSummary } from './inferenceRunSummary'
 import { FleetTorpInputStatusDetail } from './FleetTorpInputStatusDetail'
 import { isRecord } from './scoresWireParsers'
+import { solutionActionLabel } from './solutionActionLabel'
 import {
   formatSolutionLineItemLabel,
+  multipliedLabel,
   sortSolutionLineItemsForDisplay,
 } from './solutionLineItemDisplayOrder'
 import {
@@ -32,8 +36,9 @@ import { UncharacterizedRosterDetail } from './UncharacterizedRosterDetail'
 type InferenceDetailModalProps = {
   isOpen: boolean
   onClose: () => void
-  racePlayer: string
+  playerLabel: string
   detail: ScoresInferenceRowDetail | null
+  playerNames: PlayerNames
 }
 
 function militaryMismatchWarning(arithmetic: MilitaryScoreArithmetic): string {
@@ -47,12 +52,18 @@ function SolutionActionTable({
   solution,
   arithmetic,
   receivers,
+  playerNames,
 }: {
   solution: ScoresInferenceSolution
   arithmetic: MilitaryScoreArithmetic
   receivers: DepartureReceiver[] | undefined
+  playerNames: PlayerNames
 }) {
   const displayLineItems = sortSolutionLineItemsForDisplay(arithmetic.lineItems)
+  const lineLabel = (line: MilitaryScoreLineItem) => {
+    const action = solution.actions.find((candidate) => candidate.actionId === line.actionId)
+    return action != null ? solutionActionLabel(action, playerNames.full) : line.label
+  }
 
   return (
     <div className="mt-2 overflow-x-auto">
@@ -73,8 +84,8 @@ function SolutionActionTable({
                 <InferenceSolutionLineIcon line={line} shipBuilds={solution.shipBuilds} />
               </td>
               <td className="py-1 pr-2">
-                {formatSolutionLineItemLabel(line)}
-                {departureOutcomeSuffix(shipDepartureClass(line.actionId), receivers)}
+                {formatSolutionLineItemLabel(line, lineLabel(line))}
+                {departureOutcomeSuffix(shipDepartureClass(line.actionId), receivers, playerNames)}
               </td>
               <td className="py-1 tabular-nums">
                 {formatMilitaryChangeSubtotal(line)}
@@ -108,10 +119,12 @@ function SolutionSection({
   solution,
   index,
   receivers,
+  playerNames,
 }: {
   solution: ScoresInferenceSolution
   index: number
   receivers: DepartureReceiver[] | undefined
+  playerNames: PlayerNames
 }) {
   const arithmetic = readMilitaryScoreArithmetic(solution.militaryScoreArithmetic)
   const familyLabel =
@@ -141,14 +154,18 @@ function SolutionSection({
         Plausibility {solution.objectiveValue}
       </h3>
       {arithmetic != null && arithmetic.lineItems.length > 0 ? (
-        <SolutionActionTable solution={solution} arithmetic={arithmetic} receivers={receivers} />
+        <SolutionActionTable
+          solution={solution}
+          arithmetic={arithmetic}
+          receivers={receivers}
+          playerNames={playerNames}
+        />
       ) : (
         <ul className="mt-2 flex flex-col gap-1 text-xs text-slate-300">
           {solution.actions.map((action) => (
             <li key={action.actionId}>
-              {action.count > 1 ? `${action.count}x ` : ''}
-              {action.label}
-              {departureOutcomeSuffix(shipDepartureClass(action.actionId), receivers)}
+              {multipliedLabel(action.count, solutionActionLabel(action, playerNames.full))}
+              {departureOutcomeSuffix(shipDepartureClass(action.actionId), receivers, playerNames)}
             </li>
           ))}
         </ul>
@@ -170,8 +187,9 @@ function inferenceSearchBanner(detail: ScoresInferenceRowDetail): string | null 
 export function InferenceDetailModal({
   isOpen,
   onClose,
-  racePlayer,
+  playerLabel,
   detail,
+  playerNames,
 }: InferenceDetailModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null)
   const returnFocusRef = useRef<HTMLElement | null>(null)
@@ -234,12 +252,11 @@ export function InferenceDetailModal({
             <h2 id="inference-detail-title" className="text-sm font-medium text-slate-200">
               Build inference
             </h2>
-            <p className="mt-1 text-xs text-slate-400">{racePlayer}</p>
+            <p className="mt-1 text-xs text-slate-400">{playerLabel}</p>
             {scoreboardTurn != null ? (
               <p className="mt-1 text-xs text-slate-400">
                 Scoreboard row turn {scoreboardTurn}
                 {hostTurn != null ? ` · Host turn ${hostTurn} deltas` : ''}
-                {constraints?.playerId != null ? ` · Player ${constraints?.playerId}` : ''}
               </p>
             ) : null}
           </div>
@@ -308,7 +325,7 @@ export function InferenceDetailModal({
             {detail.summary.trim().length > 0 ? (
               <p className="text-xs text-slate-300">{detail.summary}</p>
             ) : null}
-            <UncharacterizedRosterDetail detail={detail} />
+            <UncharacterizedRosterDetail detail={detail} playerNames={playerNames} />
           </>
         ) : (
           <>
@@ -327,6 +344,7 @@ export function InferenceDetailModal({
                   solution={solution}
                   index={index}
                   receivers={detail.departureReceivers}
+                  playerNames={playerNames}
                 />
               ))}
             </div>

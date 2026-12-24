@@ -79,9 +79,9 @@ export function DiagnosticsScoresTab({ snapshot, onCopy }: DiagnosticsScoresTabP
         >
           <div className="mb-2 flex items-start justify-between gap-2">
             <div>
-              <h3 className="text-xs font-medium text-slate-200">{player.racePlayer}</h3>
+              <h3 className="text-xs font-medium text-slate-200">{player.playerLabel}</h3>
               <p className="mt-0.5 text-xs text-slate-400">
-                Player {player.playerId} · Turn {player.turn} · {player.status}
+                Turn {player.turn} · {player.status}
               </p>
               <p className="mt-1 text-xs text-slate-300">{player.summary}</p>
               <FleetTorpInputStatusDetail
@@ -97,7 +97,7 @@ export function DiagnosticsScoresTab({ snapshot, onCopy }: DiagnosticsScoresTabP
                 'hover:bg-white/10 focus:outline-none focus:ring-1 focus:ring-slate-400'
               )}
               title="Copy player diagnostics"
-              aria-label={`Copy diagnostics for ${player.racePlayer}`}
+              aria-label={`Copy diagnostics for ${player.playerLabel}`}
             >
               <ClipboardCopy className="h-3.5 w-3.5" aria-hidden />
             </button>

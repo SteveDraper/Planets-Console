@@ -396,8 +396,8 @@ describe('useScoresInferenceByRow', () => {
     const threePlayerTable: TableDataResponse = {
       analyticId: 'scores',
       includeBuildInference: true,
-      columns: ['Race (player)', 'Build inference'],
-      rows: [['other', ''], ['cyborg', ''], ['colonies', '']],
+      columns: ['Planets', 'Build inference'],
+      rows: [['12'], ['7'], ['3']],
       inferenceByRow: [{ playerId: 8 }, { playerId: 6 }, { playerId: 11 }],
     }
 

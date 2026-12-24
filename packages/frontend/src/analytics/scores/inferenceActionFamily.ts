@@ -38,6 +38,27 @@ export function shipDepartureClass(actionId: string): DepartureReceiver['shipCla
   return shipClass === 'warship' || shipClass === 'freighter' ? shipClass : null
 }
 
+/** How an action moves ships between the row's player and one other player. */
+export type CounterpartyTransfer = {
+  kind: 'trade' | 'same_class_swap' | 'acquired'
+  shipClass: DepartureReceiver['shipClass']
+}
+
+/**
+ * The transfer a ``trade:<class>:with:<player>:<military>`` or
+ * ``acquired:<class>:from:<player>`` action describes; null for other actions.
+ */
+export function counterpartyTransfer(actionId: string): CounterpartyTransfer | null {
+  const [family, shipClass, , , militaryKind] = actionId.split(':')
+  if (shipClass !== 'warship' && shipClass !== 'freighter') {
+    return null
+  }
+  if (family === 'trade') {
+    return { kind: militaryKind === 'swap' ? 'same_class_swap' : 'trade', shipClass }
+  }
+  return family === 'acquired' ? { kind: 'acquired', shipClass } : null
+}
+
 /** Broader than sort defense totals; used for aggregate Shield icons. */
 export function isDefenseRelatedActionId(actionId: string): boolean {
   return actionId.includes('defense')

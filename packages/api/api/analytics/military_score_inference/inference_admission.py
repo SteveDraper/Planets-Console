@@ -84,7 +84,7 @@ def resolve_inference_admission(
     if score is None:
         return InferenceAdmissionSkip(
             status=STATUS_PLAYER_NOT_FOUND,
-            summary=f"No score row for player {player_id}",
+            summary="No score row for this player",
         )
 
     if _is_viewpoint_owner(player_id, perspective):

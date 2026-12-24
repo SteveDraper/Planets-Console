@@ -11,7 +11,6 @@ from bff.analytics.models import CoreAnalyticsLoader, TurnScope, load_core_analy
 ANALYTIC_ID = "scores"
 
 TABLE_COLUMNS = [
-    "Race (player)",
     "Planets",
     "Starbases",
     "War Ships",
@@ -177,13 +176,6 @@ def _shape_inference_detail(
     return shaped
 
 
-def _pending_inference_stub(player_id: object) -> dict[str, object]:
-    stub: dict[str, object] = {}
-    if isinstance(player_id, int):
-        stub["playerId"] = player_id
-    return stub
-
-
 def table_from_core(core_data: dict, *, include_build_inference: bool = False) -> dict:
     available = bool(core_data.get("buildInferenceAvailable", True))
     effective_include = include_build_inference and available
@@ -192,20 +184,16 @@ def table_from_core(core_data: dict, *, include_build_inference: bool = False) -
         columns.append(INFERENCE_COLUMN)
 
     rows: list[list[str]] = []
-    row_player_ids: list[int | None] = []
+    row_player_ids: list[int] = []
     inference_by_row: list[dict[str, object]] = []
     for row in core_data.get("rows", []):
         if not isinstance(row, dict):
             continue
-        player_id = row.get("playerId")
-        table_row = [
-            str(row.get("racePlayer", "")),
-            *[_format_score_cell(row.get(field)) for field in TABLE_FIELDS],
-        ]
+        player_id = row["playerId"]
         if effective_include:
-            inference_by_row.append(_pending_inference_stub(player_id))
-        rows.append(table_row)
-        row_player_ids.append(player_id if isinstance(player_id, int) else None)
+            inference_by_row.append({"playerId": player_id})
+        rows.append([_format_score_cell(row.get(field)) for field in TABLE_FIELDS])
+        row_player_ids.append(player_id)
 
     payload: dict[str, object] = {
         "analyticId": ANALYTIC_ID,

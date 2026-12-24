@@ -1,6 +1,8 @@
-/** Column headers for Scores table data cells (matches BFF `TABLE_COLUMNS`). */
+export const PLAYER_COLUMN = 'Player (race)'
+
+/** Column headers for Scores table data cells: the player column, then the BFF's `TABLE_COLUMNS`. */
 export const SCORES_TABLE_DATA_COLUMNS = [
-  'Race (player)',
+  PLAYER_COLUMN,
   'Planets',
   'Starbases',
   'War Ships',

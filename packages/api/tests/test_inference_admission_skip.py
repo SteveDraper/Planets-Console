@@ -267,6 +267,7 @@ def test_player_not_found_skip(sample_turn) -> None:
     )
     assert skip is not None
     assert skip.status == STATUS_PLAYER_NOT_FOUND
+    assert skip.summary == "No score row for this player"
 
 
 def test_skip_complete_has_status_and_summary_only(sample_turn) -> None:

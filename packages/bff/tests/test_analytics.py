@@ -104,7 +104,6 @@ def test_scores_table_returns_scoreboard_columns_and_deltas():
     assert data["analyticId"] == "scores"
     assert data["buildInferenceAvailable"] is True
     assert data["columns"] == [
-        "Race (player)",
         "Planets",
         "Starbases",
         "War Ships",
@@ -113,7 +112,6 @@ def test_scores_table_returns_scoreboard_columns_and_deltas():
         "Priority Points",
     ]
     assert data["rows"][0] == [
-        "koshling",
         "171 (-4)",
         "121 (-2)",
         "130 (+1)",
