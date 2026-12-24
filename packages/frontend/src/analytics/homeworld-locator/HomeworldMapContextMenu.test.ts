@@ -83,7 +83,6 @@ describe('homeworld map context menu target resolution', () => {
         {
           ownerSlot: 2,
           provenanceKinds: ['asserted'],
-          playerLabel: 'bob (The Lizards)',
         },
         {
           ownerSlot: 3,

@@ -177,7 +177,6 @@ def test_wire_round_trip_shape():
     assert "isPinned" not in wire
     assert "status" not in wire
     assert "candidateCount" not in wire
-    assert "playerLabel" not in wire
     assert "fillPattern" not in wire
     assert "hoverSummary" not in wire
 
@@ -223,7 +222,6 @@ def test_boundary_wire_round_trip_with_annotations():
         is_pinned=True,
         status="ok",
         candidate_count=1,
-        player_label="koshling (The Lizard Alliance)",
     )
     wire = map_region_overlay_to_wire(overlay)
     assert wire["geometry"]["type"] == "boundary"
@@ -239,7 +237,6 @@ def test_boundary_wire_round_trip_with_annotations():
     assert wire["isPinned"] is True
     assert wire["status"] == "ok"
     assert wire["candidateCount"] == 1
-    assert wire["playerLabel"] == "koshling (The Lizard Alliance)"
     assert "fillPattern" not in wire
     assert "hoverSummary" not in wire
 
@@ -272,7 +269,7 @@ def test_disks_only_boundary_wire():
     }
 
 
-def test_possible_owners_wire_includes_optional_player_label():
+def test_possible_owners_wire_omits_absent_kind_counts():
     overlay = boundary_to_overlay(
         kind="homeworld-sector",
         overlay_id="sector-1",
@@ -297,7 +294,6 @@ def test_possible_owners_wire_includes_optional_player_label():
             MapRegionPossibleOwner(
                 owner_slot=3,
                 provenance_kinds=("ship_travel_envelope",),
-                player_label="alice (The Federation)",
             ),
             MapRegionPossibleOwner(
                 owner_slot=5,
@@ -310,7 +306,6 @@ def test_possible_owners_wire_includes_optional_player_label():
         {
             "ownerSlot": 3,
             "provenanceKinds": ["ship_travel_envelope"],
-            "playerLabel": "alice (The Federation)",
         },
         {
             "ownerSlot": 5,
@@ -341,7 +336,6 @@ def test_map_region_possible_owner_wire_includes_kind_counts():
             MapRegionPossibleOwner(
                 owner_slot=3,
                 provenance_kinds=("nearby_planet_ownership", "ship_travel_envelope"),
-                player_label="alice (The Federation)",
                 provenance_kind_counts=(
                     ("nearby_planet_ownership", 1),
                     ("ship_travel_envelope", 2),
@@ -354,7 +348,6 @@ def test_map_region_possible_owner_wire_includes_kind_counts():
         {
             "ownerSlot": 3,
             "provenanceKinds": ["nearby_planet_ownership", "ship_travel_envelope"],
-            "playerLabel": "alice (The Federation)",
             "provenanceKindCounts": {
                 "nearby_planet_ownership": 1,
                 "ship_travel_envelope": 2,

@@ -424,7 +424,11 @@ function MapGraphFlow({
           shellTurn={analyticScope.turn}
           enabled={minefieldsEnabled}
         />
-        <RegionMapInteractionContributor regionOverlays={regionOverlays} />
+        <RegionMapInteractionContributor
+          regionOverlays={regionOverlays}
+          roster={roster}
+          playerNames={playerNames}
+        />
         <TeamTerritoryMapInteractionContributor
           regionOverlays={regionOverlays}
           namesByLeagueTeamId={teamNamesByLeagueTeamId}
@@ -448,6 +452,7 @@ function MapGraphFlow({
         planetGrid={planetGrid}
         planetMapNodes={planetMapNodes}
         roster={roster}
+        playerNames={playerNames}
       />
     </ReactFlow>
   )

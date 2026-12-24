@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { perspectiveRow } from '../../lib/perspectiveRowTestFixtures'
-import { formatHomeworldPlanetHover } from './formatHomeworldPlanetHover'
+import type { PerspectiveRow } from '../../lib/gameInfoShell'
+import { playerNamesFrom } from '../../lib/playerNames'
+import {
+  formatHomeworldPlanetHover,
+  type FormatHomeworldPlanetHoverOptions,
+} from './formatHomeworldPlanetHover'
 import type { HomeworldCandidateRecord } from './wireSchema'
 
 function candidate(
@@ -17,25 +22,33 @@ function candidate(
   }
 }
 
+function planetHover(
+  row: HomeworldCandidateRecord,
+  roster: readonly PerspectiveRow[] = [],
+  options?: FormatHomeworldPlanetHoverOptions
+): string {
+  return formatHomeworldPlanetHover(row, roster, playerNamesFrom(roster, null, null), options)
+}
+
 describe('formatHomeworldPlanetHover', () => {
   it('formats definite asserted candidates with roster owner label', () => {
     expect(
-      formatHomeworldPlanetHover(
+      planetHover(
         candidate({
           attribution: 'user_asserted',
           assertedCue: true,
           locationAsserted: true,
         }),
-        [perspectiveRow(1, 'alice', { raceName: 'The Federation' })]
+        [perspectiveRow(1, 'alice', { raceAdjective: 'Fed' })]
       )
     ).toBe(
-      'planet 12 · definite · owner: alice (The Federation) · user_asserted · asserted'
+      'planet 12 · definite · owner: alice (Fed) · user_asserted · asserted'
     )
   })
 
   it('formats most-probable orphans without a roster match', () => {
     expect(
-      formatHomeworldPlanetHover(
+      planetHover(
         candidate({
           planetId: 44,
           perspective: null,
@@ -49,7 +62,7 @@ describe('formatHomeworldPlanetHover', () => {
 
   it('does not treat ownership-only assertedCue as a homeworld location pin', () => {
     expect(
-      formatHomeworldPlanetHover(
+      planetHover(
         candidate({
           planetId: 45,
           perspective: 2,
@@ -59,39 +72,37 @@ describe('formatHomeworldPlanetHover', () => {
           assertedCue: true,
           locationAsserted: false,
         }),
-        [perspectiveRow(2, 'dead', { raceName: 'The Solar Federation' })],
+        [perspectiveRow(2, 'dead', { raceAdjective: 'Fed' })],
         {
           ownershipWinningStrength: 'asserted',
           possibleOwners: [
             {
               ownerSlot: 2,
               provenanceKinds: ['asserted'],
-              playerLabel: 'dead (The Solar Federation)',
               provenanceKindCounts: { asserted: 1 },
             },
           ],
         }
       )
     ).toBe(
-      'planet 45 · possible (most probable) · owner: dead (The Solar Federation) · asserted'
+      'planet 45 · possible (most probable) · owner: dead (Fed) · asserted'
     )
   })
 
   it('expands inferred ownership with observation counts from sector evidence', () => {
     expect(
-      formatHomeworldPlanetHover(
+      planetHover(
         candidate({
           perspective: 3,
           confidenceTier: 'possible',
           attribution: 'inferred',
         }),
-        [perspectiveRow(3, 'enlar', { raceName: 'The Privateers' })],
+        [perspectiveRow(3, 'enlar', { raceAdjective: 'Privateer' })],
         {
           possibleOwners: [
             {
               ownerSlot: 3,
               provenanceKinds: ['ship_travel_envelope'],
-              playerLabel: 'enlar (The Privateers)',
               provenanceKindCounts: {
                 ship_travel_envelope: 2,
                 nearby_planet_ownership: 0,
@@ -101,20 +112,20 @@ describe('formatHomeworldPlanetHover', () => {
         }
       )
     ).toBe(
-      'planet 12 · possible · owner: enlar (The Privateers) · ' +
+      'planet 12 · possible · owner: enlar (Privateer) · ' +
         'definite (ship observations: 2, planet observations: 0)'
     )
   })
 
   it('ignores sector ownershipWinningStrength when possibleOwners are ambiguous', () => {
     expect(
-      formatHomeworldPlanetHover(
+      planetHover(
         candidate({
           perspective: 3,
           confidenceTier: 'possible',
           attribution: 'inferred',
         }),
-        [perspectiveRow(3, 'enlar', { raceName: 'The Privateers' })],
+        [perspectiveRow(3, 'enlar', { raceAdjective: 'Privateer' })],
         {
           ownershipWinningStrength: 'strong',
           possibleOwners: [
@@ -132,20 +143,20 @@ describe('formatHomeworldPlanetHover', () => {
         }
       )
     ).toBe(
-      'planet 12 · possible · owner: enlar (The Privateers) · ' +
+      'planet 12 · possible · owner: enlar (Privateer) · ' +
         'inferred (ship observations: 0, planet observations: 1)'
     )
   })
 
   it('does not label matched ship-envelope owner definite under ambiguous owners', () => {
     expect(
-      formatHomeworldPlanetHover(
+      planetHover(
         candidate({
           perspective: 3,
           confidenceTier: 'possible',
           attribution: 'inferred',
         }),
-        [perspectiveRow(3, 'enlar', { raceName: 'The Privateers' })],
+        [perspectiveRow(3, 'enlar', { raceAdjective: 'Privateer' })],
         {
           possibleOwners: [
             {
@@ -162,7 +173,7 @@ describe('formatHomeworldPlanetHover', () => {
         }
       )
     ).toBe(
-      'planet 12 · possible · owner: enlar (The Privateers) · ' +
+      'planet 12 · possible · owner: enlar (Privateer) · ' +
         'inferred (ship observations: 2, planet observations: 0)'
     )
   })

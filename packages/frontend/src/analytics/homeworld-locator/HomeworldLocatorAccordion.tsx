@@ -9,6 +9,7 @@ import { useState, type ReactNode } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import type { PerspectiveRow } from '../../lib/gameInfoShell'
+import type { PlayerNames } from '../../lib/playerNames'
 import { homeworldBaselineDegradedMessage } from './constants'
 import { HomeworldCandidateRows } from './HomeworldCandidateRows'
 import type {
@@ -21,6 +22,7 @@ type AccordionCommonProps = {
   baselineDegraded: boolean
   baselineTurn: number | null | undefined
   roster: readonly PerspectiveRow[]
+  playerNames: PlayerNames
   onSelectPlanet: (planetId: number) => void
   /** Compact layout for the narrow sidebar panel. */
   compact?: boolean
@@ -144,6 +146,7 @@ export function HomeworldSectorAccordion(props: HomeworldSectorAccordionProps) {
     baselineDegraded,
     baselineTurn,
     roster,
+    playerNames,
     onSelectPlanet,
     selectedSectorIndexes,
     onToggleSectorIndex,
@@ -154,6 +157,7 @@ export function HomeworldSectorAccordion(props: HomeworldSectorAccordionProps) {
     baselineDegraded: false as const,
     baselineTurn,
     roster,
+    playerNames,
     onSelectPlanet,
     compact,
     showHeader: !compact,
@@ -240,6 +244,7 @@ export function HomeworldPlayerAccordion({
   baselineDegraded,
   baselineTurn,
   roster,
+  playerNames,
   onSelectPlanet,
   compact = false,
 }: HomeworldPlayerAccordionProps) {
@@ -267,6 +272,7 @@ export function HomeworldPlayerAccordion({
             baselineDegraded={false}
             baselineTurn={baselineTurn}
             roster={roster}
+            playerNames={playerNames}
             onSelectPlanet={onSelectPlanet}
             compact={compact}
             showHeader={!compact}

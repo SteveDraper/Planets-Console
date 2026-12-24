@@ -51,8 +51,8 @@ function seedRoster() {
   useShellStore.setState({
     gameInfoContext: gameInfoShellContextFixture({
       perspectives: [
-        perspectiveRow(1, 'alice', { raceName: 'The Federation' }),
-        perspectiveRow(2, 'bob', { raceName: 'The Lizards' }),
+        perspectiveRow(1, 'alice', { raceAdjective: 'Fed' }),
+        perspectiveRow(2, 'bob', { raceAdjective: 'Lizard' }),
       ],
     }),
   })

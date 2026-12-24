@@ -282,7 +282,6 @@ describe('combineMapData', () => {
           fillOpacity: 0.2,
           isPinned: true,
           candidateCount: 1,
-          playerLabel: 'alice',
           geometry: {
             type: 'boundary',
             vertices: [
@@ -341,7 +340,6 @@ describe('combineMapData', () => {
       kind: 'homeworld-sector',
       isPinned: true,
       candidateCount: 1,
-      playerLabel: 'alice',
     })
   })
 

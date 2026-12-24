@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { perspectiveRow } from '../../lib/perspectiveRowTestFixtures'
+import { playerNamesFrom } from '../../lib/playerNames'
 import { useMapAttentionRequestStore } from '../../stores/mapAttentionRequest'
 import { selectHomeworldCandidateForMapAttention } from './homeworldCandidateAttention'
 import { HomeworldCandidateRows } from './HomeworldCandidateRows'
@@ -26,8 +27,8 @@ describe('HomeworldCandidateRows', () => {
     // Slot 1's host playerId equals slot 2's ordinal. Dual-match (playerId || ordinal)
     // would mis-label perspective 2 as alice.
     const roster = [
-      perspectiveRow(1, 'alice', { playerId: 2, raceName: 'The Federation' }),
-      perspectiveRow(2, 'bob', { playerId: 847, raceName: 'The Lizards' }),
+      perspectiveRow(1, 'alice', { playerId: 2, raceAdjective: 'Fed' }),
+      perspectiveRow(2, 'bob', { playerId: 847, raceAdjective: 'Lizard' }),
     ]
 
     render(
@@ -36,12 +37,13 @@ describe('HomeworldCandidateRows', () => {
         baselineDegraded={false}
         baselineTurn={null}
         roster={roster}
+        playerNames={playerNamesFrom(roster, null, null)}
         onSelectPlanet={vi.fn()}
       />
     )
 
-    expect(screen.getByText('bob (The Lizards)')).toBeInTheDocument()
-    expect(screen.queryByText('alice (The Federation)')).not.toBeInTheDocument()
+    expect(screen.getByText('bob (Lizard)')).toBeInTheDocument()
+    expect(screen.queryByText('alice (Fed)')).not.toBeInTheDocument()
   })
 
   it('falls back to Slot N when ordinal is absent from roster', () => {
@@ -51,6 +53,7 @@ describe('HomeworldCandidateRows', () => {
         baselineDegraded={false}
         baselineTurn={null}
         roster={[perspectiveRow(1, 'alice')]}
+        playerNames={playerNamesFrom([perspectiveRow(1, 'alice')], null, null)}
         onSelectPlanet={vi.fn()}
       />
     )
@@ -65,6 +68,7 @@ describe('HomeworldCandidateRows', () => {
         baselineDegraded={false}
         baselineTurn={null}
         roster={[perspectiveRow(1, 'alice')]}
+        playerNames={playerNamesFrom([perspectiveRow(1, 'alice')], null, null)}
         onSelectPlanet={vi.fn()}
       />
     )
@@ -99,6 +103,7 @@ describe('HomeworldCandidateRows', () => {
         baselineDegraded={false}
         baselineTurn={null}
         roster={[perspectiveRow(1, 'alice')]}
+        playerNames={playerNamesFrom([perspectiveRow(1, 'alice')], null, null)}
         onSelectPlanet={vi.fn()}
       />
     )
@@ -116,14 +121,15 @@ describe('HomeworldCandidateRows', () => {
         rows={[candidateRow({ planetId: 12, perspective: 1 })]}
         baselineDegraded={false}
         baselineTurn={null}
-        roster={[perspectiveRow(1, 'alice', { raceName: 'The Federation' })]}
+        roster={[perspectiveRow(1, 'alice', { raceAdjective: 'Fed' })]}
+        playerNames={playerNamesFrom([perspectiveRow(1, 'alice', { raceAdjective: 'Fed' })], null, null)}
         onSelectPlanet={vi.fn()}
         showOwnerColumn={false}
       />
     )
 
     expect(screen.getByText('12')).toBeInTheDocument()
-    expect(screen.queryByText('alice (The Federation)')).not.toBeInTheDocument()
+    expect(screen.queryByText('alice (Fed)')).not.toBeInTheDocument()
     expect(screen.queryByRole('columnheader', { name: 'Owner' })).not.toBeInTheDocument()
   })
 
@@ -136,6 +142,7 @@ describe('HomeworldCandidateRows', () => {
         baselineDegraded={false}
         baselineTurn={null}
         roster={[perspectiveRow(1, 'alice')]}
+        playerNames={playerNamesFrom([perspectiveRow(1, 'alice')], null, null)}
         onSelectPlanet={onSelectPlanet}
       />
     )
@@ -154,6 +161,7 @@ describe('HomeworldCandidateRows', () => {
         baselineDegraded={false}
         baselineTurn={null}
         roster={[perspectiveRow(1, 'alice')]}
+        playerNames={playerNamesFrom([perspectiveRow(1, 'alice')], null, null)}
         onSelectPlanet={selectHomeworldCandidateForMapAttention}
       />
     )

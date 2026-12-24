@@ -6,6 +6,7 @@ import type { ReactElement, ReactNode } from 'react'
 import type { MapRegionOverlay } from '../../api/mapRegionOverlayTypes'
 import type { PerspectiveRow } from '../../lib/gameInfoShell'
 import { perspectiveRow } from '../../lib/perspectiveRowTestFixtures'
+import { playerNamesFrom } from '../../lib/playerNames'
 import { HomeworldLocatorPanel } from './HomeworldLocatorPanel'
 import {
   fetchHomeworldLocatorTable,
@@ -24,7 +25,8 @@ const SECTOR_OVERLAY: MapRegionOverlay = {
   id: 'homeworld-sector-2',
   fillColor: '#f97316',
   fillOpacity: 0,
-  playerLabel: 'Sector Two',
+  isPinned: true,
+  possibleOwners: [{ ownerSlot: 1, provenanceKinds: ['asserted'] }],
   geometry: {
     type: 'boundary' as const,
     vertices: [
@@ -82,7 +84,7 @@ const EMPTY_OVERLAYS: readonly MapRegionOverlay[] = []
 const EMPTY_POSITIONS: ReadonlyMap<number, { x: number; y: number }> = new Map()
 
 const DEFAULT_ROSTER: readonly PerspectiveRow[] = [
-  perspectiveRow(1, 'alice', { raceName: 'The Federation' }),
+  perspectiveRow(1, 'alice', { raceAdjective: 'Fed' }),
 ]
 
 type PanelOptions = {
@@ -103,6 +105,7 @@ function panelElement(
       analyticScope={{ gameId: '628580', turn: 5, perspective: 1, username: 'alice' }}
       fetchEnabled
       roster={roster}
+      playerNames={playerNamesFrom(roster, null, null)}
       onSelectPlanet={() => undefined}
       selectedSectorIndexes={new Set()}
       onToggleSectorIndex={() => undefined}
@@ -152,15 +155,15 @@ describe('HomeworldLocatorPanel', () => {
     })
 
     const roster = [
-      perspectiveRow(2, 'bob', { playerId: 847, raceName: 'The Lizards' }),
-      perspectiveRow(1, 'alice', { playerId: 2, raceName: 'The Federation' }),
+      perspectiveRow(2, 'bob', { playerId: 847, raceAdjective: 'Lizard' }),
+      perspectiveRow(1, 'alice', { playerId: 2, raceAdjective: 'Fed' }),
     ]
     renderPanel(roster, { overlays: [PLANET_ENVELOPE_12] })
 
     expect(await screen.findByRole('status')).toHaveTextContent(/Baseline degraded/)
     // playerId order: alice then bob
-    expect(screen.getByText('alice (The Federation)')).toBeInTheDocument()
-    expect(screen.getByText('bob (The Lizards)')).toBeInTheDocument()
+    expect(screen.getByText('alice (Fed)')).toBeInTheDocument()
+    expect(screen.getByText('bob (Lizard)')).toBeInTheDocument()
     expect(screen.queryByText('Unassigned')).not.toBeInTheDocument()
     expect(screen.queryByText('99')).not.toBeInTheDocument()
     expect(screen.queryByText('12')).not.toBeInTheDocument()
@@ -182,7 +185,7 @@ describe('HomeworldLocatorPanel', () => {
     })
 
     const roster = [
-      perspectiveRow(1, 'alice', { playerId: 2, raceName: 'The Federation' }),
+      perspectiveRow(1, 'alice', { playerId: 2, raceAdjective: 'Fed' }),
     ]
     renderPanel(roster, {
       overlays: [PLANET_ENVELOPE_12],
@@ -192,7 +195,7 @@ describe('HomeworldLocatorPanel', () => {
       planetPositions: EMPTY_POSITIONS,
     })
 
-    expect(await screen.findByText('alice (The Federation)')).toBeInTheDocument()
+    expect(await screen.findByText('alice (Fed)')).toBeInTheDocument()
     expect(screen.queryByText('Loading…')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /expand player alice/i }))
     expect(screen.getByText('12')).toBeInTheDocument()
@@ -209,7 +212,7 @@ describe('HomeworldLocatorPanel', () => {
     })
 
     const roster = [
-      perspectiveRow(1, 'alice', { playerId: 2, raceName: 'The Federation' }),
+      perspectiveRow(1, 'alice', { playerId: 2, raceAdjective: 'Fed' }),
     ]
     renderPanel(roster, {
       overlays: [PLANET_ENVELOPE_12],
@@ -219,7 +222,7 @@ describe('HomeworldLocatorPanel', () => {
       planetPositions: EMPTY_POSITIONS,
     })
 
-    expect(await screen.findByText('alice (The Federation)')).toBeInTheDocument()
+    expect(await screen.findByText('alice (Fed)')).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(screen.queryByText('Loading…')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /expand player alice/i }))
@@ -246,7 +249,7 @@ describe('HomeworldLocatorPanel', () => {
     await waitFor(() => {
       expect(screen.getByText('Loading…')).toBeInTheDocument()
       expect(screen.queryByText('12')).not.toBeInTheDocument()
-      expect(screen.queryByText('Sector Two')).not.toBeInTheDocument()
+      expect(screen.queryByText('alice (Fed)')).not.toBeInTheDocument()
     })
 
     rerender(
@@ -259,7 +262,7 @@ describe('HomeworldLocatorPanel', () => {
       })
     )
 
-    expect(await screen.findByText('Sector Two')).toBeInTheDocument()
+    expect(await screen.findByText('alice (Fed)')).toBeInTheDocument()
     expect(screen.queryByText('Loading…')).not.toBeInTheDocument()
   })
 
@@ -285,7 +288,7 @@ describe('HomeworldLocatorPanel', () => {
       expect(screen.getByText('Loading…')).toBeInTheDocument()
       expect(screen.queryByText('Unassigned')).not.toBeInTheDocument()
       expect(screen.queryByText('12')).not.toBeInTheDocument()
-      expect(screen.queryByText('Sector Two')).not.toBeInTheDocument()
+      expect(screen.queryByText('alice (Fed)')).not.toBeInTheDocument()
     })
 
     rerender(
@@ -298,12 +301,12 @@ describe('HomeworldLocatorPanel', () => {
       })
     )
 
-    expect(await screen.findByText('Sector Two')).toBeInTheDocument()
+    expect(await screen.findByText('alice (Fed)')).toBeInTheDocument()
     expect(screen.queryByText('Unassigned')).not.toBeInTheDocument()
     expect(screen.queryByText('Loading…')).not.toBeInTheDocument()
 
     await userEvent.click(
-      screen.getByRole('button', { name: /expand sector Sector Two/i })
+      screen.getByRole('button', { name: /expand sector alice/i })
     )
     expect(screen.getByText('12')).toBeInTheDocument()
   })
@@ -350,7 +353,9 @@ describe('HomeworldLocatorPanel', () => {
     expect(await screen.findByRole('button', { name: /^refresh$/i })).toBeInTheDocument()
     expect(await screen.findByRole('alert')).toHaveTextContent(/homeworld map unavailable/i)
     expect(screen.queryByText('Loading…')).not.toBeInTheDocument()
-    expect(screen.queryByText('Sector Two')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /toggle sector selection/i })
+    ).not.toBeInTheDocument()
   })
 
   it('posts refresh and keeps the refresh control available', async () => {

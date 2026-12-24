@@ -10,9 +10,10 @@ import type {
   MapRegionOverlay,
 } from '../../api/mapRegionOverlayTypes'
 import type { PerspectiveRow } from '../../lib/gameInfoShell'
+import type { PlayerNames } from '../../lib/playerNames'
 import { CONFIDENCE_DEFINITE } from './constants'
+import { formatHomeworldCandidateOwnerSlotLabel } from './formatHomeworldCandidateLabels'
 import { formatHomeworldSectorHoverLine } from './formatHomeworldSectorHover'
-import { formatHomeworldOwnershipPickLabel } from './ownershipPickLabel'
 import { findHomeworldSectorAtMapPoint } from './resolveOwnershipAssertTarget'
 import {
   homeworldSectorsPresentOnMap,
@@ -143,28 +144,16 @@ export function sortHomeworldSectorsNorthernmostClockwise(
   })
 }
 
-/**
- * Sector accordion title: unique projected owner label, else Unknown.
- * Does not prefer pinned ``playerLabel`` over multi-member ownership evidence
- * (that mismatch was claiming a unique owner while hover said ambiguous).
- * When ownership evidence is empty, fall back to pinned player identity.
- */
-export function homeworldSectorAccordionTitle(overlay: MapRegionOverlay): string {
+/** Sector accordion title: the unique projected owner, else Unknown. */
+export function homeworldSectorAccordionTitle(
+  overlay: MapRegionOverlay,
+  roster: readonly PerspectiveRow[],
+  playerNames: PlayerNames
+): string {
   const possibleOwners = overlay.possibleOwners ?? []
-  if (possibleOwners.length === 1) {
-    const owner = possibleOwners[0]!
-    if (owner.playerLabel != null && owner.playerLabel !== '') {
-      return owner.playerLabel
-    }
-    return `Slot ${owner.ownerSlot}`
-  }
-  if (possibleOwners.length > 1) {
-    return 'Unknown'
-  }
-  if (overlay.playerLabel != null && overlay.playerLabel !== '') {
-    return overlay.playerLabel
-  }
-  return 'Unknown'
+  return possibleOwners.length === 1
+    ? formatHomeworldCandidateOwnerSlotLabel(possibleOwners[0]!.ownerSlot, roster, playerNames)
+    : 'Unknown'
 }
 
 /** Preferred-first: definite → most probable → remaining possibles; stable by planetId. */
@@ -219,10 +208,11 @@ export function buildHomeworldLocatorPanelModel(
   rows: readonly HomeworldCandidateRecord[],
   overlays: readonly MapRegionOverlay[],
   planetPositions: ReadonlyMap<number, { x: number; y: number }>,
-  roster: readonly PerspectiveRow[]
+  roster: readonly PerspectiveRow[],
+  playerNames: PlayerNames
 ): HomeworldLocatorPanelModel {
   if (!homeworldSectorsPresentOnMap(overlays)) {
-    return buildHomeworldPlayersPanelModel(rows, roster, overlays)
+    return buildHomeworldPlayersPanelModel(rows, roster, playerNames, overlays)
   }
 
   const orderedSectors = sortHomeworldSectorsNorthernmostClockwise(overlays)
@@ -264,8 +254,8 @@ export function buildHomeworldLocatorPanelModel(
       {
         sectorIndex,
         overlay,
-        title: homeworldSectorAccordionTitle(overlay),
-        titleHover: formatHomeworldSectorHoverLine(overlay),
+        title: homeworldSectorAccordionTitle(overlay, roster, playerNames),
+        titleHover: formatHomeworldSectorHoverLine(overlay, roster, playerNames),
         candidates: sortCandidatesPreferredFirst(bySector.get(sectorIndex) ?? []),
       },
     ]
@@ -285,6 +275,7 @@ export function buildHomeworldLocatorPanelModel(
 export function buildHomeworldPlayersPanelModel(
   rows: readonly HomeworldCandidateRecord[],
   roster: readonly PerspectiveRow[],
+  playerNames: PlayerNames,
   overlays: readonly MapRegionOverlay[]
 ): HomeworldLocatorPanelModel {
   const envelopePlanetIds = planetIdsFromHomeworldPlanetEnvelopes(overlays)
@@ -297,7 +288,7 @@ export function buildHomeworldPlayersPanelModel(
       return {
         playerOrdinal: player.ordinal,
         playerId: player.playerId,
-        title: formatHomeworldOwnershipPickLabel(player.username, player.raceName),
+        title: playerNames.full(player.playerId),
         candidates: sortCandidatesPreferredFirst(qualifying),
       }
     }

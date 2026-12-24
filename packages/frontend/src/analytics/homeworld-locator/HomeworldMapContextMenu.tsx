@@ -8,6 +8,7 @@ import { useStore } from '@xyflow/react'
 import type { AnalyticShellScope, MapNode } from '../../api/bff'
 import type { MapRegionOverlay } from '../../api/mapRegionOverlayTypes'
 import type { PerspectiveRow } from '../../lib/gameInfoShell'
+import type { PlayerNames } from '../../lib/playerNames'
 import {
   findClosestPlanetWithinRadius,
   flowCenterToPlanet,
@@ -16,7 +17,6 @@ import {
 import { errorDetailFromUnknown } from '../../lib/queryRetry'
 import { cn } from '../../lib/utils'
 import { clientToFlowPosition, safeZoomScale } from '../../lib/mapFlowGeometry'
-import { formatHomeworldOwnershipPickLabel } from './ownershipPickLabel'
 import { isEventInsideHomeworldMenu } from './isEventInsideHomeworldMenu'
 import {
   findHomeworldSectorAtMapPoint,
@@ -69,6 +69,7 @@ type MenuTarget =
  */
 function OwnerSubmenu({
   roster,
+  playerNames,
   disabled,
   selectedOwnerSlots,
   unknownSelected,
@@ -76,6 +77,7 @@ function OwnerSubmenu({
   onPickUnknown,
 }: {
   roster: readonly PerspectiveRow[]
+  playerNames: PlayerNames
   disabled: boolean
   /** Asserted owner slots for this target. */
   selectedOwnerSlots: readonly number[]
@@ -135,7 +137,7 @@ function OwnerSubmenu({
                 disabled={disabled}
                 onClick={() => onPickOwner(player.ordinal)}
               >
-                {formatHomeworldOwnershipPickLabel(player.username, player.raceName)}
+                {playerNames.full(player.playerId)}
               </button>
             )
           })}
@@ -154,6 +156,7 @@ export type HomeworldMapContextMenuProps = {
   planetGrid: PlanetSpatialGrid | null
   planetMapNodes: readonly MapNode[]
   roster: readonly PerspectiveRow[]
+  playerNames: PlayerNames
 }
 
 export function HomeworldMapContextMenu({
@@ -164,6 +167,7 @@ export function HomeworldMapContextMenu({
   planetGrid,
   planetMapNodes,
   roster,
+  playerNames,
 }: HomeworldMapContextMenuProps) {
   const domNode = useStore((s) => s.domNode ?? null)
   const transform = useStore((s) => s.transform)
@@ -383,6 +387,7 @@ export function HomeworldMapContextMenu({
         <div className="mt-1 border-t border-[#52575d]/80 pt-1">
           <OwnerSubmenu
             roster={roster}
+            playerNames={playerNames}
             disabled={assertPending}
             selectedOwnerSlots={ownershipMenuSelection.selectedOwnerSlots}
             unknownSelected={ownershipMenuSelection.unknownSelected}

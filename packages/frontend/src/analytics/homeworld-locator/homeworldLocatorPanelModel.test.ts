@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import type { MapRegionOverlay } from '../../api/mapRegionOverlayTypes'
 import { perspectiveRow } from '../../lib/perspectiveRowTestFixtures'
+import { playerNamesFrom } from '../../lib/playerNames'
 import {
   HOMEWORLD_PLANET_ENVELOPE_KIND,
   HOMEWORLD_SECTOR_KIND,
@@ -130,40 +131,25 @@ describe('homeworldLocatorPanelModel', () => {
     expect(clockwiseFromNorthSortKey(0)).toBeCloseTo(Math.PI / 2, 5)
   })
 
-  it('titles sectors from playerLabel, unique owner, or Unknown', () => {
+  it.each([
+    ['the single possible owner', [2], 'bob (Lizard)'],
+    ['a slot outside the roster', [9], 'Slot 9'],
+    ['several possible owners', [1, 2], 'Unknown'],
+    ['no possible owner', [], 'Unknown'],
+  ])('titles a sector from %s', (_case, ownerSlots, title) => {
+    const roster = [
+      perspectiveRow(1, 'alice', { playerId: 2, raceAdjective: 'Fed' }),
+      perspectiveRow(2, 'bob', { playerId: 847, raceAdjective: 'Lizard' }),
+    ]
+    const overlay = annularSector('homeworld-sector-1', 0, Math.PI / 2, {
+      possibleOwners: ownerSlots.map((ownerSlot) => ({
+        ownerSlot,
+        provenanceKinds: ['ship_travel_envelope'],
+      })),
+    })
     expect(
-      homeworldSectorAccordionTitle(
-        annularSector('homeworld-sector-0', 0, Math.PI / 2, {
-          playerLabel: 'alice (The Federation)',
-        })
-      )
-    ).toBe('alice (The Federation)')
-
-    expect(
-      homeworldSectorAccordionTitle(
-        annularSector('homeworld-sector-1', 0, Math.PI / 2, {
-          possibleOwners: [
-            {
-              ownerSlot: 2,
-              provenanceKinds: ['ship_travel_envelope'],
-              playerLabel: 'bob (The Lizards)',
-            },
-          ],
-        })
-      )
-    ).toBe('bob (The Lizards)')
-
-    expect(
-      homeworldSectorAccordionTitle(
-        annularSector('homeworld-sector-2', 0, Math.PI / 2, {
-          playerLabel: 'enlar (The Privateer Bands)',
-          possibleOwners: [
-            { ownerSlot: 1, provenanceKinds: ['nearby_planet_ownership'] },
-            { ownerSlot: 3, provenanceKinds: ['ship_travel_envelope'] },
-          ],
-        })
-      )
-    ).toBe('Unknown')
+      homeworldSectorAccordionTitle(overlay, roster, playerNamesFrom(roster, null, null))
+    ).toBe(title)
   })
 
   it('orders candidates preferred-first', () => {
@@ -180,8 +166,8 @@ describe('homeworldLocatorPanelModel', () => {
 
   it('builds player model from Core planet-envelope overlays', () => {
     const roster = [
-      perspectiveRow(2, 'bob', { playerId: 847, raceName: 'The Lizards' }),
-      perspectiveRow(1, 'alice', { playerId: 2, raceName: 'The Federation' }),
+      perspectiveRow(2, 'bob', { playerId: 847, raceAdjective: 'Lizard' }),
+      perspectiveRow(1, 'alice', { playerId: 2, raceAdjective: 'Fed' }),
     ]
     const rows = [
       candidate({ planetId: 30, perspective: 1, confidenceTier: 'possible' }),
@@ -202,14 +188,20 @@ describe('homeworldLocatorPanelModel', () => {
     ]
     // Core emits envelopes only for sidebar-qualifying planets (10, 20).
     const envelopes = [planetEnvelope(10), planetEnvelope(20)]
-    const model = buildHomeworldLocatorPanelModel(rows, envelopes, new Map(), roster)
+    const model = buildHomeworldLocatorPanelModel(
+      rows,
+      envelopes,
+      new Map(),
+      roster,
+      playerNamesFrom(roster, null, null)
+    )
     expect(model.kind).toBe('players')
     if (model.kind !== 'players') return
     // playerId ascending: alice (2) then bob (847)
     expect(model.sections.map((s) => s.playerId)).toEqual([2, 847])
     expect(model.sections.map((s) => s.title)).toEqual([
-      'alice (The Federation)',
-      'bob (The Lizards)',
+      'alice (Fed)',
+      'bob (Lizard)',
     ])
     expect(model.sections[0]!.candidates.map((c) => c.planetId)).toEqual([10])
     expect(model.sections[1]!.candidates.map((c) => c.planetId)).toEqual([20])
@@ -231,7 +223,8 @@ describe('homeworldLocatorPanelModel', () => {
       rows,
       [planetEnvelope(10)],
       new Map(),
-      roster
+      roster,
+      playerNamesFrom(roster, null, null)
     )
     expect(model.kind).toBe('players')
     if (model.kind !== 'players') return
@@ -251,7 +244,8 @@ describe('homeworldLocatorPanelModel', () => {
       rows,
       [planetEnvelope(10)],
       new Map(),
-      roster
+      roster,
+      playerNamesFrom(roster, null, null)
     )
     expect(model.kind).toBe('players')
     if (model.kind !== 'players') return
@@ -281,8 +275,9 @@ describe('homeworldLocatorPanelModel', () => {
   })
 
   it('groups candidates into sectors by map position', () => {
+    const roster = [perspectiveRow(1, 'alice', { playerId: 2, raceAdjective: 'Fed' })]
     const north = annularSector('homeworld-sector-1', Math.PI / 4, (3 * Math.PI) / 4, {
-      playerLabel: 'north-owner',
+      possibleOwners: [{ ownerSlot: 1, provenanceKinds: ['asserted'] }],
       candidateCount: 1,
     })
     const east = annularSector('homeworld-sector-0', -Math.PI / 4, Math.PI / 4, {
@@ -296,10 +291,17 @@ describe('homeworldLocatorPanelModel', () => {
       [100, { x: 150, y: 0 }], // east
       [101, { x: 0, y: 150 }], // north
     ])
-    const model = buildHomeworldLocatorPanelModel(rows, [east, north], positions, [])
+    const model = buildHomeworldLocatorPanelModel(
+      rows,
+      [east, north],
+      positions,
+      roster,
+      playerNamesFrom(roster, null, null)
+    )
     expect(model.kind).toBe('sectors')
     if (model.kind === 'sectors') {
-      expect(model.sections.map((s) => s.title)).toEqual(['north-owner', 'Unknown'])
+      expect(model.sections.map((s) => s.title)).toEqual(['alice (Fed)', 'Unknown'])
+      expect(model.sections[0]!.titleHover).toContain('homeworld owner: alice (Fed)')
       expect(model.sections[0]!.candidates.map((c) => c.planetId)).toEqual([101])
       expect(model.sections[1]!.candidates.map((c) => c.planetId)).toEqual([100])
       expect(model.unassigned).toEqual([])

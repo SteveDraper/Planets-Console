@@ -9,6 +9,7 @@ import type {
   OwnershipWinningStrength,
 } from '../../api/mapRegionOverlayTypes'
 import type { PerspectiveRow } from '../../lib/gameInfoShell'
+import type { PlayerNames } from '../../lib/playerNames'
 import { homeworldBaselineDegradedMessage } from './constants'
 import {
   formatHomeworldCandidateConfidenceLabel,
@@ -22,6 +23,7 @@ export type HomeworldCandidateRowsProps = {
   baselineDegraded: boolean
   baselineTurn: number | null | undefined
   roster: readonly PerspectiveRow[]
+  playerNames: PlayerNames
   onSelectPlanet: (planetId: number) => void
   /** Compact layout for the narrow sidebar panel. */
   compact?: boolean
@@ -49,6 +51,7 @@ export function HomeworldCandidateRows({
   baselineDegraded,
   baselineTurn,
   roster,
+  playerNames,
   onSelectPlanet,
   compact = false,
   showHeader = true,
@@ -106,7 +109,7 @@ export function HomeworldCandidateRows({
                       'border-b border-[#52575d]/60',
                       'cursor-pointer'
                     )}
-                    title={formatHomeworldPlanetHover(row, roster, {
+                    title={formatHomeworldPlanetHover(row, roster, playerNames, {
                       possibleOwners,
                       ownershipWinningStrength,
                     })}
@@ -115,7 +118,7 @@ export function HomeworldCandidateRows({
                     <td className={cn(cellPad, 'text-slate-200 tabular-nums')}>{row.planetId}</td>
                     {showOwnerColumn ? (
                       <td className={cn(cellPad, 'text-slate-300')}>
-                        {formatHomeworldCandidateOwnerSlotLabel(row.perspective, roster)}
+                        {formatHomeworldCandidateOwnerSlotLabel(row.perspective, roster, playerNames)}
                       </td>
                     ) : null}
                     <td className={cn(cellPad, 'text-slate-300')}>

@@ -99,7 +99,7 @@ export function viewpointOrdinalForLogin(
 
 /** Host player id for a 1-based perspective slot, or null when unknown or spectator. */
 export function playerIdForPerspectiveOrdinal(
-  perspectives: PerspectiveRow[],
+  perspectives: readonly PerspectiveRow[],
   ordinal: number | null
 ): number | null {
   if (ordinal == null || ordinal === PSEUDO_VIEWPOINT_PERSPECTIVE) {
