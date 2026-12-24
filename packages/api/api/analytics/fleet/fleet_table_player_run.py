@@ -9,10 +9,7 @@ import uuid
 from dataclasses import dataclass, field
 
 from api.analytics.evidence_gap import EvidenceGapKind
-from api.analytics.fleet.chain import (
-    _find_chain_anchor_for_player,
-    advance_ledger_to_turn,
-)
+from api.analytics.fleet.chain import _find_chain_anchor_for_player
 from api.analytics.fleet.serialization import (
     fleet_ship_record_to_json,
 )
@@ -78,14 +75,6 @@ def _wire_provenance(persisted: PersistedFleetLedger) -> dict[str, object]:
     )
 
 
-def _host_turn_shaped_ledger(
-    persisted: PersistedFleetLedger,
-    host_turn: TurnInfo,
-) -> FleetAcquisitionLedger:
-    """Shape interim gap-fill ledger for the host-turn fleet table tile."""
-    return advance_ledger_to_turn(persisted.ledger, host_turn)
-
-
 def _initial_wire_before_ledger(
     *,
     persistence,
@@ -95,8 +84,9 @@ def _initial_wire_before_ledger(
     host_turn: TurnInfo,
     before_persisted: PersistedFleetLedger | None,
 ) -> FleetAcquisitionLedger | None:
+    """The ledger the first leg is compared with: the host turn's, else the nearest earlier one."""
     if before_persisted is not None:
-        return _host_turn_shaped_ledger(before_persisted, host_turn)
+        return before_persisted.ledger
     _anchor_turn, anchor_persisted = _find_chain_anchor_for_player(
         persistence,
         game_id,
@@ -106,7 +96,7 @@ def _initial_wire_before_ledger(
     )
     if anchor_persisted is None:
         return None
-    return _host_turn_shaped_ledger(anchor_persisted, host_turn)
+    return anchor_persisted.ledger
 
 
 def wire_ledger_progress_events(
@@ -122,9 +112,8 @@ def wire_ledger_progress_events(
     N's own ledger, and None for an earlier-turn leg (see
     ``fleet_ledger_updated_event``).
     """
-    host_shaped = _host_turn_shaped_ledger(persisted, host_turn)
     before_records = _records_by_id(before)
-    after_records = _records_by_id(host_shaped)
+    after_records = _records_by_id(persisted.ledger)
     events: list[dict[str, object]] = []
     for record_id, record in after_records.items():
         prior = before_records.get(record_id)
@@ -136,7 +125,7 @@ def wire_ledger_progress_events(
             )
     events.append(
         fleet_ledger_updated_event(
-            ledger=fleet_acquisition_ledger_to_table_wire(host_shaped, turn=host_turn),
+            ledger=fleet_acquisition_ledger_to_table_wire(persisted.ledger, turn=host_turn),
             host_turn_evidence_gaps=host_turn_evidence_gaps,
         )
     )
@@ -182,7 +171,11 @@ def wire_cached_player_events(
 
 @dataclass
 class FleetLedgerWireProgressTracker:
-    """Own host-turn wire-before state for incremental gap-fill stream events."""
+    """Own the wire-before ledger for incremental gap-fill stream events.
+
+    ``wire_before`` is the last leg's saved ledger itself, not a copy. A saved
+    ledger is not mutated: each materialization copies its prior before folding.
+    """
 
     host_turn: TurnInfo
     wire_before: FleetAcquisitionLedger | None = None
@@ -200,5 +193,5 @@ class FleetLedgerWireProgressTracker:
             host_turn=self.host_turn,
             host_turn_evidence_gaps=host_turn_evidence_gaps,
         )
-        self.wire_before = _host_turn_shaped_ledger(persisted, self.host_turn)
+        self.wire_before = persisted.ledger
         return events
