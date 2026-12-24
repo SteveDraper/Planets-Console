@@ -633,18 +633,11 @@ def _materialize_fleet_ledger_chain_for_player(
 
     for materialize_turn in range(start_turn, turn_number + 1):
         turn_info = require_turn(materialize_turn)
-        eliminated = fleet_player_eliminated_at_turn(turn_info, player_id)
-        if not eliminated:
+        if not fleet_player_eliminated_at_turn(turn_info, player_id):
             require_prior_rst(
                 materialize_turn,
                 allow_missing_prior_rst=skip_missing_prefix_rst and materialize_turn == start_turn,
             )
-            if current_ledger is None:
-                raise ConflictError(
-                    f"fleet snapshot chain for game {game_id} perspective {perspective} "
-                    f"player {player_id} turn {turn_number} has no ledger to advance from",
-                    client_detail=FLEET_FAILURE_CLIENT_DETAIL,
-                )
         current_persisted = _materialize_and_persist_player_turn(
             coherence,
             materialize_turn=materialize_turn,
