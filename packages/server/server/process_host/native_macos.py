@@ -6,7 +6,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable
-from typing import Protocol, TypeVar
+from typing import Any, Protocol, TypeVar
 
 from server.package_identity import CONSOLE_PACKAGE_DISPLAY_NAME
 
@@ -14,6 +14,7 @@ _LOGGER = logging.getLogger("server.process_host.native_macos")
 _KEEP_DELEGATE: list[object] = []
 _T = TypeVar("_T")
 _APPKIT_START_TIMEOUT_SECONDS = 15.0
+_APP_NAP_DISABLED_DEFAULT = "NSAppSleepDisabled"
 
 # NSApplicationTerminateCancel. TerminateNow (1) makes terminate: call exit().
 TERMINATE_CANCEL = 0
@@ -56,10 +57,6 @@ def macos_quit_menu_item(
 def run_appkit_loop(callbacks: MacosHostCallbacks) -> None:
     """Block on NSApplication.run until Quit / Cmd-Q. Reopen must not create a window."""
     import objc  # type: ignore[import-untyped]
-    from AppKit import (  # type: ignore[import-untyped]
-        NSApplication,
-        NSApplicationActivationPolicyRegular,
-    )
     from Foundation import NSObject  # type: ignore[import-untyped]
 
     class ProcessHostDelegate(NSObject):
@@ -84,8 +81,7 @@ def run_appkit_loop(callbacks: MacosHostCallbacks) -> None:
         def applicationShouldTerminateAfterLastWindowClosed_(self, _app):
             return False
 
-    app = NSApplication.sharedApplication()
-    app.setActivationPolicy_(NSApplicationActivationPolicyRegular)
+    app = shared_dock_application()
     delegate = ProcessHostDelegate.alloc().initWithStop_reopen_(
         callbacks.request_stop,
         callbacks.reopen_browser,
@@ -131,7 +127,7 @@ def run_work_while_appkit_runs(
     if own_appkit is not None:
         own_appkit()
     elif run_loop is None:
-        _own_appkit_on_main_thread()
+        shared_dock_application()
 
     def worker() -> None:
         resolved_wait()
@@ -155,15 +151,25 @@ def run_work_while_appkit_runs(
     return result[0]
 
 
-def _own_appkit_on_main_thread() -> None:
-    """Create the shared NSApplication on the caller (must be the main thread)."""
+def shared_dock_application() -> Any:
+    """Return the shared NSApplication as a Dock app that App Nap leaves alone.
+
+    The caller must be on the main thread. The process host has no window and
+    sits behind the browser, so macOS would otherwise nap it and run analytic
+    work at background priority. AppKit reads the App Nap default once, when it
+    creates the NSApplication, so the default is registered first. Registered
+    defaults last for this process and are not written to the user's preferences.
+    """
     from AppKit import (  # type: ignore[import-untyped]
         NSApplication,
         NSApplicationActivationPolicyRegular,
     )
+    from Foundation import NSUserDefaults  # type: ignore[import-untyped]
 
+    NSUserDefaults.standardUserDefaults().registerDefaults_({_APP_NAP_DISABLED_DEFAULT: True})
     app = NSApplication.sharedApplication()
     app.setActivationPolicy_(NSApplicationActivationPolicyRegular)
+    return app
 
 
 def _wait_until_appkit_running() -> None:

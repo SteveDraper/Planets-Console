@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import sys
+from types import SimpleNamespace
+
 from server.package_identity import CONSOLE_PACKAGE_DISPLAY_NAME
 from server.process_host.native_macos import (
     TERMINATE_CANCEL,
@@ -9,6 +12,7 @@ from server.process_host.native_macos import (
     handle_macos_reopen,
     macos_quit_menu_item,
     run_work_while_appkit_runs,
+    shared_dock_application,
 )
 
 # NSApplicationTerminateNow -- terminate: calls exit() if shouldTerminate returns this.
@@ -90,3 +94,35 @@ def test_run_work_while_appkit_runs_owns_appkit_on_main_before_worker():
 
     assert value == 3
     assert order[0] == "own"
+
+
+def test_app_nap_is_disabled_before_the_application_is_created(monkeypatch):
+    # AppKit ignores the default once NSApplication exists.
+    calls: list[object] = []
+    application = SimpleNamespace(
+        setActivationPolicy_=lambda policy: calls.append(("policy", policy)),
+    )
+
+    def shared_application() -> SimpleNamespace:
+        calls.append("application")
+        return application
+
+    user_defaults = SimpleNamespace(
+        registerDefaults_=lambda defaults: calls.append(("register", dict(defaults))),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "AppKit",
+        SimpleNamespace(
+            NSApplication=SimpleNamespace(sharedApplication=shared_application),
+            NSApplicationActivationPolicyRegular=0,
+        ),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "Foundation",
+        SimpleNamespace(NSUserDefaults=SimpleNamespace(standardUserDefaults=lambda: user_defaults)),
+    )
+
+    assert shared_dock_application() is application
+    assert calls == [("register", {"NSAppSleepDisabled": True}), "application", ("policy", 0)]
