@@ -139,7 +139,7 @@ def offers(synthetic_catalog_context, sample_turn):
             peer_rows=donors,
             prior_fleet_records=(),
             settings=sample_turn.settings,
-            donor_ledgers=load_fleet and _access(observation, load_fleet, window_top_2x),
+            donor_ledger_access=load_fleet and _access(observation, load_fleet, window_top_2x),
             **{**_transfer_fragment_kwargs(synthetic_catalog_context), **kwargs},
         )
 
@@ -624,7 +624,7 @@ def test_a_donor_keeps_its_first_reading_when_the_rows_own_fleet_changes(sample_
             resolved_mask=_WARSHIP_HULL_MASK,
             prior_fleet_records=own_records,
             catalog_reuse=catalog_reuse,
-            donor_ledgers=_access(observation, _loader(fleets)),
+            donor_ledger_access=_access(observation, _loader(fleets)),
         )
 
     before = catalog()
@@ -690,7 +690,9 @@ def test_a_build_is_priced_over_all_the_players_hulls_not_those_of_the_step(samp
         turn,
         policy_step=freighters_only,
         resolved_mask=_WARSHIP_HULL_MASK,
-        donor_ledgers=_access(observation, _loader({DONOR_ID: _final(_ship("two", beam_count=2))})),
+        donor_ledger_access=_access(
+            observation, _loader({DONOR_ID: _final(_ship("two", beam_count=2))})
+        ),
     )
     assert not any(combo.warship_delta for combo in catalog.ship_build_combos)
     assert catalog.cheapest_warship_cost_2x is not None

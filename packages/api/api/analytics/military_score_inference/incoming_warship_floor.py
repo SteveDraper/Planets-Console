@@ -10,7 +10,10 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from api.analytics.military_score_inference.arrival_assignment import assign_arrivals
+from api.analytics.military_score_inference.arrival_assignment import (
+    CountedArrival,
+    assign_arrivals,
+)
 from api.analytics.military_score_inference.military_totals import MilitaryTotals
 from api.analytics.military_score_inference.models import (
     CandidateAction,
@@ -43,7 +46,7 @@ def fitting_incoming_warship_transfers(
     solutions: list[InferenceSolution] = []
     for action in sorted(recorded, key=lambda item: (item.counterparty_player_id or 0, item.id)):
         arrivals = assign_arrivals(
-            ((action, 1),),
+            (CountedArrival.of(action, 1),),
             other_totals=MilitaryTotals.of((0,)),
             window_lower=1,
             window_upper=window_top_2x,

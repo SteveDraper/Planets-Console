@@ -229,7 +229,7 @@ class ScoresCatalogReuse:
         _record_prior(hit=False)
         return catalog
 
-    def keeping_donor_fleets(self, donor_ledgers: DonorLedgerAccess) -> DonorLedgerAccess:
+    def keeping_donor_fleets(self, donor_ledger_access: DonorLedgerAccess) -> DonorLedgerAccess:
         """The same access, with each donor's fleet read once and then kept.
 
         Held solutions price their arrivals with the values offered when they were
@@ -239,10 +239,10 @@ class ScoresCatalogReuse:
 
         def load_fleet(player_id: int) -> CounterpartyFleet:
             if player_id not in self._donor_fleets:
-                self._donor_fleets[player_id] = donor_ledgers.load_fleet(player_id)
+                self._donor_fleets[player_id] = donor_ledger_access.load_fleet(player_id)
             return self._donor_fleets[player_id]
 
-        return replace(donor_ledgers, load_fleet=load_fleet)
+        return replace(donor_ledger_access, load_fleet=load_fleet)
 
     def ship_transfer_fragment(
         self,

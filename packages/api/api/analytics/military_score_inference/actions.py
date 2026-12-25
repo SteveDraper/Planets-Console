@@ -195,7 +195,7 @@ def build_action_catalog_from_turn(
     fleet_torp_overlay: FleetTorpOverlay | None = None,
     prior_fleet_records: tuple[FleetShipRecord, ...] = (),
     catalog_reuse: ScoresCatalogReuse | None = None,
-    donor_ledgers: DonorLedgerAccess | None = None,
+    donor_ledger_access: DonorLedgerAccess | None = None,
 ) -> ActionCatalog:
     """Build one policy step's catalog; ``build_action_catalog`` explains the donor inputs."""
     resolved_policy_step = policy_step
@@ -264,7 +264,7 @@ def build_action_catalog_from_turn(
         player_hull_ids=buildable_hull_ids_for_player(
             turn, observation.player_id, resolved_mask=resolved_mask
         ),
-        donor_ledgers=donor_ledgers,
+        donor_ledger_access=donor_ledger_access,
     )
 
 
@@ -305,11 +305,11 @@ def build_action_catalog(
     prior_fleet_records: tuple[FleetShipRecord, ...] = (),
     catalog_reuse: ScoresCatalogReuse | None = None,
     player_hull_ids: frozenset[int] | None = None,
-    donor_ledgers: DonorLedgerAccess | None = None,
+    donor_ledger_access: DonorLedgerAccess | None = None,
 ) -> ActionCatalog:
     """Build one policy step's catalog.
 
-    ``donor_ledgers`` gives the warships that donors may have given; without it every
+    ``donor_ledger_access`` reads the warships that donors may have given; without it every
     donor offers an interval. ``player_hull_ids`` are all the hulls the player can build,
     by default this step's. They price the row's builds when it is decided whether the row
     can afford a recorded ship.
@@ -363,8 +363,8 @@ def build_action_catalog(
         else ()
     )
 
-    if catalog_reuse is not None and donor_ledgers is not None:
-        donor_ledgers = catalog_reuse.keeping_donor_fleets(donor_ledgers)
+    if catalog_reuse is not None and donor_ledger_access is not None:
+        donor_ledger_access = catalog_reuse.keeping_donor_fleets(donor_ledger_access)
 
     def load_transfer_fragment() -> ShipTransferCatalogFragment:
         return build_ship_transfer_catalog_fragment(
@@ -378,7 +378,7 @@ def build_action_catalog(
             torpedos_by_id=torpedos_by_id,
             buildable_hull_ids=(buildable_hull_ids if player_hull_ids is None else player_hull_ids),
             settings=turn.settings if turn is not None else None,
-            donor_ledgers=donor_ledgers,
+            donor_ledger_access=donor_ledger_access,
         )
 
     if catalog_reuse is None:

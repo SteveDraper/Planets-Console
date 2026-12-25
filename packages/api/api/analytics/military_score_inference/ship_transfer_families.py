@@ -151,11 +151,11 @@ def build_ship_transfer_catalog_fragment(
     torpedos_by_id: dict[int, Torpedo],
     buildable_hull_ids: frozenset[int],
     settings: GameSettings | None = None,
-    donor_ledgers: DonorLedgerAccess | None = None,
+    donor_ledger_access: DonorLedgerAccess | None = None,
 ) -> ShipTransferCatalogFragment:
     """Admit transfer actions and combo/departure caps from one pairing.
 
-    Each warship donor's ledger is read once through ``donor_ledgers``. None gives every
+    Each warship donor's ledger is read once through ``donor_ledger_access``. None gives every
     donor an interval. ``buildable_hull_ids`` are all the hulls the player can build, not
     those of one ladder step.
     """
@@ -199,7 +199,9 @@ def build_ship_transfer_catalog_fragment(
     if arrivals.warship_max > 0:
         donor_readings = tuple(
             read_donor_ledger(
-                _NO_LEDGER if donor_ledgers is None else donor_ledgers.load_fleet(donor_id),
+                _NO_LEDGER
+                if donor_ledger_access is None
+                else donor_ledger_access.load_fleet(donor_id),
                 this_turn_ships,
                 donor_player_id=donor_id,
                 receiver_player_id=observation.player_id,
@@ -228,7 +230,7 @@ def build_ship_transfer_catalog_fragment(
             if reading.recorded_arrivals is not None
         },
         cheapest_build_2x=cheapest_build_2x,
-        donor_ledgers=donor_ledgers,
+        donor_ledger_access=donor_ledger_access,
     )
     actions.extend(acquired_actions)
     known_spec_warship_cap, known_spec_freighter_cap = _known_spec_decrease_capacity(
@@ -500,7 +502,7 @@ def _offered_acquired_actions(
     warship_arrivals: int,
     recorded_by_donor: Mapping[int, RecordedArrivals],
     cheapest_build_2x: int | None,
-    donor_ledgers: DonorLedgerAccess | None,
+    donor_ledger_access: DonorLedgerAccess | None,
 ) -> tuple[list[CandidateAction], int | None]:
     """The row's acquired actions, and the least military its added warships can have with them.
 
@@ -520,7 +522,7 @@ def _offered_acquired_actions(
             cheapest_build_2x=cheapest_build_2x,
         )
 
-    if donor_ledgers is not None and recorded_by_donor:
+    if donor_ledger_access is not None and recorded_by_donor:
         recorded = _acquired_actions(
             pairing,
             observation.military_delta_2x,
@@ -531,7 +533,7 @@ def _offered_acquired_actions(
         if row_can_offer_recorded_arrivals(
             recorded_cost_2x,
             arrival_count=warship_arrivals,
-            window_top_2x=donor_ledgers.solve_window_top_2x,
+            window_top_2x=donor_ledger_access.solve_window_top_2x,
         ):
             return recorded, recorded_cost_2x
     intervals = _acquired_actions(

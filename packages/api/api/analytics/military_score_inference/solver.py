@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 from api.analytics.military_score_inference import catalog_model
 from api.analytics.military_score_inference.arrival_assignment import (
     ArrivalAssignment,
+    CountedArrival,
     assign_arrivals,
 )
 from api.analytics.military_score_inference.catalog_model import BuiltModel, MergedComboCatalog
@@ -356,14 +357,20 @@ def _assigned_arrivals(
     action_counts: Mapping[str, int],
     combo_counts: Mapping[str, int],
     merged_combo_catalog: MergedComboCatalog,
+    counted_arrivals: Mapping[tuple[str, int], CountedArrival],
 ) -> dict[str, ArrivalAssignment]:
-    """What each warship arrival of one structural hit contributed, by action id."""
+    """What each warship arrival of one structural hit contributed, by action id.
+
+    ``counted_arrivals`` holds every arrival of the hit, by action id and count.
+    """
     taken = [
         (action, action_counts[action.id])
         for action in problem.aggregate_actions
         if action_counts.get(action.id, 0) > 0
     ]
-    arrivals = [(action, count) for action, count in taken if is_warship_arrival(action)]
+    arrivals = [
+        counted_arrivals[action.id, count] for action, count in taken if is_warship_arrival(action)
+    ]
     if not arrivals:
         return {}
     # Members of a merged class share its score.
@@ -389,7 +396,7 @@ def _assigned_arrivals(
         observed_2x=observation.military_delta_2x,
     )
     if assignments is None:
-        arrival_ids = ", ".join(action.id for action, _count in arrivals)
+        arrival_ids = ", ".join(arrival.action.id for arrival in arrivals)
         raise InferenceSearchInvariantError(
             f"No military value of {arrival_ids} puts the solution in the solve window."
         )
@@ -479,8 +486,17 @@ def expand_structural_hits_to_top_k(
         return []
 
     ranked_hits: list[tuple[int, dict[str, int], dict[str, int], dict[str, ArrivalAssignment]]] = []
+    counted_arrivals = {
+        (action.id, count): CountedArrival.of(action, count)
+        for action in problem.aggregate_actions
+        if is_warship_arrival(action)
+        for count in {action_counts.get(action.id, 0) for action_counts, _ in structural_hits}
+        if count > 0
+    }
     for action_counts, combo_counts in structural_hits:
-        arrivals = _assigned_arrivals(problem, action_counts, combo_counts, merged_combo_catalog)
+        arrivals = _assigned_arrivals(
+            problem, action_counts, combo_counts, merged_combo_catalog, counted_arrivals
+        )
         best_only = _expand_score_equivalent_solutions(
             problem,
             action_counts,

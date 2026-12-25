@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import replace
 
 import pytest
@@ -23,6 +24,7 @@ from api.analytics.military_score_inference.military_score_window import (
     MilitaryScoreWindow,
     OvershootMilitaryScoreWindow,
 )
+from api.analytics.military_score_inference.military_totals import MilitaryTotals
 from api.analytics.military_score_inference.models import (
     CandidateAction,
     InferenceObservation,
@@ -32,6 +34,7 @@ from api.analytics.military_score_inference.models import (
     ShipBuildCombo,
 )
 from api.analytics.military_score_inference.ranked_solution_buffer import solution_signature
+from api.analytics.military_score_inference.recorded_arrivals import RecordedArrivals
 from api.analytics.military_score_inference.score_arithmetic import (
     catalog_explained_military_delta_2x,
     solution_military_score_arithmetic_payload,
@@ -107,10 +110,10 @@ def _expand(
     catalog: ActionCatalog,
     window: MilitaryScoreWindow,
     *,
-    torps: int = 0,
+    torps: Sequence[int] = (0,),
     max_solutions: int = 20,
 ) -> list[InferenceSolution]:
-    """Solutions of the one hit that takes the arrival, every build class and ``torps``."""
+    """Solutions of one hit per torpedo count, with the arrival and every build class."""
     problem = InferenceProblem(
         observation=_row(),
         aggregate_actions=catalog.aggregate_actions,
@@ -118,10 +121,10 @@ def _expand(
         military_score_window=window,
     )
     merged = build_catalog_merge_plan(catalog.ship_build_combos).unconstrained
-    action_counts = {_ARRIVAL_ID: 1} | ({_TORP_ID: torps} if torps else {})
+    builds = dict.fromkeys(merged.members_by_merged_id, 1)
     return expand_structural_hits_to_top_k(
         problem,
-        [(action_counts, dict.fromkeys(merged.members_by_merged_id, 1))],
+        [({_ARRIVAL_ID: 1} | ({_TORP_ID: count} if count else {}), builds) for count in torps],
         merged,
         max_solutions=max_solutions,
     )
@@ -189,7 +192,7 @@ def test_overshoot_assigns_the_record_whose_total_is_closest_above_the_rise() ->
 def test_torpedoes_beside_a_recorded_arrival_are_left_out_of_its_ship_score() -> None:
     catalog = _catalog(_recorded_action(ship=(380,)), _torp_action())
     lookups = catalog_score_lookups(catalog)
-    (solution,) = _expand(catalog, _OVERSHOOT, torps=2)
+    (solution,) = _expand(catalog, _OVERSHOOT, torps=(2,))
 
     assert leftover_military_2x(solution, _row(), lookups) == 60
     assert non_torp_military_2x(solution, lookups) == 980
@@ -208,6 +211,23 @@ def test_exact_check_reads_the_stored_total_not_the_records_range() -> None:
     payload, line = _arithmetic(exact, exact_catalog, exact=True)
     assert payload["matchesObserved"] is True
     assert line["scoreDelta2xSubtotal"] == 400
+
+
+def test_solutions_with_the_same_arrival_share_the_work_on_its_records(monkeypatch) -> None:
+    counts: list[int] = []
+    totals_with_each_record = RecordedArrivals.totals_with_each_record
+
+    def counted(recorded: RecordedArrivals, count: int) -> tuple[MilitaryTotals, ...]:
+        counts.append(count)
+        return totals_with_each_record(recorded, count)
+
+    monkeypatch.setattr(RecordedArrivals, "totals_with_each_record", counted)
+    catalog = _catalog(_recorded_action(ship=(500,)), _torp_action())
+    solutions = _expand(catalog, _OVERSHOOT, torps=(0, 1, 2))
+
+    assert len(solutions) == 3
+    assert {_arrival(solution).total_2x for solution in solutions} == {500}
+    assert counts == [1]
 
 
 def test_exact_interval_arrival_keeps_its_minimum_and_maximum() -> None:
@@ -251,7 +271,7 @@ def test_two_interval_arrivals_show_their_stored_split() -> None:
 
 def test_only_warship_arrivals_carry_an_assignment() -> None:
     catalog = _catalog(_recorded_action(ship=(380,)), _torp_action())
-    (solution,) = _expand(catalog, _OVERSHOOT, torps=2)
+    (solution,) = _expand(catalog, _OVERSHOOT, torps=(2,))
     assert {action.action_id: action.arrival is not None for action in solution.actions} == {
         _ARRIVAL_ID: True,
         _TORP_ID: False,

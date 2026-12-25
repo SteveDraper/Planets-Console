@@ -6,6 +6,7 @@ import pytest
 from api.analytics.military_score_inference.arrival_assignment import (
     ArrivalAssignment,
     ArrivalRecord,
+    CountedArrival,
     assign_arrivals,
 )
 from api.analytics.military_score_inference.military_totals import MilitaryTotals
@@ -30,7 +31,7 @@ def _assign(
     """Stored total and listed records by donor; the window is exact unless given."""
     lower, upper = window if window is not None else (observed, observed)
     assignments = assign_arrivals(
-        arrivals,
+        [CountedArrival.of(action, count) for action, count in arrivals],
         other_totals=MilitaryTotals.of(others),
         window_lower=lower,
         window_upper=upper,
