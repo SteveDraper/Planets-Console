@@ -1,12 +1,12 @@
 # Proposal: simplify the compute orchestrator and speed up cold runs
 
-Status: proposal for discussion. No product code was changed. Based on `6f086bbf`, reviewed 2026-12-24.
+Status: proposal for discussion. The review changed no product code. Based on `6f086bbf`, reviewed 2026-12-24. Phase 0 has since been done; its section gives the results.
 
 ## Summary
 
 The slowdown that matters is from the mid-teens up to the ship limit, and it is worst in the packaged app. This order is built around that.
 
-1. **macOS is probably throttling the packaged app.** It has no window, so it qualifies for App Nap. In a test app built the same way, that made the work more than twice as slow. The fix is a few lines (phase 0).
+1. **macOS was throttling the packaged app, and that is now fixed.** It has no window, so macOS put it into App Nap, which made a cold run more than twice as slow. With App Nap turned off it matches an unpackaged run (phase 0, done).
 2. **Two quick changes cut turns 14-35 from about 204 s to about 139 s** and memory from about 3 GB to 1.3 GB (phase 1).
 3. **After that, the solver is about three quarters of the work, and 84% of its effort finds nothing.** Offer Fast, Balanced and Thorough levels. Balanced takes about 103 s and answers as many rows as today (phase 2).
 4. **The orchestrator is not where the CPU goes**, but it is larger than its three users need. Its best simplification is to declare fleet's dependency on same-turn scores (phases 3 to 5).
@@ -60,11 +60,21 @@ Turns 14-35 of the same game: about 170 ships at turn 14, reaching the 500-ship 
 - The slow rows are spread out: the heaviest 10% take 24% of the CPU.
 - This game had only 1-2 minefields visible before turn 35, so heavy minefield turns are not covered.
 
-## Phase 0: stop macOS throttling the packaged app
+## Phase 0 (done): stop macOS throttling the packaged app
 
-The packaged app [runs a Mac event loop without a window](../packages/server/server/process_host/native_macos.py#L56), and the browser is in front of it. That makes it a candidate for App Nap, and nothing in the code opts out.
+The packaged app [runs a Mac event loop without a window](../packages/server/server/process_host/native_macos.py#L57), and the browser is in front of it. macOS therefore put it into App Nap and ran its work at background priority. [Pull request 894](https://github.com/SteveDraper/Planets-Console/pull/894) turns App Nap off when the app starts.
 
-I froze the benchmark with PyInstaller and ran turns 14-25 on scratch data:
+The real packaged app, on turns 14-25 with scratch data:
+
+| Run | Wall time | Process priority |
+|---|---|---|
+| Not packaged | 139 s | 31 |
+| Packaged, before the fix (2 runs) | 345 s, 336 s, both an error at the 300 s wait limit | drops to 4 |
+| **Packaged, with the fix** (2 runs) | **136 s, 137 s** | stays at 46 |
+
+### How the cause was found
+
+Before that, I froze the benchmark with PyInstaller and ran the same turns in a stand-in app using the same event-loop code:
 
 | Run | Wall time | Process priority |
 |---|---|---|
@@ -76,13 +86,13 @@ I froze the benchmark with PyInstaller and ran turns 14-25 on scratch data:
 | Same, with App Nap turned off for the app | 143 s | 46 |
 
 - Packaging itself costs nothing. The event loop without a window does.
-- This would explain [the 2.4x packaged gap](https://github.com/SteveDraper/Planets-Console/issues/545), which is still open without a cause. **I have not tested the real app**, only a stand-in using the same event-loop code.
-- **Fix:** opt out when the app starts. Turning App Nap off worked better than an activity request. If it should only apply while work is running, tie an activity request to the orchestrator being busy.
-- **Check:** the real app's process priority should no longer drop to 4 during a run.
-- **Keep it fixed:** end users get the packaged app, so it should stay close to an unpackaged run. Add a release check that runs the same workload both ways, with the app in the background, and fails if the packaged run is more than about 10% slower.
-- Windows has its own power saving for background apps. I have not checked whether it affects the Windows package.
+- **The fix:** the app registers `NSAppSleepDisabled` for its own process before it creates the Mac application object. Nothing is saved to the user's preferences. Turning App Nap off worked better than an activity request, so it is always off. The idle app used about 0.1 s of CPU in two minutes. [ADR 0027](adr/0027-console-package-bundler-and-process-host.md) records the choice.
+- **Likely cause of [the 2.4x packaged gap](https://github.com/SteveDraper/Planets-Console/issues/545).** That ticket's own case has not been measured again, so it is still open.
+- **Not yet timed:** a normal launch with the browser open in front. The runs above opened the app in the background without a browser tab.
+- **Still to do, keep it fixed:** end users get the packaged app, so it should stay close to an unpackaged run. [Add a release check](https://github.com/SteveDraper/Planets-Console/issues/875) that runs the same workload both ways, with the app in the background, and fails if the packaged run is more than about 10% slower.
+- **Still to do, Windows:** it has its own power saving for background apps. [Whether that affects the Windows package](https://github.com/SteveDraper/Planets-Console/issues/876) has not been checked.
 
-The opt-out has never been in the code, so this applies to 0.1.3, where the slowdown was first noticed, as well as to current code. Older versions also had other causes that have since been fixed.
+No release up to 0.1.11 has the fix. That includes 0.1.3, where the slowdown was first noticed. Older versions also had other causes that have since been fixed.
 
 ## Phase 1: quick wins
 
@@ -241,6 +251,6 @@ These line counts and usage claims come from the read-only review and were not t
 ## Limits of this review
 
 - One game, one machine and mostly single runs.
-- Turns past 45, the real packaged app, Windows and the browser streams were not timed.
+- Turns past 45, Windows and the browser streams were not timed. The real packaged app was timed only for turns 14-25.
 - In the per-process test each process saw only its own player's ledgers, so some evidence from other players was missing.
 - The exact chain of references that keeps finished rows alive was not fully traced. The memory effect of removing both holders was measured.
