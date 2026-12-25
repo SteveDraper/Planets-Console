@@ -243,7 +243,7 @@ These line counts and usage claims come from the read-only review and were not t
 
 ## Decisions made
 
-Decisions 2 to 4 are listed in [the epic](https://github.com/SteveDraper/Planets-Console/issues/873). Decision 1 is in its ticket.
+These are also listed in [the epic](https://github.com/SteveDraper/Planets-Console/issues/873). Each links to the ticket that carries it out.
 
 1. **May Diagnostics lose the full action catalog for finished rows?** Yes, with a check first. The catalog stays available while a row runs and is dropped once it finishes. If that would lose something users rely on, it is rebuilt on demand. ([878](https://github.com/SteveDraper/Planets-Console/issues/878))
 2. **Delete the interpreter and process backends, or keep them for later?** Delete them. Prior mining has its own process pool, which stays. ([885](https://github.com/SteveDraper/Planets-Console/issues/885))
