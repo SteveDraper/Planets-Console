@@ -12,7 +12,6 @@ from api.analytics.military_score_inference.arrival_assignment import (
     ArrivalAssignment,
     ArrivalRecord,
 )
-from api.analytics.military_score_inference.donor_arrivals import DonorLedgerCoverage
 from api.analytics.military_score_inference.inference_api_payload import (
     serialize_solution_without_arithmetic,
 )
@@ -40,6 +39,7 @@ from api.analytics.military_score_inference.solver import (
     STATUS_STOPPED,
 )
 from api.analytics.military_score_inference.tier_policy import resolve_tier_policies
+from api.analytics.military_score_inference.uncharacterized_roster_types import DonorLedgerCoverage
 from api.analytics.scores.exports import PATH_PREFIX_SCOPE_RULES
 from api.analytics.scores.tier_row_run_registry import new_tier_row_run
 from api.models.game import TurnInfo

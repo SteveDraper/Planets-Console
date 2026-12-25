@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, get_args
 
 from api.analytics.exports.departure_receiver_schema import DEPARTURE_RECEIVER_ITEM_SCHEMA
-from api.analytics.military_score_inference.donor_arrivals import DonorLedgerStatus
+from api.analytics.military_score_inference.uncharacterized_roster_types import DonorLedgerStatus
 
 _DONOR_RECORD_ITEM_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -507,8 +507,8 @@ _DONOR_LEDGER_ITEM_SCHEMA: dict[str, Any] = {
                 "recorded: every candidate ship has a price. partial: some have one. "
                 "unpriced: none has. no_warships: the ledger leaves no candidate. missing "
                 "or not_final: the ledger was not used. It does not say whether the row "
-                "offered the donor's recorded ships; a row that cannot afford them offers "
-                "none."
+                "offered the donor's recorded ships: a row that cannot afford them, or takes "
+                "three or more warships, offers none."
             ),
         },
         "unpricedWarships": {

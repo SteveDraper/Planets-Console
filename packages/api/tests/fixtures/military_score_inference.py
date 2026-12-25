@@ -1,7 +1,7 @@
 """Shared fixtures and helpers for military score inference tests."""
 
 import json
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 
@@ -103,23 +103,48 @@ def _observation(
     )
 
 
+def recorded_arrivals(*values: tuple[int, ...]) -> RecordedArrivals:
+    """Donor records ``r0``, ``r1`` and so on, each with these military values."""
+    return _records_with_values({f"r{index}": record for index, record in enumerate(values)})
+
+
+def _records_with_values(values_by_record: Mapping[str, tuple[int, ...]]) -> RecordedArrivals:
+    return RecordedArrivals(
+        records=tuple(
+            DonorRecordValues(record_id=record_id, values_2x=values)
+            for record_id, values in values_by_record.items()
+        )
+    )
+
+
 def recorded_warship_arrival(
     player_id: int, **values_by_record: tuple[int, ...]
 ) -> CandidateAction:
     """An arrival from one donor that can be any of these records, up to all of them."""
+    return _warship_arrival(
+        player_id,
+        upper_bound=len(values_by_record),
+        recorded_arrivals=_records_with_values(values_by_record),
+    )
+
+
+def interval_warship_arrival(
+    player_id: int, *, max_2x: int, upper_bound: int = 1
+) -> CandidateAction:
+    """An arrival from one donor whose ship can have any value from 0 to ``max_2x``."""
+    return _warship_arrival(
+        player_id, upper_bound=upper_bound, score_delta_2x_min=0, score_delta_2x_max=max_2x
+    )
+
+
+def _warship_arrival(player_id: int, **fields: object) -> CandidateAction:
     return CandidateAction(
         id=f"{ACQUIRED_SHIP_ACTION_PREFIX}warship:from:{player_id}",
         label=f"Acquired warship from player {player_id}",
         score_delta_2x=0,
         warship_delta=1,
         counterparty_player_id=player_id,
-        upper_bound=len(values_by_record),
-        recorded_arrivals=RecordedArrivals(
-            records=tuple(
-                DonorRecordValues(record_id=record_id, values_2x=values)
-                for record_id, values in values_by_record.items()
-            )
-        ),
+        **fields,
     )
 
 

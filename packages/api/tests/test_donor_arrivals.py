@@ -6,7 +6,10 @@ from dataclasses import replace
 
 import pytest
 from api.analytics.fleet.types import FleetFieldKnown, FleetLastSeen, FleetShipRecord
-from api.analytics.military_score_inference.donor_arrivals import donor_warship_candidates
+from api.analytics.military_score_inference.donor_arrivals import (
+    DonorShipCandidates,
+    donor_ship_candidates,
+)
 
 from tests.fixtures.ship_transfer_families import (
     _class_only_freighter_record,
@@ -20,9 +23,11 @@ DONOR_ID = 3
 RECEIVER_ID = 8
 THIRD_PLAYER_ID = 5
 
+_NO_CANDIDATES = DonorShipCandidates(warships=(), unknown_class_count=0)
 
-def _candidates(synthetic_catalog_context, records, ships=()) -> tuple[FleetShipRecord, ...]:
-    return donor_warship_candidates(
+
+def _candidates(synthetic_catalog_context, records, ships=()) -> DonorShipCandidates:
+    return donor_ship_candidates(
         records,
         ships,
         donor_player_id=DONOR_ID,
@@ -55,7 +60,8 @@ def sighted_warship(synthetic_catalog_context) -> FleetShipRecord:
 def test_a_warship_not_seen_elsewhere_is_a_candidate(
     synthetic_catalog_context, sighted_warship, ships
 ):
-    assert _candidates(synthetic_catalog_context, (sighted_warship,), ships) == (sighted_warship,)
+    candidates = _candidates(synthetic_catalog_context, (sighted_warship,), ships)
+    assert candidates.warships == (sighted_warship,)
 
 
 @pytest.mark.parametrize("owner_id", [DONOR_ID, THIRD_PLAYER_ID], ids=["donor", "third-player"])
@@ -63,16 +69,16 @@ def test_a_ship_seen_with_the_donor_or_a_third_player_is_dropped(
     synthetic_catalog_context, sighted_warship, owner_id
 ):
     ships = (_viewpoint_ship(ship_id=SHIP_ID, ownerid=owner_id),)
-    assert _candidates(synthetic_catalog_context, (sighted_warship,), ships) == ()
+    assert _candidates(synthetic_catalog_context, (sighted_warship,), ships) == _NO_CANDIDATES
 
 
 @pytest.mark.parametrize("disposition", ["lost", "traded"])
 def test_a_retired_ship_is_dropped(synthetic_catalog_context, sighted_warship, disposition):
     record = replace(sighted_warship, disposition=disposition)
-    assert _candidates(synthetic_catalog_context, (record,)) == ()
+    assert _candidates(synthetic_catalog_context, (record,)) == _NO_CANDIDATES
 
 
-def test_only_records_known_to_be_warships_are_candidates_in_ledger_order(
+def test_warships_keep_ledger_order_and_ships_of_unknown_class_are_counted(
     synthetic_catalog_context, sighted_warship
 ):
     warship = _class_only_warship_record()
@@ -82,4 +88,6 @@ def test_only_records_known_to_be_warships_are_candidates_in_ledger_order(
         FleetShipRecord(record_id="class-unknown"),
         sighted_warship,
     )
-    assert _candidates(synthetic_catalog_context, records) == (warship, sighted_warship)
+    assert _candidates(synthetic_catalog_context, records) == DonorShipCandidates(
+        warships=(warship, sighted_warship), unknown_class_count=1
+    )

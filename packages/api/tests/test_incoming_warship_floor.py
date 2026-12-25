@@ -52,7 +52,11 @@ from api.analytics.military_score_inference.solver import STATUS_MINE_SCORE_RESI
 from api.analytics.military_score_inference.tier_policy import resolve_tier_policies
 
 from tests.fixtures.military_sat_admission import donor_score, turn_with_peers
-from tests.fixtures.military_score_inference import _observation, recorded_warship_arrival
+from tests.fixtures.military_score_inference import (
+    _observation,
+    interval_warship_arrival,
+    recorded_warship_arrival,
+)
 from tests.fixtures.ship_transfer_families import (
     known_spec_warship_military_2x,
     known_spec_warship_record,
@@ -63,12 +67,7 @@ _CAP_2X = 24
 
 
 def _interval_arrival(player_id: int) -> CandidateAction:
-    return replace(
-        recorded_warship_arrival(player_id, ship=(1900,)),
-        recorded_arrivals=None,
-        score_delta_2x_min=0,
-        score_delta_2x_max=_RISE_2X,
-    )
+    return interval_warship_arrival(player_id, max_2x=_RISE_2X)
 
 
 def _transfers(

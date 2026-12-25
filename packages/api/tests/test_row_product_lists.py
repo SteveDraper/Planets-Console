@@ -8,7 +8,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import pytest
-from api.analytics.military_score_inference.donor_arrivals import DonorLedgerCoverage
 from api.analytics.military_score_inference.host_turn_targets import (
     functional_host_turn_target_from_segment_payload,
     host_turn_functional_target_from_persistence_dict,
@@ -25,7 +24,10 @@ from api.analytics.military_score_inference.row_complete_factory import (
     stopped_row_complete_from_base,
 )
 from api.analytics.military_score_inference.solver import STATUS_EXACT
-from api.analytics.military_score_inference.uncharacterized_roster_types import DepartureReceiver
+from api.analytics.military_score_inference.uncharacterized_roster_types import (
+    DepartureReceiver,
+    DonorLedgerCoverage,
+)
 from api.transport.inference_stream_wire import inference_api_payload_to_wire_complete
 
 from tests.accelerated_segment_helpers import (

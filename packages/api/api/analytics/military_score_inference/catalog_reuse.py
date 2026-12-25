@@ -4,18 +4,19 @@ One store per policy-ladder state: one player, one turn. The store keeps the
 ship-build combo tuple when the next rung has the same eligible sets and slot
 mode, and keeps the individual ``ShipBuildCombo`` objects when the next rung
 only adds combos. Prior-weight tables and the ship-transfer fragment are kept
-when their own inputs match. Aggregate actions, probability buckets, and
-admission caps are not stored here.
+when their own inputs match, and each donor's fleet for the store's life.
+Aggregate actions, probability buckets, and admission caps are not stored here.
 """
 
 from __future__ import annotations
 
 import threading
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
-from api.analytics.fleet.types import FleetShipRecord
+from api.analytics.fleet.types import CounterpartyFleet, FleetShipRecord
+from api.analytics.military_score_inference.donor_arrivals import DonorLedgerAccess
 from api.analytics.military_score_inference.models import (
     InferenceObservation,
     ShipBuildCombo,
@@ -192,6 +193,7 @@ class ScoresCatalogReuse:
         self._prior: PriorWeightsCatalog | None = None
         self._transfer_key: tuple[object, ...] | None = None
         self._transfer: ShipTransferCatalogFragment | None = None
+        self._donor_fleets: dict[int, CounterpartyFleet] = {}
         self._combo_space: ShipBuildComboSpace | None = None
         self._combos: tuple[ShipBuildCombo, ...] | None = None
 
@@ -227,6 +229,21 @@ class ScoresCatalogReuse:
         _record_prior(hit=False)
         return catalog
 
+    def keeping_donor_fleets(self, donor_ledgers: DonorLedgerAccess) -> DonorLedgerAccess:
+        """The same access, with each donor's fleet read once and then kept.
+
+        Held solutions price their arrivals with the values offered when they were
+        found. The fragment is rebuilt when the row's own fleet records change, and it
+        must then offer those values again although a donor's ledger has since landed.
+        """
+
+        def load_fleet(player_id: int) -> CounterpartyFleet:
+            if player_id not in self._donor_fleets:
+                self._donor_fleets[player_id] = donor_ledgers.load_fleet(player_id)
+            return self._donor_fleets[player_id]
+
+        return replace(donor_ledgers, load_fleet=load_fleet)
+
     def ship_transfer_fragment(
         self,
         *,
@@ -236,10 +253,11 @@ class ScoresCatalogReuse:
     ) -> ShipTransferCatalogFragment:
         """Return the fragment for this row's fleet records and observation.
 
-        Component catalogs, settings, peer rows, this turn's ships, the donor
-        ledger loader, the player's hulls and the solve window's top are not in
-        the key: the store lives for one ladder (one player, one turn). So a
-        ladder reads each donor's ledger, and decides what arrivals to offer, once.
+        Component catalogs, settings, peer rows, this turn's ships, the access to
+        donor ledgers and the player's hulls are not in the key: the store lives
+        for one ladder (one player, one turn). A fragment rebuilt for other fleet
+        records offers the same arrivals: what a row offers does not depend on its
+        own fleet, and ``keeping_donor_fleets`` keeps the donors' fleets.
         """
         key = (prior_fleet_records, observation)
         if key == self._transfer_key and self._transfer is not None:

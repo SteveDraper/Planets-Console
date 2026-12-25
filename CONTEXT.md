@@ -1051,7 +1051,7 @@ Whether **military score build inference** may run for the loaded game. Inactive
 _Avoid_: greying the Scores analytic for Stealth, treating Stealth as Homeworld locator availability
 
 **Hopeless classifier**:
-Post-admission judgment that climbing the expensive tail is not worth it, triggering **inference expensive-tier abort**. Fires when the row is in the **mine-contaminated regime**, or when cheap-unsat leftover is **inference moderate residual** with no regime signal. That leftover is what remains after the least military the row's added warships can have: for a row with a forced warship arrival, the arrivals it offers (recorded values, or 0 for an envelope) and its builds at the cheapest legal warship; for any other row, the cheapest warship build of the catalog for each one. Distinct from **inference admission skip**.
+Post-admission judgment that climbing the expensive tail is not worth it, triggering **inference expensive-tier abort**. Fires when the row is in the **mine-contaminated regime**, or when cheap-unsat leftover is **inference moderate residual** with no regime signal. That leftover is what remains after the least military the row's added warships can have: for a row with a forced warship arrival that its donors can fill, the arrivals it offers (recorded values, or 0 for an envelope) and its builds at the cheapest legal warship; for any other row, the cheapest warship build of the catalog for each one. Distinct from **inference admission skip**.
 _Avoid_: skip (unqualified), early-stop (any-exact / ship-only ladder gates), large minefield observation, treating classifier and regime as the same predicate
 
 **Inference expensive-tier abort**:

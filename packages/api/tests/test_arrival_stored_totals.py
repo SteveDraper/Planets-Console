@@ -52,6 +52,7 @@ from api.exceptions import InferenceSearchInvariantError
 
 from tests.fixtures.military_score_inference import (
     _observation,
+    interval_warship_arrival,
     recorded_warship_arrival,
 )
 
@@ -62,19 +63,6 @@ _OVERSHOOT = OvershootMilitaryScoreWindow(cap_2x=600)
 
 def _recorded_action(**values_by_record: tuple[int, ...]) -> CandidateAction:
     return replace(recorded_warship_arrival(3, **values_by_record), upper_bound=1)
-
-
-def _interval_action(*, max_2x: int = 1000) -> CandidateAction:
-    return CandidateAction(
-        id=_ARRIVAL_ID,
-        label="Acquired warship from player 3",
-        score_delta_2x=0,
-        warship_delta=1,
-        score_delta_2x_min=0,
-        score_delta_2x_max=max_2x,
-        counterparty_player_id=3,
-        upper_bound=1,
-    )
 
 
 def _torp_action() -> CandidateAction:
@@ -159,7 +147,7 @@ def _arithmetic(
 
 
 def test_interval_arrival_in_overshoot_only_is_tagged_as_overshoot() -> None:
-    catalog = _catalog(_interval_action())
+    catalog = _catalog(interval_warship_arrival(3, max_2x=1000))
     observation = _row()
     result = solve_inference_problem(
         InferenceProblem(
@@ -223,7 +211,7 @@ def test_exact_check_reads_the_stored_total_not_the_records_range() -> None:
 
 
 def test_exact_interval_arrival_keeps_its_minimum_and_maximum() -> None:
-    catalog = _catalog(_interval_action())
+    catalog = _catalog(interval_warship_arrival(3, max_2x=1000))
     (solution,) = _expand(catalog, ExactMilitaryScoreWindow())
 
     assert _arrival(solution) == ArrivalAssignment(total_2x=400, records=())
@@ -235,7 +223,7 @@ def test_exact_interval_arrival_keeps_its_minimum_and_maximum() -> None:
 
 
 def test_two_interval_arrivals_show_their_stored_split() -> None:
-    first = _interval_action()
+    first = interval_warship_arrival(3, max_2x=1000)
     second = replace(first, id="acquired:warship:from:4", counterparty_player_id=4)
     catalog = _catalog(first, second)
     solution = InferenceSolution(

@@ -17,7 +17,8 @@ from api.analytics.military_score_inference.actions import (
     ActionCatalog,
     build_action_catalog_from_turn,
 )
-from api.analytics.military_score_inference.donor_arrivals import DonorLedgerCoverage
+from api.analytics.military_score_inference.catalog_reuse import ScoresCatalogReuse
+from api.analytics.military_score_inference.donor_arrivals import DonorLedgerAccess
 from api.analytics.military_score_inference.hull_catalog_mask import ResolvedHullCatalogMask
 from api.analytics.military_score_inference.models import (
     CandidateAction,
@@ -34,6 +35,7 @@ from api.analytics.military_score_inference.ship_first_overshoot import (
 from api.analytics.military_score_inference.ship_transfer_families import (
     ShipTransferCatalogFragment,
     build_ship_transfer_catalog_fragment,
+    is_warship_arrival,
 )
 from api.analytics.military_score_inference.solver import (
     STATUS_EXACT,
@@ -43,6 +45,7 @@ from api.analytics.military_score_inference.tier_policy import (
     ComponentFilter,
     resolve_tier_policies,
 )
+from api.analytics.military_score_inference.uncharacterized_roster_types import DonorLedgerCoverage
 from api.concepts.ship_build_military import warship_fill_values_2x
 from api.models.space import Minefield
 
@@ -73,6 +76,17 @@ def _final(*records: FleetShipRecord) -> CounterpartyFleet:
 def _loader(fleets: dict[int, CounterpartyFleet]) -> CounterpartyFleetLoader:
     missing = CounterpartyFleet(status="missing", active_records=())
     return lambda player_id: fleets.get(player_id, missing)
+
+
+def _access(
+    observation: InferenceObservation,
+    load_fleet: CounterpartyFleetLoader,
+    window_top_2x: int | None = None,
+) -> DonorLedgerAccess:
+    """Access for a row that solves the exact window, unless a window top is given."""
+    if window_top_2x is None:
+        window_top_2x = solve_window_top_2x(observation, None)
+    return DonorLedgerAccess(load_fleet=load_fleet, solve_window_top_2x=window_top_2x)
 
 
 @pytest.fixture
@@ -111,21 +125,22 @@ def offers(synthetic_catalog_context, sample_turn):
         observation: InferenceObservation,
         fleets: dict[int, CounterpartyFleet] | None,
         *,
+        load_fleet: CounterpartyFleetLoader | None = None,
+        window_top_2x: int | None = None,
         donors: tuple[PublicScoreboardRow, ...] = (
             _peer_row(DONOR_ID, warship=-1, military_2x=-40),
         ),
         **kwargs,
     ) -> ShipTransferCatalogFragment:
+        if fleets is not None:
+            load_fleet = _loader(fleets)
         return build_ship_transfer_catalog_fragment(
             observation,
             peer_rows=donors,
             prior_fleet_records=(),
             settings=sample_turn.settings,
-            **{
-                **_transfer_fragment_kwargs(synthetic_catalog_context),
-                "load_counterparty_fleet": None if fleets is None else _loader(fleets),
-                **kwargs,
-            },
+            donor_ledgers=load_fleet and _access(observation, load_fleet, window_top_2x),
+            **{**_transfer_fragment_kwargs(synthetic_catalog_context), **kwargs},
         )
 
     return build
@@ -282,7 +297,7 @@ def test_no_ledger_is_read_when_the_row_can_take_no_warship(offers) -> None:
     fragment = offers(
         _observation(military_delta_2x=5000, warship_delta=1, priority_point_delta=1),
         None,
-        load_counterparty_fleet=fail,
+        load_fleet=fail,
     )
     assert fragment.acquired_warship_cap == 0
     assert _record_values(_arrivals(fragment)[DONOR_ID]) is None
@@ -594,6 +609,37 @@ def test_a_ladder_reads_each_donor_ledger_once(sample_turn, unsolved_steps) -> N
     assert loaded == [DONOR_ID]
 
 
+def test_a_donor_keeps_its_first_reading_when_the_rows_own_fleet_changes(sample_turn) -> None:
+    """Solutions held from an earlier step were priced with the arrivals of that reading."""
+    observation = _build_and_arrival(20_000)
+    turn = turn_with_peers(sample_turn, observation, donor_score(sample_turn, DONOR_ID, warship=-1))
+    fleets: dict[int, CounterpartyFleet] = {}
+    catalog_reuse = ScoresCatalogReuse()
+
+    def catalog(*own_records: FleetShipRecord) -> ActionCatalog:
+        return build_action_catalog_from_turn(
+            observation,
+            turn,
+            policy_step=resolve_tier_policies()[0],
+            resolved_mask=_WARSHIP_HULL_MASK,
+            prior_fleet_records=own_records,
+            catalog_reuse=catalog_reuse,
+            donor_ledgers=_access(observation, _loader(fleets)),
+        )
+
+    before = catalog()
+    fleets[DONOR_ID] = _final(_ship("given", beam_count=2))
+    after = catalog(_ship("own", beam_count=1))
+
+    assert before.donor_ledgers == after.donor_ledgers == (_coverage("missing"),)
+    arrivals = [
+        [action for action in step.aggregate_actions if is_warship_arrival(action)]
+        for step in (before, after)
+    ]
+    assert arrivals[0] == arrivals[1]
+    assert len(arrivals[0]) == 1
+
+
 def test_a_row_without_an_arrival_prices_its_warships_at_the_cheapest_catalog_build(
     sample_turn,
 ) -> None:
@@ -644,7 +690,7 @@ def test_a_build_is_priced_over_all_the_players_hulls_not_those_of_the_step(samp
         turn,
         policy_step=freighters_only,
         resolved_mask=_WARSHIP_HULL_MASK,
-        load_counterparty_fleet=_loader({DONOR_ID: _final(_ship("two", beam_count=2))}),
+        donor_ledgers=_access(observation, _loader({DONOR_ID: _final(_ship("two", beam_count=2))})),
     )
     assert not any(combo.warship_delta for combo in catalog.ship_build_combos)
     assert catalog.cheapest_warship_cost_2x is not None

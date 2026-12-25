@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from api.analytics.military_score_inference.actions import ActionCatalog
-from api.analytics.military_score_inference.donor_arrivals import DonorLedgerCoverage
 from api.analytics.military_score_inference.hull_catalog_mask import ResolvedHullCatalogMask
 from api.analytics.military_score_inference.models import (
     InferenceObservation,
@@ -46,6 +45,7 @@ from api.analytics.military_score_inference.uncharacterized_roster import (
 )
 from api.analytics.military_score_inference.uncharacterized_roster_types import (
     DepartureReceiver,
+    DonorLedgerCoverage,
     LatticeSignature,
     PlaceholderDeparture,
     UnknownLossLeftover,

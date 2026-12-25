@@ -17,7 +17,6 @@ from dataclasses import dataclass
 
 from api.analytics.fleet.types import (
     CounterpartyFleet,
-    CounterpartyFleetLoader,
     FleetShipClass,
     FleetShipRecord,
 )
@@ -27,13 +26,9 @@ from api.analytics.military_score_inference.count_lattice import (
     unalibied_active_records,
 )
 from api.analytics.military_score_inference.donor_arrivals import (
-    DonorLedgerCoverage,
+    DonorLedgerAccess,
     DonorLedgerReading,
     read_donor_ledger,
-)
-from api.analytics.military_score_inference.military_score_window import (
-    ExactMilitaryScoreWindow,
-    military_window_top_2x,
 )
 from api.analytics.military_score_inference.models import CandidateAction, InferenceObservation
 from api.analytics.military_score_inference.prior_fleet_decrease_candidates import (
@@ -58,6 +53,7 @@ from api.analytics.military_score_inference.recorded_arrival_reach import (
     row_can_offer_recorded_arrivals,
 )
 from api.analytics.military_score_inference.recorded_arrivals import RecordedArrivals
+from api.analytics.military_score_inference.uncharacterized_roster_types import DonorLedgerCoverage
 from api.concepts.scoreboard_deltas import ReportedScoreboardDeltas, reported_scoreboard_deltas
 from api.concepts.ship_build_military import warship_construction_envelope_2x
 from api.models.components import Beam, Engine, Hull, Torpedo
@@ -155,15 +151,13 @@ def build_ship_transfer_catalog_fragment(
     torpedos_by_id: dict[int, Torpedo],
     buildable_hull_ids: frozenset[int],
     settings: GameSettings | None = None,
-    load_counterparty_fleet: CounterpartyFleetLoader | None = None,
-    window_top_2x: int | None = None,
+    donor_ledgers: DonorLedgerAccess | None = None,
 ) -> ShipTransferCatalogFragment:
     """Admit transfer actions and combo/departure caps from one pairing.
 
-    ``load_counterparty_fleet`` reads each warship donor's ledger once. None gives every
+    Each warship donor's ledger is read once through ``donor_ledgers``. None gives every
     donor an interval. ``buildable_hull_ids`` are all the hulls the player can build, not
-    those of one ladder step. ``window_top_2x`` is the highest total the row's solve
-    accepts, by default the top of the exact window.
+    those of one ladder step.
     """
     this_row = public_scoreboard_row_from_observation(observation)
     this_budget = transfer_budget_for_row(
@@ -205,7 +199,7 @@ def build_ship_transfer_catalog_fragment(
     if arrivals.warship_max > 0:
         donor_readings = tuple(
             read_donor_ledger(
-                load_counterparty_fleet(donor_id) if load_counterparty_fleet else _NO_LEDGER,
+                _NO_LEDGER if donor_ledgers is None else donor_ledgers.load_fleet(donor_id),
                 this_turn_ships,
                 donor_player_id=donor_id,
                 receiver_player_id=observation.player_id,
@@ -234,15 +228,7 @@ def build_ship_transfer_catalog_fragment(
             if reading.recorded_arrivals is not None
         },
         cheapest_build_2x=cheapest_build_2x,
-        window_top_2x=(
-            military_window_top_2x(
-                ExactMilitaryScoreWindow(),
-                rhs=observation.military_delta_2x,
-                slack=observation.military_partition_slack_2x,
-            )
-            if window_top_2x is None
-            else window_top_2x
-        ),
+        donor_ledgers=donor_ledgers,
     )
     actions.extend(acquired_actions)
     known_spec_warship_cap, known_spec_freighter_cap = _known_spec_decrease_capacity(
@@ -514,7 +500,7 @@ def _offered_acquired_actions(
     warship_arrivals: int,
     recorded_by_donor: Mapping[int, RecordedArrivals],
     cheapest_build_2x: int | None,
-    window_top_2x: int,
+    donor_ledgers: DonorLedgerAccess | None,
 ) -> tuple[list[CandidateAction], int | None]:
     """The row's acquired actions, and the least military its added warships can have with them.
 
@@ -534,17 +520,20 @@ def _offered_acquired_actions(
             cheapest_build_2x=cheapest_build_2x,
         )
 
-    recorded = _acquired_actions(
-        pairing,
-        observation.military_delta_2x,
-        recorded_by_donor,
-        warship_arrivals=warship_arrivals,
-    )
-    recorded_cost_2x = cost_2x(recorded)
-    if row_can_offer_recorded_arrivals(
-        recorded_cost_2x, arrival_count=warship_arrivals, window_top_2x=window_top_2x
-    ):
-        return recorded, recorded_cost_2x
+    if donor_ledgers is not None and recorded_by_donor:
+        recorded = _acquired_actions(
+            pairing,
+            observation.military_delta_2x,
+            recorded_by_donor,
+            warship_arrivals=warship_arrivals,
+        )
+        recorded_cost_2x = cost_2x(recorded)
+        if row_can_offer_recorded_arrivals(
+            recorded_cost_2x,
+            arrival_count=warship_arrivals,
+            window_top_2x=donor_ledgers.solve_window_top_2x,
+        ):
+            return recorded, recorded_cost_2x
     intervals = _acquired_actions(
         pairing, observation.military_delta_2x, {}, warship_arrivals=warship_arrivals
     )

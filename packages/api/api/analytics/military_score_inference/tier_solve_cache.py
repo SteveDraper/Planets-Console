@@ -19,10 +19,9 @@ class TierSolveCache:
     """Build each distinct model once, install held no-goods once, clone per solve.
 
     The clone is what search mutates. The cached model stays unsolved so the next
-    pass with the same window, pin, action bounds, recorded arrivals, and held
-    solutions does not rebuild it. One cache serves problems from one catalog, which
-    may differ in window and in the upper bounds and recorded arrivals of their
-    aggregate actions.
+    pass with the same window, pin, action bounds, and held solutions does not
+    rebuild it. One cache serves problems from one catalog, which may differ in
+    window and in the upper bounds of their aggregate actions.
     """
 
     def __init__(self, plan: CatalogMergePlan) -> None:
@@ -40,10 +39,7 @@ class TierSolveCache:
         clean_key = (
             problem.military_score_window,
             ("open",) if pins is None else pins.cache_key(),
-            tuple(
-                (action.id, action.upper_bound, action.recorded_arrivals)
-                for action in problem.aggregate_actions
-            ),
+            tuple((action.id, action.upper_bound) for action in problem.aggregate_actions),
         )
         clean = self._clean.get(clean_key)
         if clean is None:

@@ -15,14 +15,16 @@ from api.analytics.military_score_inference.arrival_assignment import (
     ArrivalAssignment,
     ArrivalRecord,
 )
-from api.analytics.military_score_inference.donor_arrivals import DonorLedgerCoverage
 from api.analytics.military_score_inference.models import (
     InferenceResult,
     InferenceSolution,
     InferenceSolutionAction,
 )
 from api.analytics.military_score_inference.row_complete_factory import row_complete_with_summary
-from api.analytics.military_score_inference.uncharacterized_roster_types import DepartureReceiver
+from api.analytics.military_score_inference.uncharacterized_roster_types import (
+    DepartureReceiver,
+    DonorLedgerCoverage,
+)
 from api.analytics.options import TurnAnalyticsOptions
 from api.serialization.inference_row_persistence import (
     persisted_inference_row_from_json,

@@ -12,12 +12,10 @@ from typing import get_args
 
 from api.analytics.fleet.types import FleetShipClass
 from api.analytics.military_score_inference.arrival_assignment import ArrivalRecord
-from api.analytics.military_score_inference.donor_arrivals import (
-    DonorLedgerCoverage,
-    DonorLedgerStatus,
-)
 from api.analytics.military_score_inference.uncharacterized_roster_types import (
     DepartureReceiver,
+    DonorLedgerCoverage,
+    DonorLedgerStatus,
     ExactSetDeparturePin,
     ExactSetPinRecord,
     LatticeSignature,

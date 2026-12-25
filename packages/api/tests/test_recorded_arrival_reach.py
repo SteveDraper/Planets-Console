@@ -11,20 +11,10 @@ from api.analytics.military_score_inference.recorded_arrival_reach import (
     row_can_offer_recorded_arrivals,
 )
 
-from tests.fixtures.military_score_inference import recorded_warship_arrival
-
-
-def _interval_arrival(player_id: int, *, upper_bound: int = 1) -> CandidateAction:
-    return CandidateAction(
-        id=f"acquired:warship:from:{player_id}",
-        label="interval",
-        score_delta_2x=0,
-        score_delta_2x_min=0,
-        score_delta_2x_max=5000,
-        warship_delta=1,
-        counterparty_player_id=player_id,
-        upper_bound=upper_bound,
-    )
+from tests.fixtures.military_score_inference import (
+    interval_warship_arrival,
+    recorded_warship_arrival,
+)
 
 
 def _cost(*arrivals: CandidateAction, count: int, builds: int = 0, build_2x: int | None = 100):
@@ -57,8 +47,8 @@ def test_a_donor_limited_to_one_ship_is_counted_once() -> None:
 
 def test_an_interval_arrival_costs_nothing() -> None:
     recorded = recorded_warship_arrival(3, a=(400,), b=(600,))
-    assert _cost(recorded, _interval_arrival(4), count=2) == 400
-    assert _cost(recorded, _interval_arrival(4, upper_bound=2), count=2) == 0
+    assert _cost(recorded, interval_warship_arrival(4, max_2x=5000), count=2) == 400
+    assert _cost(recorded, interval_warship_arrival(4, max_2x=5000, upper_bound=2), count=2) == 0
 
 
 def test_there_is_no_cost_when_the_donors_cannot_fill_the_arrivals() -> None:

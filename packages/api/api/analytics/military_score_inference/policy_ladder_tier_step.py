@@ -26,6 +26,7 @@ from api.analytics.military_score_inference.component_eligibility import (
 from api.analytics.military_score_inference.degrade_aggregate_probe import (
     probe_degrade_aggregate_rewrites,
 )
+from api.analytics.military_score_inference.donor_arrivals import DonorLedgerAccess
 from api.analytics.military_score_inference.held_score_equivalent_relabel import (
     relabeled_solutions_for_widened_classes,
 )
@@ -537,8 +538,14 @@ def run_policy_ladder_tier_step(
         fleet_torp_overlay=prior_fleet.overlay,
         prior_fleet_records=prior_fleet.known_records,
         catalog_reuse=state.catalog_reuse,
-        load_counterparty_fleet=state.load_counterparty_fleet,
-        window_top_2x=solve_window_top_2x(observation, state.ship_first_overshoot),
+        donor_ledgers=(
+            None
+            if state.load_counterparty_fleet is None
+            else DonorLedgerAccess(
+                load_fleet=state.load_counterparty_fleet,
+                solve_window_top_2x=solve_window_top_2x(observation, state.ship_first_overshoot),
+            )
+        ),
     )
     state.catalog = catalog
     score_lookups = catalog_score_lookups(catalog)

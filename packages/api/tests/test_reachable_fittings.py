@@ -23,12 +23,10 @@ from api.analytics.military_score_inference.ranking_heuristics import (
     ship_build_objective_coefficient,
 )
 from api.analytics.military_score_inference.reachable_fittings import reachable_ship_fittings
-from api.analytics.military_score_inference.recorded_arrivals import (
-    DonorRecordValues,
-    RecordedArrivals,
-)
 from api.analytics.military_score_inference.solver import solve_inference_problem
 from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
+
+from tests.fixtures.military_score_inference import recorded_arrivals
 
 
 def _observation(
@@ -268,15 +266,6 @@ def _arrival(donor_id: int, *, upper_bound: int = 1, **military: object) -> Cand
     )
 
 
-def _records(*values: tuple[int, ...]) -> RecordedArrivals:
-    return RecordedArrivals(
-        records=tuple(
-            DonorRecordValues(record_id=f"r{index}", values_2x=record_values)
-            for index, record_values in enumerate(values)
-        )
-    )
-
-
 def test_a_fitting_in_a_gap_between_reachable_sums_is_dropped() -> None:
     """Loads of 100 reach 1,000 from 700 but step over it from 750."""
     torpedoes = CandidateAction(
@@ -312,7 +301,7 @@ def test_a_fitting_beside_a_recorded_arrival_needs_one_of_its_values() -> None:
     problem = replace(
         _problem(
             (_ship("beside_300", 700), _ship("beside_350", 650), _ship("beside_neither", 680)),
-            (_arrival(4, recorded_arrivals=_records((300,), (350, 900))),),
+            (_arrival(4, recorded_arrivals=recorded_arrivals((300,), (350, 900))),),
             military_delta_2x=1_000,
             warship_delta=2,
             window=ExactMilitaryScoreWindow(),
@@ -369,7 +358,7 @@ def _random_arrival(rng: random.Random, donor_id: int) -> CandidateAction:
                 score_delta_2x_max=low + rng.randint(1, 8),
             )
     values = [tuple(sorted(rng.sample(range(1, 70), rng.randint(1, 2)))) for _ in range(2)]
-    return _arrival(donor_id, upper_bound=upper_bound, recorded_arrivals=_records(*values))
+    return _arrival(donor_id, upper_bound=upper_bound, recorded_arrivals=recorded_arrivals(*values))
 
 
 def _random_problem(rng: random.Random, *, uneven_builds: bool) -> InferenceProblem:

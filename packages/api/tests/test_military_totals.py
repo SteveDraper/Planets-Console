@@ -17,6 +17,8 @@ from api.analytics.military_score_inference.recorded_arrivals import (
     RecordedArrivals,
 )
 
+from tests.fixtures.military_score_inference import recorded_arrivals
+
 _EMPTY = MilitaryTotals.of(())
 
 
@@ -87,18 +89,9 @@ def test_equal_sets_compare_equal_however_they_were_made() -> None:
     assert MilitaryTotals(offset=0, bits=0b1000) == MilitaryTotals.of((3,))
 
 
-def _recorded(*values: tuple[int, ...]) -> RecordedArrivals:
-    return RecordedArrivals(
-        records=tuple(
-            DonorRecordValues(record_id=f"r{index}", values_2x=record_values)
-            for index, record_values in enumerate(values)
-        )
-    )
-
-
 def test_arrival_totals_take_one_value_from_each_of_that_many_records() -> None:
     values = ((100, 130), (200,), (130, 210), (400,))
-    recorded = _recorded(*values)
+    recorded = recorded_arrivals(*values)
     for count in range(len(values) + 1):
         expected = {
             sum(chosen) for records in combinations(values, count) for chosen in product(*records)
@@ -117,7 +110,7 @@ def test_arrival_totals_take_one_value_from_each_of_that_many_records() -> None:
 
 
 def test_more_arrivals_than_priced_records_have_no_total() -> None:
-    recorded = _recorded((100,), (200,))
+    recorded = recorded_arrivals((100,), (200,))
     assert recorded.totals(3) == _EMPTY
     assert recorded.totals_with_each_record(3) == (_EMPTY, _EMPTY)
 
@@ -151,7 +144,7 @@ def _action(**fields: object) -> CandidateAction:
             id="interval",
         ),
         pytest.param(
-            _action(recorded_arrivals=_recorded((10, 14), (20,)), upper_bound=2),
+            _action(recorded_arrivals=recorded_arrivals((10, 14), (20,)), upper_bound=2),
             {30, 34},
             id="recorded",
         ),
@@ -164,12 +157,12 @@ def test_action_totals_and_their_ends(action, expected) -> None:
 
 
 def test_recorded_range_runs_from_no_arrival_to_the_costliest_records() -> None:
-    action = _action(recorded_arrivals=_recorded((10, 14), (20,)), upper_bound=2)
+    action = _action(recorded_arrivals=recorded_arrivals((10, 14), (20,)), upper_bound=2)
     assert action_military_range_2x(action) == (0, 34)
 
 
 def test_a_recorded_action_has_no_interval_and_no_more_arrivals_than_records() -> None:
-    recorded = _recorded((10,))
+    recorded = recorded_arrivals((10,))
     with pytest.raises(ValueError):
         _action(recorded_arrivals=recorded, score_delta_2x_min=0, score_delta_2x_max=9)
     with pytest.raises(ValueError):

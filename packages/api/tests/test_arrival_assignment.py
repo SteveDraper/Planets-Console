@@ -11,24 +11,14 @@ from api.analytics.military_score_inference.arrival_assignment import (
 from api.analytics.military_score_inference.military_totals import MilitaryTotals
 from api.analytics.military_score_inference.models import CandidateAction
 
-from tests.fixtures.military_score_inference import recorded_warship_arrival
+from tests.fixtures.military_score_inference import (
+    interval_warship_arrival,
+    recorded_warship_arrival,
+)
 
 
 def _donor_id(player_id: int) -> str:
     return f"acquired:warship:from:{player_id}"
-
-
-def _interval(player_id: int, *, max_2x: int) -> CandidateAction:
-    return CandidateAction(
-        id=_donor_id(player_id),
-        label=f"Acquired warship from player {player_id}",
-        score_delta_2x=0,
-        warship_delta=1,
-        score_delta_2x_min=0,
-        score_delta_2x_max=max_2x,
-        counterparty_player_id=player_id,
-        upper_bound=1,
-    )
 
 
 def _assign(
@@ -83,7 +73,7 @@ def test_two_donors_with_swapped_values_list_both_ways_round() -> None:
 
 
 def test_a_recorded_arrival_beside_an_interval_one_lists_every_record_that_leaves_room() -> None:
-    interval = _interval(1, max_2x=1000)
+    interval = interval_warship_arrival(1, max_2x=1000)
     recorded = recorded_warship_arrival(2, a=(300,), b=(700,), too_large=(1100,))
     assert _assign((interval, 1), (recorded, 1)) == {
         1: (300, {}),
@@ -123,7 +113,7 @@ def test_a_tie_around_the_rise_takes_the_lower_total() -> None:
 
 
 def test_an_interval_arrival_takes_what_the_window_needs_and_names_nothing() -> None:
-    interval = _interval(1, max_2x=1000)
+    interval = interval_warship_arrival(1, max_2x=1000)
     assert _assign((interval, 1), others=(600,), window=(1002, 1400)) == {1: (402, {})}
 
 

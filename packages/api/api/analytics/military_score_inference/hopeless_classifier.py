@@ -83,8 +83,9 @@ def leftover_2x_after_added_warships(
 ) -> int:
     """Unexplained military after the least the row's added warships can have.
 
-    A row with a forced warship arrival uses the catalog's ``cheapest_warship_cost_2x``,
-    which prices the arrivals it offers. Every other row prices each added warship at the
+    A row whose forced warship arrivals its donors can fill uses the catalog's
+    ``cheapest_warship_cost_2x``, which prices the arrivals it offers. Every other row,
+    one with a forced arrival and no donor included, prices each added warship at the
     catalog's cheapest warship build.
     """
     if catalog is not None and catalog.cheapest_warship_cost_2x is not None:

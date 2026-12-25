@@ -17,6 +17,7 @@ from api.analytics.military_score_inference.military_totals import MilitaryTotal
 from api.analytics.military_score_inference.recorded_arrivals import RecordedArrivals
 from api.analytics.military_score_inference.uncharacterized_roster_types import (
     DepartureReceiver,
+    DonorLedgerCoverage,
     ExactSetDeparturePin,
     LatticeSignature,
     PlaceholderDeparture,
@@ -27,7 +28,6 @@ from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 if TYPE_CHECKING:
     from ortools.sat.python import cp_model
 
-    from api.analytics.military_score_inference.donor_arrivals import DonorLedgerCoverage
     from api.analytics.military_score_inference.ranking_heuristics import (
         InferenceRankingHeuristics,
         TierOverflowBand,
