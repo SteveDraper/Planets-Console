@@ -8,10 +8,21 @@ from pathlib import Path
 import pytest
 from api.analytics.fleet.types import FleetShipRecord
 from api.analytics.military_score_inference.fleet_torp_overlay import FleetTorpOverlay
-from api.analytics.military_score_inference.models import InferenceObservation, InferenceResult
+from api.analytics.military_score_inference.models import (
+    CandidateAction,
+    InferenceObservation,
+    InferenceResult,
+)
 from api.analytics.military_score_inference.policy_ladder import solve_with_policy_ladder
 from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
     PriorTurnFleetTorpResolution,
+)
+from api.analytics.military_score_inference.recorded_arrivals import (
+    DonorRecordValues,
+    RecordedArrivals,
+)
+from api.analytics.military_score_inference.ship_transfer_families import (
+    ACQUIRED_SHIP_ACTION_PREFIX,
 )
 from api.analytics.military_score_inference.uncharacterized_roster import (
     STATUS_UNCHARACTERIZED_ROSTER,
@@ -89,6 +100,26 @@ def _observation(
         planet_delta=planet_delta,
         starbase_delta=starbase_delta,
         scoreboard_delta_source=ScoreboardDeltaSource.REPORTED_CHANGE_FIELDS,
+    )
+
+
+def recorded_warship_arrival(
+    player_id: int, **values_by_record: tuple[int, ...]
+) -> CandidateAction:
+    """An arrival from one donor that can be any of these records, up to all of them."""
+    return CandidateAction(
+        id=f"{ACQUIRED_SHIP_ACTION_PREFIX}warship:from:{player_id}",
+        label=f"Acquired warship from player {player_id}",
+        score_delta_2x=0,
+        warship_delta=1,
+        counterparty_player_id=player_id,
+        upper_bound=len(values_by_record),
+        recorded_arrivals=RecordedArrivals(
+            records=tuple(
+                DonorRecordValues(record_id=record_id, values_2x=values)
+                for record_id, values in values_by_record.items()
+            )
+        ),
     )
 
 

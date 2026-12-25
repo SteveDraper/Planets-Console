@@ -205,7 +205,9 @@ def _military_lhs(
     terms: list[object] = []
     for action in aggregate_actions:
         count_var = action_count_vars[action.id]
-        if candidate_action_has_military_interval(action):
+        if action.recorded_arrivals is not None:
+            terms.append(_recorded_military_contribution(model, action, count_var))
+        elif candidate_action_has_military_interval(action):
             terms.append(_interval_military_contribution(model, action, count_var))
         else:
             terms.append(action.score_delta_2x * count_var)
@@ -229,6 +231,33 @@ def _interval_military_contribution(
     model.add(contrib >= count_var * min_2x)
     model.add(contrib <= count_var * max_2x)
     return contrib
+
+
+def _recorded_military_contribution(
+    model: cp_model.CpModel,
+    action: CandidateAction,
+    count_var: cp_model.IntVar,
+) -> cp_model.IntVar:
+    """What the arrivals add: one of the totals their number of distinct records can have.
+
+    The totals are not cut at the row's military change. The overshoot window, or
+    fighters moved to a starbase, can take the arrivals past it.
+    """
+    totals_by_count = [action.totals_2x(count) for count in range(action.upper_bound + 1)]
+    # Record values are positive, so the highest count has the highest total.
+    contribution = model.new_int_var(
+        0, totals_by_count[-1].highest, f"{action.id}_military_contrib"
+    )
+    count_literals: list[cp_model.IntVar] = []
+    for count, totals in enumerate(totals_by_count):
+        has_count = model.new_bool_var(f"{action.id}_arrivals_{count}")
+        model.add(count_var == count).only_enforce_if(has_count)
+        model.add_linear_expression_in_domain(
+            contribution, cp_model.Domain.from_intervals(totals.intervals())
+        ).only_enforce_if(has_count)
+        count_literals.append(has_count)
+    model.add_exactly_one(count_literals)
+    return contribution
 
 
 _MILITARY_SCORE_EQUALITY = _SumEqualityConstraint(

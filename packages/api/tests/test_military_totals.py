@@ -56,6 +56,9 @@ def test_set_operations_agree_with_plain_sets() -> None:
         assert left_totals.flags(low, high) == "".join(
             "1" if total in left else "0" for total in range(low, high + 1)
         )
+        assert [
+            total for low, high in left_totals.intervals() for total in range(low, high + 1)
+        ] == sorted(left)
         assert left_totals.closest_to(target) == min(left, key=lambda a: (abs(a - target), a))
 
 
@@ -66,6 +69,8 @@ def test_an_empty_set_absorbs_sums_and_has_no_bounds() -> None:
     assert three.plus(_EMPTY) == _EMPTY
     assert _EMPTY.plus_multiples(5, 0, 2) == _EMPTY
     assert three.plus_multiples(5, 2, 1) == _EMPTY
+    assert _EMPTY.intervals() == ()
+    assert MilitaryTotals.of((7, 3, 4, 5)).intervals() == ((3, 5), (7, 7))
     assert _EMPTY.flags(2, 4) == "000"
     assert three.flags(4, 3) == ""
     assert three.union(_EMPTY) == three

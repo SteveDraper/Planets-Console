@@ -73,6 +73,13 @@ class MilitaryTotals:
         placed = self.bits >> shift if shift >= 0 else self.bits << -shift
         return f"{placed & ((1 << length) - 1):0{length}b}"[::-1][:length]
 
+    def intervals(self) -> tuple[tuple[int, int], ...]:
+        """Lowest and highest member of each run of consecutive members, ascending."""
+        return tuple(
+            (self.offset + start, self.offset + start + length - 1)
+            for start, length in self._runs()
+        )
+
     def plus(self, other: MilitaryTotals) -> MilitaryTotals:
         """Every sum of one member of each set; empty when either set is."""
         by_runs, shifted = sorted((self, other), key=_run_count)

@@ -32,10 +32,6 @@ from api.analytics.military_score_inference.models import (
     ShipBuildCombo,
 )
 from api.analytics.military_score_inference.ranked_solution_buffer import solution_signature
-from api.analytics.military_score_inference.recorded_arrivals import (
-    DonorRecordValues,
-    RecordedArrivals,
-)
 from api.analytics.military_score_inference.score_arithmetic import (
     catalog_explained_military_delta_2x,
     solution_military_score_arithmetic_payload,
@@ -54,7 +50,10 @@ from api.analytics.military_score_inference.solver import (
 )
 from api.exceptions import InferenceSearchInvariantError
 
-from tests.fixtures.military_score_inference import _observation
+from tests.fixtures.military_score_inference import (
+    _observation,
+    recorded_warship_arrival,
+)
 
 _ARRIVAL_ID = "acquired:warship:from:3"
 _TORP_ID = "ship_torps_loaded_6"
@@ -62,20 +61,7 @@ _OVERSHOOT = OvershootMilitaryScoreWindow(cap_2x=600)
 
 
 def _recorded_action(**values_by_record: tuple[int, ...]) -> CandidateAction:
-    return CandidateAction(
-        id=_ARRIVAL_ID,
-        label="Acquired warship from player 3",
-        score_delta_2x=0,
-        warship_delta=1,
-        counterparty_player_id=3,
-        upper_bound=1,
-        recorded_arrivals=RecordedArrivals(
-            records=tuple(
-                DonorRecordValues(record_id=record_id, values_2x=values)
-                for record_id, values in values_by_record.items()
-            )
-        ),
-    )
+    return replace(recorded_warship_arrival(3, **values_by_record), upper_bound=1)
 
 
 def _interval_action(*, max_2x: int = 1000) -> CandidateAction:

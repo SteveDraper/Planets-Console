@@ -42,6 +42,8 @@ from api.analytics.military_score_inference.solver import (
 from api.analytics.military_score_inference.tier_solve_cache import TierSolve, TierSolveCache
 from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 
+from tests.fixtures.military_score_inference import recorded_warship_arrival
+
 
 def _combo(
     combo_id: str,
@@ -461,3 +463,31 @@ def test_problems_with_different_action_upper_bounds_get_different_models(monkey
     assert solved.status == solved_again.status == STATUS_EXACT
     assert blocked.status == STATUS_NO_EXACT_SOLUTION
     assert counts["builds"] == 2
+
+
+def test_problems_with_different_recorded_values_get_different_models(monkeypatch) -> None:
+    fits = recorded_warship_arrival(3, ship=(400,))
+    too_large = recorded_warship_arrival(3, ship=(500,))
+    interval = replace(fits, recorded_arrivals=None, score_delta_2x_min=0, score_delta_2x_max=300)
+    problem = build_inference_problem(
+        _observation(military_delta_2x=400, warship_delta=1),
+        _catalog(actions=(fits,)),
+        max_solutions=1,
+        time_limit_seconds=1.0,
+    )
+    cache, counts = _cache_with_build_counts(monkeypatch, _catalog(actions=(fits,)))
+
+    statuses = [
+        solve_inference_problem(
+            replace(problem, aggregate_actions=(action,)), tier_solve=TierSolve(cache)
+        ).status
+        for action in (fits, too_large, interval, recorded_warship_arrival(3, ship=(400,)))
+    ]
+
+    assert statuses == [
+        STATUS_EXACT,
+        STATUS_NO_EXACT_SOLUTION,
+        STATUS_NO_EXACT_SOLUTION,
+        STATUS_EXACT,
+    ]
+    assert counts["builds"] == 3
