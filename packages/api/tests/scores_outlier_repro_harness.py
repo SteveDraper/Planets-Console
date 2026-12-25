@@ -361,6 +361,10 @@ def reproduce_admit_ship_outlier(
         report.solution_families = [
             solution.ship_first_family for solution in finished.merged_solutions
         ]
+        report.solution_arrivals = [
+            tuple(action.arrival for action in solution.actions if action.arrival is not None)
+            for solution in finished.merged_solutions
+        ]
     return report
 
 

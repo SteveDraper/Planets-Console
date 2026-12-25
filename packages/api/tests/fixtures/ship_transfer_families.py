@@ -19,6 +19,8 @@ from api.analytics.military_score_inference.ship_transfer_families import (
 )
 from api.concepts.hulls import UNKNOWN_MILITARY_SHIP_SENTINEL_HULL_ID
 from api.concepts.ship_build_military import ship_build_military_score_delta_2x
+from api.concepts.turn_component_catalog import turn_component_indexes
+from api.models.game import TurnInfo
 from api.models.ship import Ship
 from tests.fixtures.military_score_inference import _observation
 
@@ -73,6 +75,19 @@ def known_spec_warship_record(record_id: str, *, hull_id: int, beam_count: int) 
                 launcher_count=0,
             )
         ],
+    )
+
+
+def known_spec_warship_military_2x(turn: TurnInfo, *, hull_id: int, beam_count: int) -> int:
+    """What a ``known_spec_warship_record`` ship is worth with the components of ``turn``."""
+    components = turn_component_indexes(turn)
+    return ship_build_military_score_delta_2x(
+        components.hulls_by_id[hull_id],
+        components.engines_by_id[1],
+        components.beams_by_id[1],
+        None,
+        beam_count=beam_count,
+        launcher_count=0,
     )
 
 

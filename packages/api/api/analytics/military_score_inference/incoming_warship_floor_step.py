@@ -9,7 +9,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from api.analytics.fleet.types import CounterpartyFleetLoader
 from api.analytics.military_score_inference.actions import ActionCatalog
 from api.analytics.military_score_inference.incoming_warship_floor import (
     INCOMING_WARSHIP_FLOOR_STOP_REASON,
@@ -25,14 +24,14 @@ from api.analytics.military_score_inference.ranked_solution_buffer import (
 )
 from api.analytics.military_score_inference.ship_first_family import (
     admit_ship_first_ranked_solution,
+    ship_first_rank_key,
 )
 from api.analytics.military_score_inference.ship_first_overshoot import (
     CatalogScoreLookups,
     ShipFirstOvershootPlan,
     leftover_military_2x,
+    solve_window_top_2x,
 )
-from api.concepts.turn_component_catalog import turn_component_indexes
-from api.models.game import TurnInfo
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,10 +78,8 @@ def consider_incoming_warship_floor(
     *,
     observation: InferenceObservation,
     catalog: ActionCatalog,
-    turn: TurnInfo,
     overlay: ShipFirstOvershootPlan | None,
     score_lookups: CatalogScoreLookups,
-    load_counterparty_fleet: CounterpartyFleetLoader | None,
     merged_solutions: list[InferenceSolution],
     seen_signatures: set[SolutionSignature],
     overshoot_signatures: set[SolutionSignature],
@@ -95,6 +92,8 @@ def consider_incoming_warship_floor(
     The row's count columns must be +1/0, the catalog's warship cap must allow the
     arrival, and the catalog must have no ship builds. Any other row, or a row with
     no fitting donor, returns an empty outcome so the caller keeps the overshoot search.
+    The donors closest to the observed change are admitted first, so none is announced
+    and then dropped for a closer one.
     """
     if (
         overlay is None
@@ -102,25 +101,17 @@ def consider_incoming_warship_floor(
         or not _one_forced_warship_arrival_meets_counts(observation, catalog)
     ):
         return FloorOutcome(())
-    indexes = turn_component_indexes(turn)
     solutions = fitting_incoming_warship_transfers(
+        catalog.aggregate_actions,
         military_delta_2x=observation.military_delta_2x,
-        actions=catalog.aggregate_actions,
-        load_counterparty_fleet=load_counterparty_fleet,
-        hulls_by_id=indexes.hulls_by_id,
-        engines_by_id=indexes.engines_by_id,
-        beams_by_id=indexes.beams_by_id,
-        torpedos_by_id=indexes.torpedos_by_id,
-        max_solutions=max_solutions,
+        window_top_2x=solve_window_top_2x(observation, overlay),
     )
-    if not solutions:
-        return FloorOutcome(())
 
     def leftover_2x(held: InferenceSolution) -> int:
         return leftover_military_2x(held, observation, score_lookups)
 
     admitted: list[InferenceSolution] = []
-    for solution in solutions:
+    for solution in sorted(solutions, key=lambda held: ship_first_rank_key(held, leftover_2x)):
         if not admit_ship_first_ranked_solution(
             merged_solutions,
             seen_signatures,

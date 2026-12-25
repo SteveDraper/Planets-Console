@@ -33,6 +33,7 @@ __all__ = (
     "is_ship_first_overshoot_list",
     "non_torp_military_2x",
     "select_ship_first_hold",
+    "ship_first_rank_key",
     "tag_ship_first_near_solution",
 )
 
@@ -93,11 +94,16 @@ def tag_ship_first_near_solution(
     )
 
 
-def _rank_key(
+def ship_first_rank_key(
     solution: InferenceSolution,
     leftover_2x: Callable[[InferenceSolution], int],
 ) -> tuple[int, int]:
-    return (-solution.objective_value, leftover_2x(solution))
+    """Sort key for in-regime solutions: highest rank weight, then leftover closest to 0.
+
+    ``leftover_2x`` gives a signed leftover. An incoming warship can be worth less
+    than the observed change, so it can be negative.
+    """
+    return (-solution.objective_value, abs(leftover_2x(solution)))
 
 
 def _family_counts(solutions: list[InferenceSolution]) -> dict[ShipFirstFamily, int]:
@@ -133,13 +139,13 @@ def select_ship_first_hold(
     """Select up to ``k`` solutions from ``pool`` under stratified hold.
 
     Mixed families: floor of :data:`SHIP_FIRST_FAMILY_HOLD_FLOOR` each (or every
-    hit if fewer), then remaining slots by rank weight then leftover. One family:
+    hit if fewer), then remaining slots by rank weight then leftover size. One family:
     top-K by the same key. When ``2 * floor > k``, take the best of each family
     first until ``k`` is full.
     """
     if k <= 0:
         return []
-    ranked = sorted(pool, key=lambda solution: _rank_key(solution, leftover_2x))
+    ranked = sorted(pool, key=lambda solution: ship_first_rank_key(solution, leftover_2x))
     counts = _family_counts(pool)
     mixed = all(counts[family] > 0 for family in _HOLD_FAMILIES)
     if not mixed:
@@ -152,7 +158,7 @@ def select_ship_first_hold(
         selected.extend(kept)
     selected.extend(remaining)
     selected = selected[:k]
-    selected.sort(key=lambda solution: _rank_key(solution, leftover_2x))
+    selected.sort(key=lambda solution: ship_first_rank_key(solution, leftover_2x))
     return selected
 
 
@@ -169,7 +175,7 @@ def admit_ship_first_ranked_solution(
 
     When both families have hits, keep a floor of
     :data:`SHIP_FIRST_FAMILY_HOLD_FLOOR` each (or every hit if fewer). Remaining
-    slots follow rank weight then leftover. One family may fill all K.
+    slots follow rank weight then leftover size. One family may fill all K.
     """
     if max_solutions <= 0:
         return False

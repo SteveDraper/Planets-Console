@@ -752,10 +752,8 @@ def run_policy_ladder_tier_step(
             floor = consider_incoming_warship_floor(
                 observation=observation,
                 catalog=catalog,
-                turn=turn,
                 overlay=overlay,
                 score_lookups=score_lookups,
-                load_counterparty_fleet=state.load_counterparty_fleet,
                 merged_solutions=state.merged_solutions,
                 seen_signatures=state.seen_signatures,
                 overshoot_signatures=state.overshoot_signatures,

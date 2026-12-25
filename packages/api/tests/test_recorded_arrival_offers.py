@@ -43,10 +43,7 @@ from api.analytics.military_score_inference.tier_policy import (
     ComponentFilter,
     resolve_tier_policies,
 )
-from api.concepts.ship_build_military import (
-    ship_build_military_score_delta_2x,
-    warship_fill_values_2x,
-)
+from api.concepts.ship_build_military import warship_fill_values_2x
 from api.models.space import Minefield
 
 from tests.fixtures.military_sat_admission import donor_score, turn_with_peers
@@ -59,6 +56,7 @@ from tests.fixtures.ship_transfer_families import (
     _singleton_unknown_hull_warship,
     _transfer_fragment_kwargs,
     _viewpoint_ship,
+    known_spec_warship_military_2x,
     known_spec_warship_record,
 )
 
@@ -476,17 +474,6 @@ _WARSHIP_HULL_MASK = ResolvedHullCatalogMask(
 )
 
 
-def _sample_ship_2x(sample_turn, *, beam_count: int) -> int:
-    return ship_build_military_score_delta_2x(
-        next(hull for hull in sample_turn.hulls if hull.id == 24),
-        next(engine for engine in sample_turn.engines if engine.id == 1),
-        next(beam for beam in sample_turn.beams if beam.id == 1),
-        None,
-        beam_count=beam_count,
-        launcher_count=0,
-    )
-
-
 def _build_and_arrival(military_delta_2x: int) -> InferenceObservation:
     """Two warships more on a row that built one: the other one arrived."""
     return _observation(
@@ -517,7 +504,7 @@ def _solve(
 
 
 def test_a_build_beside_a_recorded_arrival_names_the_ship_in_every_solution(sample_turn) -> None:
-    ship_2x = _sample_ship_2x(sample_turn, beam_count=2)
+    ship_2x = known_spec_warship_military_2x(sample_turn, hull_id=24, beam_count=2)
     observation = _build_and_arrival(20_000)
     first_step = build_action_catalog_from_turn(
         observation,
@@ -597,7 +584,9 @@ def test_a_ladder_that_solves_the_overshoot_window_can_pay_with_it(sample_turn, 
         y=0,
         radius=31,
     )
-    observation = _one_arrival(_sample_ship_2x(sample_turn, beam_count=2) - 2)
+    observation = _one_arrival(
+        known_spec_warship_military_2x(sample_turn, hull_id=24, beam_count=2) - 2
+    )
     _result, catalog, _attempted = _solve(
         sample_turn,
         observation,
@@ -625,4 +614,6 @@ def test_a_build_is_priced_over_all_the_players_hulls_not_those_of_the_step(samp
     )
     assert not any(combo.warship_delta for combo in catalog.ship_build_combos)
     assert catalog.cheapest_warship_cost_2x is not None
-    assert catalog.cheapest_warship_cost_2x > _sample_ship_2x(sample_turn, beam_count=2)
+    assert catalog.cheapest_warship_cost_2x > known_spec_warship_military_2x(
+        sample_turn, hull_id=24, beam_count=2
+    )

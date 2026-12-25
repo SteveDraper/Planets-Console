@@ -31,6 +31,7 @@ from api.analytics.military_score_inference.policy_ladder_tier_step import (
 from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
     PriorTurnFleetTorpResolution,
 )
+from api.analytics.military_score_inference.ship_first_family import ship_first_rank_key
 from api.analytics.military_score_inference.ship_first_overshoot import (
     SHIP_FIRST_PREFIX_STOP_REASON,
     catalog_score_lookups,
@@ -138,9 +139,9 @@ def finalize_policy_ladder_result(
     if plan is not None and plan.is_in_regime:
         score_lookups = catalog_score_lookups(catalog)
         merged_solutions.sort(
-            key=lambda solution: (
-                -solution.objective_value,
-                leftover_military_2x(solution, observation, score_lookups),
+            key=lambda solution: ship_first_rank_key(
+                solution,
+                lambda held: leftover_military_2x(held, observation, score_lookups),
             )
         )
     else:
