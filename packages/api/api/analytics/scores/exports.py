@@ -182,32 +182,28 @@ def _scores_resolved(
 ) -> ScoresExportResolved:
     """Resolve the scope once its content and its mask snapshot share one mask revision.
 
-    A resolution, memoised or freshly gathered, whose snapshot revision is no
-    longer the published one may pair rows read under one mask with another
-    mask's snapshot, so the scope's cache is dropped and it is resolved again,
-    up to ``_REVISION_RETRIES`` times; then ``over_cap`` decides.
+    A resolution whose snapshot revision is no longer the published one may pair
+    rows read under one mask with another mask's snapshot, so the scope is
+    resolved again, up to ``_REVISION_RETRIES`` times; then ``over_cap`` decides.
+
+    ``ctx`` keeps no resolution: a finished compute node keeps its context, and a
+    resolution can hold a whole tier ladder.
     """
     services = resolve_scores_services(ctx)
     resolved_turn = turn if turn is not None else ctx.load_turn(scope.turn)
     if resolved_turn is None:
         raise ValidationError(f"Turn {scope.turn} is not stored")
 
-    def gather() -> ScoresExportResolved:
-        snapshot = gather_scores_inference_snapshot(ctx, services, scope, resolved_turn)
-        resolution_context = _scores_resolution_context(
-            ctx, services, scope, resolved_turn, player_id
-        )
-        return resolve_scores_export(
-            snapshot,
-            resolution_context=resolution_context,
-        )
-
     for _attempt in range(1 + _REVISION_RETRIES):
-        resolved = ctx.export_snapshot_for(ANALYTIC_ID, scope, gather)
+        resolved = resolve_scores_export(
+            gather_scores_inference_snapshot(ctx, services, scope, resolved_turn),
+            resolution_context=_scores_resolution_context(
+                ctx, services, scope, resolved_turn, player_id
+            ),
+        )
         published = services.mask_overrides.revision(scope.game_id, player_id)
         if resolved.snapshot.mask_snapshot.revision == published:
             return resolved
-        ctx.invalidate_export_scope_cache(ANALYTIC_ID, scope)
     if over_cap is RevisionUnsettled.RAISE:
         raise ConflictError(
             f"scores export for player {player_id} at turn {scope.turn}: the hull mask "

@@ -156,6 +156,12 @@ Every `run_step` result wire carries an explicit **step outcome** the orchestrat
 | **`complete`** | Mark node `complete` **without** calling `persist` |
 | **`park`** | (Generic orchestrator machinery; scores production path retired.) Demote node to `parked` until an explicit `force_fresh` wake. |
 
+### What a settled node keeps
+
+A terminal node stays in the orchestrator map for the life of the process, so what it holds adds up. When a node completes or fails, its outcome snapshot carries the whole result wire to the outcome listeners, and the node then keeps only what its registration's `settled_result_wire` returns. The default keeps the whole wire, which fleet needs: dependents and persist elision read its ledger from the node. Scores keeps the run id alone, which decides whether a later submit joins the finished node. The row result, with its action catalog, reaches the table stream in the row's `complete` event, and the durable row omits solver diagnostics. A failed node's error keeps its traceback as a text note, since the frames of a live traceback can hold the whole wire. A parked node is not settled and keeps its whole wire.
+
+The node also keeps its orchestration bundle, whose `AnalyticQueryContext` a recreate reuses. That context therefore holds no export snapshots: a scores snapshot can reference a whole tier ladder.
+
 Analytics own **what** `persist` writes and **how readers** gate on terminal quality. Examples:
 
 - **Fleet** -- two-step profile: `observation_leg` writes an **approximate fleet** (full prior ledger plus this turn's sightings; `turnEvidenceAtN` stays false; no ensure-final side channel). `finalization_leg` replaces that file once same-turn scores are terminal. A non-terminal scoreboard row leaves the approximate file in place. `EnsureDependency.quality` distinguishes observation (`has_ledger`) vs final (`has_final_ledger`). ENSURE catalog lists only prior-turn fleet `quality="final"`; same-turn scores couples on finalization via `PersistDeferredError`, not ENSURE.
@@ -280,7 +286,7 @@ Each watch is read once per pass, from lock-free registry snapshots. The pass wr
 
 | `force_fresh` | Existing node state | Behavior |
 |---------------|---------------------|----------|
-| `False` (default) | `complete` or `failed` | Attach to the terminal node; return its cached `result_wire` or error. No new pool work. |
+| `False` (default) | `complete` or `failed` | Attach to the terminal node; return its settled `result_wire` (see [What a settled node keeps](#what-a-settled-node-keeps)) or error. No new pool work. |
 | `False` (default) | `waiting_deps`, `ready`, `running` | Singleflight: attach as waiter (`attach_inflight`) or join the leader; no second worker. Raises the node's standing band (see [Band derivation](#band-derivation)). |
 | `False` (default) | `parked` | Attach / singleflight; node stays `parked` (no wake without `force_fresh`). |
 | `True` | `complete` or `failed` | **Supersede** the terminal node: remove it from the orchestrator map, clear any waiters, re-plan the DAG from the request's entry `step_kind`, and dispatch fresh work. A `complete` node whose result wire the request's `reuses_completed_result` accepts is instead attached as a cache hit. |

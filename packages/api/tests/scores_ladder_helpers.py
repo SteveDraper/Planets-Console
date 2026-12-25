@@ -66,6 +66,7 @@ from api.analytics.scores.tier_row_run_registry import (
 )
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute import ComputeOrchestrator, ComputeRequest, ComputeScope, build_compute_registry
+from api.compute.orchestrator_state import ComputeHandle
 from api.compute.pools import PoolStepWork
 from api.compute.submission_open import SubmissionOpen
 from api.compute.wire import DependencyOutputs
@@ -278,6 +279,10 @@ class ShellLadder:
             )
         )
         assert self.orchestrator.nodes[self.scope].state == "running"
+
+    def resubmit_finished(self) -> ComputeHandle:
+        """Submit the finished scope again without ``force_fresh``; it must stay finished."""
+        return self.orchestrator.submit(ComputeRequest(ctx=self.ctx, scope=self.scope))
 
     def build_wire(self, *, generation_offset: int = 0) -> dict:
         """Build the scores tier job wire for the ladder's scope, as the orchestrator does.

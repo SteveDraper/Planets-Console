@@ -128,7 +128,7 @@ def test_an_mcp_admit_runs_the_scores_root_its_background_run_holds(dag):
     assert dag.executed_steps == [(scope, "tier_solve")]
     assert node.state == "complete"
     assert node.result_wire["runId"] == run_id
-    assert node.result_wire["onWalk"] is True
+    assert node.submission_open.on_walk is True
     assert get_row_run_for_scope(scope) is None
     assert dag.is_mark_stored()
     assert dag.fleet.evidence_mark(GAME_ID, PERSPECTIVE, dag.player_id) == mark_before

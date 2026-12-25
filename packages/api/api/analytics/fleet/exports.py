@@ -47,38 +47,35 @@ def _fleet_snapshot_for_scope(
     if resolved_turn is None:
         raise ValidationError(f"Turn {scope.turn} is not stored")
 
-    def gather() -> FleetTurnSnapshot:
-        if scope.player_id is not None:
-            persisted = get_or_materialize_fleet_ledger_for_player(
-                services.persistence,
-                services.game_id,
-                services.perspective,
-                scope.player_id,
-                resolved_turn,
-                turns=services,
-                scope_views=services.scope_views,
-                inference_materialization=services.inference_materialization,
-                query_context=ctx,
-            )
-            return FleetTurnSnapshot(
-                analytic_id=ANALYTIC_ID,
-                game_id=services.game_id,
-                perspective=services.perspective,
-                turn=scope.turn,
-                players=[persisted.ledger],
-            )
-        return get_or_materialize_fleet_snapshot(
+    if scope.player_id is not None:
+        persisted = get_or_materialize_fleet_ledger_for_player(
             services.persistence,
             services.game_id,
             services.perspective,
+            scope.player_id,
             resolved_turn,
             turns=services,
             scope_views=services.scope_views,
             inference_materialization=services.inference_materialization,
             query_context=ctx,
         )
-
-    return ctx.export_snapshot_for(ANALYTIC_ID, scope, gather)
+        return FleetTurnSnapshot(
+            analytic_id=ANALYTIC_ID,
+            game_id=services.game_id,
+            perspective=services.perspective,
+            turn=scope.turn,
+            players=[persisted.ledger],
+        )
+    return get_or_materialize_fleet_snapshot(
+        services.persistence,
+        services.game_id,
+        services.perspective,
+        resolved_turn,
+        turns=services,
+        scope_views=services.scope_views,
+        inference_materialization=services.inference_materialization,
+        query_context=ctx,
+    )
 
 
 def is_fleet_export_observation_satisfied(ctx: AnalyticQueryContext, scope: ExportScope) -> bool:

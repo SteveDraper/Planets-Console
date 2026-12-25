@@ -22,6 +22,7 @@ from api.compute.profile import AnalyticComputeProfile
 from api.compute.registry import AnalyticComputeRegistration
 from api.compute.root_plan import open_ignored_root_plan
 from api.compute.scope import WILDCARD, ComputeScope, ScopeAxisValue, ScopeKeySpec
+from api.compute.wire import keep_whole_result_wire
 
 from tests.compute_orchestrator_fixtures import (
     StubPersistencePolicy,
@@ -81,6 +82,7 @@ def _registration(analytic_id: str, watch: ShellStreamWatch) -> AnalyticComputeR
         run_step={},
         open_root_plan=open_ignored_root_plan,
         shell_stream_watch=watch,
+        settled_result_wire=keep_whole_result_wire,
     )
 
 

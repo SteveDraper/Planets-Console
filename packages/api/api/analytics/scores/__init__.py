@@ -22,6 +22,7 @@ from api.analytics.scores.compute_orchestration import (
     build_scores_tier_solve_job_wire,
     run_scores_materialize,
     run_scores_tier_solve,
+    settled_scores_result_wire,
 )
 from api.analytics.scores.epoch import SCORES_SCOPE_KEY_SPEC
 from api.analytics.scores.inference import get_scores_row_inference as get_scores_row_inference
@@ -173,4 +174,5 @@ REGISTRATION = TurnAnalyticRegistration(
     ),
     open_root_plan=open_on_walk_root_plan,
     shell_stream_watch=WALK_SHELL_STREAM_WATCH,
+    settled_result_wire=settled_scores_result_wire,
 )

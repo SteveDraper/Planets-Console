@@ -15,7 +15,7 @@ from api.compute.profile import (
 )
 from api.compute.root_plan import OpenRootPlanFn
 from api.compute.scope import ScopeKeySpec
-from api.compute.wire import BuildStepJobWireFn, RunStepFn
+from api.compute.wire import BuildStepJobWireFn, RunStepFn, SettledResultWireFn
 from api.validation import require_non_empty_string
 
 
@@ -31,6 +31,7 @@ class AnalyticComputeRegistration:
     run_step: Mapping[str, RunStepFn]
     open_root_plan: OpenRootPlanFn
     shell_stream_watch: ShellStreamWatch
+    settled_result_wire: SettledResultWireFn
 
 
 def _mapping_from_pairs(
@@ -159,6 +160,12 @@ def validate_turn_analytic_compute_registration(
             f"got {type(shell_stream_watch).__name__}"
         )
 
+    if not callable(registration.settled_result_wire):
+        raise RuntimeError(
+            f"Turn analytic {analytic_id!r} settled_result_wire must be callable, "
+            f"got {type(registration.settled_result_wire).__name__}"
+        )
+
     return AnalyticComputeRegistration(
         analytic_id=analytic_id,
         scope_key_spec=scope_key_spec,
@@ -168,6 +175,7 @@ def validate_turn_analytic_compute_registration(
         run_step=run_step,
         open_root_plan=registration.open_root_plan,
         shell_stream_watch=shell_stream_watch,
+        settled_result_wire=registration.settled_result_wire,
     )
 
 

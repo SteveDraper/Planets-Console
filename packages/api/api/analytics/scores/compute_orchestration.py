@@ -371,6 +371,16 @@ def _tier_persist_payload(
     return payload
 
 
+def settled_scores_result_wire(result_wire: object) -> dict[str, object]:
+    """Keep the run id, which decides whether a later submit joins the finished node.
+
+    The row result, with its action catalog, goes to the outcome listeners and
+    storage. Dependents read scores from storage.
+    """
+    run_id = result_wire.get("runId") if isinstance(result_wire, dict) else None
+    return {} if run_id is None else {"runId": run_id}
+
+
 class ScoresPersistencePolicy:
     """Orchestrator persistence hooks for per-player scores inference scopes."""
 
