@@ -1,6 +1,6 @@
 # Proposal: simplify the compute orchestrator and speed up cold runs
 
-Status: proposal for discussion. The review changed no product code. Based on `6f086bbf`, reviewed 2026-12-24. Phase 0 has since been done; its section gives the results.
+Status: agreed. The work is tracked in [epic 873](https://github.com/SteveDraper/Planets-Console/issues/873). The review changed no product code. Based on `6f086bbf`, reviewed 2026-12-24. Phase 0 has since been done; its section gives the results.
 
 ## Summary
 
@@ -115,7 +115,7 @@ Two things keep finished rows alive:
 
 Give snapshots a bounded life, and have a completed node keep only what later readers need. Disabling both together held memory flat for about 3% more CPU. I did not measure them separately.
 
-- **Risk:** the Diagnostics scores tab reads `actionCatalog`. Check where it gets it before removing it (decision 1).
+- **Risk:** the Diagnostics scores tab reads `actionCatalog`. Check where it gets it for finished rows before removing it (decision 1).
 - This is evidence for [the retained-heap issue](https://github.com/SteveDraper/Planets-Console/issues/526), which asks for a cause before any eviction policy.
 
 ### 1c. Avoid needless decoding
@@ -241,12 +241,14 @@ These line counts and usage claims come from the read-only review and were not t
 
 [`_policy_step_diagnostics`](../packages/api/api/analytics/military_score_inference/policy_ladder_tier_finish.py) builds its list of buildable hulls without passing the user's hull mask, so Diagnostics may list hulls the user excluded. I read this in the code but did not reproduce it.
 
-## Decisions needed
+## Decisions made
 
-1. May Diagnostics lose the full action catalog for finished rows, or must it be rebuilt on demand?
-2. Is it acceptable to delete the interpreter and process backends rather than keep them for later?
-3. Should phase 4 go through a design note before any code?
-4. When the effort level is raised, should cut-off rows re-run when their turn is opened, or only when the user asks?
+Decisions 2 to 4 are listed in [the epic](https://github.com/SteveDraper/Planets-Console/issues/873). Decision 1 is in its ticket.
+
+1. **May Diagnostics lose the full action catalog for finished rows?** Yes, with a check first. The catalog stays available while a row runs and is dropped once it finishes. If that would lose something users rely on, it is rebuilt on demand. ([878](https://github.com/SteveDraper/Planets-Console/issues/878))
+2. **Delete the interpreter and process backends, or keep them for later?** Delete them. Prior mining has its own process pool, which stays. ([885](https://github.com/SteveDraper/Planets-Console/issues/885))
+3. **Does phase 4 need a design note before any code?** Yes, with review passes until one is clean. ([888](https://github.com/SteveDraper/Planets-Console/issues/888))
+4. **When the effort level is raised, when do cut-off rows re-run?** When their turn is opened. Only cut-off rows re-run, and lowering the level never replaces a better saved row. This also starts with a design note, because a re-run row can change that player's later turns. ([881](https://github.com/SteveDraper/Planets-Console/issues/881))
 
 ## Limits of this review
 
