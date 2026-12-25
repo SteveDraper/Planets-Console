@@ -96,13 +96,13 @@ def test_turn3_player10_admit_ship_torpedoes_ends_on_near_miss_search(
     ], rendered
 
 
-def test_turn15_player28_admit_ship_torpedoes_holds_solutions_at_effort_limit(
+def test_turn15_player28_admit_ship_torpedoes_fills_solution_cap_near_effort_limit(
     outlier_repro_storage: Path,
 ) -> None:
-    """A row that spends the step's whole 1.0 deterministic allowance still fills its list.
+    """A search over 57,780 ship combos that needs about the step's whole 1.0 allowance.
 
-    The effort limit stops the search over 57,780 ship combos, and the
-    ship-first prefix ends the ladder with the solutions found by then.
+    It fills its list whether it finishes or the limit stops it, and the
+    ship-first prefix ends the ladder with those solutions.
     """
     with open_outlier_repro_storage(outlier_repro_storage, game_id=LARGE_GAME_ID) as storage:
         report = reproduce_admit_ship_outlier(
@@ -123,7 +123,7 @@ def test_turn15_player28_admit_ship_torpedoes_holds_solutions_at_effort_limit(
     assert admit is not None, f"ladder stopped before tier 4\n{rendered}"
     assert admit.tier_id == OUTLIER_TIER_ID, rendered
     assert admit.combo_count == 57_780, rendered
-    assert admit.stopped_reason == "time_budget", rendered
+    assert admit.stopped_reason in ("max_solutions", "time_budget"), rendered
     assert 0.9 <= admit.deterministic_time <= 1.1, rendered
     assert admit.structural_hits == 20, rendered
     assert admit.outcome == "persist", rendered

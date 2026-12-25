@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 from ortools.sat.python import cp_model
 
@@ -53,19 +53,30 @@ class BuiltModel:
     diversity_caps_applied: tuple[dict[str, object], ...]
     catalog_ship_fits: int = 0
     reachable_ship_fits: int = 0
+    # Indicator for "this count is not this value", by count variable index and value.
+    _differs_indicators: dict[tuple[int, int], cp_model.IntVar] = field(default_factory=dict)
+
+    def count_differs_from(self, count_var: cp_model.IntVar, value: int) -> cp_model.IntVar:
+        """Return the model's one indicator that is true exactly when ``count_var != value``."""
+        key = (count_var.index, value)
+        differs = self._differs_indicators.get(key)
+        if differs is None:
+            differs = self.model.new_bool_var(f"{count_var.name}_differs_from_{value}")
+            self.model.add(count_var != value).only_enforce_if(differs)
+            self.model.add(count_var == value).only_enforce_if(differs.Not())
+            self._differs_indicators[key] = differs
+        return differs
 
 
 def clone_built_model(built: BuiltModel) -> BuiltModel:
-    """Copy a model that has not been solved. IntVar indexes stay valid on the clone."""
-    return BuiltModel(
+    """Copy a model that has not been solved. IntVar indexes stay valid on the clone.
+
+    The indicators are copied too, because each model adds its own from then on.
+    """
+    return replace(
+        built,
         model=built.model.clone(),
-        action_count_vars=built.action_count_vars,
-        combo_count_vars=built.combo_count_vars,
-        objective_var=built.objective_var,
-        merged_combo_catalog=built.merged_combo_catalog,
-        diversity_caps_applied=built.diversity_caps_applied,
-        catalog_ship_fits=built.catalog_ship_fits,
-        reachable_ship_fits=built.reachable_ship_fits,
+        _differs_indicators=dict(built._differs_indicators),
     )
 
 

@@ -324,7 +324,7 @@ Use repeated optimization:
 4. Re-solve for the next best solution.
 5. Stop when `max_solutions`, solver status, stream cancel (#71 SPA), or **batch** time budget is reached.
 
-A no-good cut can be encoded with indicator variables that detect whether each action count differs from its previous value, then require at least one difference. Keep this inside `solver.py` so the rest of the analytic only sees top-K results.
+A no-good cut requires at least one count to differ from the excluded assignment. `BuiltModel.count_differs_from` gives the one indicator variable per count and value that detects this. All cuts on a model share those indicators, because most counts are 0 in every excluded assignment, and a clone keeps them. Cuts stay inside `near_best_structural_search.py`, so the rest of the analytic only sees top-K results.
 
 **Phase 1H (#71):** the policy ladder and per-tier top-K loop emit the **full held top-K** on the NDJSON wire whenever a new **inference explanation signature** is admitted (incremental-only via solver `on_solution` -- no post-solve re-merge), before the row is complete, so the UI can show an **inference solution count indicator** (and open a partial modal) while later alternatives are still enumerating. Cross-row **inference row scheduler** interleaves tier jobs. SPA uses one multiplexed **inference table stream** plus **inference global pause**; a turn or perspective change detaches the old stream's rows (no cancel), and implicit stream cancellation remains for disabling build inference and explicit cancel/recompute. Batch JSON still returns only after top-K or per-case time budget.
 

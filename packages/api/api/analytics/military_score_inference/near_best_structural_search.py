@@ -116,33 +116,20 @@ def configured_sat_search_workers() -> int:
 
 
 def add_no_good_cut(
-    model: cp_model.CpModel,
-    action_count_vars: dict[str, cp_model.IntVar],
-    combo_count_vars: dict[str, cp_model.IntVar],
+    built: BuiltModel,
     action_counts: dict[str, int],
     combo_counts: dict[str, int],
-    cut_index: int,
 ) -> None:
-    differs: list[cp_model.IntVar] = []
-    for action_id, previous_count in action_counts.items():
-        differs_from_previous = model.new_bool_var(f"diff_{cut_index}_{action_id}")
-        model.add(action_count_vars[action_id] != previous_count).only_enforce_if(
-            differs_from_previous
-        )
-        model.add(action_count_vars[action_id] == previous_count).only_enforce_if(
-            differs_from_previous.Not()
-        )
-        differs.append(differs_from_previous)
-    for combo_id, previous_count in combo_counts.items():
-        differs_from_previous = model.new_bool_var(f"diff_{cut_index}_{combo_id}")
-        model.add(combo_count_vars[combo_id] != previous_count).only_enforce_if(
-            differs_from_previous
-        )
-        model.add(combo_count_vars[combo_id] == previous_count).only_enforce_if(
-            differs_from_previous.Not()
-        )
-        differs.append(differs_from_previous)
-    model.add_at_least_one(differs)
+    """Exclude one assignment. Most counts are 0 in every cut, so cuts share indicators."""
+    differs = [
+        built.count_differs_from(built.action_count_vars[action_id], count)
+        for action_id, count in action_counts.items()
+    ]
+    differs += [
+        built.count_differs_from(built.combo_count_vars[combo_id], count)
+        for combo_id, count in combo_counts.items()
+    ]
+    built.model.add_at_least_one(differs)
 
 
 def member_combo_id_to_merged_id(
@@ -193,24 +180,21 @@ def merged_assignment_from_solution(
 
 
 def seed_no_good_cuts_for_held_solutions(
-    model: cp_model.CpModel,
+    built: BuiltModel,
     *,
     problem: InferenceProblem,
-    merged_combo_catalog: SupportsMergedComboCatalog,
-    action_count_vars: dict[str, cp_model.IntVar],
-    combo_count_vars: dict[str, cp_model.IntVar],
     seed_solutions: Sequence[InferenceSolution],
 ) -> tuple[int, int]:
     """Add no-goods for prior-tier held solutions. Returns (applied, skipped)."""
     applied = 0
     skipped = 0
     seen_assignments: set[tuple[tuple[str, int], ...]] = set()
-    member_to_merged = member_combo_id_to_merged_id(merged_combo_catalog)
+    member_to_merged = member_combo_id_to_merged_id(built.merged_combo_catalog)
     for seed in seed_solutions:
         mapped = merged_assignment_from_solution(
             seed,
             problem=problem,
-            merged_combo_catalog=merged_combo_catalog,
+            merged_combo_catalog=built.merged_combo_catalog,
             member_to_merged=member_to_merged,
         )
         if mapped is None:
@@ -221,14 +205,7 @@ def seed_no_good_cuts_for_held_solutions(
         if assignment_key in seen_assignments:
             continue
         seen_assignments.add(assignment_key)
-        add_no_good_cut(
-            model,
-            action_count_vars,
-            combo_count_vars,
-            action_counts,
-            combo_counts,
-            cut_index=-(applied + 1),
-        )
+        add_no_good_cut(built, action_counts, combo_counts)
         applied += 1
     return applied, skipped
 
@@ -657,14 +634,7 @@ def _maximize_structural_hits(
             )
         # Sliding ceiling: the next maximize walks next-best inside the band.
         built.model.add(built.objective_var <= found.objective)
-        add_no_good_cut(
-            built.model,
-            built.action_count_vars,
-            built.combo_count_vars,
-            found.action_counts,
-            found.combo_counts,
-            len(progress.structural_hits),
-        )
+        add_no_good_cut(built, found.action_counts, found.combo_counts)
         if len(progress.structural_hits) >= search_cap and not progress.time_limited:
             progress.stopped_reason = "max_solutions"
     return best

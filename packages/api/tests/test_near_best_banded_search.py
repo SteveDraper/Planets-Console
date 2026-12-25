@@ -256,6 +256,28 @@ def test_feasible_hit_at_the_limit_reports_the_limit_as_the_stop_reason(
     assert result.diagnostics["stopped_reason"] == "time_budget"
 
 
+def test_band_enumeration_stopped_by_the_limit_keeps_the_hits_it_found(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only the proof that the band is complete is missing, so every hit found is held."""
+    problem = build_inference_problem(_observation(), _catalog(), max_solutions=20)
+    complete = solve_inference_problem(problem)
+    real_invoke = near_best.invoke_cp_sat_solve
+
+    def enumerate_without_proof(solver, model, callback=None) -> int:
+        status = real_invoke(solver, model, callback)
+        return cp_model.FEASIBLE if solver.parameters.enumerate_all_solutions else status
+
+    monkeypatch.setattr(near_best, "invoke_cp_sat_solve", enumerate_without_proof)
+
+    stopped = solve_inference_problem(problem)
+
+    assert len(complete.solutions) > 1
+    assert stopped.solutions == complete.solutions
+    assert stopped.diagnostics["time_limited"] is True
+    assert stopped.diagnostics["stopped_reason"] == "time_budget"
+
+
 @pytest.mark.parametrize(
     ("search_mode", "hits_before_rejection", "status"),
     [
