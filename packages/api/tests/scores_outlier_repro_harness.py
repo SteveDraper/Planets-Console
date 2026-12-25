@@ -17,6 +17,7 @@ Default ``make test`` skips them. Select one with ``-k``.
         tests/test_scores_planet_defense_outlier.py \\
         tests/test_scores_late_window_solve_outlier.py \\
         tests/test_scores_incoming_warship_floor_outlier.py \\
+        tests/test_scores_recorded_arrival_outlier.py \\
         -s
 
 ``SCORES_OUTLIER_STORAGE`` overrides the file-store root. The default is
