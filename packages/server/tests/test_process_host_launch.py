@@ -6,6 +6,7 @@ import ctypes
 import logging
 import signal
 import subprocess
+import sys
 import threading
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -17,10 +18,12 @@ from server.package_identity import CONSOLE_PACKAGE_DISPLAY_NAME
 from server.process_host.loopback import HealthWaitError
 from server.process_host.runtime import (
     TRACE_DUMP_ENV,
+    ProcessHostSession,
     _arm_sigusr1_trace_dump,
     _configure_packaged_server,
     _run,
     _run_as_primary,
+    _run_native_loop,
     exit_without_interpreter_teardown,
     main,
 )
@@ -357,3 +360,44 @@ def test_start_failure_windows_dialog_contract(monkeypatch):
         CONSOLE_PACKAGE_DISPLAY_NAME,
         0x10,
     )
+
+
+def test_macos_launch_runs_the_application_that_app_nap_leaves_alone(monkeypatch):
+    class FakeNSObject:
+        @classmethod
+        def alloc(cls):
+            return cls()
+
+        def init(self):
+            return self
+
+    application = MagicMock()
+    session = ProcessHostSession(port=8000, server=None, stop_event=threading.Event())
+    monkeypatch.setattr("server.process_host.runtime.sys.platform", "darwin")
+    monkeypatch.setitem(sys.modules, "objc", SimpleNamespace(super=super))
+    monkeypatch.setitem(sys.modules, "Foundation", SimpleNamespace(NSObject=FakeNSObject))
+    monkeypatch.setattr(
+        "server.process_host.native_macos.shared_dock_application", lambda: application
+    )
+    monkeypatch.setattr("server.process_host.native_macos._install_app_menu", MagicMock())
+    monkeypatch.setattr("server.process_host.native_macos._KEEP_DELEGATE", [])
+
+    _run_native_loop(session)
+
+    application.run.assert_called_once_with()
+
+
+def test_windows_launch_does_not_touch_macos_app_nap(monkeypatch):
+    sessions: list[ProcessHostSession] = []
+    session = ProcessHostSession(port=8000, server=None, stop_event=threading.Event())
+    shared_dock_application = MagicMock()
+    monkeypatch.setattr("server.process_host.runtime.sys.platform", "win32")
+    monkeypatch.setattr("server.process_host.native_windows.run_win32_loop", sessions.append)
+    monkeypatch.setattr(
+        "server.process_host.native_macos.shared_dock_application", shared_dock_application
+    )
+
+    _run_native_loop(session)
+
+    assert sessions == [session]
+    shared_dock_application.assert_not_called()
