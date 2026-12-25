@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import time
 
+import pytest
+from api.analytics.fleet.types import CounterpartyFleet
 from api.analytics.military_score_inference.actions import ActionCatalog
+from api.analytics.military_score_inference.fleet_record_pricing import record_military_values_2x
 from api.analytics.military_score_inference.hopeless_classifier import (
     EXPENSIVE_TIER_STEP_IDS,
     MODERATE_RESIDUAL_MAX_POINTS,
@@ -34,7 +37,9 @@ from api.analytics.military_score_inference.tier_policy import resolve_tier_poli
 from api.analytics.scores.tier_row_run_registry import new_tier_row_run
 from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 
+from tests.fixtures.military_sat_admission import donor_score, turn_with_peers
 from tests.fixtures.military_score_inference import _observation, without_player_minefields
+from tests.fixtures.ship_transfer_families import known_spec_warship_record
 
 _LARGE_FIELD_MIN_UNITS = 1000
 
@@ -385,7 +390,7 @@ def test_abort_uses_catalog_envelope_leftover_not_raw_military(sample_turn, monk
     _unsat_every_tier(monkeypatch)
     min_fill_2x = 400
     monkeypatch.setattr(
-        "api.analytics.military_score_inference.policy_ladder_admission.min_warship_score_delta_2x",
+        "api.analytics.military_score_inference.hopeless_classifier.min_warship_score_delta_2x",
         lambda _catalog: min_fill_2x,
     )
     military_delta_2x = 100
@@ -420,6 +425,46 @@ def test_abort_uses_catalog_envelope_leftover_not_raw_military(sample_turn, monk
     assert result.status == STATUS_MINE_SCORE_RESIDUAL
     assert "full_components" in attempted
     assert EXPENSIVE_TIER_STEP_IDS.isdisjoint(attempted)
+
+
+@pytest.mark.parametrize("is_affordable", [True, False], ids=["recorded", "after-a-fallback"])
+def test_the_price_of_an_arrival_does_not_mark_a_row_mine_contaminated(
+    sample_turn, monkeypatch, is_affordable
+) -> None:
+    _unsat_every_tier(monkeypatch)
+    arrival = known_spec_warship_record("given", hull_id=24, beam_count=2)
+    values = record_military_values_2x(
+        arrival,
+        hulls_by_id={hull.id: hull for hull in sample_turn.hulls},
+        engines_by_id={engine.id: engine for engine in sample_turn.engines},
+        beams_by_id={beam.id: beam for beam in sample_turn.beams},
+        torpedos_by_id={torpedo.id: torpedo for torpedo in sample_turn.torpedos},
+    )
+    assert values is not None
+    arrival_2x = values.values_2x[0]
+    observation = _observation(
+        military_delta_2x=arrival_2x if is_affordable else arrival_2x - 100,
+        warship_delta=1,
+        starbases_owned=0,
+    )
+    # An arrival priced as a build of the catalog would leave a mine-shaped decrease.
+    monkeypatch.setattr(
+        "api.analytics.military_score_inference.hopeless_classifier.min_warship_score_delta_2x",
+        lambda _catalog: 2 * arrival_2x,
+    )
+    result, catalog, _, attempted, _ = solve_with_policy_ladder(
+        observation,
+        turn_with_peers(sample_turn, observation, donor_score(sample_turn, 3, warship=-1)),
+        hopeless_context=_facts(),
+        time_limit_seconds=60.0,
+        load_counterparty_fleet=lambda _player_id: CounterpartyFleet(
+            status="final", active_records=(arrival,)
+        ),
+    )
+    assert catalog is not None
+    assert catalog.cheapest_warship_cost_2x == (arrival_2x if is_affordable else 0)
+    assert result.status == STATUS_NO_EXACT_SOLUTION
+    assert EXPENSIVE_TIER_STEP_IDS.issubset(attempted)
 
 
 def _finish_full_components(

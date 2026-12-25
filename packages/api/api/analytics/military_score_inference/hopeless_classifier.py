@@ -30,6 +30,7 @@ class _WarshipCombo(Protocol):
 
 class _WarshipCatalog(Protocol):
     ship_build_combos: Sequence[_WarshipCombo]
+    cheapest_warship_cost_2x: int | None
 
 
 MODERATE_RESIDUAL_MAX_POINTS = 11
@@ -75,6 +76,24 @@ def leftover_2x_after_construction_envelope(
     if warship_delta > 0 and min_warship_score_delta_2x is not None:
         explained_2x = warship_delta * min_warship_score_delta_2x
     return military_delta_2x - explained_2x
+
+
+def leftover_2x_after_added_warships(
+    observation: InferenceObservation, catalog: _WarshipCatalog | None
+) -> int:
+    """Unexplained military after the least the row's added warships can have.
+
+    A row with a forced warship arrival uses the catalog's ``cheapest_warship_cost_2x``,
+    which prices the arrivals it offers. Every other row prices each added warship at the
+    catalog's cheapest warship build.
+    """
+    if catalog is not None and catalog.cheapest_warship_cost_2x is not None:
+        return observation.military_delta_2x - catalog.cheapest_warship_cost_2x
+    return leftover_2x_after_construction_envelope(
+        observation.military_delta_2x,
+        observation.warship_delta,
+        min_warship_score_delta_2x(catalog),
+    )
 
 
 def leftover_points(leftover_2x: int) -> int:

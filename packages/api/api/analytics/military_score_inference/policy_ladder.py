@@ -240,8 +240,9 @@ def solve_with_policy_ladder(
     still receive their absolute floor when remaining effort is already <= 0.
     Steps with ``min_effort == 0`` and zero spendable skip inside the tier step.
 
-    ``load_counterparty_fleet`` reads the donors' ledgers for the incoming warship
-    floor. Without it the floor never answers.
+    ``load_counterparty_fleet`` reads the donors' ledgers for the ships that may have
+    arrived. Without it every arrival's military is an interval and the incoming warship
+    floor never answers.
     """
     resolved_max_solutions = max_solutions if max_solutions is not None else 20
     resolved_hopeless = hopeless_context

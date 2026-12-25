@@ -1003,7 +1003,7 @@ In **military score build inference**, a count-flat **public scoreboard pairing*
 _Avoid_: host trade action, presenting a same-class swap as certain, requiring a joint multi-player CP-SAT
 
 **Acquired ship**:
-Incoming **public scoreboard pairing** on this scoreboard row: a matched hull that is not a **ship build combo**. Score-increasing counterpart of **gift** / **trade**. Catalog envelopes may be wide (PP-gap uses this row's full military rise); each emitted solution's `militaryScoreArithmetic` tightens that envelope to leftover after the other elements of that solution.
+Incoming **public scoreboard pairing** on this scoreboard row: a matched hull that is not a **ship build combo**. Score-increasing counterpart of **gift** / **trade**. An arriving warship is worth one of the military values of the donor's priced records at the end of the prior turn. A donor whose ledger is not usable or has no priced candidate offers a military envelope instead, and so does every donor of a row that cannot afford the recorded ships. An envelope may be wide (PP-gap uses this row's full military rise); each emitted solution's `militaryScoreArithmetic` tightens it to leftover after the other elements of that solution. A ship given with a `gsX` friendly code changes owner before ships are built, and a Force Surrender ship after Super Refit, so both are on the donor's prior-turn ledger. A captured ship almost always is too; the exceptions are a ship built and captured in combat in the same host run, one passed on twice in one run, and one the Federation refitted before it was captured, whose recorded value is out of date.
 _Avoid_: stuffing incoming hulls into `shipBuilds`, **unknown military ship** for a paired incoming count
 
 **Mine-score residual**:
@@ -1051,7 +1051,7 @@ Whether **military score build inference** may run for the loaded game. Inactive
 _Avoid_: greying the Scores analytic for Stealth, treating Stealth as Homeworld locator availability
 
 **Hopeless classifier**:
-Post-admission judgment that climbing the expensive tail is not worth it, triggering **inference expensive-tier abort**. Fires when the row is in the **mine-contaminated regime**, or when cheap-unsat leftover is **inference moderate residual** with no regime signal. Distinct from **inference admission skip**.
+Post-admission judgment that climbing the expensive tail is not worth it, triggering **inference expensive-tier abort**. Fires when the row is in the **mine-contaminated regime**, or when cheap-unsat leftover is **inference moderate residual** with no regime signal. That leftover is what remains after the least military the row's added warships can have: for a row with a forced warship arrival, the arrivals it offers (recorded values, or 0 for an envelope) and its builds at the cheapest legal warship; for any other row, the cheapest warship build of the catalog for each one. Distinct from **inference admission skip**.
 _Avoid_: skip (unqualified), early-stop (any-exact / ship-only ladder gates), large minefield observation, treating classifier and regime as the same predicate
 
 **Inference expensive-tier abort**:

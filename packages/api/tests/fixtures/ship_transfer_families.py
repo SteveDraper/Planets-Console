@@ -291,9 +291,10 @@ def _transfer_catalog_kwargs(synthetic_catalog_context) -> dict:
 def _transfer_fragment_kwargs(
     synthetic_catalog_context, *, this_turn_ships: tuple[Ship, ...] = ()
 ) -> dict:
-    """Catalogs and this turn's ships for the fragment builder. By default none are visible."""
+    """Component inputs of the fragment builder. By default no ship is visible this turn."""
     return {
         **_transfer_catalog_kwargs(synthetic_catalog_context),
+        "buildable_hull_ids": synthetic_catalog_context["buildable_hull_ids"],
         "this_turn_ships": this_turn_ships,
     }
 

@@ -104,6 +104,7 @@ from api.analytics.military_score_inference.ship_first_overshoot import (
     ShipFirstOvershootPlan,
     catalog_score_lookups,
     leftover_military_2x,
+    solve_window_top_2x,
 )
 from api.analytics.military_score_inference.solver import (
     STATUS_INVALID_PROBLEM,
@@ -536,6 +537,8 @@ def run_policy_ladder_tier_step(
         fleet_torp_overlay=prior_fleet.overlay,
         prior_fleet_records=prior_fleet.known_records,
         catalog_reuse=state.catalog_reuse,
+        load_counterparty_fleet=state.load_counterparty_fleet,
+        window_top_2x=solve_window_top_2x(observation, state.ship_first_overshoot),
     )
     state.catalog = catalog
     score_lookups = catalog_score_lookups(catalog)

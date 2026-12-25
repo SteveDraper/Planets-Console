@@ -265,7 +265,7 @@ Because the collapse cap counts unretired departures (§4.7), a gift seen many t
 - **Uncataloged hull:** a row of unknown class sighted on a hull the turn's catalog lacks is not trimmed.
 - **Shared hull, no visible built turn:** the trim and a pin's sighting both accept a shared hull when the built turn is not shown, so an id destroyed and rebuilt on the same hull reads `traded` instead of `lost`; the count is right.
 - **Gift-back built turn** ([#825](https://github.com/SteveDraper/Planets-Console/issues/825)): once S's row is `traded`, a returning sighting no longer exact-matches it and may option-set-match P's new placeholder, whose segment-turn `builtTurn` is kept over the observed one. A later visible-built-turn transfer of S may then read `disagrees`.
-- **Cross-player scores staleness** ([#824](https://github.com/SteveDraper/Planets-Console/issues/824)): B's scores read P's active rows for B's incoming-warship floor; P's ledger persist does not invalidate B's scores.
+- **Cross-player scores staleness** ([#824](https://github.com/SteveDraper/Planets-Console/issues/824)): B's scores read P's active rows on every row where a warship may have arrived from P: for the recorded values of the arrival and for B's incoming-warship floor. P's ledger persist does not invalidate B's scores.
 - **Charging before gift-aware pairing** ([#822](https://github.com/SteveDraper/Planets-Console/issues/822)): the charge is stored once, so it may take the gift's own entry or an earlier unrelated drop in the window before gift-aware charging exists.
 
 ---

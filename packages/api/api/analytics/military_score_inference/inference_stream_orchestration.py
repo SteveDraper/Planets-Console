@@ -57,8 +57,8 @@ def new_ladder_state(
 ) -> PolicyLadderState:
     """Build a fresh ladder snapshot. Session, when given, seeds its mask and row facts.
 
-    ``load_counterparty_fleet`` is the donor-ledger loader for the incoming
-    warship floor. The scores tier registry supplies it when the session has a
+    ``load_counterparty_fleet`` is the donor-ledger loader for warship arrivals
+    and the incoming warship floor. The scores tier registry supplies it when the session has a
     query context and the row does not solve in accelerated segments.
     """
     if session is None:
