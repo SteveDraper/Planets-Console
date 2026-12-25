@@ -1,9 +1,9 @@
 """An export's mask and its content come from one hull mask revision.
 
 ``_scores_resolved`` re-checks the resolved snapshot's mask revision against
-the published one, whether it gathered or read the memo, and resolves again on
-a move. Past the retry cap, request entry points raise a retryable 409 and
-orchestration-plane callers take the last result.
+the published one and resolves again on a move. Past the retry cap, request
+entry points raise a retryable 409 and orchestration-plane callers take the
+last result.
 """
 
 from __future__ import annotations
@@ -130,7 +130,9 @@ def test_a_new_row_read_under_an_old_snapshot_resolves_again(
     assert resolved.snapshot.persisted_row.summary == "new"
 
 
-def test_a_memo_an_earlier_caller_filled_is_rechecked(sample_turn, persistence, export_scope):
+def test_a_context_that_resolved_under_an_old_mask_resolves_under_the_new_one(
+    sample_turn, persistence, export_scope
+):
     ctx = scores_query_context(sample_turn, persistence=persistence)
     earlier = held_scores_for_scope(ctx, export_scope)
     assert earlier.snapshot.mask_snapshot.revision == 0

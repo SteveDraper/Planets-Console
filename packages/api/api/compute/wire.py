@@ -18,6 +18,15 @@ StepOutcome = Literal["continue", "persist", "complete", "park"]
 # Compute plane: job payload -> serializable result payload.
 RunStepFn = Callable[[Any], Any]
 
+# What a settled node keeps of its result wire. Called under the orchestrator
+# lock, so it must only read the wire and take no lock.
+SettledResultWireFn = Callable[[object], object]
+
+
+def keep_whole_result_wire(result_wire: object) -> object:
+    """The settled wire of an analytic whose finished result stays in memory."""
+    return result_wire
+
 
 @dataclass(frozen=True)
 class StepResult:

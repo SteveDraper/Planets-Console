@@ -25,6 +25,7 @@ from api.compute.persistence import (
 from api.compute.profile import StepSurface
 from api.compute.running_step import StepExit
 from api.compute.scope import format_compute_scope_key
+from api.compute.traceback_text import keep_tracebacks_as_text
 from api.compute.wire import (
     MalformedStepResultError,
     StepOutcome,
@@ -553,8 +554,15 @@ class OrchestratorLifecycleMixin:
         not notify dependents (dependents stay blocked rather than promoted); the
         caller emits its own lifecycle event and resets ``generation_at_submit``
         around this call.
+
+        A complete or failed node then keeps only its analytic's
+        ``settled_result_wire``. The published outcome carries the whole wire.
+        A failed node's error keeps its traceback as text, because the frames of
+        a live one can hold the whole wire.
         """
         soft_pause = state == "parked"
+        if error is not None:
+            keep_tracebacks_as_text(error)
         node.state = state
         node.error = error
         if not soft_pause:
@@ -571,6 +579,9 @@ class OrchestratorLifecycleMixin:
             self._condition.notify_all()
         self._observers.notify_scope_outcome(node)
         if not soft_pause:
+            if node.result_wire is not None:
+                registration = self._compute_registry[node.scope.analytic_id]
+                node.result_wire = registration.settled_result_wire(node.result_wire)
             completed_scope = node.scope
             self._observers.schedule_post_lock(
                 lambda: self._handle_dependency_terminal(completed_scope),

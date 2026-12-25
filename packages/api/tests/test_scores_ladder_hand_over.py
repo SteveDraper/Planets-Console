@@ -259,7 +259,7 @@ def test_a_reopen_during_the_last_tier_gets_the_terminal_through_orphan_delivery
             scope=ladder.scope,
             state="complete",
             execution_generation=node.execution_generation,
-            result_wire=node.result_wire,
+            result_wire=result_wire.payload,
             error=None,
         )
     )

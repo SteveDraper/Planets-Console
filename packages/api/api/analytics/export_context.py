@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, TypeVar
+from typing import Any
 
 from api.analytics.export_dependency_walk import (
     DependencyWalkResult,
@@ -29,8 +29,6 @@ from api.models.game import TurnInfo
 from api.serialization.backfill_earlier_turns import backfill_earlier_turns_reader
 from api.services.opening_turn_attempts import OpeningTurnAttempts
 from api.storage.base import StorageBackend
-
-T = TypeVar("T")
 
 INLINE_ENSURE_MAX_MISSING_STEPS = 5
 
@@ -116,10 +114,6 @@ class AnalyticQueryContext:
     )
     _resolution_stack: list[ResolutionKey] = field(default_factory=list, repr=False)
     _ensured_scopes: set[tuple[str, ExportScope]] = field(default_factory=set, repr=False)
-    _export_snapshot_cache: dict[tuple[str, ExportScope], Any] = field(
-        default_factory=dict,
-        repr=False,
-    )
     _ensure_ephemeral: dict[tuple[str, ExportScope], object] = field(
         default_factory=dict,
         repr=False,
@@ -129,26 +123,9 @@ class AnalyticQueryContext:
         """Return this game's Backfill earlier turns choice from the injected reader."""
         return self.read_backfill_earlier_turns(self.game_id)
 
-    def export_snapshot_for(
-        self,
-        analytic_id: str,
-        scope: ExportScope,
-        gather: Callable[[], T],
-    ) -> T:
-        """Memoize a per-scope export snapshot for the lifetime of this query context."""
-        cache_key = (analytic_id, scope)
-        cached = self._export_snapshot_cache.get(cache_key)
-        if cached is not None:
-            return cached
-        snapshot = gather()
-        self._export_snapshot_cache[cache_key] = snapshot
-        return snapshot
-
     def invalidate_export_scope_cache(self, analytic_id: str, scope: ExportScope) -> None:
-        """Drop cached export snapshot and materialized tree after ensure mutates state."""
-        cache_key = (analytic_id, scope)
-        self._export_snapshot_cache.pop(cache_key, None)
-        self._materialized_trees.pop(cache_key, None)
+        """Drop the scope's materialized tree after ensure mutates state."""
+        self._materialized_trees.pop((analytic_id, scope), None)
 
     def ensure_ephemeral(
         self,
@@ -164,7 +141,7 @@ class AnalyticQueryContext:
         scope: ExportScope,
         value: object,
     ) -> None:
-        """Remember one ensure-time outcome until snapshot cache is invalidated."""
+        """Remember one ensure-time outcome until ``clear_ensure_ephemeral``."""
         self._ensure_ephemeral[(analytic_id, scope)] = value
 
     def clear_ensure_ephemeral(self, analytic_id: str, scope: ExportScope) -> None:
