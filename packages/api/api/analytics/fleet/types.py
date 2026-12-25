@@ -251,7 +251,24 @@ class RetirableRecord:
     ship_class: FleetShipClass
 
 
-CounterpartyFleetLoader = Callable[[int], tuple[FleetShipRecord, ...]]
+CounterpartyFleetStatus = Literal["final", "missing", "not_final"]
+
+
+@dataclass(frozen=True, slots=True)
+class CounterpartyFleet:
+    """Another player's ships on the prior chain turn, and whether its ledger can be used.
+
+    ``status`` is ``final`` for an ensure-final ledger, ``missing`` when none is
+    stored, and ``not_final`` for a stored ledger that is not ensure-final. Only a
+    ``final`` fleet is evidence, and only then does the loader fill ``active_records``.
+    A ``final`` fleet can have no active ship.
+    """
+
+    status: CounterpartyFleetStatus
+    active_records: tuple[FleetShipRecord, ...]
+
+
+CounterpartyFleetLoader = Callable[[int], CounterpartyFleet]
 
 
 @dataclass(frozen=True)

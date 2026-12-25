@@ -6,7 +6,13 @@ import time
 from dataclasses import replace
 
 import pytest
-from api.analytics.fleet.types import FleetFieldKnown, FleetShipRecord, FleetShipRecordFields
+from api.analytics.fleet.types import (
+    CounterpartyFleet,
+    CounterpartyFleetLoader,
+    FleetFieldKnown,
+    FleetShipRecord,
+    FleetShipRecordFields,
+)
 from api.analytics.military_score_inference.actions import (
     ActionCatalog,
     build_action_catalog_from_turn,
@@ -131,6 +137,18 @@ def _record(hull_id: int) -> FleetShipRecord:
     )
 
 
+def _fleets(fleets: dict[int, CounterpartyFleet]) -> CounterpartyFleetLoader:
+    """A loader with no stored ledger for any player outside ``fleets``."""
+    missing = CounterpartyFleet(status="missing", active_records=())
+    return lambda player_id: fleets.get(player_id, missing)
+
+
+def _final_fleet(*hull_ids: int) -> CounterpartyFleet:
+    return CounterpartyFleet(
+        status="final", active_records=tuple(_record(hull_id) for hull_id in hull_ids)
+    )
+
+
 def _action(player_id: int) -> CandidateAction:
     return CandidateAction(
         id=f"acquired:warship:from:{player_id}",
@@ -147,7 +165,7 @@ def _transfers(**overrides: object):
     kwargs = {
         "military_delta_2x": 2000,
         "actions": (_action(16),),
-        "records_for_player": lambda player_id: (_record(24),) if player_id == 16 else (),
+        "load_counterparty_fleet": _fleets({16: _final_fleet(24)}),
         "hulls_by_id": hulls,
         "engines_by_id": engines,
         "beams_by_id": beams,
@@ -174,12 +192,37 @@ def test_rise_below_every_hull_floor_keeps_the_search() -> None:
 
 
 def test_freighter_hull_does_not_count_as_a_warship_floor() -> None:
-    assert _transfers(records_for_player=lambda _player_id: (_record(15),)) is None
+    assert _transfers(load_counterparty_fleet=_fleets({16: _final_fleet(15)})) is None
 
 
-def test_missing_donor_ledger_keeps_the_search() -> None:
-    assert _transfers(records_for_player=lambda _player_id: ()) is None
-    assert _transfers(records_for_player=None) is None
+@pytest.mark.parametrize(
+    "load_counterparty_fleet",
+    [
+        pytest.param(_fleets({}), id="missing"),
+        pytest.param(
+            _fleets({16: CounterpartyFleet(status="not_final", active_records=(_record(24),))}),
+            id="not-final",
+        ),
+        pytest.param(_fleets({16: _final_fleet()}), id="final-without-active-ships"),
+        pytest.param(None, id="no-loader"),
+    ],
+)
+def test_a_donor_without_a_usable_ledger_keeps_the_search(load_counterparty_fleet) -> None:
+    assert _transfers(load_counterparty_fleet=load_counterparty_fleet) is None
+
+
+def test_only_the_donor_with_a_final_ledger_is_named() -> None:
+    solutions = _transfers(
+        actions=(_action(14), _action(16)),
+        load_counterparty_fleet=_fleets(
+            {
+                14: CounterpartyFleet(status="not_final", active_records=(_record(24),)),
+                16: _final_fleet(24),
+            }
+        ),
+    )
+    assert solutions is not None
+    assert [solution.actions[0].counterparty_player_id for solution in solutions] == [16]
 
 
 def test_floor_row_finalizes_as_mine_residual_without_a_solve(sample_turn, monkeypatch) -> None:
@@ -222,7 +265,7 @@ def test_floor_row_finalizes_as_mine_residual_without_a_solve(sample_turn, monke
             cap_2x=4000,
             overshoot_window_empty=False,
         ),
-        load_counterparty_fleet=lambda player_id: (_record(24),) if player_id == 16 else (),
+        load_counterparty_fleet=_fleets({16: _final_fleet(24)}),
     )
     run_policy_ladder_tier_step(state, observation, turn, prior_fleet=None, time_limit_seconds=1.0)
     result, catalog, problem, _attempted, steps = finalize_policy_ladder_result(
@@ -296,9 +339,8 @@ def _consider(sample_turn, **overrides):
         turn=_component_turn(sample_turn),
         overlay=overrides.pop("overlay", _overlay()),
         score_lookups=catalog_score_lookups(catalog),
-        records_for_player=overrides.pop(
-            "records_for_player",
-            lambda player_id: (_record(24),) if player_id == 16 else (),
+        load_counterparty_fleet=overrides.pop(
+            "load_counterparty_fleet", _fleets({16: _final_fleet(24)})
         ),
         merged_solutions=merged,
         seen_signatures=seen,
@@ -394,7 +436,7 @@ def test_floor_answers_only_when_one_forced_warship_arrival_meets_both_columns(
         sample_turn,
         observation=observation,
         catalog=catalog,
-        records_for_player=lambda _player_id: (_record(24),),
+        load_counterparty_fleet=_fleets({3: _final_fleet(24)}),
     )
     assert outcome.closes_tier is answers
     assert [

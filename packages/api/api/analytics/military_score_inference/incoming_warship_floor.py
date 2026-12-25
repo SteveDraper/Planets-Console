@@ -1,10 +1,10 @@
 """Incoming warship transfers scored by minimum legal hull fill.
 
 For a row that one forced warship arrival explains, each acquired-warship donor
-is a possible transfer if some active known hull's minimum legal warship fill
-fits inside the observed military rise. The remainder stays unexplained. Torpedo
-counts are not fitted onto those ships. ``incoming_warship_floor_step`` decides
-which rows qualify.
+is a possible transfer if its prior-turn ledger is ensure-final and some active
+known hull's minimum legal warship fill fits inside the observed military rise.
+The remainder stays unexplained. Torpedo counts are not fitted onto those ships.
+``incoming_warship_floor_step`` decides which rows qualify.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ def fitting_incoming_warship_transfers(
     *,
     military_delta_2x: int,
     actions: Sequence[CandidateAction],
-    records_for_player: CounterpartyFleetLoader | None,
+    load_counterparty_fleet: CounterpartyFleetLoader | None,
     hulls_by_id: dict[int, Hull],
     engines_by_id: dict[int, Engine],
     beams_by_id: dict[int, Beam],
@@ -41,10 +41,10 @@ def fitting_incoming_warship_transfers(
 
     Each solution takes one warship, so the caller must already know that one
     warship arrival meets the row's count columns. None means the caller should
-    keep the existing search: no acquired warship, no donor ledger, or every
-    known hull floor sits above the rise.
+    keep the existing search: no acquired warship, no usable donor ledger, or
+    every known hull floor sits above the rise.
     """
-    if records_for_player is None or military_delta_2x <= 0 or max_solutions <= 0:
+    if load_counterparty_fleet is None or military_delta_2x <= 0 or max_solutions <= 0:
         return None
     acquired = [
         action
@@ -61,12 +61,12 @@ def fitting_incoming_warship_transfers(
         player_id = action.counterparty_player_id
         if player_id is None:
             continue
-        records = records_for_player(player_id)
-        if not records:
+        fleet = load_counterparty_fleet(player_id)
+        if fleet.status != "final" or not fleet.active_records:
             continue
         saw_donor_ships = True
         if not _donor_hull_floor_fits(
-            records,
+            fleet.active_records,
             military_delta_2x=military_delta_2x,
             hulls_by_id=hulls_by_id,
             engines_by_id=engines_by_id,

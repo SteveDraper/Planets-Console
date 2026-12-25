@@ -82,7 +82,7 @@ def consider_incoming_warship_floor(
     turn: TurnInfo,
     overlay: ShipFirstOvershootPlan | None,
     score_lookups: CatalogScoreLookups,
-    records_for_player: CounterpartyFleetLoader | None,
+    load_counterparty_fleet: CounterpartyFleetLoader | None,
     merged_solutions: list[InferenceSolution],
     seen_signatures: set[SolutionSignature],
     overshoot_signatures: set[SolutionSignature],
@@ -106,7 +106,7 @@ def consider_incoming_warship_floor(
     solutions = fitting_incoming_warship_transfers(
         military_delta_2x=observation.military_delta_2x,
         actions=catalog.aggregate_actions,
-        records_for_player=records_for_player,
+        load_counterparty_fleet=load_counterparty_fleet,
         hulls_by_id=indexes.hulls_by_id,
         engines_by_id=indexes.engines_by_id,
         beams_by_id=indexes.beams_by_id,

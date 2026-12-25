@@ -211,7 +211,8 @@ def _prior_fleet_resolution(
 ) -> PriorTurnFleetTorpResolution:
     """Compute the roster's prior-turn fleet and resolve one player's ships.
 
-    Donor lookups read the other players' ledgers from the same persistence.
+    Donor lookups read the other players' ledgers from the same persistence, and
+    accept only the final ones.
     """
     persistence = fleet_services.persistence
     game_id = fleet_services.game_id

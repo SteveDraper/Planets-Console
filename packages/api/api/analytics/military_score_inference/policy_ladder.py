@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
+from api.analytics.fleet.types import CounterpartyFleetLoader
 from api.analytics.military_score_inference.actions import (
     DEFAULT_INFERENCE_TIME_LIMIT_SECONDS,
     ActionCatalog,
@@ -224,6 +225,7 @@ def solve_with_policy_ladder(
     resolved_mask: ResolvedHullCatalogMask | None = None,
     prior_fleet: PriorTurnFleetTorpResolution | None = None,
     hopeless_context: HopelessRowFacts | None = None,
+    load_counterparty_fleet: CounterpartyFleetLoader | None = None,
 ) -> tuple[
     InferenceResult,
     ActionCatalog | None,
@@ -237,6 +239,9 @@ def solve_with_policy_ladder(
     pass inference search effort instead; later steps with ``min_effort > 0``
     still receive their absolute floor when remaining effort is already <= 0.
     Steps with ``min_effort == 0`` and zero spendable skip inside the tier step.
+
+    ``load_counterparty_fleet`` reads the donors' ledgers for the incoming warship
+    floor. Without it the floor never answers.
     """
     resolved_max_solutions = max_solutions if max_solutions is not None else 20
     resolved_hopeless = hopeless_context
@@ -246,6 +251,7 @@ def solve_with_policy_ladder(
         policy_steps=tuple(resolve_tier_policies(policy_path)),
         resolved_max_solutions=resolved_max_solutions,
         resolved_mask=resolved_mask,
+        load_counterparty_fleet=load_counterparty_fleet,
         hopeless_context=resolved_hopeless,
         ship_first_overshoot=resolve_ship_first_overshoot_plan(
             observation,

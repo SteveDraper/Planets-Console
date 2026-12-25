@@ -416,6 +416,46 @@ class TestTurnAnalytics:
         ]
         assert captured["prior_fleet"].input_status == "pending"
 
+    def test_scores_row_inference_reads_the_donors_stored_ledger(self, sample_turn, monkeypatch):
+        """The row endpoint's ladder can load another player's final prior-turn ships."""
+        from api.analytics.fleet import exports as fleet_exports
+        from api.analytics.fleet.types import CounterpartyFleet, FleetShipRecord
+        from api.analytics.military_score_inference import policy_ladder
+
+        from tests.fixtures.export_framework.harness import clone_turn_at
+        from tests.fleet_fixtures import final_fleet_ledger
+        from tests.scores_exports_helpers import inference_target_player_id
+
+        turns = {turn: clone_turn_at(sample_turn, turn) for turn in (110, 111)}
+        player_id = inference_target_player_id(sample_turn)
+        donor_id = next(row.ownerid for row in sample_turn.scores if row.ownerid != player_id)
+        loaded: list[CounterpartyFleet] = []
+
+        def load_donor(state, *_args, **_kwargs):
+            loaded.append(state.load_counterparty_fleet(donor_id))
+            state.ladder_complete = True
+
+        monkeypatch.setattr(fleet_exports, "ensure_fleet_export", lambda _ctx, _scope: False)
+        monkeypatch.setattr(policy_ladder, "run_policy_ladder_tier_step", load_donor)
+        state = build_analytic_state_services(
+            MemoryAssetBackend(initial={}),
+            stored_turn_facts=SettingsOnlyTurnFacts(turn_settings_from(turns.get)),
+        )
+        donor_ledger = final_fleet_ledger(donor_id)
+        donor_ledger.ledger.records.append(FleetShipRecord(record_id="donor-ship"))
+        state.fleet_persistence.put_ledger(628580, 1, 110, donor_id, donor_ledger)
+        svc = TurnAnalyticService(
+            _StoredTurns(turns),  # type: ignore[arg-type]
+            state,
+            orchestrator=peek_compute_orchestrator,
+        )
+
+        svc.get_scores_row_inference(628580, 1, 111, player_id)
+
+        [fleet] = loaded
+        assert fleet.status == "final"
+        assert [record.record_id for record in fleet.active_records] == ["donor-ship"]
+
     def test_fleet_services_resolve_the_orchestrator_at_query_time(self):
         """Fleet services see the orchestrator the resolver returns when queried, not when built."""
         scope = ComputeScope(

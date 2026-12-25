@@ -752,7 +752,7 @@ def run_policy_ladder_tier_step(
                 turn=turn,
                 overlay=overlay,
                 score_lookups=score_lookups,
-                records_for_player=state.load_counterparty_fleet,
+                load_counterparty_fleet=state.load_counterparty_fleet,
                 merged_solutions=state.merged_solutions,
                 seen_signatures=state.seen_signatures,
                 overshoot_signatures=state.overshoot_signatures,
