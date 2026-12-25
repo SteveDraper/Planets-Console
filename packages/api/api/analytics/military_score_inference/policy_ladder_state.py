@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from api.analytics.fleet.types import CounterpartyFleetLoader
 from api.analytics.military_score_inference.actions import ActionCatalog
 from api.analytics.military_score_inference.catalog_reuse import ScoresCatalogReuse
+from api.analytics.military_score_inference.donor_arrivals import DonorLedgerCoverage
 from api.analytics.military_score_inference.hopeless_classifier import HopelessRowFacts
 from api.analytics.military_score_inference.hull_catalog_mask import ResolvedHullCatalogMask
 from api.analytics.military_score_inference.hull_collision_twins_asset import (
@@ -78,3 +79,8 @@ class PolicyLadderState:
         if self.scoreboard_pairing is None:
             return None
         return departure_receivers(self.scoreboard_pairing)
+
+    @property
+    def donor_ledgers(self) -> tuple[DonorLedgerCoverage, ...] | None:
+        """Coverage of the row's donor ledgers, or None before a tier builds its catalog."""
+        return None if self.catalog is None else self.catalog.donor_ledgers

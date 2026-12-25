@@ -59,6 +59,7 @@ def row_complete_wire_payload_from_api_payload(
         lattice_signatures=object_entries(payload.get("latticeSignatures")),
         departure_pins=object_entries(payload.get("departurePins")),
         departure_receivers=object_entries(payload.get("departureReceivers")),
+        donor_ledgers=object_entries(payload.get("donorLedgers")),
     )
 
 
@@ -134,6 +135,7 @@ def _stopped_wire_payload_from_base(
         lattice_signatures=base.wire_payload.lattice_signatures,
         departure_pins=base.wire_payload.departure_pins,
         departure_receivers=base.wire_payload.departure_receivers,
+        donor_ledgers=base.wire_payload.donor_ledgers,
     )
 
 
@@ -159,8 +161,8 @@ def stopped_row_complete_from_ladder(
 ) -> RowComplete:
     """The terminal for a row halted on ``ladder_state``, with any solutions it holds.
 
-    A ladder with none reports just the stop reason, its departure receivers and
-    the input status of ``prior_fleet``, the row's own.
+    A ladder with none reports just the stop reason, its departure receivers, its
+    donor ledgers and the input status of ``prior_fleet``, the row's own.
     """
     if ladder_state.merged_solutions:
         result, catalog, problem, policy_steps_attempted, step_diagnostics = (
@@ -188,5 +190,6 @@ def stopped_row_complete_from_ladder(
                 **fleet_torp_input_status_diagnostics(prior_fleet),
             },
             departure_receivers=ladder_state.departure_receivers,
+            donor_ledgers=ladder_state.donor_ledgers,
         )
     )

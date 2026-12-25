@@ -1,6 +1,7 @@
 import type { ScoresInferenceRowDetail, ScoresInferenceSolution } from '../../api/bff'
 import type {
   DepartureReceiver,
+  DonorLedger,
   InferenceDisplayStatus,
   InferenceStreamEvent,
   InferenceStreamSolutionPayload,
@@ -75,6 +76,8 @@ export type RowStreamState = {
   latticeSignatures?: LatticeSignature[]
   /** Empty when none were found; undefined when the painted row did not record them. */
   departureReceivers?: DepartureReceiver[]
+  /** Empty when the row had no warship donor; undefined when it was not evaluated. */
+  donorLedgers?: DonorLedger[]
   unexplainedMilitaryDelta2x?: number
   fleetTorpInputStatus?: FleetTorpInputStatus
   fleetTorpOverlayBeliefSetTorpIds?: number[]
@@ -214,6 +217,7 @@ export function rowDetailFromStreamState(
     ...(state.departureReceivers != null
       ? { departureReceivers: state.departureReceivers }
       : {}),
+    ...(state.donorLedgers != null ? { donorLedgers: state.donorLedgers } : {}),
     ...(unexplainedMilitaryDelta2x != null ? { unexplainedMilitaryDelta2x } : {}),
     ...(state.fleetTorpInputStatus != null
       ? { fleetTorpInputStatus: state.fleetTorpInputStatus }
@@ -298,6 +302,7 @@ function applyScoreboardPaint(
     leftover: event.leftover,
     latticeSignatures: event.latticeSignatures,
     departureReceivers: event.departureReceivers,
+    donorLedgers: event.donorLedgers,
     unexplainedMilitaryDelta2x: pointUnexplainedMilitaryDelta2x(
       event.leftover,
       event.unexplainedMilitaryDelta2x

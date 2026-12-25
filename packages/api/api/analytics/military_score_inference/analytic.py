@@ -256,7 +256,11 @@ def _run_corpus_prebuilt_inference(
         race_id = player_by_id(turn, resolved_observation.player_id).raceid
         receivers = departure_receivers(pairing)
     problem = build_inference_problem(resolved_observation, catalog, race_id=race_id)
-    result = replace(solve_inference_problem(problem), departure_receivers=receivers)
+    result = replace(
+        solve_inference_problem(problem),
+        departure_receivers=receivers,
+        donor_ledgers=catalog.donor_ledgers,
+    )
     return result, catalog, problem, [catalog.policy_step_id], []
 
 

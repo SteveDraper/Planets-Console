@@ -37,6 +37,8 @@ import type {
   FleetTorpInputStatus,
   InferenceDisplayStatus,
   DepartureReceiver,
+  DonorLedger,
+  DonorRecord,
   LatticeSignature,
   UnknownLossLeftover,
 } from './inferenceStreamEventSchema'
@@ -165,6 +167,7 @@ export type ScoresInferenceSolutionAction = {
   label: string
   count: number
   counterpartyPlayerId?: number
+  donorRecords?: DonorRecord[]
 }
 
 export type ScoresInferenceMilitaryScoreLineItem = MilitaryScoreLineItem
@@ -204,6 +207,7 @@ export type ScoresInferenceRowDetail = {
   leftover?: UnknownLossLeftover
   latticeSignatures?: LatticeSignature[]
   departureReceivers?: DepartureReceiver[]
+  donorLedgers?: DonorLedger[]
   unexplainedMilitaryDelta2x?: number
   fleetTorpInputStatus?: FleetTorpInputStatus
   fleetTorpOverlayBeliefSetTorpIds?: number[]

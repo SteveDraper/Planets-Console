@@ -79,11 +79,36 @@ export const departureReceiverSchema = z.object({
   sharedTotal: z.number().int().positive().optional(),
 })
 
+export const DONOR_LEDGER_STATUSES = [
+  'recorded',
+  'partial',
+  'unpriced',
+  'no_warships',
+  'missing',
+  'not_final',
+] as const
+
+/** How much of one possible donor's prior-turn fleet ledger could be priced. */
+export const donorLedgerSchema = z.object({
+  playerId: z.number().int(),
+  status: z.enum(DONOR_LEDGER_STATUSES),
+  unpricedWarships: z.number().int().nonnegative(),
+  inferredWarships: z.number().int().nonnegative(),
+})
+
+/** A donor's fleet record that can explain an arrival, with the whole arrival's total. */
+export const donorRecordSchema = z.object({
+  recordId: z.string(),
+  total2x: z.number().int(),
+})
+
 const inferenceSolutionActionSchema = z.object({
   actionId: z.string(),
   label: z.string(),
   count: z.number().int(),
   counterpartyPlayerId: z.number().int().optional(),
+  /** Absent for an arrival with no recorded ships to choose from. */
+  donorRecords: z.array(donorRecordSchema).optional(),
 })
 
 const inferenceSolutionShipBuildSchema = z.object({
@@ -140,6 +165,8 @@ export const inferenceStreamCompleteEventSchema = inferenceStreamPlayerScopeSche
   latticeSignatures: z.array(latticeSignatureSchema).optional(),
   /** Empty when none were found; absent when the row did not record them. */
   departureReceivers: z.array(departureReceiverSchema).optional(),
+  /** Empty when the row had no warship donor; absent when it was not evaluated. */
+  donorLedgers: z.array(donorLedgerSchema).optional(),
   unexplainedMilitaryDelta2x: z.number().int().optional(),
   diagnostics: z.record(z.string(), z.unknown()).optional(),
   fleetTorpInputStatus: fleetTorpInputStatusSchema.optional(),
@@ -189,6 +216,8 @@ export type UnknownLossLeftover = z.infer<typeof unknownLossLeftoverSchema>
 export type PlaceholderDeparture = z.infer<typeof placeholderDepartureSchema>
 export type LatticeSignature = z.infer<typeof latticeSignatureSchema>
 export type DepartureReceiver = z.infer<typeof departureReceiverSchema>
+export type DonorLedger = z.infer<typeof donorLedgerSchema>
+export type DonorRecord = z.infer<typeof donorRecordSchema>
 
 export type InferenceStreamSolutionPayload = z.infer<typeof inferenceStreamSolutionPayloadSchema>
 export type InferenceStreamEvent = z.infer<typeof inferenceStreamEventSchema>

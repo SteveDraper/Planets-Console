@@ -1,4 +1,6 @@
-"""Codecs for leftover, departures and their receivers, lattice signatures, and exact-set pins.
+"""Codecs for a row's leftover, departures, arrivals, lattice signatures, and exact-set pins.
+
+Departures come with their receivers and arrivals with their donors' records and ledgers.
 
 Do not encode an unknown-loss bound as a point ``unexplainedMilitaryDelta2x``.
 """
@@ -6,8 +8,14 @@ Do not encode an unknown-loss bound as a point ``unexplainedMilitaryDelta2x``.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import get_args
 
 from api.analytics.fleet.types import FleetShipClass
+from api.analytics.military_score_inference.arrival_assignment import ArrivalRecord
+from api.analytics.military_score_inference.donor_arrivals import (
+    DonorLedgerCoverage,
+    DonorLedgerStatus,
+)
 from api.analytics.military_score_inference.uncharacterized_roster_types import (
     DepartureReceiver,
     ExactSetDeparturePin,
@@ -25,10 +33,11 @@ LEFTOVER_KIND_POINT = "point"
 LEFTOVER_KIND_UNKNOWN_LOSS_BOUND = "unknown_loss_bound"
 PLACEHOLDER_DEPARTURE_ID = "placeholder_departure"
 _VALID_SHIP_CLASSES = frozenset({"warship", "freighter"})
+_VALID_DONOR_LEDGER_STATUSES = frozenset(get_args(DonorLedgerStatus))
 
 
 class UncharacterizedRosterCodecError(CoreAPIError):
-    """Malformed leftover, departure, receiver, lattice-signature, or exact-set pin payload."""
+    """Malformed leftover, departure, arrival, lattice-signature, or exact-set pin payload."""
 
     http_error = 422
 
@@ -261,6 +270,47 @@ def departure_receivers_from_json(data: object) -> tuple[DepartureReceiver, ...]
     if not isinstance(data, list):
         raise UncharacterizedRosterCodecError("departureReceivers must be an array")
     return tuple(departure_receiver_from_json(entry) for entry in data)
+
+
+def arrival_records_to_json(records: Sequence[ArrivalRecord]) -> list[dict[str, object]]:
+    """Serialize the donor records that can explain one arrival, each with the arrival's total."""
+    return [{"recordId": record.record_id, "total2x": record.total_2x} for record in records]
+
+
+def donor_ledger_to_json(ledger: DonorLedgerCoverage) -> dict[str, object]:
+    return {
+        "playerId": ledger.player_id,
+        "status": ledger.status,
+        "unpricedWarships": ledger.unpriced_warships,
+        "inferredWarships": ledger.inferred_warships,
+    }
+
+
+def donor_ledger_from_json(data: object) -> DonorLedgerCoverage:
+    payload = _require_object(data, "donor ledger")
+    status = _require_str(payload.get("status"), "donor ledger.status")
+    if status not in _VALID_DONOR_LEDGER_STATUSES:
+        raise UncharacterizedRosterCodecError(f"unknown donor ledger.status {status!r}")
+    unpriced = _require_int(payload.get("unpricedWarships"), "donor ledger.unpricedWarships")
+    inferred = _require_int(payload.get("inferredWarships"), "donor ledger.inferredWarships")
+    if unpriced < 0 or inferred < 0:
+        raise UncharacterizedRosterCodecError("donor ledger counts must not be negative")
+    return DonorLedgerCoverage(
+        player_id=_require_int(payload.get("playerId"), "donor ledger.playerId"),
+        status=status,
+        unpriced_warships=unpriced,
+        inferred_warships=inferred,
+    )
+
+
+def donor_ledgers_to_json(ledgers: Sequence[DonorLedgerCoverage]) -> list[dict[str, object]]:
+    return [donor_ledger_to_json(ledger) for ledger in ledgers]
+
+
+def donor_ledgers_from_json(data: object) -> tuple[DonorLedgerCoverage, ...]:
+    if not isinstance(data, list):
+        raise UncharacterizedRosterCodecError("donorLedgers must be an array")
+    return tuple(donor_ledger_from_json(entry) for entry in data)
 
 
 def _require_object(data: object, label: str) -> dict[str, object]:

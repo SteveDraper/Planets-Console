@@ -89,6 +89,7 @@ def _missing_tier_state_result(
         solutions=tuple(merged_solutions),
         diagnostics=diagnostics,
         departure_receivers=state.departure_receivers,
+        donor_ledgers=state.donor_ledgers,
     )
 
 
@@ -204,6 +205,7 @@ def finalize_policy_ladder_result(
         diagnostics=diagnostics,
         departure_pins=departure_pins,
         departure_receivers=state.departure_receivers,
+        donor_ledgers=state.donor_ledgers,
     )
     return (
         result,

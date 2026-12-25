@@ -79,6 +79,7 @@ PATH_PREFIX_SCOPE_RULES = (
     PathPrefixScopeRule(prefix="$.leftover", requires=("player_id",)),
     PathPrefixScopeRule(prefix="$.latticeSignatures", requires=("player_id",)),
     PathPrefixScopeRule(prefix="$.departureReceivers", requires=("player_id",)),
+    PathPrefixScopeRule(prefix="$.donorLedgers", requires=("player_id",)),
 )
 
 ORDERING_SEMANTICS = {
@@ -646,6 +647,8 @@ def build_scores_export_materialized_tree(
         tree["latticeSignatures"] = product.lattice_signatures
     if product.departure_receivers is not None:
         tree["departureReceivers"] = product.departure_receivers
+    if product.donor_ledgers is not None:
+        tree["donorLedgers"] = product.donor_ledgers
     if payload.diagnostics is not None:
         tree["diagnostics"] = payload.diagnostics
     tier_emissions = _tier_emissions_from_resolved(resolved)

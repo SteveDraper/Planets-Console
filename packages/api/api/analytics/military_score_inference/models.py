@@ -27,6 +27,7 @@ from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 if TYPE_CHECKING:
     from ortools.sat.python import cp_model
 
+    from api.analytics.military_score_inference.donor_arrivals import DonorLedgerCoverage
     from api.analytics.military_score_inference.ranking_heuristics import (
         InferenceRankingHeuristics,
         TierOverflowBand,
@@ -488,3 +489,5 @@ class InferenceResult:
     departure_pins: tuple[ExactSetDeparturePin, ...] = ()
     # Empty when the row's pairing gave no receivers; None when no pairing was held.
     departure_receivers: tuple[DepartureReceiver, ...] | None = None
+    # Empty when the row's catalog was offered no warship donor; None without a catalog.
+    donor_ledgers: tuple[DonorLedgerCoverage, ...] | None = None
