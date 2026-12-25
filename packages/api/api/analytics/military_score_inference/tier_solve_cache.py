@@ -54,11 +54,8 @@ class TierSolveCache:
             seeded_model = catalog_model.clone_built_model(clean)
             if seed_solutions:
                 applied, skipped = near_best.seed_no_good_cuts_for_held_solutions(
-                    seeded_model.model,
+                    seeded_model,
                     problem=problem,
-                    merged_combo_catalog=seeded_model.merged_combo_catalog,
-                    action_count_vars=seeded_model.action_count_vars,
-                    combo_count_vars=seeded_model.combo_count_vars,
                     seed_solutions=seed_solutions,
                 )
             else:
