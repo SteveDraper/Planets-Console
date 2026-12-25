@@ -196,6 +196,13 @@ def test_an_unknown_hull_is_unpriced(tables, option_sets):
     assert record_military_values_2x(_record(*option_sets), **tables) is None
 
 
+def test_a_seen_beam_type_is_never_priced_as_an_empty_mount(tables):
+    record = _record(hull=HULL_ID, engine=1, beams=3)
+    values = record_military_values_2x(record, **tables)
+    assert values is not None
+    assert min(values.values_2x) == _value(tables, _fit(beam_count=1))
+
+
 def test_a_confirmed_unarmed_ship_is_unpriced(tables):
     unarmed = _fit(beam_id=None, beam_count=0)
     record = _record(unarmed, hull=HULL_ID, engine=1, beams=0, launchers=0)

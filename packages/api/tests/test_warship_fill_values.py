@@ -78,12 +78,14 @@ def test_fills_are_every_legal_warship_fill_and_meet_the_envelope(sample_turn, s
     ("fixed", "brute_force"),
     [
         ({"engine_id": 1}, {"engine_ids": {1}}),
-        ({"beam_id": 3}, {"beam_ids": {3}}),
+        ({"beam_id": 3}, {"beam_ids": {3}, "beam_counts": (1, 2, 3, 4)}),
+        ({"torp_id": 1}, {"torp_ids": {1}, "launcher_counts": (1, 2, 3)}),
         ({"beam_count": 2}, {"beam_counts": (2,)}),
         ({"beam_count": 0}, {"beam_counts": (0,)}),
         ({"beam_id": 0}, {"beam_counts": (0,)}),
         ({"launcher_count": 0}, {"launcher_counts": (0,)}),
         ({"torp_id": 0}, {"launcher_counts": (0,)}),
+        ({"beam_id": 3, "beam_count": 0}, {"beam_counts": (0,)}),
         (
             {"engine_id": 1, "beam_id": 3, "beam_count": 4, "launcher_count": 1},
             {"engine_ids": {1}, "beam_ids": {3}, "beam_counts": (4,), "launcher_counts": (1,)},

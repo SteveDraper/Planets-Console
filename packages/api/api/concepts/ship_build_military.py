@@ -193,7 +193,8 @@ def warship_fill_values_2x(
     Every engine, beam and launcher type is a candidate, and each mount count runs
     from 0 to the hull's slots. A given id or count limits the fills to those that
     agree with it: None is unknown, and a beam or torpedo id or count of 0 is a
-    confirmed empty mount. Empty when no legal warship fill agrees.
+    confirmed empty mount. A known beam or torpedo with an unknown count is fitted at
+    least once. Empty when no legal warship fill agrees.
     """
     engines = _allowed_components(engines_by_id, engine_id)
     if not engines:
@@ -254,10 +255,15 @@ def _allowed_mounts[T: Beam | Torpedo](
     component_id: int | None,
     fitted_count: int | None,
 ) -> list[tuple[T | None, int]]:
-    """Component and count of each fill of one mount type; an empty mount has no component."""
+    """Component and count of each fill of one mount type.
+
+    An empty mount has no component. A known component rules it out, unless the count
+    is known to be 0.
+    """
     counts = [count for count in range(slots + 1) if fitted_count is None or count == fitted_count]
     components = _allowed_components(components_by_id, component_id)
-    mounts: list[tuple[T | None, int]] = [(None, 0)] if 0 in counts else []
+    can_be_empty = 0 in counts and (fitted_count == 0 or not component_id)
+    mounts: list[tuple[T | None, int]] = [(None, 0)] if can_be_empty else []
     mounts.extend((component, count) for component in components for count in counts if count > 0)
     return mounts
 
