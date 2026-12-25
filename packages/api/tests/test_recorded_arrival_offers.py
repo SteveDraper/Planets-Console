@@ -425,6 +425,40 @@ def test_more_arrivals_than_the_donors_have_priced_ships_keep_the_interval(offer
     assert set(_record_values(_arrivals(two_ships)[DONOR_ID])) == {"a", "b"}
 
 
+def test_a_recorded_donor_gives_at_most_the_ships_the_row_can_take(offers) -> None:
+    # An odd priority-point change leaves the build count unknown, so one starbase can
+    # explain one of the two ships, although the donor lost two.
+    fragment = offers(
+        _observation(
+            military_delta_2x=5000, warship_delta=2, starbases_owned=1, priority_point_delta=1
+        ),
+        {DONOR_ID: _final(_ship("a", beam_count=1), _ship("b", beam_count=2))},
+        donors=(_peer_row(DONOR_ID, warship=-2, military_2x=-40),),
+    )
+    action = _arrivals(fragment)[DONOR_ID]
+
+    assert fragment.acquired_warship_cap == 1
+    assert set(_record_values(action)) == {"a", "b"}
+    assert action.upper_bound == 1
+
+
+def test_a_row_with_three_arrivals_keeps_the_interval(offers) -> None:
+    def fragment(arrival_count: int) -> ShipTransferCatalogFragment:
+        return offers(
+            _observation(military_delta_2x=5000, warship_delta=arrival_count, starbases_owned=0),
+            {DONOR_ID: _final(*(_ship(name, beam_count=1) for name in "abcd"))},
+            donors=(_peer_row(DONOR_ID, warship=-arrival_count, military_2x=-40),),
+        )
+
+    assert _record_values(_arrivals(fragment(2))[DONOR_ID]) is not None
+    three = fragment(3)
+    kept = _arrivals(three)[DONOR_ID]
+    assert (_record_values(kept), kept.upper_bound) == (None, 3)
+    assert three.cheapest_warship_cost_2x == 0
+    # The status describes the ledger, not what the row offers.
+    assert three.donor_ledgers == (_coverage("recorded"),)
+
+
 # --- The window top a ladder uses ---
 
 

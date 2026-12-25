@@ -1,6 +1,7 @@
 """Hard CP-SAT constraints and matching diagnostics for military score build inference."""
 
 from dataclasses import dataclass, field
+from functools import reduce
 
 from ortools.sat.python import cp_model
 
@@ -20,6 +21,7 @@ from api.analytics.military_score_inference.military_score_window import (
     military_window_bounds,
     military_window_overshoot_cap_2x,
 )
+from api.analytics.military_score_inference.military_totals import MilitaryTotals
 from api.analytics.military_score_inference.models import (
     CandidateAction,
     InferenceObservation,
@@ -244,9 +246,12 @@ def _recorded_military_contribution(
     fighters moved to a starbase, can take the arrivals past it.
     """
     totals_by_count = [action.totals_2x(count) for count in range(action.upper_bound + 1)]
-    # Record values are positive, so the highest count has the highest total.
-    contribution = model.new_int_var(
-        0, totals_by_count[-1].highest, f"{action.id}_military_contrib"
+    # Starting from the totals some count allows, not from their whole range, saves
+    # the presolve effort of carving the gaps out of it.
+    allowed_totals = reduce(MilitaryTotals.union, totals_by_count)
+    contribution = model.new_int_var_from_domain(
+        cp_model.Domain.from_intervals(allowed_totals.intervals()),
+        f"{action.id}_military_contrib",
     )
     count_literals: list[cp_model.IntVar] = []
     for count, totals in enumerate(totals_by_count):

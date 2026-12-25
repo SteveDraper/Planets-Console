@@ -6,6 +6,7 @@ from dataclasses import replace
 from itertools import product
 
 import pytest
+from api.analytics.military_score_inference import constraints
 from api.analytics.military_score_inference.catalog_model import (
     ComboPins,
     build_catalog_merge_plan,
@@ -27,6 +28,7 @@ from api.analytics.military_score_inference.pinned_seed_screen import (
     pinned_counts_cannot_explain,
 )
 from api.analytics.military_score_inference.solver import solve_inference_problem
+from ortools.sat.python import cp_model
 
 from tests.fixtures.military_score_inference import _observation, recorded_warship_arrival
 
@@ -79,6 +81,22 @@ def test_solved_totals_are_the_totals_of_that_many_records(public_score_2x: int)
         2: {7, 9, 12, 13, 14, 15, 16, 17},
         3: set(),
     }
+
+
+def test_the_contribution_starts_from_the_totals_some_count_allows() -> None:
+    arrival = replace(recorded_warship_arrival(3, a=(3, 5), b=(4,), c=(900,)), upper_bound=2)
+    model = cp_model.CpModel()
+    contribution = constraints._recorded_military_contribution(
+        model, arrival, model.new_int_var(0, 2, "count")
+    )
+
+    domain = list(contribution.proto.domain)
+    allowed = {
+        total
+        for lowest, highest in zip(domain[::2], domain[1::2], strict=True)
+        for total in range(lowest, highest + 1)
+    }
+    assert allowed == {0, 3, 4, 5, 7, 9, 900, 903, 904, 905}
 
 
 def test_more_arrivals_than_priced_records_have_no_solution() -> None:

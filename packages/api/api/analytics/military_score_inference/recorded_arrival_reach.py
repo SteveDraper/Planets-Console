@@ -1,4 +1,4 @@
-"""Whether a row can pay for its donors' recorded ships.
+"""Whether a row offers its donors' recorded ships, and what its warships cost at least.
 
 The cost of a row's added warships is a lower bound: it says what the row must at
 least explain, not that some combination explains the row exactly.
@@ -10,6 +10,9 @@ from collections.abc import Sequence
 from itertools import repeat
 
 from api.analytics.military_score_inference.models import CandidateAction
+
+# With more arrivals, distinct records have too many sums for a solve within its budget.
+MAX_RECORDED_WARSHIP_ARRIVALS = 2
 
 
 def cheapest_warship_cost_2x(
@@ -40,12 +43,20 @@ def cheapest_warship_cost_2x(
     return sum(ship_costs[:arrival_count]) + build_count * (cheapest_build_2x or 0)
 
 
-def recorded_arrivals_are_affordable(cost_2x: int | None, *, window_top_2x: int) -> bool:
-    """Whether warships of this least cost fit below the top of the row's solve window.
+def row_can_offer_recorded_arrivals(
+    cost_2x: int | None, *, arrival_count: int, window_top_2x: int
+) -> bool:
+    """Whether a row with this many warship arrivals can offer its donors' recorded ships.
 
-    Fighters moved to a starbase lower the score, and are not counted.
+    It can when the arrivals are few enough to search, and the row's added warships, at
+    their least cost, fit below the top of its solve window. Fighters moved to a starbase
+    lower the score, and are not counted.
     """
-    return cost_2x is not None and cost_2x <= window_top_2x
+    return (
+        arrival_count <= MAX_RECORDED_WARSHIP_ARRIVALS
+        and cost_2x is not None
+        and cost_2x <= window_top_2x
+    )
 
 
 def _cheapest_ship_costs_2x(action: CandidateAction) -> Sequence[int]:

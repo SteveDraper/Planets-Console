@@ -55,7 +55,7 @@ from api.analytics.military_score_inference.public_scoreboard_pairing import (
 )
 from api.analytics.military_score_inference.recorded_arrival_reach import (
     cheapest_warship_cost_2x,
-    recorded_arrivals_are_affordable,
+    row_can_offer_recorded_arrivals,
 )
 from api.analytics.military_score_inference.recorded_arrivals import RecordedArrivals
 from api.concepts.scoreboard_deltas import ReportedScoreboardDeltas, reported_scoreboard_deltas
@@ -519,8 +519,9 @@ def _offered_acquired_actions(
     """The row's acquired actions, and the least military its added warships can have with them.
 
     A donor in ``recorded_by_donor`` offers its recorded values and every other one an
-    interval. When the row cannot afford the cheapest combination, all donors offer an
-    interval. The cost is None when the row has no forced warship arrival.
+    interval. When the row cannot offer recorded ships, because it cannot afford the
+    cheapest combination or takes too many ships, all donors offer an interval. The cost
+    is None when the row has no forced warship arrival.
     """
 
     def cost_2x(actions: list[CandidateAction]) -> int | None:
@@ -533,11 +534,20 @@ def _offered_acquired_actions(
             cheapest_build_2x=cheapest_build_2x,
         )
 
-    recorded = _acquired_actions(pairing, observation.military_delta_2x, recorded_by_donor)
+    recorded = _acquired_actions(
+        pairing,
+        observation.military_delta_2x,
+        recorded_by_donor,
+        warship_arrivals=warship_arrivals,
+    )
     recorded_cost_2x = cost_2x(recorded)
-    if recorded_arrivals_are_affordable(recorded_cost_2x, window_top_2x=window_top_2x):
+    if row_can_offer_recorded_arrivals(
+        recorded_cost_2x, arrival_count=warship_arrivals, window_top_2x=window_top_2x
+    ):
         return recorded, recorded_cost_2x
-    intervals = _acquired_actions(pairing, observation.military_delta_2x, {})
+    intervals = _acquired_actions(
+        pairing, observation.military_delta_2x, {}, warship_arrivals=warship_arrivals
+    )
     return intervals, cost_2x(intervals)
 
 
@@ -545,11 +555,14 @@ def _acquired_actions(
     pairing: PublicScoreboardPairing,
     this_military_delta_2x: int,
     recorded_by_donor: Mapping[int, RecordedArrivals],
+    *,
+    warship_arrivals: int,
 ) -> list[CandidateAction]:
     """One action per donor and class; ``acquired_ship_cap`` bounds the classes together.
 
     A donor's warship action has its recorded values when ``recorded_by_donor`` gives
-    them, and then takes at most as many ships as there are records.
+    them, and then takes at most as many ships as there are records, and as the row's
+    ``warship_arrivals``: a higher bound only adds totals no solution can use.
     """
     actions: list[CandidateAction] = []
     for match in pairing.transfers("acquired"):
@@ -581,7 +594,7 @@ def _acquired_actions(
                     upper_bound=(
                         max_transfer
                         if recorded is None
-                        else min(max_transfer, len(recorded.records))
+                        else min(max_transfer, len(recorded.records), warship_arrivals)
                     ),
                     recorded_arrivals=recorded,
                 )

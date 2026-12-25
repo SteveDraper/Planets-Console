@@ -1,4 +1,4 @@
-"""The least military a row's added warships can have, and whether the row can afford it."""
+"""The least military a row's added warships can have, and whether it offers recorded ships."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import pytest
 from api.analytics.military_score_inference.models import CandidateAction
 from api.analytics.military_score_inference.recorded_arrival_reach import (
     cheapest_warship_cost_2x,
-    recorded_arrivals_are_affordable,
+    row_can_offer_recorded_arrivals,
 )
 
 from tests.fixtures.military_score_inference import recorded_warship_arrival
@@ -77,4 +77,15 @@ def test_a_player_without_a_legal_warship_has_no_cost_for_a_build() -> None:
     [(999, True), (1000, True), (1001, False), (None, False)],
 )
 def test_a_cost_is_affordable_up_to_the_top_of_the_window(cost_2x, is_affordable) -> None:
-    assert recorded_arrivals_are_affordable(cost_2x, window_top_2x=1000) is is_affordable
+    assert (
+        row_can_offer_recorded_arrivals(cost_2x, arrival_count=1, window_top_2x=1000)
+        is is_affordable
+    )
+
+
+@pytest.mark.parametrize(("arrival_count", "can_offer"), [(1, True), (2, True), (3, False)])
+def test_a_row_with_many_arrivals_offers_no_recorded_ships(arrival_count, can_offer) -> None:
+    assert (
+        row_can_offer_recorded_arrivals(0, arrival_count=arrival_count, window_top_2x=1000)
+        is can_offer
+    )
