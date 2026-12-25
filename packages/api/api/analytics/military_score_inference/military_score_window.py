@@ -56,6 +56,13 @@ class MilitaryWindowBounds:
     upper: int | None
     equal: int | None
 
+    @property
+    def ends(self) -> tuple[int | None, int | None]:
+        """Lowest and highest allowed total; both are ``equal`` for an exact equality."""
+        if self.equal is not None:
+            return self.equal, self.equal
+        return self.lower, self.upper
+
 
 def military_window_alpha(window: MilitaryScoreWindow) -> int:
     if isinstance(window, BandMilitaryScoreWindow):

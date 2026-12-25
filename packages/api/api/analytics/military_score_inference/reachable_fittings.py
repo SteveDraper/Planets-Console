@@ -34,17 +34,11 @@ def reachable_ship_fittings(
     if not _counts_are_single_ships(problem, combos):
         return tuple(combos)
 
-    bounds = military_window_bounds(
+    lower, upper = military_window_bounds(
         problem.military_score_window,
         rhs=problem.observation.military_delta_2x,
         slack=problem.observation.military_partition_slack_2x,
-    )
-    if bounds.equal is not None:
-        lower: int | None = bounds.equal
-        upper: int | None = bounds.equal
-    else:
-        lower = bounds.lower
-        upper = bounds.upper
+    ).ends
     if lower is None and upper is None:
         return tuple(combos)
 

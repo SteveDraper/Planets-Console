@@ -50,6 +50,11 @@ TRADE_ACTION_PREFIX = "trade:"
 ACQUIRED_SHIP_ACTION_PREFIX = "acquired:"
 
 
+def is_warship_arrival(action: CandidateAction) -> bool:
+    """Whether the action is a warship acquired from another player."""
+    return action.warship_delta > 0 and action.id.startswith(ACQUIRED_SHIP_ACTION_PREFIX)
+
+
 def public_scoreboard_rows_from_scores(
     scores: tuple[Score, ...] | list[Score],
     *,

@@ -17,6 +17,7 @@ from api.analytics.military_score_inference.actions import (
     ActionCatalog,
     build_action_catalog_from_turn,
 )
+from api.analytics.military_score_inference.arrival_assignment import ArrivalAssignment
 from api.analytics.military_score_inference.incoming_warship_floor import (
     INCOMING_WARSHIP_FLOOR_STOP_REASON,
     fitting_incoming_warship_transfers,
@@ -185,6 +186,8 @@ def test_fitting_donor_emits_one_transfer_without_torpedoes() -> None:
     assert solution.ship_first_family == "mine_overshoot"
     assert [action.action_id for action in solution.actions] == ["acquired:warship:from:16"]
     assert solution.actions[0].count == 1
+    # The whole rise stays leftover, so the arrival contributes nothing.
+    assert solution.actions[0].arrival == ArrivalAssignment(total_2x=0, records=())
 
 
 def test_rise_below_every_hull_floor_keeps_the_search() -> None:

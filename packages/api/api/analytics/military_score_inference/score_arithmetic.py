@@ -10,6 +10,7 @@ from api.analytics.military_score_inference.models import (
     ShipBuildCombo,
     candidate_action_has_military_interval,
     candidate_military_subtotal_bounds_2x,
+    solution_action_military_bounds_2x,
 )
 
 
@@ -18,11 +19,14 @@ def catalog_explained_military_delta_2x(
     actions_by_id: Mapping[str, CandidateAction],
     combos_by_id: Mapping[str, ShipBuildCombo],
 ) -> int:
-    """Point-score military 2x explained by this solution's catalog rows."""
+    """Military 2x explained by this solution: stored arrival totals, else point scores."""
     explained = 0
     for action in solution.actions:
         catalog_action = actions_by_id[action.action_id]
-        explained += catalog_action.score_delta_2x * action.count
+        if action.arrival is not None:
+            explained += action.arrival.total_2x
+        else:
+            explained += catalog_action.score_delta_2x * action.count
     for ship_build in solution.ship_builds:
         combo = combos_by_id[ship_build.combo_id]
         explained += combo.score_delta_2x * ship_build.count
@@ -38,6 +42,8 @@ class _Contribution:
     catalog_lo: int
     catalog_hi: int
     is_interval: bool
+    # An arrival's stored total. The assigned value is this one, whatever the range.
+    stored_total: int | None = None
     tight_lo: int = 0
     tight_hi: int = 0
     assigned: int = 0
@@ -56,8 +62,9 @@ def solution_military_score_arithmetic_payload(
     Catalog envelopes on interval actions stay wide for search. Exact-pass rows
     intersect those envelopes with leftover after the other elements so the row
     is self-consistent around ``observed ± slack``. Residual overshoot rows
-    assign to catalog point-score explained instead, so ``matchesObserved`` is
-    not forced true while leftover is above slack.
+    assign to the catalog-explained total instead, so ``matchesObserved`` is
+    not forced true while leftover is above slack. A warship arrival is shown at
+    its stored total; an interval arrival keeps the range around it.
     """
     combo_lookup = combos_by_id or {}
     contributions = _contributions_for_solution(solution, actions_by_id, combo_lookup)
@@ -110,9 +117,13 @@ def _contributions_for_solution(
                 )
             )
             continue
-        catalog_lo, catalog_hi = candidate_military_subtotal_bounds_2x(
-            catalog_action, solution_action.count
+        is_interval = candidate_action_has_military_interval(catalog_action)
+        catalog_lo, catalog_hi = (
+            candidate_military_subtotal_bounds_2x(catalog_action, solution_action.count)
+            if is_interval
+            else solution_action_military_bounds_2x(solution_action, catalog_action)
         )
+        arrival = solution_action.arrival
         contributions.append(
             _Contribution(
                 line_id_key="actionId",
@@ -121,7 +132,8 @@ def _contributions_for_solution(
                 count=solution_action.count,
                 catalog_lo=catalog_lo,
                 catalog_hi=catalog_hi,
-                is_interval=candidate_action_has_military_interval(catalog_action),
+                is_interval=is_interval,
+                stored_total=arrival.total_2x if arrival is not None else None,
             )
         )
     for ship_build in solution.ship_builds:
@@ -183,6 +195,11 @@ def _assign_interval_contributions(
     target_2x: int,
     slack_2x: int,
 ) -> None:
+    for item in contributions:
+        if item.stored_total is not None:
+            item.assigned = item.stored_total
+    target_2x -= sum(item.assigned for item in contributions)
+    contributions = [item for item in contributions if item.stored_total is None]
     sum_lo = sum(item.tight_lo for item in contributions)
     sum_hi = sum(item.tight_hi for item in contributions)
     feasible_lo = max(sum_lo, target_2x - slack_2x)

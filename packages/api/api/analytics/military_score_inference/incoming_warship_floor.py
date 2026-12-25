@@ -13,16 +13,17 @@ from collections.abc import Mapping, Sequence
 
 from api.analytics.fleet.field_constraints import known_positive_component_id
 from api.analytics.fleet.types import CounterpartyFleetLoader, FleetShipRecord
+from api.analytics.military_score_inference.arrival_assignment import ArrivalAssignment
 from api.analytics.military_score_inference.models import (
     CandidateAction,
     InferenceSolution,
     InferenceSolutionAction,
 )
+from api.analytics.military_score_inference.ship_transfer_families import is_warship_arrival
 from api.concepts.hulls import is_unknown_military_ship_sentinel_hull_id
 from api.concepts.ship_build_military import warship_construction_envelope_2x
 from api.models.components import Beam, Engine, Hull, Torpedo
 
-ACQUIRED_WARSHIP_ACTION_PREFIX = "acquired:warship:"
 INCOMING_WARSHIP_FLOOR_STOP_REASON = "incoming_warship_floor"
 
 
@@ -49,9 +50,7 @@ def fitting_incoming_warship_transfers(
     acquired = [
         action
         for action in actions
-        if action.warship_delta > 0
-        and action.counterparty_player_id is not None
-        and action.id.startswith(ACQUIRED_WARSHIP_ACTION_PREFIX)
+        if is_warship_arrival(action) and action.counterparty_player_id is not None
     ]
     if not acquired:
         return None
@@ -83,6 +82,8 @@ def fitting_incoming_warship_transfers(
                         label=action.label,
                         count=1,
                         counterparty_player_id=player_id,
+                        # The whole rise stays leftover: the hull floor names no value.
+                        arrival=ArrivalAssignment(total_2x=0, records=()),
                     ),
                 ),
                 ship_first_family="mine_overshoot",

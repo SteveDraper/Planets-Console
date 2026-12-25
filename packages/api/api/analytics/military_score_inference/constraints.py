@@ -27,7 +27,7 @@ from api.analytics.military_score_inference.models import (
     InferenceSolution,
     ShipBuildCombo,
     candidate_action_has_military_interval,
-    candidate_military_subtotal_bounds_2x,
+    solution_action_military_bounds_2x,
 )
 from api.analytics.military_score_inference.ranking_heuristics import (
     InferenceRankingHeuristics,
@@ -491,7 +491,7 @@ def solution_satisfies_exact_hard_equalities(
         catalog_action = actions_by_id.get(action.action_id)
         if catalog_action is None:
             return False
-        lo, hi = candidate_military_subtotal_bounds_2x(catalog_action, action.count)
+        lo, hi = solution_action_military_bounds_2x(action, catalog_action)
         military_min += lo
         military_max += hi
         warship_sum += catalog_action.warship_delta * action.count
