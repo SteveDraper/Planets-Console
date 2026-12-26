@@ -32,7 +32,7 @@ from api.compute.backend_runtime import (
     FROZEN_INTERPRETER_REMAP_REASON,
 )
 from api.compute.submission_open import SubmissionOpen
-from api.compute.wire import StepResult
+from api.compute.wire import RunStepFn, StepResult
 
 from tests.compute_orchestrator_fixtures import (
     StubPersistencePolicy,
@@ -698,13 +698,14 @@ def test_concurrent_submit_with_multiple_pool_workers(sample_turn):
         assert orchestrator.nodes[scope].result_wire == {"result": scope.player_id}
 
 
-def _fleet_materialization_leg_registration() -> TurnAnalyticRegistration:
+def _fleet_profile_registration(run_observation_leg: RunStepFn) -> TurnAnalyticRegistration:
+    """Fleet's own compute profile over fixture job wires, with the given observation step."""
     from api.analytics.fleet.compute_orchestration import (
+        FLEET_COMPUTE_PROFILE,
         FLEET_FINALIZATION_LEG,
-        FLEET_MATERIALIZATION_LEG,
+        FLEET_OBSERVATION_LEG,
     )
     from api.analytics.fleet.compute_plane.finalization_leg import run_fleet_finalization_leg
-    from api.analytics.fleet.compute_plane.observation_leg import run_fleet_observation_leg
 
     def build_job_wire(scope, *, dependency_outputs, ctx, **_kwargs):
         del dependency_outputs, _kwargs
@@ -734,26 +735,29 @@ def _fleet_materialization_leg_registration() -> TurnAnalyticRegistration:
         compute=lambda _ctx: {"analyticId": _FLEET_ANALYTIC_ID},
         export_catalog=make_fixture_catalog(_FLEET_ANALYTIC_ID),
         scope_key_spec=_ROW_SCOPE_KEY,
-        compute_profile=AnalyticComputeProfile(
-            steps=(
-                ComputeStepSpec(step_kind=FLEET_MATERIALIZATION_LEG, backend="interpreter"),
-                ComputeStepSpec(step_kind=FLEET_FINALIZATION_LEG, backend="inline"),
-            ),
-        ),
+        compute_profile=FLEET_COMPUTE_PROFILE,
         persistence_policy=StubPersistencePolicy(),
         build_step_job_wires=(
-            (FLEET_MATERIALIZATION_LEG, build_job_wire),
+            (FLEET_OBSERVATION_LEG, build_job_wire),
             (FLEET_FINALIZATION_LEG, build_finalization_wire),
         ),
         run_steps=(
-            (FLEET_MATERIALIZATION_LEG, run_fleet_observation_leg),
+            (FLEET_OBSERVATION_LEG, run_observation_leg),
             (FLEET_FINALIZATION_LEG, run_fleet_finalization_leg),
         ),
     )
 
 
-def test_pool_dispatches_fleet_materialization_leg_interpreter(sample_turn):
-    compute_registry = build_compute_registry((_fleet_materialization_leg_registration(),))
+def test_fleet_observation_leg_runs_on_the_pool_worker_thread(sample_turn):
+    from api.analytics.fleet.compute_plane.observation_leg import run_fleet_observation_leg
+
+    observation_threads: list[threading.Thread] = []
+
+    def run_observation_leg(job_wire):
+        observation_threads.append(threading.current_thread())
+        return run_fleet_observation_leg(job_wire)
+
+    compute_registry = build_compute_registry((_fleet_profile_registration(run_observation_leg),))
     ctx = make_fixture_query_context(sample_turn, registry=_POOL_EXPORT_REGISTRY)
     pool = ComputeWorkerPool(worker_count=1)
     orchestrator = ComputeOrchestrator(compute_registry=compute_registry, worker_pool=pool)
@@ -767,20 +771,16 @@ def test_pool_dispatches_fleet_materialization_leg_interpreter(sample_turn):
     )
 
     handle = orchestrator.submit(ComputeRequest(ctx=ctx, scope=scope))
+    try:
+        handle.wait(timeout=3.0)
+    finally:
+        pool.shutdown()
 
-    deadline = time.monotonic() + 3.0
-    while time.monotonic() < deadline:
-        if handle.state == "complete":
-            break
-        time.sleep(0.01)
-
-    pool.shutdown()
-    assert handle.state == "complete", handle.error
     assert isinstance(handle.result_wire, dict)
     assert "persistedLedgerWire" not in handle.result_wire
     assert handle.result_wire["fleetPersistLeg"] == "finalization"
     assert handle.result_wire["materializeTurn"] == scope.turn
-    assert pool.metrics.interpreter_executions == 1
+    assert observation_threads == pool._workers  # noqa: SLF001
 
 
 def test_on_item_enqueued_runs_outside_pool_lock(sample_turn):

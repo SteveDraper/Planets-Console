@@ -23,7 +23,6 @@ from api.compute.errors import ComputeScopeAbortedError
 from api.compute.orchestrator import ComputeOrchestrator, ComputeRequest
 from api.compute.orchestrator_state import ResolvedComputeRequest
 from api.compute.orchestrator_submission import resolve_submission_open
-from api.compute.pools import PoolStepWork
 from api.compute.scope import ComputeScope
 from api.compute.submission_open import SubmissionOpen
 from api.compute.wire import DependencyOutputs
@@ -42,6 +41,7 @@ from tests.fleet_exports_helpers import first_player_id
 from tests.off_mode_catch_up_helpers import (
     FLEET_SCORES_REGISTRY,
     context_at_turn,
+    fleet_wire_capturing_orchestrator,
     install_submission_root,
     open_turn_fields,
     player_ledger,
@@ -206,16 +206,7 @@ def test_cancelled_open_does_not_classify_a_later_lower_turn_as_a_hop(sample_tur
     store_generation(persistence, ctx.game_id, ctx.perspective, 38, player_id, 4, ship_id=38)
     store_generation(persistence, ctx.game_id, ctx.perspective, 39, player_id, 1, ship_id=39)
     store_generation(persistence, ctx.game_id, ctx.perspective, 40, player_id, 1, ship_id=40)
-    wires: list[object] = []
-
-    def capture(node, _step, *, work: PoolStepWork) -> None:
-        if work.backend != "thread":
-            wires.append(work.job_wire_for(node.scope))
-
-    orchestrator = ComputeOrchestrator(
-        compute_registry=FLEET_SCORES_REGISTRY,
-        pool_submitter=capture,
-    )
+    orchestrator, wires = fleet_wire_capturing_orchestrator()
     scope_40 = ComputeScope(
         analytic_id=FLEET_ANALYTIC_ID,
         game_id=ctx.game_id,
@@ -267,9 +258,7 @@ def test_cancelled_open_does_not_classify_a_later_lower_turn_as_a_hop(sample_tur
         )
     ) == frozenset({39})
     reopened_wires = [
-        wire
-        for wire in wires[captured_before_reopen:]
-        if isinstance(wire, dict) and wire.get("materializeTurn") == 39
+        wire for wire in wires[captured_before_reopen:] if wire.get("materializeTurn") == 39
     ]
     assert reopened_wires
     assert all(
@@ -331,16 +320,7 @@ def test_submission_reads_backfill_setting_once_and_carries_it(sample_turn):
         turn=10,
         player_id=player_id,
     )
-    wires: list[object] = []
-
-    def capture(node, _step, *, work: PoolStepWork) -> None:
-        if work.backend != "thread":
-            wires.append(work.job_wire_for(node.scope))
-
-    orchestrator = ComputeOrchestrator(
-        compute_registry=FLEET_SCORES_REGISTRY,
-        pool_submitter=capture,
-    )
+    orchestrator, wires = fleet_wire_capturing_orchestrator()
     orchestrator.submit(ComputeRequest(ctx=ctx, scope=scope))
 
     fleet_turns = {
@@ -354,12 +334,8 @@ def test_submission_reads_backfill_setting_once_and_carries_it(sample_turn):
         node.submission_open.backfill_earlier_turns is False for node in orchestrator.nodes.values()
     )
     assert wires
-    assert all(
-        isinstance(wire, dict) and wire.get("backfillEarlierTurns") is False for wire in wires
-    )
-    hop = next(
-        wire for wire in wires if isinstance(wire, dict) and wire.get("materializeTurn") != 10
-    )
+    assert all(wire.get("backfillEarlierTurns") is False for wire in wires)
+    hop = next(wire for wire in wires if wire.get("materializeTurn") != 10)
     assert hop["openTurn"] == 10
     assert hop["catchUp"] is True
 
@@ -460,17 +436,8 @@ def test_second_open_schedules_no_hop_when_priors_are_on_the_mark(sample_turn):
             ship_id=turn,
         )
 
-    def submit(turn: int) -> tuple[ComputeOrchestrator, list[object]]:
-        wires: list[object] = []
-
-        def capture(node, _step, *, work: PoolStepWork) -> None:
-            if work.backend != "thread":
-                wires.append(work.job_wire_for(node.scope))
-
-        orchestrator = ComputeOrchestrator(
-            compute_registry=FLEET_SCORES_REGISTRY,
-            pool_submitter=capture,
-        )
+    def submit(turn: int) -> tuple[ComputeOrchestrator, list[dict[str, object]]]:
+        orchestrator, wires = fleet_wire_capturing_orchestrator()
         orchestrator.submit(
             ComputeRequest(
                 ctx=ctx,
@@ -489,11 +456,7 @@ def test_second_open_schedules_no_hop_when_priors_are_on_the_mark(sample_turn):
     assert _fleet_turns(first, player_id) == {38, 39, 40, open_turn}
     assert all(node.scope.analytic_id == FLEET_ANALYTIC_ID for node in first.nodes.values())
     assert all(node.submission_open.open_turn == open_turn for node in first.nodes.values())
-    leaf = next(
-        wire
-        for wire in first_wires
-        if isinstance(wire, dict) and wire.get("materializeTurn") == applies_from
-    )
+    leaf = next(wire for wire in first_wires if wire.get("materializeTurn") == applies_from)
     assert leaf["openTurn"] == open_turn
     assert leaf["catchUp"] is True
 

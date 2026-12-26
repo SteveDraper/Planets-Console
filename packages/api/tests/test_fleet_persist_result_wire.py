@@ -1,8 +1,8 @@
 """Fleet persist must publish post-refine ledger on result_wire (#220).
 
-Phase-1 interpreter legs omit scores option sets; phase-2 persist refines them.
+The observation leg omits scores option sets; finalization persist refines them.
 Stream listeners and next-leg DependencyOutputs priors must see the refined wire,
-not the phase-1 interpreter payload left on the node after the interpreter step.
+not the observation payload left on the node after the observation step.
 """
 
 from __future__ import annotations

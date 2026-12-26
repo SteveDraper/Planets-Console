@@ -274,12 +274,10 @@ def test_production_fleet_and_scores_share_the_walk_watch_and_homeworld_is_unwat
     }
 
 
-def test_fleet_compute_profile_uses_interpreter_backend():
+def test_fleet_compute_profile_is_a_thread_step_then_an_inline_step():
     from api.analytics.fleet.compute_orchestration import FLEET_COMPUTE_PROFILE
 
-    assert len(FLEET_COMPUTE_PROFILE.steps) == 2
-    assert FLEET_COMPUTE_PROFILE.steps[0].backend == "interpreter"
-    assert FLEET_COMPUTE_PROFILE.steps[1].backend == "inline"
+    assert [step.backend for step in FLEET_COMPUTE_PROFILE.steps] == ["thread", "inline"]
     assert FLEET_COMPUTE_PROFILE.route_table_map is True
 
 
