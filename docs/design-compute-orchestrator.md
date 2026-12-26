@@ -371,10 +371,10 @@ Thread steps:
 
 - Receive **serializable `JobWire`** (orchestrator may prefetch `turn_wire`, `prior_ledger_wire`, dependency slices).
 - Return **`ResultWire`** with an explicit **step outcome** (`continue`, `persist`, `complete`, or `park`); see [Compute step outcome](#compute-step-outcome).
-- **Never** hold `AnalyticQueryContext`, schedulers, or gap-fill coordinators.
+- **Never** receive `AnalyticQueryContext`, schedulers, or gap-fill coordinators on the job wire.
 - **Never** block on cross-node ensure or call `ensure_fleet_export`.
 
-Scores tiers resolve per-row adapter state (`RowRun`) by `run_id` on the job wire; ladder progress stays adapter-owned between continuations.
+Scores tiers are the one exception to working from the wire alone. They resolve per-row adapter state (`RowRun`) by `run_id` on the job wire, and that run's session can reach its query context and scheduler callbacks. Ladder progress stays adapter-owned between continuations.
 
 ### Job wire and dependency outputs
 
