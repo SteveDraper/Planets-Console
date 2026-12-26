@@ -37,7 +37,10 @@ from api.analytics.military_score_inference.inference_table_stream_registry impo
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute import ComputeWorkerPool
 from api.compute.orchestrator import ComputeHandle, ComputeOrchestrator, ComputeRequest
-from api.compute.pools import reset_compute_worker_pool_for_tests
+from api.compute.pools import (
+    reset_compute_worker_pool_for_tests,
+    shutdown_compute_worker_pool_for_tests,
+)
 from api.compute.priority_band import ComputePriorityBand, ComputeRequestBand
 from api.compute.runtime import get_compute_orchestrator, peek_compute_orchestrator
 from api.compute.scope import ComputeScope
@@ -334,9 +337,14 @@ def start_walk_held_at_the_baseline_persist(
 
 
 def finish_walk(walk: BaselineWalk) -> None:
-    """Release the baseline hop, wait for the walk, then for the wakes its persists posted."""
+    """Release the baseline hop, wait for the walk, then for the wakes its persists posted.
+
+    A worker posts a persist's wake after the persisted node completes, so the
+    pool's workers are joined before the lane is drained.
+    """
     walk.release_baseline_hop.set()
     walk.handle.wait(timeout=WALK_TIMEOUT_SECONDS)
+    shutdown_compute_worker_pool_for_tests()
     assert peek_compute_orchestrator().drain_background_lane(timeout=WALK_TIMEOUT_SECONDS)
 
 

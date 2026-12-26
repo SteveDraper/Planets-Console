@@ -3,8 +3,8 @@
 ``run_in_background_lane`` queues its post behind the post-lock callbacks
 already queued, runs each item contained on the lane thread, and never waits
 on the lane. The lane is a no-wait context, like a drain or a step. Test
-reset closes the lane before it drops the singleton, and scheduler teardowns
-drain it before they unregister their callbacks.
+reset joins the pool's workers, then closes the lane, then drops the singleton,
+and scheduler teardowns drain it before they unregister their callbacks.
 """
 
 from __future__ import annotations
@@ -24,20 +24,24 @@ from api.compute.orchestrator_background_lane import (
     BACKGROUND_LANE_LABEL,
     BACKGROUND_LANE_THREAD_NAME,
 )
+from api.compute.pools import reset_compute_worker_pool_for_tests
 from api.compute.runtime import (
     get_compute_orchestrator,
     peek_compute_orchestrator,
     shutdown_compute_orchestrator_for_tests,
 )
+from api.compute.wire import StepResult
 from api.off_lock_runner import OffLockRunnerClosedError
 from api.services.in_flight_orchestrator import in_flight_orchestrator
 
 from tests.compute_orchestrator_fixtures import (
     BACKGROUND_LANE_WAIT_SECONDS,
     HoldBackgroundLane,
+    StubPersistencePolicy,
     inline_compute_registration,
     make_compute_scope,
     make_export_scope,
+    pool_step_registration,
 )
 from tests.contained_callback_guard import CONTAINMENT_LOGGER
 from tests.fixtures.export_framework.diamond_exports import SHARED_ID
@@ -223,6 +227,45 @@ def test_test_reset_closes_the_lane_before_it_drops_the_singleton(
 
     assert seen_by_lane == [(True, True)]
     assert peek_compute_orchestrator() is None
+
+
+def test_test_reset_joins_the_pool_workers_before_it_closes_the_lane(sample_turn, monkeypatch):
+    """A persist's wake, posted by the worker after its node completed, still runs."""
+    reset_started = threading.Event()
+    ran: list[str] = []
+
+    def post_wake_once_reset_starts() -> None:
+        assert reset_started.wait(WAIT_SECONDS)
+        get_compute_orchestrator().run_in_background_lane(lambda: ran.append("wake"))
+
+    class WakingPolicy(StubPersistencePolicy):
+        def persist(self, _ctx, _scope, _result_wire) -> Callable[[], None]:
+            return post_wake_once_reset_starts
+
+    registration = pool_step_registration(
+        SHARED_ID,
+        backend="thread",
+        build_wire=lambda _scope, **_kwargs: {},
+        run_step=lambda _job: StepResult(outcome="persist"),
+        persistence_policy=WakingPolicy(),
+    )
+    monkeypatch.setattr(runtime, "COMPUTE_REGISTRY", build_compute_registry((registration,)))
+    pool = reset_compute_worker_pool_for_tests(worker_count=1)
+    installed = get_compute_orchestrator(worker_pool=pool)
+    shutdown_pool = pool.shutdown
+
+    def shutdown_releasing_the_wake(**kwargs: bool) -> None:
+        reset_started.set()
+        shutdown_pool(**kwargs)
+
+    monkeypatch.setattr(pool, "shutdown", shutdown_releasing_the_wake)
+    ctx = make_fixture_query_context(sample_turn, registry=DIAMOND_FIXTURE_EXPORT_REGISTRY)
+    scope = make_compute_scope(SHARED_ID, make_export_scope(sample_turn))
+    installed.submit(ComputeRequest(ctx=ctx, scope=scope)).wait(timeout=WAIT_SECONDS)
+
+    shutdown_compute_orchestrator_for_tests()
+
+    assert ran == ["wake"]
 
 
 def _drains_lane_before_unregistering(

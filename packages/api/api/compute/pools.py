@@ -819,25 +819,28 @@ def get_compute_worker_pool() -> ComputeWorkerPool:
         return _global_worker_pool
 
 
-def shutdown_compute_worker_pool_for_tests() -> None:
-    """Tear down the process-wide pool singleton (tests only)."""
+def retire_compute_worker_pool_for_tests(pool: ComputeWorkerPool) -> None:
+    """Stop ``pool`` and join its workers, dropping it if it is the singleton (tests only)."""
     global _global_worker_pool
     with _global_worker_pool_lock:
-        pool = _global_worker_pool
-        _global_worker_pool = None
+        if _global_worker_pool is pool:
+            _global_worker_pool = None
     # Shut down outside the singleton lock: completion callbacks may re-enter
     # ``get_compute_worker_pool`` / pool internals while ``wait=True``.
+    pool.shutdown(wait_for_interpreters=True)
+
+
+def shutdown_compute_worker_pool_for_tests() -> None:
+    """Tear down the process-wide pool singleton (tests only)."""
+    with _global_worker_pool_lock:
+        pool = _global_worker_pool
     if pool is not None:
-        pool.shutdown(wait_for_interpreters=True)
+        retire_compute_worker_pool_for_tests(pool)
 
 
 def reset_compute_worker_pool_for_tests(*, worker_count: int = 0) -> ComputeWorkerPool:
     global _global_worker_pool
-    with _global_worker_pool_lock:
-        previous = _global_worker_pool
-        _global_worker_pool = None
-    if previous is not None:
-        previous.shutdown(wait_for_interpreters=True)
+    shutdown_compute_worker_pool_for_tests()
     with _global_worker_pool_lock:
         _global_worker_pool = ComputeWorkerPool(worker_count=worker_count)
         return _global_worker_pool
