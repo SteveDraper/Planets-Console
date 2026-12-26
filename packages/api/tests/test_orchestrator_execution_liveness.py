@@ -5,17 +5,14 @@ execution as its requester. The orchestrator refuses it, planning nothing,
 once that execution has ended, including when it ends while the submit
 fetches its dependency chain. Each refusal records one
 ``dependency_submit_refused`` lifecycle event on the requester's execution.
-A pool step of any backend whose execution ends while its wire builds on
-the pool worker, or whose start-or-requeue gate refuses it then, is dropped
-before it runs or reaches its executor.
+A pool step whose execution ends while its wire builds on the pool worker, or
+whose start-or-requeue gate refuses it then, is dropped before it runs.
 """
 
 from __future__ import annotations
 
 import threading
 from collections.abc import Callable
-from concurrent.futures import Future
-from typing import get_args
 
 import pytest
 from api.compute import (
@@ -31,7 +28,6 @@ from api.compute.in_flight_settle import GameWork, RunningDisposition
 from api.compute.orchestrator_observers import STEP_ITEM_IGNORED_KINDS, StepItemIgnoredReason
 from api.compute.orchestrator_state import ComputeNodeRun
 from api.compute.persistence import PersistDeferredError, PersistDependencyRecovery
-from api.compute.profile import PoolComputeBackend
 from api.compute.scope import format_compute_scope_key
 from api.compute.wire import StepResult
 
@@ -270,49 +266,23 @@ def test_recreating_an_abort_failed_dependency_plans_nothing_once_its_requester_
     harness.assert_one_refused_shared_submit(dependency_step_kind=None)
 
 
-class _ImmediateExecutor:
-    """Executor stand-in that runs each submitted step on the calling thread."""
-
-    def __init__(self) -> None:
-        self.submitted_wires: list[object] = []
-
-    def submit(self, run_step: Callable[[object], object], job_wire: object) -> Future[object]:
-        self.submitted_wires.append(job_wire)
-        future: Future[object] = Future()
-        future.set_result(run_step(job_wire))
-        return future
-
-    def shutdown(self, *, wait: bool, cancel_futures: bool) -> None:
-        del wait, cancel_futures
-
-
 class _PoolStepHarness:
-    """A worker-less pool whose one step, on ``backend``, the test picks and runs by hand.
+    """A worker-less pool whose one step the test picks and runs by hand.
 
-    Remote backends submit to an executor stand-in that runs the step at once,
-    so every backend's pick, wire build, re-check and run happen on this thread.
+    The step's pick, wire build, re-check and run all happen on the test's thread.
     """
 
-    def __init__(
-        self,
-        sample_turn,
-        *,
-        backend: PoolComputeBackend,
-        on_build: Callable[[], None],
-    ) -> None:
+    def __init__(self, sample_turn, *, on_build: Callable[[], None]) -> None:
         self.run_step_calls = 0
         self.on_build = on_build
         self.build_threads: list[threading.Thread] = []
         self.pool = ComputeWorkerPool(worker_count=0)
-        self.executor = _ImmediateExecutor()
-        self.pool._interpreter_executor = self.executor  # type: ignore[assignment]
-        self.pool._process_executor = self.executor  # type: ignore[assignment]
         self.orchestrator = ComputeOrchestrator(
             compute_registry=build_compute_registry(
                 (
                     pool_step_registration(
                         SHARED_ID,
-                        backend=backend,
+                        backend="thread",
                         build_wire=self._build_wire,
                         run_step=self._run_step,
                     ),
@@ -352,12 +322,12 @@ class _PoolStepHarness:
         return self.orchestrator.nodes[self.scope]
 
 
-@pytest.fixture(params=get_args(PoolComputeBackend))
-def make_pool_step_harness(request, sample_turn):
+@pytest.fixture
+def make_pool_step_harness(sample_turn):
     harnesses: list[_PoolStepHarness] = []
 
     def make(on_build: Callable[[], None]) -> _PoolStepHarness:
-        harness = _PoolStepHarness(sample_turn, backend=request.param, on_build=on_build)
+        harness = _PoolStepHarness(sample_turn, on_build=on_build)
         harnesses.append(harness)
         return harness
 
@@ -377,7 +347,6 @@ def test_t12_a_pool_step_whose_execution_ends_while_its_wire_builds_never_runs(
     harness.submit_and_run_picked_step()
 
     assert harness.run_step_calls == 0
-    assert harness.executor.submitted_wires == []
     assert harness.node().error is _ABORT
     assert kinds_and_reasons(harness.ignored) == [("pool_item_dropped", "node_not_running")]
     assert len(harness.finished_items) == 1
@@ -399,7 +368,6 @@ def test_a_pool_step_its_start_gate_refuses_while_its_wire_builds_never_runs(
     harness.submit_and_run_picked_step()
 
     assert harness.run_step_calls == 0
-    assert harness.executor.submitted_wires == []
     assert isinstance(harness.node().error, ComputeScopeAbortedError)
     assert kinds_and_reasons(harness.ignored) == [
         ("pool_item_dropped", StepItemIgnoredReason.START_REFUSED)
@@ -418,7 +386,6 @@ def test_a_pool_step_whose_wire_build_raises_fails_its_node(make_pool_step_harne
     harness.submit_and_run_picked_step()
 
     assert harness.run_step_calls == 0
-    assert harness.executor.submitted_wires == []
     assert harness.node().error is build_error
     assert harness.ignored == []
     assert len(harness.finished_items) == 1

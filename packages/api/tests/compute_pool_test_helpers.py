@@ -57,7 +57,7 @@ def prebuilt_wire_step_work(
 
 
 # Pool work for a test item that is queued, inspected or picked, but never run.
-QUEUED_ONLY_STEP_WORK = prebuilt_wire_step_work("process", None, _never_run)
+QUEUED_ONLY_STEP_WORK = prebuilt_wire_step_work("thread", None, _never_run)
 
 
 def ok_thread_step_work(ctx: AnalyticQueryContext) -> PoolStepWork:

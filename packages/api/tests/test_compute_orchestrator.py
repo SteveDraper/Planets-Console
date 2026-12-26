@@ -861,8 +861,7 @@ def test_wire_builder_receives_dependency_slices(sample_turn):
     assert orchestrator.nodes[branch_b_scope].state == "complete"
 
 
-@pytest.mark.parametrize("backend", ["thread", "interpreter", "process"])
-def test_stale_epoch_discards_result_and_requeues_pool_backend(sample_turn, backend):
+def test_stale_epoch_discards_result_and_requeues_pool_backend(sample_turn):
     ctx = make_fixture_query_context(
         sample_turn,
         registry=DIAMOND_FIXTURE_EXPORT_REGISTRY,
@@ -878,7 +877,7 @@ def test_stale_epoch_discards_result_and_requeues_pool_backend(sample_turn, back
         (
             pool_compute_registration(
                 SHARED_ID,
-                backend=backend,
+                backend="thread",
                 persistence_policy=persistence,
             ),
         )
@@ -891,7 +890,7 @@ def test_stale_epoch_discards_result_and_requeues_pool_backend(sample_turn, back
 
     handle = orchestrator.submit(ComputeRequest(ctx=ctx, scope=shared_scope))
     assert handle.state == "running"
-    assert pool_submissions == [(SHARED_ID, backend)]
+    assert pool_submissions == [(SHARED_ID, "thread")]
     assert orchestrator.nodes[shared_scope].generation_at_submit == 0
 
     persistence.bump_generation()
@@ -901,7 +900,7 @@ def test_stale_epoch_discards_result_and_requeues_pool_backend(sample_turn, back
     assert orchestrator.metrics.persist_calls == 0
     assert persistence.persist_calls == []
     assert handle.state == "running"
-    assert pool_submissions == [(SHARED_ID, backend), (SHARED_ID, backend)]
+    assert pool_submissions == [(SHARED_ID, "thread"), (SHARED_ID, "thread")]
     assert orchestrator.nodes[shared_scope].generation_at_submit == 1
 
     complete_running_pool_step(orchestrator, shared_scope, result_wire={"result": SHARED_ID})

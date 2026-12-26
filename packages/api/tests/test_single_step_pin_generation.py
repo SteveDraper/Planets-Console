@@ -92,9 +92,7 @@ def _aborted_with_held_item(sample_turn) -> _AbortedScope:
     thread_runs: list[int] = []
     pool = reset_compute_worker_pool_for_tests(worker_count=0)
     orchestrator = ComputeOrchestrator(
-        compute_registry=build_compute_registry(
-            (generation_echo_registration("thread", thread_runs),)
-        ),
+        compute_registry=build_compute_registry((generation_echo_registration(thread_runs),)),
         worker_pool=pool,
     )
     ctx = make_fixture_query_context(sample_turn, registry=_POOL_EXPORT_REGISTRY)

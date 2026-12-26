@@ -46,7 +46,11 @@ from tests.fixtures.export_framework.harness import (
     DIAMOND_FIXTURE_EXPORT_REGISTRY,
     make_fixture_query_context,
 )
-from tests.stale_pool_item_helpers import ManualRemoteExecutor, generation_echo_registration
+from tests.stale_pool_item_helpers import (
+    DuringRun,
+    do_nothing,
+    generation_echo_registration,
+)
 from tests.test_compute_pools import (
     _POOL_EXPORT_REGISTRY,
     _multi_step_thread_registration,
@@ -335,14 +339,13 @@ def test_step_parked_lifecycle_event_reports_canonical_step_index(sample_turn):
 class _PoolStepUnderShell:
     """One scope on a worker-less diagnosed pool, submitted under its own operator shell.
 
-    Remote steps run on a manual interpreter executor, so the test decides when
-    each one finishes.
+    A registration that calls ``during_run`` from its step lets the test act
+    between the step's start and its finish.
     """
 
     def __init__(self, sample_turn, registration: TurnAnalyticRegistration) -> None:
         self.pool = reset_compute_worker_pool_for_tests(worker_count=0)
-        self.executor = ManualRemoteExecutor()
-        self.pool._interpreter_executor = self.executor  # type: ignore[assignment]
+        self.during_run: DuringRun = do_nothing
         self.orchestrator = ComputeOrchestrator(
             compute_registry=build_compute_registry((registration,)),
             worker_pool=self.pool,
@@ -395,37 +398,41 @@ def make_pool_step(
     shutdown_compute_worker_pool_for_tests()
 
 
-def _remote_step(make_pool_step) -> _PoolStepUnderShell:
-    return make_pool_step(generation_echo_registration("interpreter", []))
+def _interruptible_step(make_pool_step) -> _PoolStepUnderShell:
+    """A pool step that calls its ``during_run`` while it runs."""
+    step = make_pool_step(generation_echo_registration([], during_run=lambda: step.during_run()))
+    return step
 
 
 # Each finish runs ``after_start`` between the step's start and its finish.
 _PoolStepFinish = Callable[[_PoolStepUnderShell, Callable[[], None]], BandedWorkItem]
 
 
-def _complete(step: _PoolStepUnderShell, after_start: Callable[[], None]) -> BandedWorkItem:
+def _run(step: _PoolStepUnderShell, during_run: DuringRun) -> BandedWorkItem:
     picked = step.start()
+    step.during_run = during_run
     step.pool._execute_item(picked)
-    after_start()
-    step.executor.finish(0)
     return picked
+
+
+def _complete(step: _PoolStepUnderShell, after_start: Callable[[], None]) -> BandedWorkItem:
+    return _run(step, after_start)
 
 
 def _fail(step: _PoolStepUnderShell, after_start: Callable[[], None]) -> BandedWorkItem:
-    picked = step.start()
-    step.pool._execute_item(picked)
-    after_start()
-    step.executor.fail(0, RuntimeError("step failed"))
-    return picked
+    def raise_step_error() -> None:
+        after_start()
+        raise RuntimeError("step failed")
+
+    return _run(step, raise_step_error)
 
 
 def _finish_late(step: _PoolStepUnderShell, after_start: Callable[[], None]) -> BandedWorkItem:
-    picked = step.start()
-    step.pool._execute_item(picked)
-    after_start()
-    step.abort()
-    step.executor.finish(0)
-    return picked
+    def abort_step() -> None:
+        after_start()
+        step.abort()
+
+    return _run(step, abort_step)
 
 
 def _drop(step: _PoolStepUnderShell, after_start: Callable[[], None]) -> BandedWorkItem:
@@ -452,7 +459,7 @@ _POOL_STEP_FINISHES = pytest.mark.parametrize(
 def test_pool_step_finish_after_a_shell_switch_releases_its_open_start(
     make_pool_step, finish: _PoolStepFinish, finish_kind: str
 ):
-    step = _remote_step(make_pool_step)
+    step = _interruptible_step(make_pool_step)
 
     picked = finish(step, step.switch_shell)
 
@@ -466,9 +473,9 @@ def test_pool_step_finish_after_a_shell_switch_releases_its_open_start(
 def test_pool_step_finish_in_its_starting_shell_records_and_releases_its_open_start(
     make_pool_step, finish: _PoolStepFinish, finish_kind: str
 ):
-    step = _remote_step(make_pool_step)
+    step = _interruptible_step(make_pool_step)
 
-    picked = finish(step, lambda: None)
+    picked = finish(step, do_nothing)
 
     kinds = step.timeline_kinds(picked)
     assert "start" in kinds

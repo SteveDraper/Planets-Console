@@ -41,11 +41,7 @@ from api.compute.root_plan import RootPlan, open_ignored_root_plan
 from api.compute.submission_open import SubmissionOpen
 from api.compute.wire import BuildStepJobWireFn, RunStepFn
 
-from tests.compute_pool_test_helpers import (
-    complete_running_pool_step,
-    run_interpreter_materialize,
-    run_process_materialize,
-)
+from tests.compute_pool_test_helpers import complete_running_pool_step
 from tests.fixtures.export_framework.diamond_exports import SHARED_ID
 from tests.fixtures.export_framework.harness import (
     DIAMOND_FIXTURE_EXPORT_REGISTRY,
@@ -242,16 +238,6 @@ def inline_compute_registration(
     )
 
 
-def _pool_run_step_for_backend(backend: ComputeBackend):
-    if backend == "thread":
-        return lambda job: {"result": job["scope"]}
-    if backend == "interpreter":
-        return run_interpreter_materialize
-    if backend == "process":
-        return run_process_materialize
-    raise ValueError(f"unsupported pool backend {backend!r}")
-
-
 def pool_step_registration(
     analytic_id: str,
     *,
@@ -286,7 +272,7 @@ def pool_compute_registration(
         analytic_id,
         backend=backend,
         build_wire=lambda scope, **_kwargs: {"scope": scope.analytic_id},
-        run_step=_pool_run_step_for_backend(backend),
+        run_step=lambda job: {"result": job["scope"]},
         persistence_policy=persistence_policy,
     )
 
