@@ -1576,8 +1576,10 @@ def test_pool_persist_failure_must_not_leave_node_running(sample_turn):
 
     step_completions: list[str] = []
 
-    def on_step_complete(_scope, _node, step_kind, _step_index, surface, terminal_state) -> None:
-        step_completions.append(f"{surface}:{step_kind}:{terminal_state}")
+    def on_step_complete(_scope, _node, finished_step, _step_index, terminal_state) -> None:
+        step_completions.append(
+            f"{finished_step.backend}:{finished_step.step_kind}:{terminal_state}"
+        )
 
     orchestrator.observers.register_step_complete_listener(on_step_complete)
 
@@ -1588,7 +1590,7 @@ def test_pool_persist_failure_must_not_leave_node_running(sample_turn):
     )
 
     # Step-complete success is recorded before persist; persist failure must fail the node.
-    assert step_completions == ["pool:tier_solve:success"]
+    assert step_completions == ["thread:tier_solve:success"]
     assert orchestrator.nodes[scope].state != "running"
     assert orchestrator.nodes[scope].state == "failed"
     assert orchestrator.nodes[scope].error is persist_error

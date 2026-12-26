@@ -9,9 +9,6 @@ from typing import Literal, get_args
 ComputeBackend = Literal["inline", "thread"]
 VALID_COMPUTE_BACKENDS: frozenset[ComputeBackend] = frozenset(get_args(ComputeBackend))
 
-# Where a step runs: on the submitting thread, or as a pool item.
-StepSurface = Literal["inline", "pool"]
-
 
 @dataclass(frozen=True)
 class ComputeStepSpec:
@@ -19,11 +16,6 @@ class ComputeStepSpec:
 
     step_kind: str
     backend: ComputeBackend
-
-    @property
-    def surface(self) -> StepSurface:
-        """``inline`` for the inline backend; a ``thread`` step runs as a pool item."""
-        return "inline" if self.backend == "inline" else "pool"
 
 
 @dataclass(frozen=True)

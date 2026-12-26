@@ -252,14 +252,13 @@ def snapshot_to_wire(snapshot: ComputeDiagnosticsSnapshot) -> dict[str, Any]:
     completion_history = [
         {
             "scopeKey": record["scope_key"],
-            "surface": record["surface"],
             "terminalState": record["terminal_state"],
             "stepKind": record["step_kind"],
             "stepIndex": record["step_index"],
             "priorityBand": record["priority_band"],
             "completedAt": record["completed_at"],
-            "backend": record.get("backend"),
-            "durationMs": record.get("duration_ms"),
+            "backend": record["backend"],
+            "durationMs": record["duration_ms"],
         }
         for record in snapshot.completion_history
     ]

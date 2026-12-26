@@ -486,8 +486,10 @@ def test_slow_pool_persist_under_freeze_must_not_look_idle(sample_turn):
         pool_submitter=pool_submitter,
     )
 
-    def _on_step_complete(_scope, _node, step_kind, _step_index, surface, terminal_state):
-        step_completions.append(f"{surface}:{step_kind}:{terminal_state}")
+    def _on_step_complete(_scope, _node, finished_step, _step_index, terminal_state):
+        step_completions.append(
+            f"{finished_step.backend}:{finished_step.step_kind}:{terminal_state}"
+        )
 
     orchestrator.observers.register_step_complete_listener(_on_step_complete)
     controller = get_compute_diagnostics_controller()
@@ -533,7 +535,7 @@ def test_slow_pool_persist_under_freeze_must_not_look_idle(sample_turn):
     assert persist_entered.wait(timeout=5.0), "persist did not start"
 
     try:
-        assert step_completions == ["pool:tier_solve:success"]
+        assert step_completions == ["thread:tier_solve:success"]
         wire = snapshot_to_wire(controller.snapshot(shell))
         assert wire["nextSingleStep"] == {
             "target": None,
@@ -1181,7 +1183,7 @@ def test_single_step_dequeue_selects_by_priority_without_burning_grant_on_filter
         scope=high_scope,
         execution_generation=0,
         step_kind="materialize",
-        backend="inline",
+        backend="thread",
         step_index=0,
         work=QUEUED_ONLY_STEP_WORK,
     )
@@ -1226,7 +1228,7 @@ def test_single_step_does_not_release_non_focus_held_when_focus_has_ready(
         scope=focus_scope,
         execution_generation=0,
         step_kind="materialize",
-        backend="inline",
+        backend="thread",
         step_index=0,
         work=QUEUED_ONLY_STEP_WORK,
     )
@@ -1264,7 +1266,7 @@ def test_single_step_grant_releases_only_one_item_under_concurrent_dequeue(
         scope=second_scope,
         execution_generation=0,
         step_kind="materialize",
-        backend="inline",
+        backend="thread",
         step_index=0,
         work=QUEUED_ONLY_STEP_WORK,
     )
@@ -1319,7 +1321,7 @@ def _pool_held_item_fixture(sample_turn, *, worker_count: int = 0):
         export_catalog=empty_export_catalog_for("pool-analytic"),
         scope_key_spec=ScopeKeySpec(axes=("perspective", "turn", "player_id")),
         compute_profile=AnalyticComputeProfile(
-            steps=(ComputeStepSpec(step_kind="materialize", backend="inline"),),
+            steps=(ComputeStepSpec(step_kind="materialize", backend="thread"),),
         ),
         persistence_policy=StubPersistencePolicy(),
         build_step_job_wires=(
@@ -1362,7 +1364,7 @@ def _pool_held_item_fixture(sample_turn, *, worker_count: int = 0):
         scope=scope,
         execution_generation=0,
         step_kind="materialize",
-        backend="inline",
+        backend="thread",
         step_index=0,
         work=QUEUED_ONLY_STEP_WORK,
     )
@@ -1502,9 +1504,8 @@ def test_in_flight_appears_on_dequeue_and_clears_on_pool_item_finished(sample_tu
     controller._on_step_complete(
         item.scope,
         completed_node,
-        item.step_kind,
+        ComputeStepSpec(step_kind=item.step_kind, backend=item.backend),
         item.step_index,
-        "pool",
         "success",
         orchestrator_id=item.orchestrator_id,
     )
@@ -1559,9 +1560,8 @@ def test_in_flight_clears_when_pool_item_finishes_after_abort(sample_turn):
     controller._on_step_complete(
         item.scope,
         aborted_node,
-        item.step_kind,
+        ComputeStepSpec(step_kind=item.step_kind, backend=item.backend),
         item.step_index,
-        "pool",
         "failed",
         orchestrator_id=item.orchestrator_id,
     )
@@ -1628,9 +1628,8 @@ def test_orphan_in_flight_purged_on_lifecycle_reconcile(sample_turn):
     controller._on_step_complete(
         item.scope,
         failed_node,
-        item.step_kind,
+        ComputeStepSpec(step_kind=item.step_kind, backend=item.backend),
         item.step_index,
-        "pool",
         "failed",
         orchestrator_id=item.orchestrator_id,
     )
@@ -1863,7 +1862,6 @@ def test_completion_history_via_orchestrator_step_complete(sample_turn):
     entry = history[-1]
     assert set(entry) == {
         "scopeKey",
-        "surface",
         "terminalState",
         "stepKind",
         "stepIndex",
@@ -1873,7 +1871,6 @@ def test_completion_history_via_orchestrator_step_complete(sample_turn):
         "durationMs",
     }
     assert entry["scopeKey"] == format_compute_scope_key(scope)
-    assert entry["surface"] == "inline"
     assert entry["terminalState"] == "success"
     assert entry["stepKind"] == SCORES_MATERIALIZE
     assert entry["stepIndex"] == 0
@@ -1963,7 +1960,7 @@ def test_reset_for_tests_clears_failure_logs_with_completion_history() -> None:
     shell = ShellContextKey(game_id=1, perspective=2, turn=3)
     controller._history_for_shell(shell).append(
         scope_key="scope",
-        surface="inline",
+        backend="inline",
         terminal_state="failed",
         step_kind="tier_solve",
         step_index=0,
@@ -2437,7 +2434,6 @@ def test_operator_shell_allowlist_and_history_cover_ancestor_turn_scopes(sample_
     assert controller._single_step.grants_remaining == 0
     assert _queued_items(pool) == (non_focus_held,)
 
-    # Production fleet step kind (history resolves against COMPUTE_REGISTRY).
     completed_node = ComputeNodeRun(
         scope=ancestor_scope,
         dependency_scopes=(),
@@ -2451,9 +2447,8 @@ def test_operator_shell_allowlist_and_history_cover_ancestor_turn_scopes(sample_
     controller._on_step_complete(
         ancestor_scope,
         completed_node,
-        FLEET_OBSERVATION_LEG,
+        ComputeStepSpec(step_kind=FLEET_OBSERVATION_LEG, backend="thread"),
         completed_node.step_index,
-        "pool",
         "success",
     )
     operator_history = controller._history_for_shell(operator_shell).recent()

@@ -9,10 +9,10 @@ from datetime import UTC, datetime
 from typing import Literal
 
 from api.compute.priority_band import ComputePriorityBand
+from api.compute.profile import ComputeBackend
 
 DEFAULT_COMPLETION_HISTORY_CAP = 500
 
-CompletionSurface = Literal["pool", "inline"]
 CompletionTerminalState = Literal["success", "failed"]
 
 
@@ -21,13 +21,12 @@ class ComputeCompletionRecord:
     """One terminal compute step execution within diagnostic scope."""
 
     scope_key: str
-    surface: CompletionSurface
+    backend: ComputeBackend
     terminal_state: CompletionTerminalState
     step_kind: str
     step_index: int
     priority_band: ComputePriorityBand
     completed_at: str
-    backend: str | None = None
     duration_ms: float | None = None
 
 
@@ -43,23 +42,21 @@ class ComputeCompletionHistory:
         self,
         *,
         scope_key: str,
-        surface: CompletionSurface,
+        backend: ComputeBackend,
         terminal_state: CompletionTerminalState,
         step_kind: str,
         step_index: int,
         priority_band: ComputePriorityBand,
-        backend: str | None = None,
         duration_ms: float | None = None,
     ) -> None:
         record = ComputeCompletionRecord(
             scope_key=scope_key,
-            surface=surface,
+            backend=backend,
             terminal_state=terminal_state,
             step_kind=step_kind,
             step_index=step_index,
             priority_band=priority_band,
             completed_at=datetime.now(UTC).isoformat(),
-            backend=backend,
             duration_ms=duration_ms,
         )
         with self._lock:

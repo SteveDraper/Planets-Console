@@ -54,8 +54,8 @@ _MALFORMED_RESULTS = (
 def _record_step_completions(orchestrator: ComputeOrchestrator) -> list[str]:
     completions: list[str] = []
 
-    def on_step_complete(_scope, _node, step_kind, _step_index, surface, terminal_state) -> None:
-        completions.append(f"{surface}:{step_kind}:{terminal_state}")
+    def on_step_complete(_scope, _node, finished_step, _step_index, terminal_state) -> None:
+        completions.append(f"{finished_step.backend}:{finished_step.step_kind}:{terminal_state}")
 
     orchestrator.observers.register_step_complete_listener(on_step_complete)
     return completions
@@ -102,7 +102,7 @@ def test_malformed_result_of_a_pool_step_fails_its_node(sample_turn, malformed_r
 
     complete_running_pool_step(orchestrator, scope, result_wire=malformed_result)
 
-    assert step_completions == ["pool:materialize:failed"]
+    assert step_completions == ["thread:materialize:failed"]
     assert handle.state == "failed"
     assert isinstance(handle.error, MalformedStepResultError)
     assert persistence.persist_calls == []

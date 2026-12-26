@@ -62,14 +62,13 @@ def _materialize_step(*, execution_generation: int) -> StepExecutionKey:
     )
 
 
-def test_open_execution_tracker_pairs_duration_backend_and_band():
+def test_open_execution_tracker_pairs_duration_and_band():
     tracker = OpenExecutionTracker()
     key = _materialize_step(execution_generation=1)
-    tracker.open(key, backend="thread", priority_band="stream_attached")
+    tracker.open(key, priority_band="stream_attached")
     time.sleep(0.01)
     closed = tracker.close(key)
     assert closed is not None
-    assert closed.backend == "thread"
     assert closed.priority_band == "stream_attached"
     assert closed.duration_ms >= 10.0
     assert tracker.close(key) is None
@@ -79,8 +78,8 @@ def test_open_execution_tracker_keeps_executions_of_one_step_apart():
     tracker = OpenExecutionTracker()
     older = _materialize_step(execution_generation=1)
     newer = _materialize_step(execution_generation=2)
-    tracker.open(newer, backend="thread", priority_band="stream_attached")
-    tracker.open(older, backend="thread", priority_band="background")
+    tracker.open(newer, priority_band="stream_attached")
+    tracker.open(older, priority_band="background")
 
     closed_older = tracker.close(older)
     closed_newer = tracker.close(newer)

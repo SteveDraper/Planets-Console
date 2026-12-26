@@ -323,7 +323,7 @@ def test_a_hand_off_failure_for_an_accepted_pool_item_leaves_its_node_running(
     orchestrator.submit(ComputeRequest(ctx=_ctx(sample_turn), scope=scope))
     assert len(accepted) == 1
 
-    orchestrator._fail_running_step(accepted[0], "pool", _HandOffError("late failure"))
+    orchestrator._fail_running_step(accepted[0], _HandOffError("late failure"))
 
     assert orchestrator.nodes[scope].state == "running"
     assert orchestrator.nodes[scope].error is None

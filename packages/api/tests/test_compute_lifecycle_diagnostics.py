@@ -1,5 +1,5 @@
-"""Causal lifecycle events on the compute concurrency timeline, and the open starts
-that a pool step's finish releases."""
+"""Causal lifecycle events on the compute concurrency timeline, and the finishes
+that a step records there, with the open starts they release."""
 
 from __future__ import annotations
 
@@ -11,9 +11,11 @@ import pytest
 from api.analytics.registration import TurnAnalyticRegistration
 from api.compute import (
     COMPUTE_REGISTRY,
+    AnalyticComputeProfile,
     BandedWorkItem,
     ComputeOrchestrator,
     ComputeRequest,
+    ComputeStepSpec,
     build_compute_registry,
 )
 from api.compute.diagnostics import (
@@ -29,6 +31,7 @@ from api.compute.pools import (
     reset_compute_worker_pool_for_tests,
     shutdown_compute_worker_pool_for_tests,
 )
+from api.compute.profile import ComputeBackend
 from api.compute.wire import StepResult
 from api.config import ApiConfig, set_config
 
@@ -490,24 +493,49 @@ def test_pool_step_finish_in_its_starting_shell_records_and_releases_its_open_st
     assert not step.holds_open_start(picked)
 
 
-def test_pool_step_continuing_into_another_step_kind_releases_its_open_start(
-    make_pool_step, monkeypatch
+@pytest.mark.parametrize(
+    ("backend", "finish_kind"),
+    [("inline", "inline_complete"), ("thread", "complete")],
+)
+def test_step_continuing_into_another_profile_step_records_and_releases_its_open_start(
+    make_pool_step, monkeypatch, backend: ComputeBackend, finish_kind: str
 ):
     gate = threading.Event()
     gate.set()
-    registration = _multi_step_thread_registration([], gate)
+    registration = replace(
+        _multi_step_thread_registration([], gate),
+        compute_profile=AnalyticComputeProfile(
+            steps=(
+                ComputeStepSpec(step_kind="tier1", backend=backend),
+                ComputeStepSpec(step_kind="tier2", backend="thread"),
+            )
+        ),
+    )
     # Diagnostics resolve profile steps from the process registry.
     monkeypatch.setitem(
         COMPUTE_REGISTRY,
         registration.catalog_entry.id,
         build_compute_registry((registration,))[registration.catalog_entry.id],
     )
+
     step = make_pool_step(registration)
+    if backend == "thread":
+        step.pool._execute_item(step.start())
 
-    picked = step.start()
-    step.pool._execute_item(picked)
-
-    node = step.orchestrator.nodes[step.scope]
-    assert node.step_index == picked.item.step_index + 1
-    assert node.profile_step_index == 1
-    assert not step.holds_open_start(picked)
+    assert step.orchestrator.nodes[step.scope].profile_step_index == 1
+    finishes = [
+        event
+        for event in step.controller.timeline_recent(step.shell)
+        if event.terminal_state is not None
+    ]
+    assert [(event.kind, event.step_kind, event.backend) for event in finishes] == [
+        (finish_kind, "tier1", backend)
+    ]
+    (finish,) = finishes
+    assert finish.terminal_state == "success"
+    # The finish has a duration only when it took the step's open start.
+    assert finish.duration_ms is not None
+    (completion,) = snapshot_to_wire(step.controller.snapshot(step.shell))["completionHistory"]
+    assert (completion["stepKind"], completion["stepIndex"]) == ("tier1", 0)
+    assert (completion["backend"], completion["terminalState"]) == (backend, "success")
+    assert completion["durationMs"] == finish.duration_ms

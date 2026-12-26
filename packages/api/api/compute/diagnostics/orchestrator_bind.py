@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 from api.analytics.export_context import AnalyticQueryContext
 from api.compute.diagnostics.bindings import BoundOrchestrator
-from api.compute.diagnostics.history import CompletionSurface, CompletionTerminalState
+from api.compute.diagnostics.history import CompletionTerminalState
 from api.compute.diagnostics.profile_steps import profile_step_at, profile_step_is_inline
 from api.compute.diagnostics.timeline import node_event_step_key
 from api.compute.orchestrator import ComputeOrchestrator
@@ -23,6 +23,7 @@ from api.compute.orchestrator_observers import (
     ScopeLifecycleSnapshot,
 )
 from api.compute.orchestrator_state import ComputeNodeRun
+from api.compute.profile import ComputeStepSpec
 from api.compute.scope import ComputeScope, format_compute_scope_key
 from api.compute.step_execution_key import StepExecutionKey
 from api.config import get_config
@@ -85,27 +86,8 @@ class DiagnosticsOrchestratorBindMixin:
             )
         )
 
-        def _on_step_complete_listener(
-            scope,
-            node,
-            step_kind,
-            step_index,
-            surface,
-            terminal_state,
-            _orch_id=registration_id,
-        ):
-            self._on_step_complete(
-                scope,
-                node,
-                step_kind,
-                step_index,
-                surface,
-                terminal_state,
-                orchestrator_id=_orch_id,
-            )
-
         unregister_step_complete = orchestrator.observers.register_step_complete_listener(
-            _on_step_complete_listener
+            partial(self._on_step_complete, orchestrator_id=registration_id)
         )
         unregister_ready = orchestrator.observers.register_ready_listener(
             lambda scope, node, _orch_id=registration_id: self._on_node_ready(
@@ -283,9 +265,8 @@ class DiagnosticsOrchestratorBindMixin:
         self: ComputeDiagnosticsController,
         scope: ComputeScope,
         node: ComputeNodeRun,
-        step_kind: str,
+        finished_step: ComputeStepSpec,
         step_index: int,
-        surface: CompletionSurface,
         terminal_state: CompletionTerminalState,
         *,
         orchestrator_id: int | None = None,
@@ -294,7 +275,7 @@ class DiagnosticsOrchestratorBindMixin:
             orchestrator_id=orchestrator_id,
             scope=scope,
             execution_generation=node.execution_generation,
-            step_kind=step_kind,
+            step_kind=finished_step.step_kind,
             step_index=step_index,
         )
         # The finish ends the step's open start whatever shell is active now, so a
@@ -303,27 +284,19 @@ class DiagnosticsOrchestratorBindMixin:
         # Clear in-flight on pool failure immediately, then reconcile other orphans.
         # On success, leave the row until pool item finished so persist-before-complete
         # stays visible (node remains ``running`` through durable write).
-        if surface == "pool" and terminal_state == "failed":
+        if finished_step.backend == "thread" and terminal_state == "failed":
             self._clear_in_flight_for_step(step)
             self._reconcile_orphan_in_flight()
         shell = self._scope_matches_active_shell(scope)
         if shell is None:
             return
-        step_spec = profile_step_at(scope.analytic_id, node.profile_step_index)
-        if step_spec is not None and step_spec.step_kind != step_kind:
-            return
-        if step_spec is None:
-            backend = "inline" if surface == "inline" else None
-        else:
-            backend = "inline" if surface == "inline" else step_spec.backend
         self._timeline.record_finish(
             shell,
             step=step,
             closed=closed,
             node=node,
-            surface=surface,
             terminal_state=terminal_state,
-            backend=backend,
+            backend=finished_step.backend,
         )
 
     def _on_scope_outcome(

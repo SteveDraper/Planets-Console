@@ -199,7 +199,7 @@ The set of **compute scope** nodes and pool work visible and controllable under 
 _Avoid_: literal shell turn only (misses cross-turn warm chains), all turns for a player (too broad)
 
 **Compute completion history**:
-Ring buffer (v1 default cap ~500 entries) of terminal **compute step** executions within **compute diagnostic scope**: compute scope key, execution surface (`pool` or `inline`), terminal state, `step_kind`, `step_index`, priority band, completion timestamp, and (when available) backend plus wall duration from the paired timeline start event. Appended from the same finish sink as **compute concurrency timeline** `complete` events -- one writer, two projections. Shell-scoped; cleared on process restart.
+Ring buffer (v1 default cap ~500 entries) of terminal **compute step** executions within **compute diagnostic scope**: compute scope key, step backend (`inline` or `thread`), terminal state, `step_kind`, `step_index`, priority band, completion timestamp, and (when available) wall duration from the paired timeline start event. A step that continues into another step of its profile has its own record. Appended from the same finish sink as **compute concurrency timeline** `complete` and `inline_complete` events -- one writer, two projections. Shell-scoped; cleared on process restart.
 _Avoid_: unbounded process log, process-wide completion mix without scope filter, a second independent complete-timestamp path that can drift from the timeline
 
 **Compute concurrency timeline**:
