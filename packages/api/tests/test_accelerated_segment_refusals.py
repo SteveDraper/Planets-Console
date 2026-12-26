@@ -97,6 +97,7 @@ _ROW_FIELDS = (
     "latticeSignatures",
     "departurePins",
     "departureReceivers",
+    "donorLedgers",
     "hostTurnTargets",
 )
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
+from api.analytics.fleet.types import CounterpartyFleetLoader
 from api.analytics.military_score_inference.actions import (
     DEFAULT_INFERENCE_TIME_LIMIT_SECONDS,
     ActionCatalog,
@@ -30,6 +31,7 @@ from api.analytics.military_score_inference.policy_ladder_tier_step import (
 from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
     PriorTurnFleetTorpResolution,
 )
+from api.analytics.military_score_inference.ship_first_family import ship_first_rank_key
 from api.analytics.military_score_inference.ship_first_overshoot import (
     SHIP_FIRST_PREFIX_STOP_REASON,
     catalog_score_lookups,
@@ -87,6 +89,7 @@ def _missing_tier_state_result(
         solutions=tuple(merged_solutions),
         diagnostics=diagnostics,
         departure_receivers=state.departure_receivers,
+        donor_ledgers=state.donor_ledgers,
     )
 
 
@@ -137,9 +140,9 @@ def finalize_policy_ladder_result(
     if plan is not None and plan.is_in_regime:
         score_lookups = catalog_score_lookups(catalog)
         merged_solutions.sort(
-            key=lambda solution: (
-                -solution.objective_value,
-                leftover_military_2x(solution, observation, score_lookups),
+            key=lambda solution: ship_first_rank_key(
+                solution,
+                lambda held: leftover_military_2x(held, observation, score_lookups),
             )
         )
     else:
@@ -202,6 +205,7 @@ def finalize_policy_ladder_result(
         diagnostics=diagnostics,
         departure_pins=departure_pins,
         departure_receivers=state.departure_receivers,
+        donor_ledgers=state.donor_ledgers,
     )
     return (
         result,
@@ -224,6 +228,7 @@ def solve_with_policy_ladder(
     resolved_mask: ResolvedHullCatalogMask | None = None,
     prior_fleet: PriorTurnFleetTorpResolution | None = None,
     hopeless_context: HopelessRowFacts | None = None,
+    load_counterparty_fleet: CounterpartyFleetLoader | None = None,
 ) -> tuple[
     InferenceResult,
     ActionCatalog | None,
@@ -237,6 +242,10 @@ def solve_with_policy_ladder(
     pass inference search effort instead; later steps with ``min_effort > 0``
     still receive their absolute floor when remaining effort is already <= 0.
     Steps with ``min_effort == 0`` and zero spendable skip inside the tier step.
+
+    ``load_counterparty_fleet`` reads the donors' ledgers for the ships that may have
+    arrived. Without it every arrival's military is an interval and the incoming warship
+    floor never answers.
     """
     resolved_max_solutions = max_solutions if max_solutions is not None else 20
     resolved_hopeless = hopeless_context
@@ -246,6 +255,7 @@ def solve_with_policy_ladder(
         policy_steps=tuple(resolve_tier_policies(policy_path)),
         resolved_max_solutions=resolved_max_solutions,
         resolved_mask=resolved_mask,
+        load_counterparty_fleet=load_counterparty_fleet,
         hopeless_context=resolved_hopeless,
         ship_first_overshoot=resolve_ship_first_overshoot_plan(
             observation,

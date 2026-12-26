@@ -95,6 +95,15 @@ def _omit_bound_point_alias(payload: dict[str, object]) -> None:
         payload.pop("unexplainedMilitaryDelta2x", None)
 
 
+# An empty list and a missing one mean different things, so a missing one stays missing.
+_INFERENCE_PRODUCT_LIST_FIELDS = (
+    "placeholders",
+    "latticeSignatures",
+    "departureReceivers",
+    "donorLedgers",
+)
+
+
 def _copy_inference_product_fields(source: dict[str, object], shaped: dict[str, object]) -> None:
     leftover_payload = source.get("leftover")
     leftover_kind = leftover_payload.get("kind") if isinstance(leftover_payload, dict) else None
@@ -105,15 +114,10 @@ def _copy_inference_product_fields(source: dict[str, object], shaped: dict[str, 
     if is_point_unexplained:
         shaped["unexplainedMilitaryDelta2x"] = unexplained
     _omit_bound_point_alias(shaped)
-    placeholders = source.get("placeholders")
-    if isinstance(placeholders, list):
-        shaped["placeholders"] = [entry for entry in placeholders if isinstance(entry, dict)]
-    signatures = source.get("latticeSignatures")
-    if isinstance(signatures, list):
-        shaped["latticeSignatures"] = [entry for entry in signatures if isinstance(entry, dict)]
-    receivers = source.get("departureReceivers")
-    if isinstance(receivers, list):
-        shaped["departureReceivers"] = [entry for entry in receivers if isinstance(entry, dict)]
+    for field in _INFERENCE_PRODUCT_LIST_FIELDS:
+        entries = source.get(field)
+        if isinstance(entries, list):
+            shaped[field] = [entry for entry in entries if isinstance(entry, dict)]
 
 
 # Scoreboard paints that carry a row status. ``stored_row`` is the non-terminal

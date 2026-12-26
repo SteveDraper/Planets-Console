@@ -108,6 +108,7 @@ def test_partial_slot_penalty_outranks_a_higher_prior_in_the_best_pair() -> None
         {},
         combo_counts,
         merged,
+        arrivals={},
         max_labelings=2,
     )
 
@@ -147,6 +148,7 @@ def test_top_k_labelings_omit_fittings_outside_each_class_prefix() -> None:
         {},
         combo_counts,
         merged,
+        arrivals={},
         max_labelings=3,
     )
 
@@ -219,6 +221,7 @@ def test_top_k_expansion_scores_each_fitting_and_keeps_only_k_solutions(monkeypa
         {},
         combo_counts,
         merged,
+        arrivals={},
         max_labelings=top_k,
     )
     member_count = sum(class_sizes)
@@ -283,6 +286,7 @@ def test_equal_sum_labelings_emit_in_ascending_index_tuple_order() -> None:
             {},
             combo_counts,
             merged,
+            arrivals={},
             max_labelings=5,
         )
 

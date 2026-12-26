@@ -26,6 +26,7 @@ from api.analytics.military_score_inference.component_eligibility import (
 from api.analytics.military_score_inference.degrade_aggregate_probe import (
     probe_degrade_aggregate_rewrites,
 )
+from api.analytics.military_score_inference.donor_arrivals import DonorLedgerAccess
 from api.analytics.military_score_inference.held_score_equivalent_relabel import (
     relabeled_solutions_for_widened_classes,
 )
@@ -104,6 +105,7 @@ from api.analytics.military_score_inference.ship_first_overshoot import (
     ShipFirstOvershootPlan,
     catalog_score_lookups,
     leftover_military_2x,
+    solve_window_top_2x,
 )
 from api.analytics.military_score_inference.solver import (
     STATUS_INVALID_PROBLEM,
@@ -536,6 +538,14 @@ def run_policy_ladder_tier_step(
         fleet_torp_overlay=prior_fleet.overlay,
         prior_fleet_records=prior_fleet.known_records,
         catalog_reuse=state.catalog_reuse,
+        donor_ledger_access=(
+            None
+            if state.load_counterparty_fleet is None
+            else DonorLedgerAccess(
+                load_fleet=state.load_counterparty_fleet,
+                solve_window_top_2x=solve_window_top_2x(observation, state.ship_first_overshoot),
+            )
+        ),
     )
     state.catalog = catalog
     score_lookups = catalog_score_lookups(catalog)
@@ -749,10 +759,8 @@ def run_policy_ladder_tier_step(
             floor = consider_incoming_warship_floor(
                 observation=observation,
                 catalog=catalog,
-                turn=turn,
                 overlay=overlay,
                 score_lookups=score_lookups,
-                records_for_player=state.load_counterparty_fleet,
                 merged_solutions=state.merged_solutions,
                 seen_signatures=state.seen_signatures,
                 overshoot_signatures=state.overshoot_signatures,

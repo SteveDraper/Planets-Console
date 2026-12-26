@@ -416,6 +416,69 @@ class TestTurnAnalytics:
         ]
         assert captured["prior_fleet"].input_status == "pending"
 
+    def test_scores_row_inference_names_the_ship_in_the_donors_stored_ledger(
+        self, sample_turn, monkeypatch
+    ):
+        """The row endpoint reads another player's final prior-turn ledger and reports it."""
+        from api.analytics.fleet import exports as fleet_exports
+
+        from tests.fixtures.export_framework.harness import clone_turn_at
+        from tests.fixtures.military_sat_admission import donor_score, peer_score
+        from tests.fixtures.military_score_inference import without_player_minefields
+        from tests.fixtures.ship_transfer_families import (
+            known_spec_warship_military_2x,
+            known_spec_warship_record,
+        )
+        from tests.fleet_fixtures import final_fleet_ledger
+
+        player_id, donor_id = 8, 3
+        ship_2x = known_spec_warship_military_2x(sample_turn, hull_id=24, beam_count=2)
+        receiver_score = replace(
+            peer_score(
+                sample_turn,
+                ownerid=player_id,
+                shipchange=1,
+                freighterchange=0,
+                militarychange=ship_2x // 2,
+            ),
+            starbases=0,
+            prioritypointchange=0,
+        )
+        turns = {turn: clone_turn_at(sample_turn, turn) for turn in (110, 111)}
+        turns[111] = replace(
+            without_player_minefields(turns[111], player_id),
+            scores=(receiver_score, donor_score(sample_turn, donor_id, warship=-1)),
+        )
+        monkeypatch.setattr(fleet_exports, "ensure_fleet_export", lambda _ctx, _scope: False)
+        state = build_analytic_state_services(
+            MemoryAssetBackend(initial={}),
+            stored_turn_facts=SettingsOnlyTurnFacts(turn_settings_from(turns.get)),
+        )
+        donor_ledger = final_fleet_ledger(donor_id)
+        donor_ledger.ledger.records.append(
+            known_spec_warship_record("donor-ship", hull_id=24, beam_count=2)
+        )
+        state.fleet_persistence.put_ledger(628580, 1, 110, donor_id, donor_ledger)
+        svc = TurnAnalyticService(
+            _StoredTurns(turns),  # type: ignore[arg-type]
+            state,
+            orchestrator=peek_compute_orchestrator,
+        )
+
+        row = svc.get_scores_row_inference(628580, 1, 111, player_id)
+
+        assert row["donorLedgers"] == [
+            {
+                "playerId": donor_id,
+                "status": "recorded",
+                "unpricedWarships": 0,
+                "inferredWarships": 0,
+            }
+        ]
+        assert row["solutions"][0]["actions"][0]["donorRecords"] == [
+            {"recordId": "donor-ship", "total2x": ship_2x}
+        ]
+
     def test_fleet_services_resolve_the_orchestrator_at_query_time(self):
         """Fleet services see the orchestrator the resolver returns when queried, not when built."""
         scope = ComputeScope(

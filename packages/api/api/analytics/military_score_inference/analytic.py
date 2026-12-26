@@ -3,6 +3,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 
+from api.analytics.fleet.types import CounterpartyFleetLoader
 from api.analytics.military_score_inference.actions import (
     DEFAULT_INFERENCE_TIME_LIMIT_SECONDS,
     ActionCatalog,
@@ -255,7 +256,11 @@ def _run_corpus_prebuilt_inference(
         race_id = player_by_id(turn, resolved_observation.player_id).raceid
         receivers = departure_receivers(pairing)
     problem = build_inference_problem(resolved_observation, catalog, race_id=race_id)
-    result = replace(solve_inference_problem(problem), departure_receivers=receivers)
+    result = replace(
+        solve_inference_problem(problem),
+        departure_receivers=receivers,
+        donor_ledgers=catalog.donor_ledgers,
+    )
     return result, catalog, problem, [catalog.policy_step_id], []
 
 
@@ -334,6 +339,7 @@ def run_inference_with_artifacts(
     load_scoreboard_turn: ScoreboardTurnLoader | None = None,
     resolved_mask: ResolvedHullCatalogMask | None = None,
     prior_fleet: PriorTurnFleetTorpResolution | None = None,
+    load_counterparty_fleet: CounterpartyFleetLoader | None = None,
     time_limit_seconds: float | None = DEFAULT_INFERENCE_TIME_LIMIT_SECONDS,
 ) -> InferenceRun:
     """Run inference once: a solved run carries the observation and catalog for re-checks.
@@ -342,6 +348,9 @@ def run_inference_with_artifacts(
     turn to infer is a ``SkippedRun``. When ``observation`` and ``catalog`` are
     supplied (e.g. corpus harness), they are reused for solving and returned unchanged
     so constraint re-check uses the same catalog instance as coverage evaluation.
+
+    Only a policy-ladder row uses ``load_counterparty_fleet``. Accelerated segments
+    solve other turns than the one it reads for, and a supplied catalog is solved as it is.
     """
     resolution = resolve_inference_path(
         score,
@@ -386,6 +395,7 @@ def run_inference_with_artifacts(
                     turn,
                     resolved_mask=resolved_mask,
                     prior_fleet=prior_fleet,
+                    load_counterparty_fleet=load_counterparty_fleet,
                     time_limit_seconds=time_limit_seconds,
                 ),
                 turn,

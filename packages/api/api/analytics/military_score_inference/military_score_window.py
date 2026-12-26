@@ -56,6 +56,13 @@ class MilitaryWindowBounds:
     upper: int | None
     equal: int | None
 
+    @property
+    def ends(self) -> tuple[int | None, int | None]:
+        """Lowest and highest allowed total; both are ``equal`` for an exact equality."""
+        if self.equal is not None:
+            return self.equal, self.equal
+        return self.lower, self.upper
+
 
 def military_window_alpha(window: MilitaryScoreWindow) -> int:
     if isinstance(window, BandMilitaryScoreWindow):
@@ -84,6 +91,14 @@ def military_window_bounds(
     if slack > 0:
         return MilitaryWindowBounds(lower=rhs - slack, upper=rhs + slack, equal=None)
     return MilitaryWindowBounds(lower=None, upper=None, equal=rhs)
+
+
+def military_window_top_2x(window: MilitaryScoreWindow, *, rhs: int, slack: int) -> int:
+    """Highest total the window accepts."""
+    _lowest_2x, highest_2x = military_window_bounds(window, rhs=rhs, slack=slack).ends
+    if highest_2x is None:
+        raise ValueError("military window has no highest total")
+    return highest_2x
 
 
 def applied_military_equality(

@@ -1,4 +1,5 @@
 import type { ScoresInferenceSolution } from '../../api/bff'
+import { donorRecordSchema } from '../../api/inferenceStreamEventSchema'
 import { readMilitaryScoreArithmetic } from './inferenceConstraints'
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -44,6 +45,7 @@ function readSolutionAction(entry: unknown): ScoresInferenceSolution['actions'][
   ) {
     return null
   }
+  const donorRecords = donorRecordSchema.array().safeParse(entry.donorRecords)
   return {
     actionId: entry.actionId,
     label: entry.label,
@@ -51,6 +53,7 @@ function readSolutionAction(entry: unknown): ScoresInferenceSolution['actions'][
     ...(typeof entry.counterpartyPlayerId === 'number'
       ? { counterpartyPlayerId: entry.counterpartyPlayerId }
       : {}),
+    ...(donorRecords.success ? { donorRecords: donorRecords.data } : {}),
   }
 }
 

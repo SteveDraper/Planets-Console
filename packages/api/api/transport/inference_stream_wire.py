@@ -104,6 +104,7 @@ def inference_api_payload_to_wire_complete(
         lattice_signatures=object_entries(payload.get("latticeSignatures")),
         departure_pins=object_entries(payload.get("departurePins")),
         departure_receivers=object_entries(payload.get("departureReceivers")),
+        donor_ledgers=object_entries(payload.get("donorLedgers")),
     )
 
 
@@ -137,6 +138,7 @@ def row_complete_to_complete_wire_event(
         lattice_signatures=payload.lattice_signatures,
         departure_pins=payload.departure_pins,
         departure_receivers=payload.departure_receivers,
+        donor_ledgers=payload.donor_ledgers,
     )
 
 

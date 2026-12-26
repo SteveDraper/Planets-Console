@@ -22,12 +22,13 @@ from tests.scores_outlier_repro_harness import (
 def test_turn8_player9_incoming_warship_floor_skips_torpedo_plateau(
     outlier_repro_storage: Path,
 ) -> None:
-    """Turn 8 player 9 emits donor transfers from hull floors and does not search.
+    """Turn 8 player 9 names the donor whose recorded ship fits and does not search.
 
     The loaded admit step was 125.9 s on a saturated pool. Idle, that same
     search spent the full 1.0 deterministic allowance (about 0.39 s, 50692
-    branches, 20 torpedo-plateau hits). With donor hull floors the ladder
-    stops on the first tier.
+    branches, 20 torpedo-plateau hits). With recorded donor ships the ladder
+    stops on the first tier. The rise is 1066 and the solve window ends at 1090:
+    donor 48 has a ship worth 1068, and donor 14's cheapest ship is worth 1092.
     """
     with open_outlier_repro_storage(outlier_repro_storage, game_id=LARGE_GAME_ID) as storage:
         report = reproduce_admit_ship_outlier(
@@ -53,8 +54,9 @@ def test_turn8_player9_incoming_warship_floor_skips_torpedo_plateau(
     assert first.deterministic_time == 0.0, rendered
     assert first.wall_seconds < 1.0, rendered
     assert report.solves == [], rendered
-    assert report.solution_action_ids == [
-        ("acquired:warship:from:14",),
-        ("acquired:warship:from:48",),
-    ], rendered
-    assert report.solution_families == ["mine_overshoot", "mine_overshoot"]
+    assert report.military_delta_2x == 1066, rendered
+    assert report.solution_action_ids == [("acquired:warship:from:48",)], rendered
+    assert report.solution_families == ["mine_overshoot"]
+    ((arrival,),) = report.solution_arrivals
+    assert arrival.total_2x == 1068
+    assert 1068 in {record.total_2x for record in arrival.records}

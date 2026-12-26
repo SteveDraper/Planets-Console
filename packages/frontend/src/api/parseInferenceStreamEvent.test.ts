@@ -48,6 +48,36 @@ describe('parseInferenceStreamEvent', () => {
     }
   })
 
+  const arrivalSolutionLine = (donorRecords?: unknown): string =>
+    JSON.stringify({
+      type: 'solution',
+      solutions: [
+        {
+          objectiveValue: 0,
+          actions: [
+            { actionId: 'acquired:warship:from:3', label: 'Acquired', count: 1, donorRecords },
+          ],
+        },
+      ],
+    })
+
+  it.each([
+    ['the donor records of a recorded arrival', [{ recordId: 'given', total2x: 500 }]],
+    ['no donor records for an interval arrival', undefined],
+  ])('keeps %s', (_label, donorRecords) => {
+    const event = parseInferenceStreamEvent(arrivalSolutionLine(donorRecords))
+    expect(event).toMatchObject({ type: 'solution' })
+    if (event?.type === 'solution') {
+      expect(event.solutions[0]?.actions[0]?.donorRecords).toEqual(donorRecords)
+    }
+  })
+
+  it('rejects a donor record without its total', () => {
+    expect(() => parseInferenceStreamEvent(arrivalSolutionLine([{ recordId: 'given' }]))).toThrow(
+      /invalid shape/i
+    )
+  })
+
   it('parses solution events with full held top-K', () => {
     const event = parseInferenceStreamEvent(
       JSON.stringify({
@@ -266,6 +296,37 @@ describe('parseInferenceStreamEvent', () => {
         })
       )
     ).toThrow(/invalid shape/i)
+  })
+
+  const donorLedgersLine = (donorLedgers?: unknown): string =>
+    JSON.stringify({
+      type: 'complete',
+      status: 'exact',
+      displayStatus: 'success',
+      summary: 'Best: acquired warship',
+      solutionCount: 0,
+      isComplete: true,
+      donorLedgers,
+    })
+
+  it.each([
+    [
+      'a populated list',
+      [{ playerId: 3, status: 'partial', unpricedWarships: 2, inferredWarships: 1 }],
+    ],
+    ['an empty list', []],
+    ['no list', undefined],
+  ])('keeps %s of donor ledgers', (_label, donorLedgers) => {
+    const event = parseInferenceStreamEvent(donorLedgersLine(donorLedgers))
+    expect(event).toMatchObject({ type: 'complete' })
+    if (event?.type === 'complete') {
+      expect(event.donorLedgers).toEqual(donorLedgers)
+    }
+  })
+
+  it('rejects a donor ledger with an unknown status', () => {
+    const ledger = { playerId: 3, status: 'lost', unpricedWarships: 0, inferredWarships: 0 }
+    expect(() => parseInferenceStreamEvent(donorLedgersLine([ledger]))).toThrow(/invalid shape/i)
   })
 
   it('rejects a bound leftover encoded as a point leftover', () => {

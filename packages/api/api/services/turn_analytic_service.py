@@ -15,6 +15,7 @@ from api.analytics.export_context import (
     make_analytic_query_context,
 )
 from api.analytics.fleet import ANALYTIC_ID as FLEET_ANALYTIC_ID
+from api.analytics.fleet.counterparty_ledger import counterparty_fleet_loader
 from api.analytics.fleet.held_solutions import FleetInferenceMaterialization, FleetInferenceSupport
 from api.analytics.fleet.injected_services import FleetComputeServices
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
@@ -361,13 +362,12 @@ class TurnAnalyticService:
             turn_number,
             player_id,
         )
-        load_scoreboard_turn = self._load_scoreboard_turn(game_id, perspective)
-        export_services = self._turn_export_services(game_id, perspective)
+        turn, query_ctx = self._build_analytic_query_context(game_id, perspective, turn_number)
         fleet_resolution = resolve_prior_turn_fleet_torp_overlay(
-            turn=self._turns.get_turn_info(game_id, perspective, turn_number),
+            turn=turn,
             player_id=player_id,
-            load_turn=load_scoreboard_turn,
-            export_services=export_services,
+            load_turn=query_ctx.load_turn,
+            export_services=query_ctx.export_services,
             ensure=True,
         )
         # The ensure can store the prior turn, which re-normalizes this one.
@@ -375,9 +375,16 @@ class TurnAnalyticService:
             self._turns.get_turn_info(game_id, perspective, turn_number),
             player_id,
             perspective=perspective,
-            load_scoreboard_turn=load_scoreboard_turn,
+            load_scoreboard_turn=query_ctx.load_turn,
             resolved_mask=resolved_mask,
             prior_fleet=fleet_resolution,
+            load_counterparty_fleet=counterparty_fleet_loader(
+                query_ctx,
+                game_id=game_id,
+                perspective=perspective,
+                settings=turn.settings,
+                turn_number=turn_number,
+            ),
         )
 
     def iter_scores_table_inference_stream(

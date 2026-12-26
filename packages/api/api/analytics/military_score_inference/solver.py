@@ -2,7 +2,7 @@
 
 import heapq
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
@@ -12,8 +12,15 @@ if TYPE_CHECKING:
     from api.analytics.military_score_inference.inference_cancel import InferenceCancelToken
 
 from api.analytics.military_score_inference import catalog_model
+from api.analytics.military_score_inference.arrival_assignment import (
+    ArrivalAssignment,
+    CountedArrival,
+    assign_arrivals,
+)
 from api.analytics.military_score_inference.catalog_model import BuiltModel, MergedComboCatalog
 from api.analytics.military_score_inference.inference_objective import max_combo_probability_weight
+from api.analytics.military_score_inference.military_score_window import military_window_bounds
+from api.analytics.military_score_inference.military_totals import MilitaryTotals
 from api.analytics.military_score_inference.models import (
     InferenceProblem,
     InferenceResult,
@@ -42,6 +49,7 @@ from api.analytics.military_score_inference.ranking_heuristics import (
 from api.analytics.military_score_inference.ship_build_combos import (
     is_generic_zero_military_score_combo_id,
 )
+from api.analytics.military_score_inference.ship_transfer_families import is_warship_arrival
 from api.analytics.military_score_inference.tier_solve_cache import TierSolve, TierSolveCache
 from api.concepts.races import is_horwasp
 from api.exceptions import InferenceSearchInvariantError
@@ -344,12 +352,64 @@ def _best_label_combinations(
     return labelings
 
 
+def _assigned_arrivals(
+    problem: InferenceProblem,
+    action_counts: Mapping[str, int],
+    combo_counts: Mapping[str, int],
+    merged_combo_catalog: MergedComboCatalog,
+    counted_arrivals: Mapping[tuple[str, int], CountedArrival],
+) -> dict[str, ArrivalAssignment]:
+    """What each warship arrival of one structural hit contributed, by action id.
+
+    ``counted_arrivals`` holds every arrival of the hit, by action id and count.
+    """
+    taken = [
+        (action, action_counts[action.id])
+        for action in problem.aggregate_actions
+        if action_counts.get(action.id, 0) > 0
+    ]
+    arrivals = [
+        counted_arrivals[action.id, count] for action, count in taken if is_warship_arrival(action)
+    ]
+    if not arrivals:
+        return {}
+    # Members of a merged class share its score.
+    ship_build_total = sum(
+        merged_combo_catalog.members_by_merged_id[merged_combo_id][0].score_delta_2x * count
+        for merged_combo_id, count in combo_counts.items()
+    )
+    other_totals = MilitaryTotals.of((ship_build_total,))
+    for action, count in taken:
+        if not is_warship_arrival(action):
+            other_totals = other_totals.plus(action.totals_2x(count))
+    observation = problem.observation
+    window_lower, window_upper = military_window_bounds(
+        problem.military_score_window,
+        rhs=observation.military_delta_2x,
+        slack=observation.military_partition_slack_2x,
+    ).ends
+    assignments = assign_arrivals(
+        arrivals,
+        other_totals=other_totals,
+        window_lower=window_lower,
+        window_upper=window_upper,
+        observed_2x=observation.military_delta_2x,
+    )
+    if assignments is None:
+        arrival_ids = ", ".join(arrival.action.id for arrival in arrivals)
+        raise InferenceSearchInvariantError(
+            f"No military value of {arrival_ids} puts the solution in the solve window."
+        )
+    return assignments
+
+
 def _expand_score_equivalent_solutions(
     problem: InferenceProblem,
     action_counts: dict[str, int],
     combo_counts: dict[str, int],
     merged_combo_catalog: MergedComboCatalog,
     *,
+    arrivals: Mapping[str, ArrivalAssignment],
     max_labelings: int,
 ) -> list[InferenceSolution]:
     action_by_id = {action.id: action for action in problem.aggregate_actions}
@@ -364,6 +424,7 @@ def _expand_score_equivalent_solutions(
                 label=action.label,
                 count=count,
                 counterparty_player_id=action.counterparty_player_id,
+                arrival=arrivals.get(action.id),
             )
         )
     max_labelings = max(1, max_labelings)
@@ -418,29 +479,41 @@ def expand_structural_hits_to_top_k(
 
     Solve-loop budget is structural (merged signatures). A hit's objective is the
     sum of one contribution per ship, so each class is ranked on its own and only
-    the top ``max_solutions`` labelings of that sum are admitted.
+    the top ``max_solutions`` labelings of that sum are admitted. The military value
+    of a hit's warship arrivals is worked out once, and all its labelings store it.
     """
     if max_solutions <= 0 or not structural_hits:
         return []
 
-    ranked_hits: list[tuple[int, dict[str, int], dict[str, int]]] = []
+    ranked_hits: list[tuple[int, dict[str, int], dict[str, int], dict[str, ArrivalAssignment]]] = []
+    counted_arrivals = {
+        (action.id, count): CountedArrival.of(action, count)
+        for action in problem.aggregate_actions
+        if is_warship_arrival(action)
+        for count in {action_counts.get(action.id, 0) for action_counts, _ in structural_hits}
+        if count > 0
+    }
     for action_counts, combo_counts in structural_hits:
+        arrivals = _assigned_arrivals(
+            problem, action_counts, combo_counts, merged_combo_catalog, counted_arrivals
+        )
         best_only = _expand_score_equivalent_solutions(
             problem,
             action_counts,
             combo_counts,
             merged_combo_catalog,
+            arrivals=arrivals,
             max_labelings=1,
         )
         if not best_only:
             continue
-        ranked_hits.append((best_only[0].objective_value, action_counts, combo_counts))
+        ranked_hits.append((best_only[0].objective_value, action_counts, combo_counts, arrivals))
     ranked_hits.sort(key=lambda item: item[0], reverse=True)
 
     output: list[InferenceSolution] = []
     seen_signatures: set[tuple[tuple[str, int], ...]] = set()
     kth_objective: int | None = None
-    for best_objective, action_counts, combo_counts in ranked_hits:
+    for best_objective, action_counts, combo_counts, arrivals in ranked_hits:
         if (
             kth_objective is not None
             and len(output) >= max_solutions
@@ -452,6 +525,7 @@ def expand_structural_hits_to_top_k(
             action_counts,
             combo_counts,
             merged_combo_catalog,
+            arrivals=arrivals,
             max_labelings=max_solutions,
         )
         for expansion in expansions:

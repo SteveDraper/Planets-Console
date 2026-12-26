@@ -1,15 +1,20 @@
-"""Incoming warship transfers use the minimum legal hull fill, not a torpedo fit."""
+"""An incoming warship is named by the donor's recorded values, without a solve."""
 
 from __future__ import annotations
 
 import time
+from collections.abc import Sequence
 from dataclasses import replace
 
 import pytest
-from api.analytics.fleet.types import FleetFieldKnown, FleetShipRecord, FleetShipRecordFields
+from api.analytics.fleet.types import CounterpartyFleet
 from api.analytics.military_score_inference.actions import (
     ActionCatalog,
     build_action_catalog_from_turn,
+)
+from api.analytics.military_score_inference.arrival_assignment import (
+    ArrivalAssignment,
+    ArrivalRecord,
 )
 from api.analytics.military_score_inference.incoming_warship_floor import (
     INCOMING_WARSHIP_FLOOR_STOP_REASON,
@@ -45,184 +50,117 @@ from api.analytics.military_score_inference.ship_first_overshoot import (
 )
 from api.analytics.military_score_inference.solver import STATUS_MINE_SCORE_RESIDUAL
 from api.analytics.military_score_inference.tier_policy import resolve_tier_policies
-from api.models.components import Beam, Engine, Hull
 
 from tests.fixtures.military_sat_admission import donor_score, turn_with_peers
-from tests.fixtures.military_score_inference import _observation
+from tests.fixtures.military_score_inference import (
+    _observation,
+    interval_warship_arrival,
+    recorded_warship_arrival,
+)
+from tests.fixtures.ship_transfer_families import (
+    known_spec_warship_military_2x,
+    known_spec_warship_record,
+)
+
+_RISE_2X = 2000
+_CAP_2X = 24
 
 
-def _hull(*, hull_id: int, beams: int, fighter_bays: int = 0) -> Hull:
-    return Hull(
-        id=hull_id,
-        name=f"hull-{hull_id}",
-        tritanium=33,
-        duranium=15,
-        molybdenum=5,
-        fueltank=160,
-        crew=35,
-        engines=1,
-        mass=55,
-        techlevel=1,
-        cargo=20,
-        fighterbays=fighter_bays,
-        launchers=0,
-        beams=beams,
-        cancloak=False,
-        cost=40,
-        special="",
-        description="",
-        advantage=0,
-        isbase=False,
-        dur=0,
-        tri=0,
-        mol=0,
-        mc=0,
-        parentid=0,
-        academy=False,
+def _interval_arrival(player_id: int) -> CandidateAction:
+    return interval_warship_arrival(player_id, max_2x=_RISE_2X)
+
+
+def _transfers(
+    *actions: CandidateAction, military_delta_2x: int = _RISE_2X, window_top_2x: int = _RISE_2X
+) -> tuple[InferenceSolution, ...]:
+    return fitting_incoming_warship_transfers(
+        actions, military_delta_2x=military_delta_2x, window_top_2x=window_top_2x
     )
 
 
-def _tables() -> tuple[dict[int, Hull], dict[int, Engine], dict[int, Beam], dict]:
-    hulls = {
-        24: _hull(hull_id=24, beams=2),
-        15: _hull(hull_id=15, beams=0),
-    }
-    engines = {
-        1: Engine(
-            id=1,
-            name="Stardrive 1",
-            cost=5,
-            tritanium=1,
-            duranium=1,
-            molybdenum=1,
-            techlevel=1,
-            warp1=50,
-            warp2=40,
-            warp3=30,
-            warp4=20,
-            warp5=10,
-            warp6=0,
-            warp7=0,
-            warp8=0,
-            warp9=0,
-        )
-    }
-    beams = {
-        1: Beam(
-            id=1,
-            name="Laser",
-            cost=1,
-            tritanium=1,
-            duranium=0,
-            molybdenum=0,
-            mass=1,
-            techlevel=1,
-            crewkill=10,
-            damage=3,
-        )
-    }
-    return hulls, engines, beams, {}
+def _donor_ids(solutions: Sequence[InferenceSolution]) -> list[int | None]:
+    return [solution.actions[0].counterparty_player_id for solution in solutions]
 
 
-def _record(hull_id: int) -> FleetShipRecord:
-    return FleetShipRecord(
-        record_id=f"ship-{hull_id}",
-        fields=FleetShipRecordFields(hull=FleetFieldKnown(value=hull_id)),
-    )
+def test_a_fitting_donor_gives_one_transfer_at_its_closest_recorded_value() -> None:
+    (solution,) = _transfers(recorded_warship_arrival(16, near=(1200, 1900), far=(700,)))
 
-
-def _action(player_id: int) -> CandidateAction:
-    return CandidateAction(
-        id=f"acquired:warship:from:{player_id}",
-        label=f"Acquired warship from player {player_id}",
-        score_delta_2x=0,
-        warship_delta=1,
-        counterparty_player_id=player_id,
-        upper_bound=1,
-    )
-
-
-def _transfers(**overrides: object):
-    hulls, engines, beams, torpedos = _tables()
-    kwargs = {
-        "military_delta_2x": 2000,
-        "actions": (_action(16),),
-        "records_for_player": lambda player_id: (_record(24),) if player_id == 16 else (),
-        "hulls_by_id": hulls,
-        "engines_by_id": engines,
-        "beams_by_id": beams,
-        "torpedos_by_id": torpedos,
-        "max_solutions": 20,
-    }
-    kwargs.update(overrides)
-    return fitting_incoming_warship_transfers(**kwargs)
-
-
-def test_fitting_donor_emits_one_transfer_without_torpedoes() -> None:
-    solutions = _transfers()
-    assert solutions is not None
-    assert len(solutions) == 1
-    solution = solutions[0]
     assert solution.ship_builds == ()
     assert solution.ship_first_family == "mine_overshoot"
-    assert [action.action_id for action in solution.actions] == ["acquired:warship:from:16"]
-    assert solution.actions[0].count == 1
+    (action,) = solution.actions
+    assert (action.action_id, action.count) == ("acquired:warship:from:16", 1)
+    assert action.arrival == ArrivalAssignment(
+        total_2x=1900, records=(ArrivalRecord(record_id="near", total_2x=1900),)
+    )
 
 
-def test_rise_below_every_hull_floor_keeps_the_search() -> None:
-    assert _transfers(military_delta_2x=1) is None
+@pytest.mark.parametrize(
+    ("ship_2x", "fits"),
+    [
+        pytest.param(1, True, id="far-below-the-rise"),
+        pytest.param(_RISE_2X + _CAP_2X, True, id="window-top"),
+        pytest.param(_RISE_2X + _CAP_2X + 1, False, id="above-the-window"),
+    ],
+)
+def test_a_ship_fits_up_to_the_top_of_the_solve_window(ship_2x, fits) -> None:
+    solutions = _transfers(
+        recorded_warship_arrival(16, ship=(ship_2x,)), window_top_2x=_RISE_2X + _CAP_2X
+    )
+    assert _donor_ids(solutions) == ([16] if fits else [])
 
 
-def test_freighter_hull_does_not_count_as_a_warship_floor() -> None:
-    assert _transfers(records_for_player=lambda _player_id: (_record(15),)) is None
+@pytest.mark.parametrize(
+    ("military_delta_2x", "donors"), [(0, [16]), (-10, [16]), (-20, []), (-100, [])]
+)
+def test_without_a_rise_only_the_window_decides(military_delta_2x, donors) -> None:
+    solutions = _transfers(
+        recorded_warship_arrival(16, ship=(20,)),
+        military_delta_2x=military_delta_2x,
+        window_top_2x=military_delta_2x + 30,
+    )
+    assert _donor_ids(solutions) == donors
 
 
-def test_missing_donor_ledger_keeps_the_search() -> None:
-    assert _transfers(records_for_player=lambda _player_id: ()) is None
-    assert _transfers(records_for_player=None) is None
+def test_a_donor_on_the_interval_gives_no_transfer() -> None:
+    assert _transfers(_interval_arrival(16)) == ()
+    assert _donor_ids(
+        _transfers(_interval_arrival(14), recorded_warship_arrival(16, ship=(1900,)))
+    ) == [16]
 
 
-def test_floor_row_finalizes_as_mine_residual_without_a_solve(sample_turn, monkeypatch) -> None:
+def test_floor_row_finalizes_closest_donor_first_without_a_solve(sample_turn, monkeypatch) -> None:
     def fail_solve(*_args, **_kwargs):
-        raise AssertionError("hull floor path must not call the solver")
+        raise AssertionError("the floor must not call the solver")
 
     monkeypatch.setattr(
         "api.analytics.military_score_inference.policy_ladder_tier_step.solve_inference_problem",
         fail_solve,
     )
-
-    def catalog_from_turn(_observation, _turn, **kwargs):
-        policy_step = kwargs.get("policy_step")
-        return ActionCatalog(
-            aggregate_actions=(_action(16),),
-            ship_build_combos=(),
-            probability_buckets_by_action_id={},
-            acquired_warship_cap=1,
-            policy_step_id=policy_step.id if policy_step is not None else "",
-            policy_step_index=kwargs.get("policy_step_index", 0),
-        )
-
-    monkeypatch.setattr(
-        "api.analytics.military_score_inference.policy_ladder_tier_step.build_action_catalog_from_turn",
-        catalog_from_turn,
+    below_2x, above_2x = (
+        known_spec_warship_military_2x(sample_turn, hull_id=24, beam_count=beam_count)
+        for beam_count in (1, 2)
     )
-    hulls, engines, beams, torpedos = _tables()
-    turn = replace(
+    # Donor 3's ship is further below the rise than donor 4's is above it.
+    observation = _observation(military_delta_2x=above_2x - 2, warship_delta=1, starbases_owned=0)
+    assert observation.military_delta_2x - below_2x > 2
+    turn = turn_with_peers(
         sample_turn,
-        hulls=list(hulls.values()),
-        engines=list(engines.values()),
-        beams=list(beams.values()),
-        torpedos=list(torpedos.values()),
+        observation,
+        donor_score(sample_turn, 3, warship=-1),
+        donor_score(sample_turn, 4, warship=-1),
     )
-    observation = _observation(military_delta_2x=2000, warship_delta=1)
+    beam_count_by_donor = {3: 1, 4: 2}
     state = PolicyLadderState(
         policy_steps=tuple(resolve_tier_policies(None)[:1]),
-        ship_first_overshoot=ShipFirstOvershootPlan(
-            mode="overshoot_only",
-            cap_2x=4000,
-            overshoot_window_empty=False,
+        ship_first_overshoot=_overlay(),
+        load_counterparty_fleet=lambda player_id: CounterpartyFleet(
+            status="final",
+            active_records=(
+                known_spec_warship_record(
+                    f"ship-{player_id}", hull_id=24, beam_count=beam_count_by_donor[player_id]
+                ),
+            ),
         ),
-        load_counterparty_fleet=lambda player_id: (_record(24),) if player_id == 16 else (),
     )
     run_policy_ladder_tier_step(state, observation, turn, prior_fleet=None, time_limit_seconds=1.0)
     result, catalog, problem, _attempted, steps = finalize_policy_ladder_result(
@@ -232,9 +170,20 @@ def test_floor_row_finalizes_as_mine_residual_without_a_solve(sample_turn, monke
     )
     assert result.status == STATUS_MINE_SCORE_RESIDUAL
     assert problem is not None
-    assert problem.military_overshoot_cap_2x == 4000
-    assert [action.action_id for action in result.solutions[0].actions] == [
-        "acquired:warship:from:16"
+    assert problem.military_overshoot_cap_2x == _CAP_2X
+    assert [
+        (action.action_id, action.arrival)
+        for solution in result.solutions
+        for action in solution.actions
+    ] == [
+        (
+            f"acquired:warship:from:{player_id}",
+            ArrivalAssignment(
+                total_2x=ship_2x,
+                records=(ArrivalRecord(record_id=f"ship-{player_id}", total_2x=ship_2x),),
+            ),
+        )
+        for player_id, ship_2x in ((4, above_2x), (3, below_2x))
     ]
     assert catalog is not None
     payload = inference_result_to_api_payload(
@@ -245,7 +194,7 @@ def test_floor_row_finalizes_as_mine_residual_without_a_solve(sample_turn, monke
         problem,
         step_diagnostics=steps,
     )
-    assert payload["summary"] == "Mine-score leftover (-1000)"
+    assert payload["summary"] == "Mine-score leftover (1)"
     assert payload["status"] == STATUS_MINE_SCORE_RESIDUAL
     emissions = payload["tierEmissions"]
     assert isinstance(emissions, list) and emissions
@@ -256,33 +205,23 @@ def test_floor_row_finalizes_as_mine_residual_without_a_solve(sample_turn, monke
 def _overlay() -> ShipFirstOvershootPlan:
     return ShipFirstOvershootPlan(
         mode="overshoot_only",
-        cap_2x=4000,
+        cap_2x=_CAP_2X,
         overshoot_window_empty=False,
     )
 
 
-def _empty_ship_catalog() -> ActionCatalog:
+def _arrival_catalog(*arrivals: CandidateAction) -> ActionCatalog:
+    """A catalog without ship builds, by default with one donor whose ship fits."""
     return ActionCatalog(
-        aggregate_actions=(_action(16),),
+        aggregate_actions=arrivals or (recorded_warship_arrival(16, ship=(1900,)),),
         ship_build_combos=(),
         probability_buckets_by_action_id={},
         acquired_warship_cap=1,
     )
 
 
-def _component_turn(sample_turn):
-    hulls, engines, beams, torpedos = _tables()
-    return replace(
-        sample_turn,
-        hulls=list(hulls.values()),
-        engines=list(engines.values()),
-        beams=list(beams.values()),
-        torpedos=list(torpedos.values()),
-    )
-
-
-def _consider(sample_turn, **overrides):
-    catalog = overrides.pop("catalog", _empty_ship_catalog())
+def _consider(**overrides):
+    catalog = overrides.pop("catalog", None) or _arrival_catalog()
     merged: list[InferenceSolution] = overrides.pop("merged_solutions", [])
     seen = overrides.pop("seen_signatures", set())
     overshoot = overrides.pop("overshoot_signatures", set())
@@ -290,21 +229,16 @@ def _consider(sample_turn, **overrides):
     notified: list[InferenceSolution] = []
     outcome = consider_incoming_warship_floor(
         observation=overrides.pop(
-            "observation", _observation(military_delta_2x=2000, warship_delta=1)
+            "observation", _observation(military_delta_2x=_RISE_2X, warship_delta=1)
         ),
         catalog=catalog,
-        turn=_component_turn(sample_turn),
         overlay=overrides.pop("overlay", _overlay()),
         score_lookups=catalog_score_lookups(catalog),
-        records_for_player=overrides.pop(
-            "records_for_player",
-            lambda player_id: (_record(24),) if player_id == 16 else (),
-        ),
         merged_solutions=merged,
         seen_signatures=seen,
         overshoot_signatures=overshoot,
         newly_admitted=newly,
-        max_solutions=20,
+        max_solutions=overrides.pop("max_solutions", 20),
         on_admitted=notified.append,
     )
     if overrides:
@@ -313,8 +247,60 @@ def _consider(sample_turn, **overrides):
     return outcome, merged, overshoot, newly, notified
 
 
-def test_floor_outcome_closes_when_a_transfer_is_admitted(sample_turn) -> None:
-    outcome, merged, overshoot, newly, notified = _consider(sample_turn)
+@pytest.mark.parametrize(
+    ("max_solutions", "donors"), [(20, [16, 12, 14]), (2, [16, 12]), (1, [16]), (0, [])]
+)
+def test_the_closest_donors_are_admitted_first_and_none_is_dropped_again(
+    max_solutions, donors
+) -> None:
+    outcome, merged, _overshoot, newly, notified = _consider(
+        catalog=_arrival_catalog(
+            recorded_warship_arrival(12, below=(_RISE_2X - 8,)),
+            recorded_warship_arrival(14, far_below=(_RISE_2X - 900,)),
+            recorded_warship_arrival(16, above=(_RISE_2X + 4,)),
+        ),
+        max_solutions=max_solutions,
+    )
+    assert _donor_ids(notified) == donors
+    assert merged == notified
+    assert newly == notified
+    assert outcome.admitted == tuple(notified)
+
+
+def test_donors_at_the_same_distance_keep_donor_order() -> None:
+    _outcome, merged, *_rest = _consider(
+        catalog=_arrival_catalog(
+            recorded_warship_arrival(16, ship=(_RISE_2X - 6,)),
+            recorded_warship_arrival(9, ship=(_RISE_2X + 6,)),
+            recorded_warship_arrival(12, ship=(_RISE_2X - 6,)),
+        )
+    )
+    assert _donor_ids(merged) == [9, 12, 16]
+
+
+def test_the_floor_window_ends_where_the_row_solves() -> None:
+    catalog = _arrival_catalog(
+        recorded_warship_arrival(14, ship=(_RISE_2X + _CAP_2X + 2,)),
+        recorded_warship_arrival(48, ship=(_RISE_2X + _CAP_2X,)),
+    )
+    _outcome, merged, *_rest = _consider(catalog=catalog)
+    assert _donor_ids(merged) == [48]
+
+    no_overshoot = ShipFirstOvershootPlan(
+        mode="overshoot_only", cap_2x=None, overshoot_window_empty=True
+    )
+    _outcome, merged, *_rest = _consider(catalog=catalog, overlay=no_overshoot)
+    assert merged == []
+
+
+def test_floor_outcome_stays_open_for_a_row_on_the_interval() -> None:
+    outcome, merged, *_rest = _consider(catalog=_arrival_catalog(_interval_arrival(16)))
+    assert outcome.closes_tier is False
+    assert merged == []
+
+
+def test_floor_outcome_closes_when_a_transfer_is_admitted() -> None:
+    outcome, merged, overshoot, newly, notified = _consider()
     assert outcome.closes_tier is True
     assert outcome.admitted == tuple(merged)
     assert newly == merged
@@ -322,9 +308,9 @@ def test_floor_outcome_closes_when_a_transfer_is_admitted(sample_turn) -> None:
     assert overshoot == {solution_signature(outcome.admitted[0])}
 
 
-def test_floor_outcome_stays_open_when_the_catalog_has_ship_builds(sample_turn) -> None:
-    catalog = ActionCatalog(
-        aggregate_actions=(_action(16),),
+def test_floor_outcome_stays_open_when_the_catalog_has_ship_builds() -> None:
+    catalog = replace(
+        _arrival_catalog(),
         ship_build_combos=(
             ShipBuildCombo(
                 combo_id="combo",
@@ -338,10 +324,8 @@ def test_floor_outcome_stays_open_when_the_catalog_has_ship_builds(sample_turn) 
                 score_delta_2x=10,
             ),
         ),
-        probability_buckets_by_action_id={},
-        acquired_warship_cap=1,
     )
-    outcome, merged, overshoot, newly, notified = _consider(sample_turn, catalog=catalog)
+    outcome, merged, overshoot, newly, notified = _consider(catalog=catalog)
     assert outcome.closes_tier is False
     assert outcome.admitted == ()
     assert merged == []
@@ -350,8 +334,8 @@ def test_floor_outcome_stays_open_when_the_catalog_has_ship_builds(sample_turn) 
     assert notified == []
 
 
-def test_floor_outcome_stays_open_without_an_overlay(sample_turn) -> None:
-    outcome, merged, *_rest = _consider(sample_turn, overlay=None)
+def test_floor_outcome_stays_open_without_an_overlay() -> None:
+    outcome, merged, *_rest = _consider(overlay=None)
     assert outcome.closes_tier is False
     assert merged == []
 
@@ -380,40 +364,37 @@ def test_floor_answers_only_when_one_forced_warship_arrival_meets_both_columns(
         starbases_owned=starbases,
         priority_point_delta=1,
     )
+    built = build_action_catalog_from_turn(
+        observation,
+        turn_with_peers(sample_turn, observation, donor_score(sample_turn, 3, warship=-1)),
+    )
+    assert "acquired:warship:from:3" in {action.id for action in built.aggregate_actions}
+    assert built.acquired_warship_cap == warship_cap
+    # The donor's ship fits every row, so only the counts can decide.
     catalog = replace(
-        build_action_catalog_from_turn(
-            observation,
-            turn_with_peers(sample_turn, observation, donor_score(sample_turn, 3, warship=-1)),
-        ),
+        built,
+        aggregate_actions=(recorded_warship_arrival(3, ship=(1900,)),),
         ship_build_combos=(),
     )
-    assert "acquired:warship:from:3" in {action.id for action in catalog.aggregate_actions}
-    assert catalog.acquired_warship_cap == warship_cap
 
-    outcome, merged, *_rest = _consider(
-        sample_turn,
-        observation=observation,
-        catalog=catalog,
-        records_for_player=lambda _player_id: (_record(24),),
-    )
+    outcome, merged, *_rest = _consider(observation=observation, catalog=catalog)
     assert outcome.closes_tier is answers
     assert [
         [(action.action_id, action.count) for action in solution.actions] for solution in merged
     ] == ([[("acquired:warship:from:3", 1)]] if answers else [])
 
 
-def test_floor_outcome_stays_open_for_a_catalog_without_transfer_limits(sample_turn) -> None:
-    catalog = replace(_empty_ship_catalog(), acquired_warship_cap=None)
-    outcome, merged, *_rest = _consider(sample_turn, catalog=catalog)
+def test_floor_outcome_stays_open_for_a_catalog_without_transfer_limits() -> None:
+    catalog = replace(_arrival_catalog(), acquired_warship_cap=None)
+    outcome, merged, *_rest = _consider(catalog=catalog)
     assert outcome.closes_tier is False
     assert merged == []
 
 
-def test_floor_outcome_stays_open_when_the_hold_already_has_the_transfer(sample_turn) -> None:
-    first, merged, _overshoot, _newly, _notified = _consider(sample_turn)
+def test_floor_outcome_stays_open_when_the_hold_already_has_the_transfer() -> None:
+    first, merged, _overshoot, _newly, _notified = _consider()
     assert first.closes_tier is True
     outcome, held, overshoot, newly, notified = _consider(
-        sample_turn,
         merged_solutions=merged,
         seen_signatures={solution_signature(first.admitted[0])},
         overshoot_signatures={solution_signature(first.admitted[0])},

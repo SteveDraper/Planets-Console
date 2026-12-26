@@ -12,14 +12,23 @@ cheap step (not via tier aggregate allowlist).
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from api.analytics.fleet.types import FleetShipClass, FleetShipRecord
+from api.analytics.fleet.types import (
+    CounterpartyFleet,
+    FleetShipClass,
+    FleetShipRecord,
+)
 from api.analytics.military_score_inference.count_lattice import (
     record_has_known_spec,
     records_by_class,
     unalibied_active_records,
+)
+from api.analytics.military_score_inference.donor_arrivals import (
+    DonorLedgerAccess,
+    DonorLedgerReading,
+    read_donor_ledger,
 )
 from api.analytics.military_score_inference.models import CandidateAction, InferenceObservation
 from api.analytics.military_score_inference.prior_fleet_decrease_candidates import (
@@ -39,7 +48,14 @@ from api.analytics.military_score_inference.public_scoreboard_pairing import (
     row_lattice,
     transfer_budget_for_row,
 )
+from api.analytics.military_score_inference.recorded_arrival_reach import (
+    cheapest_warship_cost_2x,
+    row_can_offer_recorded_arrivals,
+)
+from api.analytics.military_score_inference.recorded_arrivals import RecordedArrivals
+from api.analytics.military_score_inference.uncharacterized_roster_types import DonorLedgerCoverage
 from api.concepts.scoreboard_deltas import ReportedScoreboardDeltas, reported_scoreboard_deltas
+from api.concepts.ship_build_military import warship_construction_envelope_2x
 from api.models.components import Beam, Engine, Hull, Torpedo
 from api.models.game import GameSettings, TurnInfo
 from api.models.player import Score
@@ -48,6 +64,13 @@ from api.models.ship import Ship
 SHIP_DEPARTURE_ACTION_PREFIX = "ship_departure:"
 TRADE_ACTION_PREFIX = "trade:"
 ACQUIRED_SHIP_ACTION_PREFIX = "acquired:"
+
+_NO_LEDGER = CounterpartyFleet(status="missing", active_records=())
+
+
+def is_warship_arrival(action: CandidateAction) -> bool:
+    """Whether the action is a warship acquired from another player."""
+    return action.warship_delta > 0 and action.id.startswith(ACQUIRED_SHIP_ACTION_PREFIX)
 
 
 def public_scoreboard_rows_from_scores(
@@ -94,6 +117,11 @@ class ShipTransferCatalogFragment:
 
     ``prior_*_departure_cap`` count every unalibied record of the class, priced
     or not. ``prior_departure_group_caps`` count the priced ones, by group.
+
+    ``cheapest_warship_cost_2x`` is the least military the row's added warships can
+    have when the arrivals are the ones offered in ``actions``. It is None when no
+    warship arrival is forced or the donors cannot fill them. ``donor_ledgers`` has one
+    entry per warship donor, in pairing order, and none when no warship arrival is forced.
     """
 
     actions: tuple[CandidateAction, ...]
@@ -107,6 +135,8 @@ class ShipTransferCatalogFragment:
     prior_warship_departure_cap: int
     prior_freighter_departure_cap: int
     prior_departure_group_caps: dict[str, int]
+    cheapest_warship_cost_2x: int | None
+    donor_ledgers: tuple[DonorLedgerCoverage, ...]
 
 
 def build_ship_transfer_catalog_fragment(
@@ -119,9 +149,16 @@ def build_ship_transfer_catalog_fragment(
     engines_by_id: dict[int, Engine],
     beams_by_id: dict[int, Beam],
     torpedos_by_id: dict[int, Torpedo],
+    buildable_hull_ids: frozenset[int],
     settings: GameSettings | None = None,
+    donor_ledger_access: DonorLedgerAccess | None = None,
 ) -> ShipTransferCatalogFragment:
-    """Admit transfer actions and combo/departure caps from one pairing."""
+    """Admit transfer actions and combo/departure caps from one pairing.
+
+    Each warship donor's ledger is read once through ``donor_ledger_access``. None gives every
+    donor an interval. ``buildable_hull_ids`` are all the hulls the player can build, not
+    those of one ladder step.
+    """
     this_row = public_scoreboard_row_from_observation(observation)
     this_budget = transfer_budget_for_row(
         this_row,
@@ -156,12 +193,50 @@ def build_ship_transfer_catalog_fragment(
             can_swap_warship=bool(unalibied_by_class["warship"]),
         )
     )
-    actions.extend(_acquired_actions(pairing, observation.military_delta_2x))
+    arrivals = lattice.forced_arrivals
+    donor_readings: tuple[DonorLedgerReading, ...] = ()
+    cheapest_build_2x = None
+    if arrivals.warship_max > 0:
+        donor_readings = tuple(
+            read_donor_ledger(
+                _NO_LEDGER
+                if donor_ledger_access is None
+                else donor_ledger_access.load_fleet(donor_id),
+                this_turn_ships,
+                donor_player_id=donor_id,
+                receiver_player_id=observation.player_id,
+                hulls_by_id=hulls_by_id,
+                engines_by_id=engines_by_id,
+                beams_by_id=beams_by_id,
+                torpedos_by_id=torpedos_by_id,
+            )
+            for donor_id in _warship_donor_ids(pairing)
+        )
+        build_envelope = warship_construction_envelope_2x(
+            hulls_by_id=hulls_by_id,
+            engines_by_id=engines_by_id,
+            beams_by_id=beams_by_id,
+            torpedos_by_id=torpedos_by_id,
+            buildable_hull_ids=buildable_hull_ids,
+        )
+        cheapest_build_2x = None if build_envelope is None else build_envelope[0]
+    acquired_actions, cheapest_cost_2x = _offered_acquired_actions(
+        pairing,
+        observation,
+        warship_arrivals=arrivals.warship_max,
+        recorded_by_donor={
+            reading.coverage.player_id: reading.recorded_arrivals
+            for reading in donor_readings
+            if reading.recorded_arrivals is not None
+        },
+        cheapest_build_2x=cheapest_build_2x,
+        donor_ledger_access=donor_ledger_access,
+    )
+    actions.extend(acquired_actions)
     known_spec_warship_cap, known_spec_freighter_cap = _known_spec_decrease_capacity(
         unalibied_records,
         candidates,
     )
-    arrivals = lattice.forced_arrivals
     return ShipTransferCatalogFragment(
         actions=tuple(action for action in actions if action.upper_bound > 0),
         extra_warship_capacity=known_spec_warship_cap if lattice.can_depart("warship") else 0,
@@ -176,6 +251,8 @@ def build_ship_transfer_catalog_fragment(
         prior_warship_departure_cap=len(unalibied_by_class["warship"]),
         prior_freighter_departure_cap=len(unalibied_by_class["freighter"]),
         prior_departure_group_caps=_prior_departure_group_caps(candidates),
+        cheapest_warship_cost_2x=cheapest_cost_2x,
+        donor_ledgers=tuple(reading.coverage for reading in donor_readings),
     )
 
 
@@ -410,11 +487,74 @@ def _incoming_military_bounds(incoming_military_2x: int) -> tuple[int, int | Non
     return 0, 0, incoming_military_2x
 
 
+def _warship_donor_ids(pairing: PublicScoreboardPairing) -> tuple[int, ...]:
+    return tuple(
+        match.counterparty_player_id
+        for match in pairing.transfers("acquired")
+        if match.limits.max_transfer("warship") > 0
+    )
+
+
+def _offered_acquired_actions(
+    pairing: PublicScoreboardPairing,
+    observation: InferenceObservation,
+    *,
+    warship_arrivals: int,
+    recorded_by_donor: Mapping[int, RecordedArrivals],
+    cheapest_build_2x: int | None,
+    donor_ledger_access: DonorLedgerAccess | None,
+) -> tuple[list[CandidateAction], int | None]:
+    """The row's acquired actions, and the least military its added warships can have with them.
+
+    A donor in ``recorded_by_donor`` offers its recorded values and every other one an
+    interval. When the row cannot offer recorded ships, because it cannot afford the
+    cheapest combination or takes too many ships, all donors offer an interval. The cost
+    is None when the row has no forced warship arrival.
+    """
+
+    def cost_2x(actions: list[CandidateAction]) -> int | None:
+        if warship_arrivals == 0:
+            return None
+        return cheapest_warship_cost_2x(
+            [action for action in actions if is_warship_arrival(action)],
+            arrival_count=warship_arrivals,
+            build_count=observation.warship_delta - warship_arrivals,
+            cheapest_build_2x=cheapest_build_2x,
+        )
+
+    if donor_ledger_access is not None and recorded_by_donor:
+        recorded = _acquired_actions(
+            pairing,
+            observation.military_delta_2x,
+            recorded_by_donor,
+            warship_arrivals=warship_arrivals,
+        )
+        recorded_cost_2x = cost_2x(recorded)
+        if row_can_offer_recorded_arrivals(
+            recorded_cost_2x,
+            arrival_count=warship_arrivals,
+            window_top_2x=donor_ledger_access.solve_window_top_2x,
+        ):
+            return recorded, recorded_cost_2x
+    intervals = _acquired_actions(
+        pairing, observation.military_delta_2x, {}, warship_arrivals=warship_arrivals
+    )
+    return intervals, cost_2x(intervals)
+
+
 def _acquired_actions(
     pairing: PublicScoreboardPairing,
     this_military_delta_2x: int,
+    recorded_by_donor: Mapping[int, RecordedArrivals],
+    *,
+    warship_arrivals: int,
 ) -> list[CandidateAction]:
-    """One action per donor and class; ``acquired_ship_cap`` bounds the classes together."""
+    """One action per donor and class; ``acquired_ship_cap`` bounds the classes together.
+
+    A donor's warship action has its recorded values when ``recorded_by_donor`` gives
+    them, and then takes at most as many ships as there are records, and as the row's
+    ``warship_arrivals``: a higher bound only adds totals no solution can use.
+    """
     actions: list[CandidateAction] = []
     for match in pairing.transfers("acquired"):
         incoming_military = _incoming_military_envelope(match, this_military_delta_2x)
@@ -423,8 +563,11 @@ def _acquired_actions(
             if max_transfer == 0:
                 continue
             is_warship = ship_class == "warship"
+            recorded = recorded_by_donor.get(match.counterparty_player_id) if is_warship else None
             point, min_2x, max_2x = (
-                _incoming_military_bounds(incoming_military) if is_warship else (0, None, None)
+                _incoming_military_bounds(incoming_military)
+                if is_warship and recorded is None
+                else (0, None, None)
             )
             actions.append(
                 CandidateAction(
@@ -439,7 +582,12 @@ def _acquired_actions(
                     score_delta_2x_min=min_2x,
                     score_delta_2x_max=max_2x,
                     counterparty_player_id=match.counterparty_player_id,
-                    upper_bound=max_transfer,
+                    upper_bound=(
+                        max_transfer
+                        if recorded is None
+                        else min(max_transfer, len(recorded.records), warship_arrivals)
+                    ),
+                    recorded_arrivals=recorded,
                 )
             )
     return actions

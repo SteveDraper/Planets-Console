@@ -11,8 +11,7 @@ from api.analytics.military_score_inference.constraints import (
 from api.analytics.military_score_inference.hopeless_classifier import (
     CHEAP_LADDER_LAST_STEP_ID,
     classify_hopeless_abort,
-    leftover_2x_after_construction_envelope,
-    min_warship_score_delta_2x,
+    leftover_2x_after_added_warships,
 )
 from api.analytics.military_score_inference.models import (
     InferenceObservation,
@@ -223,11 +222,7 @@ def maybe_expensive_tier_abort_after_step(
         return False
     if catalog is None and state.merged_solutions:
         return False
-    leftover_2x = leftover_2x_after_construction_envelope(
-        observation.military_delta_2x,
-        observation.warship_delta,
-        min_warship_score_delta_2x(catalog),
-    )
+    leftover_2x = leftover_2x_after_added_warships(observation, catalog)
     decision = classify_hopeless_abort(
         facts,
         leftover_2x=leftover_2x,

@@ -13,7 +13,9 @@ from typing import Literal
 from api.analytics.military_score_inference.actions import ActionCatalog
 from api.analytics.military_score_inference.hopeless_classifier import HopelessRowFacts
 from api.analytics.military_score_inference.military_score_window import (
+    ExactMilitaryScoreWindow,
     OvershootMilitaryScoreWindow,
+    military_window_top_2x,
 )
 from api.analytics.military_score_inference.models import (
     CandidateAction,
@@ -101,6 +103,18 @@ def resolve_ship_first_overshoot_plan(
         mode=mode,
         cap_2x=bound.cap_2x,
         overshoot_window_empty=bound.overshoot_window_empty,
+    )
+
+
+def solve_window_top_2x(
+    observation: InferenceObservation, plan: ShipFirstOvershootPlan | None
+) -> int:
+    """Highest military 2x total any solve of the row accepts: the overshoot window's, if solved."""
+    solves_overshoot = plan is not None and plan.should_solve_overshoot
+    return military_window_top_2x(
+        plan.overshoot_window() if solves_overshoot else ExactMilitaryScoreWindow(),
+        rhs=observation.military_delta_2x,
+        slack=observation.military_partition_slack_2x,
     )
 
 

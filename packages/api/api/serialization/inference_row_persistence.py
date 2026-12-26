@@ -27,6 +27,8 @@ from api.serialization.uncharacterized_roster import (
     departure_pins_to_json,
     departure_receivers_from_json,
     departure_receivers_to_json,
+    donor_ledgers_from_json,
+    donor_ledgers_to_json,
     leftover_from_json,
     leftover_to_json,
 )
@@ -42,9 +44,9 @@ class PersistedInferenceRow:
     Durable storage keeps functional row state: status, summary, solutions,
     ``placeholders``, leftover (point ``unexplainedMilitaryDelta2x`` or tagged
     unknown-loss leftover), ``latticeSignatures``, exact-set ``departurePins``,
-    ``departureReceivers``, ``host_turn_targets``, and a compact ``tier_emissions`` ledger. Solver
-    ``diagnostics`` (including full action catalogs) are wire/live-only and must
-    not be written to storage.
+    ``departureReceivers``, ``donorLedgers``, ``host_turn_targets``, and a compact
+    ``tier_emissions`` ledger. Solver ``diagnostics`` (including full action catalogs)
+    are wire/live-only and must not be written to storage.
     """
 
     status: str
@@ -62,6 +64,7 @@ class PersistedInferenceRow:
     lattice_signatures: list[dict[str, object]] | None = None
     departure_pins: list[dict[str, object]] | None = None
     departure_receivers: list[dict[str, object]] | None = None
+    donor_ledgers: list[dict[str, object]] | None = None
     persistence_version: int | None = None
     evidence_generation: int | None = None
 
@@ -92,6 +95,7 @@ def persisted_inference_row_from_json(data: dict) -> PersistedInferenceRow:
         payload.pop("departure_pins", None),
     )
     raw_departure_receivers = payload.pop("departureReceivers", None)
+    raw_donor_ledgers = payload.pop("donorLedgers", None)
     raw_evidence_generation = payload.pop(
         "evidenceGeneration",
         payload.pop("evidence_generation", None),
@@ -135,6 +139,9 @@ def persisted_inference_row_from_json(data: dict) -> PersistedInferenceRow:
     departure_receivers = _durable_departure_receivers(raw_departure_receivers)
     if departure_receivers is not None:
         row = replace(row, departure_receivers=departure_receivers)
+    donor_ledgers = _durable_donor_ledgers(raw_donor_ledgers)
+    if donor_ledgers is not None:
+        row = replace(row, donor_ledgers=donor_ledgers)
     if not isinstance(raw_targets, list):
         return row
     targets = [
@@ -158,6 +165,7 @@ def persisted_inference_row_to_json(row: PersistedInferenceRow) -> dict:
     payload.pop("lattice_signatures", None)
     payload.pop("departure_pins", None)
     payload.pop("departure_receivers", None)
+    payload.pop("donor_ledgers", None)
     payload.pop("evidence_generation", None)
     if row.evidence_generation is not None:
         payload["evidenceGeneration"] = row.evidence_generation
@@ -185,6 +193,8 @@ def persisted_inference_row_to_json(row: PersistedInferenceRow) -> dict:
         payload["departurePins"] = departure_pins
     if row.departure_receivers is not None:
         payload["departureReceivers"] = row.departure_receivers
+    if row.donor_ledgers is not None:
+        payload["donorLedgers"] = row.donor_ledgers
     if row.host_turn_targets is not None:
         payload["host_turn_targets"] = [
             host_turn_functional_target_to_persistence_dict(target)
@@ -266,6 +276,7 @@ def persisted_inference_row_from_wire_complete(
         lattice_signatures=object_entries(raw_signatures),
         departure_pins=_durable_departure_pins(raw_departure_pins),
         departure_receivers=_durable_departure_receivers(wire_event.get("departureReceivers")),
+        donor_ledgers=_durable_donor_ledgers(wire_event.get("donorLedgers")),
         persistence_version=INFERENCE_ROW_PERSISTENCE_VERSION,
     )
 
@@ -306,6 +317,8 @@ def wire_complete_from_persisted_row(row: PersistedInferenceRow) -> dict[str, ob
         payload["departurePins"] = departure_pins
     if row.departure_receivers is not None:
         payload["departureReceivers"] = row.departure_receivers
+    if row.donor_ledgers is not None:
+        payload["donorLedgers"] = row.donor_ledgers
     if row.evidence_generation is not None:
         payload["evidenceGeneration"] = row.evidence_generation
     return payload
@@ -340,3 +353,10 @@ def _durable_departure_receivers(
     if raw_departure_receivers is None:
         return None
     return departure_receivers_to_json(departure_receivers_from_json(raw_departure_receivers))
+
+
+def _durable_donor_ledgers(raw_donor_ledgers: object) -> list[dict[str, object]] | None:
+    """Canonical donor ledgers wire: an empty list stays empty, None means not evaluated."""
+    if raw_donor_ledgers is None:
+        return None
+    return donor_ledgers_to_json(donor_ledgers_from_json(raw_donor_ledgers))

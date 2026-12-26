@@ -1,4 +1,4 @@
-"""A row's possible departure receivers from Core storage to the stream, BFF, and export."""
+"""A row's donor and receiver fields from Core storage to the stream, BFF, and export."""
 
 import json
 from collections.abc import Iterator
@@ -11,9 +11,20 @@ from api.analytics.export_context import (
     backfill_earlier_turns_disabled,
     make_analytic_query_context,
 )
-from api.analytics.military_score_inference.models import InferenceResult
+from api.analytics.military_score_inference.arrival_assignment import (
+    ArrivalAssignment,
+    ArrivalRecord,
+)
+from api.analytics.military_score_inference.models import (
+    InferenceResult,
+    InferenceSolution,
+    InferenceSolutionAction,
+)
 from api.analytics.military_score_inference.row_complete_factory import row_complete_with_summary
-from api.analytics.military_score_inference.uncharacterized_roster_types import DepartureReceiver
+from api.analytics.military_score_inference.uncharacterized_roster_types import (
+    DepartureReceiver,
+    DonorLedgerCoverage,
+)
 from api.analytics.options import TurnAnalyticsOptions
 from api.serialization.inference_row_persistence import (
     persisted_inference_row_from_json,
@@ -41,33 +52,80 @@ class _AdmitEveryWrite:
         yield
 
 
-def _receivers_entry(payload: dict[str, object]) -> dict[str, object]:
-    return {key: value for key, value in payload.items() if key == "departureReceivers"}
+_RECEIVERS = "departureReceivers"
+_DONOR_LEDGERS = "donorLedgers"
+_NAMED_ARRIVAL = InferenceSolution(
+    objective_value=1,
+    actions=(
+        InferenceSolutionAction(
+            action_id="acquired:warship:from:3",
+            label="Acquired warship from player 3",
+            count=1,
+            counterparty_player_id=3,
+            arrival=ArrivalAssignment(
+                total_2x=500, records=(ArrivalRecord(record_id="given", total_2x=500),)
+            ),
+        ),
+    ),
+)
+
+
+def _product_lists(payload: dict[str, object]) -> dict[str, object]:
+    return {key: payload[key] for key in (_RECEIVERS, _DONOR_LEDGERS) if key in payload}
+
+
+def _donor_records(payload: dict[str, object]) -> object:
+    return payload["solutions"][0]["actions"][0]["donorRecords"]
 
 
 @pytest.mark.parametrize(
-    ("receivers", "expected"),
+    ("result_fields", "expected"),
     [
         pytest.param(
-            (DepartureReceiver(ship_class="warship", player_id=5, max_count=1, shared_total=1),),
             {
-                "departureReceivers": [
+                "departure_receivers": (
+                    DepartureReceiver(
+                        ship_class="warship", player_id=5, max_count=1, shared_total=1
+                    ),
+                ),
+                "donor_ledgers": (
+                    DonorLedgerCoverage(
+                        player_id=3, status="partial", unpriced_warships=2, inferred_warships=1
+                    ),
+                ),
+            },
+            {
+                _RECEIVERS: [
                     {"shipClass": "warship", "playerId": 5, "maxCount": 1, "sharedTotal": 1}
-                ]
+                ],
+                _DONOR_LEDGERS: [
+                    {
+                        "playerId": 3,
+                        "status": "partial",
+                        "unpricedWarships": 2,
+                        "inferredWarships": 1,
+                    }
+                ],
             },
             id="populated",
         ),
-        pytest.param((), {"departureReceivers": []}, id="none found"),
-        pytest.param(None, {}, id="not recorded"),
+        pytest.param(
+            {"departure_receivers": (), "donor_ledgers": ()},
+            {_RECEIVERS: [], _DONOR_LEDGERS: []},
+            id="empty",
+        ),
+        pytest.param({}, {}, id="absent"),
     ],
 )
-def test_receivers_survive_storage_stream_bff_and_export(receivers, expected) -> None:
+def test_product_fields_survive_storage_stream_bff_and_export(result_fields, expected) -> None:
     turn = turn_info_from_json(json.loads(TURN_SAMPLE.read_text()))
     game_id, perspective, host_turn = turn.game.id, turn.player.id, turn.settings.turn
     player_id = next(score.ownerid for score in turn.scores if score.ownerid != perspective)
     persistence = InferenceRowPersistenceService(MemoryAssetBackend(initial={}))
     complete = row_complete_with_summary(
-        InferenceResult(status="exact", solutions=(), diagnostics={}, departure_receivers=receivers)
+        InferenceResult(
+            status="exact", solutions=(_NAMED_ARRIVAL,), diagnostics={}, **result_fields
+        )
     )
     persistence.persist_row_complete_guarded(
         complete,
@@ -82,10 +140,11 @@ def test_receivers_survive_storage_stream_bff_and_export(receivers, expected) ->
     row = persistence.get_row(game_id, perspective, host_turn, player_id)
     assert row is not None
     stored = persisted_inference_row_to_json(row)
-    assert _receivers_entry(stored) == expected
-    assert "departure_receivers" not in stored
+    assert _product_lists(stored) == expected
+    assert not {"departure_receivers", "donor_ledgers"} & stored.keys()
     replayed = wire_complete_from_persisted_row(persisted_inference_row_from_json(stored))
 
+    donor_records = [{"recordId": "given", "total2x": 500}]
     core_events = [
         row_complete_to_complete_wire_event(complete),
         replayed,
@@ -99,12 +158,16 @@ def test_receivers_survive_storage_stream_bff_and_export(receivers, expected) ->
         InferenceStreamStoredRowEvent,
     )
     for event, documented in zip(events, documented_models, strict=True):
-        assert _receivers_entry(event) == expected
+        assert _product_lists(event) == expected
+        assert _donor_records(event) == donor_records
         parsed = documented.model_validate(event).model_dump(exclude_unset=True)
-        assert _receivers_entry(parsed) == expected
+        assert _product_lists(parsed) == expected
 
-    assert _receivers_entry(inference_from_core(replayed, player_id=player_id)) == expected
+    shaped = inference_from_core(replayed, player_id=player_id)
+    assert _product_lists(shaped) == expected
+    assert _donor_records(shaped) == donor_records
 
+    donor_records_path = "$.solutions[0].actions[0].donorRecords"
     exported = (
         make_analytic_query_context(
             turn,
@@ -123,13 +186,15 @@ def test_receivers_survive_storage_stream_bff_and_export(receivers, expected) ->
         )
         .query(
             "scores",
-            ["$.departureReceivers"],
+            [f"$.{_RECEIVERS}", f"$.{_DONOR_LEDGERS}", donor_records_path],
             {"player_id": player_id},
             force_inline_ensure=True,
         )
-        .paths["$.departureReceivers"]
+        .paths
     )
-    if receivers is None:
-        assert exported.kind == "none"
-    else:
-        assert exported.value == expected["departureReceivers"]
+    assert exported[donor_records_path].value == donor_records
+    for key in (_RECEIVERS, _DONOR_LEDGERS):
+        if key in expected:
+            assert exported[f"$.{key}"].value == expected[key]
+        else:
+            assert exported[f"$.{key}"].kind == "none"

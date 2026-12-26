@@ -43,6 +43,7 @@ class RowCompleteWirePayload:
     lattice_signatures: list[dict[str, object]] | None = None
     departure_pins: list[dict[str, object]] | None = None
     departure_receivers: list[dict[str, object]] | None = None
+    donor_ledgers: list[dict[str, object]] | None = None
 
 
 @dataclass(frozen=True)

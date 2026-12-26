@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from api.analytics.fleet.types import CounterpartyFleetLoader
 from api.analytics.military_score_inference.analytic import (
     infer_military_score_build,
     run_inference_with_artifacts,
@@ -29,6 +30,7 @@ def get_scores_row_inference(
     load_scoreboard_turn: Callable[[int], TurnInfo | None] | None = None,
     resolved_mask: ResolvedHullCatalogMask | None = None,
     prior_fleet: PriorTurnFleetTorpResolution | None = None,
+    load_counterparty_fleet: CounterpartyFleetLoader | None = None,
 ) -> dict[str, object]:
     """Run military score build inference for one scoreboard row."""
     resolved_perspective = turn.player.id if perspective is None else perspective
@@ -54,5 +56,6 @@ def get_scores_row_inference(
             load_scoreboard_turn=load_scoreboard_turn,
             resolved_mask=resolved_mask,
             prior_fleet=prior_fleet,
+            load_counterparty_fleet=load_counterparty_fleet,
         ).payload
     return {"playerId": player_id, **inference}

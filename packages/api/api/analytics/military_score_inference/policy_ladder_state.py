@@ -25,7 +25,10 @@ from api.analytics.military_score_inference.public_scoreboard_pairing import (
 from api.analytics.military_score_inference.ship_first_overshoot import ShipFirstOvershootPlan
 from api.analytics.military_score_inference.solver import STATUS_NO_EXACT_SOLUTION
 from api.analytics.military_score_inference.tier_policy import InferenceTierPolicyStep
-from api.analytics.military_score_inference.uncharacterized_roster_types import DepartureReceiver
+from api.analytics.military_score_inference.uncharacterized_roster_types import (
+    DepartureReceiver,
+    DonorLedgerCoverage,
+)
 
 
 @dataclass
@@ -78,3 +81,8 @@ class PolicyLadderState:
         if self.scoreboard_pairing is None:
             return None
         return departure_receivers(self.scoreboard_pairing)
+
+    @property
+    def donor_ledgers(self) -> tuple[DonorLedgerCoverage, ...] | None:
+        """Coverage of the row's donor ledgers, or None before a tier builds its catalog."""
+        return None if self.catalog is None else self.catalog.donor_ledgers

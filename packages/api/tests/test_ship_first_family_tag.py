@@ -245,6 +245,16 @@ def test_select_ship_first_hold_one_family_is_top_k() -> None:
     assert held_ids == ["mine_0", "mine_1", "mine_2"]
 
 
+def test_select_ship_first_hold_ranks_leftover_by_its_distance_from_zero() -> None:
+    leftovers = {"far_below": -900, "below": -4, "above": 4, "exact": 0, "far_above": 60}
+    pool = [
+        _solution(objective=0, action_id=action_id, family="mine_overshoot")
+        for action_id in leftovers
+    ]
+    held = select_ship_first_hold(pool, 4, lambda held: leftovers[held.actions[0].action_id])
+    assert _action_ids(held) == ["exact", "below", "above", "far_above"]
+
+
 def test_select_ship_first_hold_mixed_stays_within_k_when_floors_exceed_k() -> None:
     def leftover_of(_solution: InferenceSolution) -> int:
         return 1

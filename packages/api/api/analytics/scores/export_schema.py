@@ -2,9 +2,36 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, get_args
 
 from api.analytics.exports.departure_receiver_schema import DEPARTURE_RECEIVER_ITEM_SCHEMA
+from api.analytics.military_score_inference.uncharacterized_roster_types import DonorLedgerStatus
+
+_DONOR_RECORD_ITEM_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "description": (
+        "One of the donor's prior-turn fleet records that can explain this arrival. When "
+        "several ships arrived, two listed records need not fit together."
+    ),
+    "properties": {
+        "recordId": {
+            "type": "string",
+            "description": (
+                "Record id in the donor's prior-turn fleet ledger. The ledger can have been "
+                "rebuilt since; skip an id it does not have."
+            ),
+        },
+        "total2x": {
+            "type": "integer",
+            "description": (
+                "Military score delta (times two) of the whole arrival when this record "
+                "takes part. Records whose total equals the arrival's scoreDelta2xSubtotal "
+                "are the ships behind that line item; the others are equally good "
+                "alternatives."
+            ),
+        },
+    },
+}
 
 _ACTION_ITEM_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -21,6 +48,14 @@ _ACTION_ITEM_SCHEMA: dict[str, Any] = {
         "count": {
             "type": "integer",
             "description": "How many units of this aggregate action the solution assigns.",
+        },
+        "donorRecords": {
+            "type": "array",
+            "description": (
+                "On a warship arrival, the donor's ships it can be. Omitted when the "
+                "arrival has no recorded ships to choose from, and on every other action."
+            ),
+            "items": _DONOR_RECORD_ITEM_SCHEMA,
         },
     },
 }
@@ -457,6 +492,39 @@ _PRODUCT_STATUS_SCHEMA: dict[str, Any] = {
     ),
 }
 
+_DONOR_LEDGER_ITEM_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "description": "How much of one donor's prior-turn fleet ledger could be priced.",
+    "properties": {
+        "playerId": {
+            "type": "integer",
+            "description": "Player that may have given the row a warship.",
+        },
+        "status": {
+            "type": "string",
+            "enum": list(get_args(DonorLedgerStatus)),
+            "description": (
+                "recorded: every candidate ship has a price. partial: some have one. "
+                "unpriced: none has. no_warships: the ledger leaves no candidate. missing "
+                "or not_final: the ledger was not used. It does not say whether the row "
+                "offered the donor's recorded ships: a row that cannot afford them, or takes "
+                "three or more warships, offers none."
+            ),
+        },
+        "unpricedWarships": {
+            "type": "integer",
+            "description": "Candidate ships without a price, ships of unknown class included.",
+        },
+        "inferredWarships": {
+            "type": "integer",
+            "description": (
+                "Candidate ships priced from inferred build option sets, which can lack "
+                "the true build."
+            ),
+        },
+    },
+}
+
 EXPORT_VALUE_SCHEMA: dict[str, Any] = {
     "type": "object",
     "description": (
@@ -545,6 +613,16 @@ EXPORT_VALUE_SCHEMA: dict[str, Any] = {
                 "$.solutions."
             ),
             "items": DEPARTURE_RECEIVER_ITEM_SCHEMA,
+        },
+        "donorLedgers": {
+            "type": "array",
+            "description": (
+                "The prior-turn fleet ledger of each player that may have given this row a "
+                "warship. An empty array means there was no such donor or the row can take "
+                "no arrival. Omitted when the row was not evaluated or is still being "
+                "solved. Sibling of $.solutions."
+            ),
+            "items": _DONOR_LEDGER_ITEM_SCHEMA,
         },
         "diagnostics": _DIAGNOSTICS_SCHEMA,
         "tierEmissions": {

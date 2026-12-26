@@ -17,9 +17,11 @@ from api.analytics.military_score_inference.catalog_reuse import (
     ShipBuildComboSpace,
 )
 from api.analytics.military_score_inference.component_eligibility import (
+    buildable_hull_ids_for_player,
     player_by_id,
     turn_catalog_context_for_policy_step,
 )
+from api.analytics.military_score_inference.donor_arrivals import DonorLedgerAccess
 from api.analytics.military_score_inference.fleet_torp_overlay import (
     FleetTorpOverlay,
     FleetTorpOverlayDiagnostics,
@@ -74,6 +76,7 @@ from api.analytics.military_score_inference.tier_policy import (
     resolve_fleet_inference_tuning,
     resolve_tier_policies,
 )
+from api.analytics.military_score_inference.uncharacterized_roster_types import DonorLedgerCoverage
 from api.concepts.races import (
     evil_empire_free_starbase_fighters_per_host_turn,
     is_evil_empire,
@@ -112,6 +115,10 @@ class ActionCatalog:
     acquired_warship_cap: int | None = None  # None = no cap; 0 = hard disallow
     acquired_freighter_cap: int | None = None
     acquired_ship_cap: int | None = None
+    # Least military the row's added warships can have, with the arrivals this catalog
+    # offers; None without a forced warship arrival or with one the donors cannot fill.
+    cheapest_warship_cost_2x: int | None = None
+    donor_ledgers: tuple[DonorLedgerCoverage, ...] = ()
 
     @property
     def catalog_size(self) -> int:
@@ -188,7 +195,9 @@ def build_action_catalog_from_turn(
     fleet_torp_overlay: FleetTorpOverlay | None = None,
     prior_fleet_records: tuple[FleetShipRecord, ...] = (),
     catalog_reuse: ScoresCatalogReuse | None = None,
+    donor_ledger_access: DonorLedgerAccess | None = None,
 ) -> ActionCatalog:
+    """Build one policy step's catalog; ``build_action_catalog`` explains the donor inputs."""
     resolved_policy_step = policy_step
     if resolved_policy_step is None:
         resolved_policy_step = resolve_tier_policies()[0]
@@ -252,6 +261,10 @@ def build_action_catalog_from_turn(
         fleet_torp_overlay=fleet_torp_overlay,
         prior_fleet_records=prior_fleet_records,
         catalog_reuse=catalog_reuse,
+        player_hull_ids=buildable_hull_ids_for_player(
+            turn, observation.player_id, resolved_mask=resolved_mask
+        ),
+        donor_ledger_access=donor_ledger_access,
     )
 
 
@@ -291,7 +304,16 @@ def build_action_catalog(
     fleet_torp_overlay: FleetTorpOverlay | None = None,
     prior_fleet_records: tuple[FleetShipRecord, ...] = (),
     catalog_reuse: ScoresCatalogReuse | None = None,
+    player_hull_ids: frozenset[int] | None = None,
+    donor_ledger_access: DonorLedgerAccess | None = None,
 ) -> ActionCatalog:
+    """Build one policy step's catalog.
+
+    ``donor_ledger_access`` reads the warships that donors may have given; without it every
+    donor offers an interval. ``player_hull_ids`` are all the hulls the player can build,
+    by default this step's. They price the row's builds when it is decided whether the row
+    can afford a recorded ship.
+    """
     resolved_policy_step = policy_step or resolve_tier_policies()[-1]
     catalog_config = config or ActionCatalogConfig()
     if turn is not None and player is None:
@@ -341,6 +363,9 @@ def build_action_catalog(
         else ()
     )
 
+    if catalog_reuse is not None and donor_ledger_access is not None:
+        donor_ledger_access = catalog_reuse.keeping_donor_fleets(donor_ledger_access)
+
     def load_transfer_fragment() -> ShipTransferCatalogFragment:
         return build_ship_transfer_catalog_fragment(
             observation,
@@ -351,7 +376,9 @@ def build_action_catalog(
             engines_by_id=engines_by_id,
             beams_by_id=beams_by_id,
             torpedos_by_id=torpedos_by_id,
+            buildable_hull_ids=(buildable_hull_ids if player_hull_ids is None else player_hull_ids),
             settings=turn.settings if turn is not None else None,
+            donor_ledger_access=donor_ledger_access,
         )
 
     if catalog_reuse is None:
@@ -478,6 +505,8 @@ def build_action_catalog(
         acquired_warship_cap=transfer_fragment.acquired_warship_cap,
         acquired_freighter_cap=transfer_fragment.acquired_freighter_cap,
         acquired_ship_cap=transfer_fragment.acquired_ship_cap,
+        cheapest_warship_cost_2x=transfer_fragment.cheapest_warship_cost_2x,
+        donor_ledgers=transfer_fragment.donor_ledgers,
     )
 
 

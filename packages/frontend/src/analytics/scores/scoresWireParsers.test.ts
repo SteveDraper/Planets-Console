@@ -63,4 +63,17 @@ describe('readInferenceSolution', () => {
       counterpartyPlayerId: 3,
     })
   })
+
+  it.each([
+    ['keeps the donor records of a recorded arrival', [{ recordId: 'given', total2x: 500 }], true],
+    ['drops malformed donor records', [{ recordId: 'given' }], false],
+    ['leaves out donor records an action does not have', undefined, false],
+  ])('%s', (_label, donorRecords, isKept) => {
+    const action = { actionId: 'acquired:warship:from:3', label: 'Acquired', count: 1 }
+    const parsed = readInferenceSolution({
+      objectiveValue: 0,
+      actions: [{ ...action, donorRecords }],
+    })
+    expect(parsed?.actions[0]).toEqual(isKept ? { ...action, donorRecords } : action)
+  })
 })

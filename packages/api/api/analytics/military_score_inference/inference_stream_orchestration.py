@@ -57,9 +57,9 @@ def new_ladder_state(
 ) -> PolicyLadderState:
     """Build a fresh ladder snapshot. Session, when given, seeds its mask and row facts.
 
-    ``load_counterparty_fleet`` is the donor-ledger loader for the incoming
-    warship floor. The scores tier registry supplies it when the session has a
-    query context.
+    ``load_counterparty_fleet`` is the donor-ledger loader for warship arrivals
+    and the incoming warship floor. The scores tier registry supplies it when the session has a
+    query context and the row does not solve in accelerated segments.
     """
     if session is None:
         return _assemble_ladder_state(None, load_counterparty_fleet=load_counterparty_fleet)
@@ -79,16 +79,15 @@ def continue_ladder_state(
 
     Every carried input comes from ``previous``, where ``None`` is a real value,
     so the ladder does not depend on the session it started with. The prior
-    fleet is not carried: each tier step takes it as an argument. The session's
-    observation and turn feed only the overshoot plan; every RowRun for one
-    scores scope shares the same stored scoreboard turns, so they cannot differ
-    between runs.
+    fleet is not carried: each tier step takes it as an argument. No accelerated
+    segment has a counterparty fleet loader. The session's observation and turn
+    feed only the overshoot plan; every RowRun for one scores scope shares the
+    same stored scoreboard turns, so they cannot differ between runs.
     """
     return _assemble_ladder_state(
         session,
         resolved_mask=previous.resolved_mask,
         hopeless_context=previous.hopeless_context,
-        load_counterparty_fleet=previous.load_counterparty_fleet,
     )
 
 

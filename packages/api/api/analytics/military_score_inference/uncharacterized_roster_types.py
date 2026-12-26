@@ -1,4 +1,6 @@
-"""Domain types for leftover, departures and receivers, lattice signatures, and exact-set pins.
+"""Domain types a row reports beside or instead of its solutions.
+
+Leftover, departures and receivers, donor ledgers, lattice signatures and exact-set pins.
 
 Codecs live in ``api.serialization.uncharacterized_roster``. This module must
 not import serialization, case-2 emit, or pin persist conversion.
@@ -75,6 +77,33 @@ class DepartureReceiver:
     player_id: int
     max_count: int
     shared_total: int | None
+
+
+DonorLedgerStatus = Literal[
+    "recorded", "partial", "unpriced", "no_warships", "missing", "not_final"
+]
+
+
+@dataclass(frozen=True, slots=True)
+class DonorLedgerCoverage:
+    """How much of one donor's prior-turn ledger could be priced for an arrival.
+
+    ``missing`` and ``not_final`` describe a ledger that was not used; a row that has no
+    way to read ledgers is ``missing`` too. A usable ledger is ``recorded`` when every
+    candidate ship has a price, ``partial`` when some have one, ``unpriced`` when none
+    does and ``no_warships`` when it leaves no candidate. The status does not say
+    whether the row offers the donor's recorded values: a row that cannot afford them, or
+    takes too many warships, offers none.
+
+    ``unpriced_warships`` counts candidate warships without a price and candidate ships
+    of unknown class. ``inferred_warships`` counts ships priced from inferred option
+    sets, which can lack the true build.
+    """
+
+    player_id: int
+    status: DonorLedgerStatus
+    unpriced_warships: int
+    inferred_warships: int
 
 
 @dataclass(frozen=True)

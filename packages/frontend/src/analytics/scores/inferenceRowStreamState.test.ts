@@ -3,6 +3,7 @@ import type { EvidenceGapKind } from '../../api/evidenceGapSchema'
 import {
   inferenceStreamEventSchema,
   type DepartureReceiver,
+  type DonorLedger,
   type InferenceStreamEvent,
 } from '../../api/inferenceStreamEventSchema'
 import {
@@ -426,6 +427,28 @@ describe('reduceRowStreamState', () => {
     expect(rowDetailFromStreamState(4, empty).departureReceivers).toEqual([])
     const absent = reduceRowStreamState(populated, paint())
     expect(rowDetailFromStreamState(4, absent)).not.toHaveProperty('departureReceivers')
+  })
+
+  it('shows the donor ledgers of the latest paint, and none when it was not evaluated', () => {
+    const paint = (donorLedgers?: DonorLedger[]): InferenceStreamEvent => ({
+      type: 'complete',
+      status: 'exact',
+      displayStatus: 'success',
+      summary: 'Best: acquired warship',
+      solutionCount: 0,
+      isComplete: true,
+      ...(donorLedgers != null ? { donorLedgers } : {}),
+    })
+    const ledgers: DonorLedger[] = [
+      { playerId: 3, status: 'recorded', unpricedWarships: 0, inferredWarships: 1 },
+    ]
+
+    const populated = reduceRowStreamState(initialRowStreamState(), paint(ledgers))
+    expect(rowDetailFromStreamState(4, populated).donorLedgers).toEqual(ledgers)
+    const empty = reduceRowStreamState(populated, paint([]))
+    expect(rowDetailFromStreamState(4, empty).donorLedgers).toEqual([])
+    const absent = reduceRowStreamState(populated, paint())
+    expect(rowDetailFromStreamState(4, absent)).not.toHaveProperty('donorLedgers')
   })
 
   it('clears a prior point leftover alias when a later complete is bound leftover', () => {

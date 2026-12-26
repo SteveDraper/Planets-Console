@@ -28,6 +28,7 @@ from api.analytics.military_score_inference import (
 from api.analytics.military_score_inference import (
     near_best_structural_search as near_best,
 )
+from api.analytics.military_score_inference.arrival_assignment import ArrivalAssignment
 from api.analytics.military_score_inference.prior_mining import mine_stock
 from ortools.sat.python import cp_model
 
@@ -95,6 +96,7 @@ class OutlierReproduction:
     band_callback_seconds: float = 0.0
     solution_action_ids: list[tuple[str, ...]] = field(default_factory=list)
     solution_families: list[str | None] = field(default_factory=list)
+    solution_arrivals: list[tuple[ArrivalAssignment, ...]] = field(default_factory=list)
 
     def tier(self, index: int) -> TierSample | None:
         for sample in self.tiers:

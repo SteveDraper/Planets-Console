@@ -9,7 +9,7 @@ a source of departing hulls.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from api.analytics.fleet.field_constraints import (
     known_non_negative_component_id,
@@ -21,11 +21,14 @@ from api.analytics.fleet.types import (
     FleetShipClass,
     FleetShipRecord,
 )
+from api.analytics.military_score_inference.fleet_record_pricing import (
+    option_set_military_2x,
+    unique_option_hull_id,
+)
 from api.concepts.hulls import (
     is_generic_freighter_sentinel_hull_id,
     is_unknown_military_ship_sentinel_hull_id,
 )
-from api.concepts.ship_build_military import ship_build_military_score_delta_2x
 from api.models.components import Beam, Engine, Hull, Torpedo
 
 
@@ -140,7 +143,7 @@ def _known_fill_military_2x(
 ) -> int | None:
     hull_id = known_positive_component_id(record.fields.hull)
     if hull_id is None:
-        hull_id = _unique_option_hull_id(record.build_option_sets)
+        hull_id = unique_option_hull_id(record.build_option_sets)
     if hull_id is None:
         return None
     if is_generic_freighter_sentinel_hull_id(hull_id):
@@ -151,41 +154,23 @@ def _known_fill_military_2x(
     if hull is None:
         return None
     option_set = _unique_bounded_option_set(record.build_option_sets, hull_id=hull_id)
+    if option_set is None:
+        return None
     engine_id = known_positive_component_id(record.fields.engine)
     beam_id = known_non_negative_component_id(record.fields.beams)
     torp_id = known_non_negative_component_id(record.fields.launchers)
-    beam_count = None
-    launcher_count = None
-    if option_set is not None:
-        if engine_id is None:
-            engine_id = option_set.engine_id
-        if beam_id is None:
-            beam_id = option_set.beam_id
-        if torp_id is None:
-            torp_id = option_set.torp_id
-        beam_count = option_set.beam_count
-        launcher_count = option_set.launcher_count
-    if engine_id is None or engine_id not in engines_by_id:
-        return None
-    if beam_count is None or launcher_count is None:
-        return None
-    beam = beams_by_id.get(beam_id) if beam_id else None
-    torpedo = torpedos_by_id.get(torp_id) if torp_id else None
-    return ship_build_military_score_delta_2x(
-        hull,
-        engines_by_id[engine_id],
-        beam,
-        torpedo,
-        beam_count=beam_count,
-        launcher_count=launcher_count,
+    return option_set_military_2x(
+        replace(
+            option_set,
+            engine_id=option_set.engine_id if engine_id is None else engine_id,
+            beam_id=option_set.beam_id if beam_id is None else beam_id,
+            torp_id=option_set.torp_id if torp_id is None else torp_id,
+        ),
+        hull=hull,
+        engines_by_id=engines_by_id,
+        beams_by_id=beams_by_id,
+        torpedos_by_id=torpedos_by_id,
     )
-
-
-def _unique_option_hull_id(option_sets: list[FleetBuildOptionSet]) -> int | None:
-    hull_ids = {option_set.hull_id for option_set in option_sets if option_set.hull_id is not None}
-    if len(hull_ids) != 1:
-        return None
-    return next(iter(hull_ids))
 
 
 def _unique_bounded_option_set(

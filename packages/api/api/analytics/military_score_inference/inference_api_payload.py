@@ -45,6 +45,7 @@ from api.analytics.military_score_inference.uncharacterized_roster import (
 )
 from api.analytics.military_score_inference.uncharacterized_roster_types import (
     DepartureReceiver,
+    DonorLedgerCoverage,
     LatticeSignature,
     PlaceholderDeparture,
     UnknownLossLeftover,
@@ -52,8 +53,10 @@ from api.analytics.military_score_inference.uncharacterized_roster_types import 
 from api.models.game import TurnInfo
 from api.serialization.codecs import object_entries
 from api.serialization.uncharacterized_roster import (
+    arrival_records_to_json,
     departure_pins_to_json,
     departure_receivers_to_json,
+    donor_ledgers_to_json,
     lattice_signature_to_json,
     leftover_to_json,
     placeholder_departure_to_json,
@@ -108,7 +111,7 @@ COMPLETE_INFERENCE_SEARCH_STATUSES = (
 
 @dataclass(frozen=True)
 class InferenceProductPayload:
-    """Product status, placeholders, leftover, lattice signatures, pins, and receivers."""
+    """Status, placeholders, leftover, signatures, pins, receivers, and donor ledgers."""
 
     status: str | None = None
     placeholders: list[dict[str, object]] | None = None
@@ -117,6 +120,7 @@ class InferenceProductPayload:
     lattice_signatures: list[dict[str, object]] | None = None
     departure_pins: list[dict[str, object]] | None = None
     departure_receivers: list[dict[str, object]] | None = None
+    donor_ledgers: list[dict[str, object]] | None = None
 
 
 def product_payload_fields(
@@ -128,6 +132,7 @@ def product_payload_fields(
     lattice_signatures: list[dict[str, object]] | None = None,
     departure_pins: list[dict[str, object]] | None = None,
     departure_receivers: list[dict[str, object]] | None = None,
+    donor_ledgers: list[dict[str, object]] | None = None,
 ) -> InferenceProductPayload:
     """Return product fields for persist, stream, export, and host-turn targets.
 
@@ -139,7 +144,8 @@ def product_payload_fields(
     placeholders unless the source already carried them. Exact-set
     ``departurePins`` pass through whenever the source carried them. So does
     ``departureReceivers``, where an empty list means none were found and a missing
-    one means the row did not record them.
+    one means the row did not record them. ``donorLedgers`` passes through too: empty
+    means the row was offered no warship donor, missing means it was not evaluated.
     """
     resolved_placeholders = placeholders
     if (
@@ -159,6 +165,7 @@ def product_payload_fields(
         lattice_signatures=lattice_signatures if is_roster else None,
         departure_pins=departure_pins if departure_pins else None,
         departure_receivers=departure_receivers,
+        donor_ledgers=donor_ledgers,
     )
 
 
@@ -200,6 +207,7 @@ def product_payload_from_mapping(
         lattice_signatures=object_entries(raw_signatures),
         departure_pins=object_entries(raw_departure_pins),
         departure_receivers=object_entries(data.get("departureReceivers")),
+        donor_ledgers=object_entries(data.get("donorLedgers")),
     )
 
 
@@ -223,6 +231,8 @@ def apply_product_payload_fields(
         payload["departurePins"] = product.departure_pins
     if product.departure_receivers is not None:
         payload["departureReceivers"] = product.departure_receivers
+    if product.donor_ledgers is not None:
+        payload["donorLedgers"] = product.donor_ledgers
     return payload
 
 
@@ -256,6 +266,7 @@ def product_payload_from_result(
         lattice_signatures=signatures,
         departure_pins=departure_pins_to_json(result.departure_pins),
         departure_receivers=_departure_receivers_wire(result.departure_receivers),
+        donor_ledgers=_donor_ledgers_wire(result.donor_ledgers),
     )
 
 
@@ -464,6 +475,12 @@ def _departure_receivers_wire(
     return None if receivers is None else departure_receivers_to_json(receivers)
 
 
+def _donor_ledgers_wire(
+    ledgers: tuple[DonorLedgerCoverage, ...] | None,
+) -> list[dict[str, object]] | None:
+    return None if ledgers is None else donor_ledgers_to_json(ledgers)
+
+
 def inference_api_payload(
     result: InferenceResult,
     *,
@@ -546,6 +563,11 @@ def _serialize_solution_actions(
             **(
                 {"counterpartyPlayerId": action.counterparty_player_id}
                 if action.counterparty_player_id is not None
+                else {}
+            ),
+            **(
+                {"donorRecords": arrival_records_to_json(action.arrival.records)}
+                if action.arrival is not None and action.arrival.records
                 else {}
             ),
         }

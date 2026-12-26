@@ -176,6 +176,98 @@ def warship_construction_envelope_2x(
     return min(scores), max(scores)
 
 
+def warship_fill_values_2x(
+    hull: Hull,
+    *,
+    engines_by_id: dict[int, Engine],
+    beams_by_id: dict[int, Beam],
+    torpedos_by_id: dict[int, Torpedo],
+    engine_id: int | None = None,
+    beam_id: int | None = None,
+    torp_id: int | None = None,
+    beam_count: int | None = None,
+    launcher_count: int | None = None,
+) -> tuple[int, ...]:
+    """Distinct military 2x values of one hull's legal warship fills, ascending.
+
+    Every engine, beam and launcher type is a candidate, and each mount count runs
+    from 0 to the hull's slots. A given id or count limits the fills to those that
+    agree with it: None is unknown, and a beam or torpedo id or count of 0 is a
+    confirmed empty mount. A known beam or torpedo with an unknown count is fitted at
+    least once. Empty when no legal warship fill agrees.
+    """
+    engines = _allowed_components(engines_by_id, engine_id)
+    if not engines:
+        return ()
+
+    def fill_score(engine: Engine, beam: Beam | None, torpedo: Torpedo | None, count: int) -> int:
+        return ship_build_score_delta_2x(
+            hull, engine, beam, torpedo, beam_count=count, launcher_count=count
+        )
+
+    # Construction value is additive, so each mount's share can be scored on its own.
+    reference_engine = engines[0]
+    unarmed_score = fill_score(reference_engine, None, None, 0)
+    beam_shares = {
+        (count, fill_score(reference_engine, beam, None, count) - unarmed_score)
+        for beam, count in _allowed_mounts(beams_by_id, hull.beams, beam_id, beam_count)
+    }
+    launcher_shares = {
+        (count, fill_score(reference_engine, None, torpedo, count) - unarmed_score)
+        for torpedo, count in _allowed_mounts(
+            torpedos_by_id, hull.launchers, torp_id, launcher_count
+        )
+    }
+    weapon_shares = {
+        beam_share + launcher_share
+        for beams_fitted, beam_share in beam_shares
+        for launchers_fitted, launcher_share in launcher_shares
+        if ship_build_counts_as_warship(
+            hull, beam_count=beams_fitted, launcher_count=launchers_fitted
+        )
+    }
+    unarmed_scores = {fill_score(engine, None, None, 0) for engine in engines}
+    return tuple(
+        sorted(
+            {
+                unarmed_score + weapon_share
+                for unarmed_score in unarmed_scores
+                for weapon_share in weapon_shares
+            }
+        )
+    )
+
+
+def _allowed_components[T: Engine | Beam | Torpedo](
+    components_by_id: dict[int, T],
+    component_id: int | None,
+) -> list[T]:
+    """Every catalog component, or only the one with the given id."""
+    if component_id is None:
+        return list(components_by_id.values())
+    component = components_by_id.get(component_id)
+    return [] if component is None else [component]
+
+
+def _allowed_mounts[T: Beam | Torpedo](
+    components_by_id: dict[int, T],
+    slots: int,
+    component_id: int | None,
+    fitted_count: int | None,
+) -> list[tuple[T | None, int]]:
+    """Component and count of each fill of one mount type.
+
+    An empty mount has no component. A known component rules it out, unless the count
+    is known to be 0.
+    """
+    counts = [count for count in range(slots + 1) if fitted_count is None or count == fitted_count]
+    components = _allowed_components(components_by_id, component_id)
+    can_be_empty = 0 in counts and (fitted_count == 0 or not component_id)
+    mounts: list[tuple[T | None, int]] = [(None, 0)] if can_be_empty else []
+    mounts.extend((component, count) for component in components for count in counts if count > 0)
+    return mounts
+
+
 def _legal_warship_fill_scores_2x(
     hull: Hull,
     *,

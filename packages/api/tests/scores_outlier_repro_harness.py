@@ -17,6 +17,7 @@ Default ``make test`` skips them. Select one with ``-k``.
         tests/test_scores_planet_defense_outlier.py \\
         tests/test_scores_late_window_solve_outlier.py \\
         tests/test_scores_incoming_warship_floor_outlier.py \\
+        tests/test_scores_recorded_arrival_outlier.py \\
         -s
 
 ``SCORES_OUTLIER_STORAGE`` overrides the file-store root. The default is
@@ -211,7 +212,8 @@ def _prior_fleet_resolution(
 ) -> PriorTurnFleetTorpResolution:
     """Compute the roster's prior-turn fleet and resolve one player's ships.
 
-    Donor lookups read the other players' ledgers from the same persistence.
+    Donor lookups read the other players' ledgers from the same persistence, and
+    accept only the final ones.
     """
     persistence = fleet_services.persistence
     game_id = fleet_services.game_id
@@ -359,6 +361,10 @@ def reproduce_admit_ship_outlier(
         ]
         report.solution_families = [
             solution.ship_first_family for solution in finished.merged_solutions
+        ]
+        report.solution_arrivals = [
+            tuple(action.arrival for action in solution.actions if action.arrival is not None)
+            for solution in finished.merged_solutions
         ]
     return report
 

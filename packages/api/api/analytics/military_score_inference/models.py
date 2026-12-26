@@ -6,14 +6,18 @@ import itertools
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, Protocol
 
+from api.analytics.military_score_inference.arrival_assignment import ArrivalAssignment
 from api.analytics.military_score_inference.military_score_window import (
     ExactMilitaryScoreWindow,
     MilitaryScoreWindow,
     military_window_alpha,
     military_window_overshoot_cap_2x,
 )
+from api.analytics.military_score_inference.military_totals import MilitaryTotals
+from api.analytics.military_score_inference.recorded_arrivals import RecordedArrivals
 from api.analytics.military_score_inference.uncharacterized_roster_types import (
     DepartureReceiver,
+    DonorLedgerCoverage,
     ExactSetDeparturePin,
     LatticeSignature,
     PlaceholderDeparture,
@@ -246,6 +250,26 @@ class CandidateAction:
     # Prior-fleet departure group identity shared by departure and trade actions;
     # None for actions that do not consume a prior-fleet record.
     prior_group_key: str | None = None
+    # The donor ships a warship arrival can be; None when its military is a point or
+    # an interval.
+    recorded_arrivals: RecordedArrivals | None = None
+
+    def __post_init__(self) -> None:
+        if self.recorded_arrivals is None:
+            return
+        if self.score_delta_2x_min is not None or self.score_delta_2x_max is not None:
+            raise ValueError(f"action {self.id} has both recorded values and a military interval")
+        if self.upper_bound > len(self.recorded_arrivals.records):
+            raise ValueError(f"action {self.id} allows more arrivals than it has records")
+
+    def totals_2x(self, count: int) -> MilitaryTotals:
+        """Every military 2x total ``count`` units of this action can have."""
+        if self.recorded_arrivals is not None:
+            return self.recorded_arrivals.totals(count)
+        low = high = self.score_delta_2x
+        if candidate_action_has_military_interval(self):
+            low, high = sorted((self.score_delta_2x_min, self.score_delta_2x_max))
+        return MilitaryTotals.interval(low * count, high * count)
 
 
 def candidate_action_has_military_interval(action: CandidateAction) -> bool:
@@ -258,26 +282,17 @@ def candidate_action_has_military_interval(action: CandidateAction) -> bool:
 
 
 def candidate_military_subtotal_bounds_2x(action: CandidateAction, count: int) -> tuple[int, int]:
-    """Inclusive catalog military 2x for ``count`` units of ``action``."""
-    if candidate_action_has_military_interval(action):
-        lo = action.score_delta_2x_min
-        hi = action.score_delta_2x_max
-        if lo is None or hi is None:
-            point = action.score_delta_2x * count
-            return point, point
-        if lo > hi:
-            lo, hi = hi, lo
-        return lo * count, hi * count
-    point = action.score_delta_2x * count
-    return point, point
+    """Lowest and highest catalog military 2x for ``count`` units of ``action``."""
+    totals = action.totals_2x(count)
+    return totals.lowest, totals.highest
 
 
 def action_military_range_2x(action: CandidateAction) -> tuple[int, int]:
     """Inclusive military 2x over the action's count bounds.
 
-    Each subtotal bound is a constant times the count, so on an inclusive
-    count interval the extremes are the endpoint bounds. An inverted count
-    interval contributes nothing.
+    A point or interval bound is a constant times the count, and recorded values
+    are positive, so on an inclusive count interval the extremes are the endpoint
+    bounds. An inverted count interval contributes nothing.
     """
     if action.lower_bound > action.upper_bound:
         return 0, 0
@@ -410,6 +425,17 @@ class InferenceSolutionAction:
     label: str
     count: int
     counterparty_player_id: int | None = None
+    # What a warship arrival contributed; None for every other action.
+    arrival: ArrivalAssignment | None = None
+
+
+def solution_action_military_bounds_2x(
+    solution_action: InferenceSolutionAction, catalog_action: CandidateAction
+) -> tuple[int, int]:
+    """Lowest and highest military 2x of a solution's action: one value for an arrival."""
+    if solution_action.arrival is not None:
+        return solution_action.arrival.total_2x, solution_action.arrival.total_2x
+    return candidate_military_subtotal_bounds_2x(catalog_action, solution_action.count)
 
 
 @dataclass(frozen=True)
@@ -463,3 +489,5 @@ class InferenceResult:
     departure_pins: tuple[ExactSetDeparturePin, ...] = ()
     # Empty when the row's pairing gave no receivers; None when no pairing was held.
     departure_receivers: tuple[DepartureReceiver, ...] | None = None
+    # Empty when the row's catalog was offered no warship donor; None without a catalog.
+    donor_ledgers: tuple[DonorLedgerCoverage, ...] | None = None

@@ -271,17 +271,19 @@ def new_tier_row_run(
     """Build one scores tier row run with a fresh ladder seeded from ``session``.
 
     The ladder's counterparty loader reads donor fleet ledgers through the
-    session's query context when it has one.
+    session's query context when it has one. A row with an ``orchestration``
+    gets no loader: its segments solve other turns than the one those ledgers precede.
     """
-    ladder_state = new_ladder_state(
-        session,
-        load_counterparty_fleet=counterparty_fleet_loader(
+    load_counterparty_fleet = None
+    if orchestration is None:
+        load_counterparty_fleet = counterparty_fleet_loader(
             session.query_context,
             game_id=session.game_id,
             perspective=session.perspective,
+            settings=session.turn.settings,
             turn_number=session.turn_number,
-        ),
-    )
+        )
+    ladder_state = new_ladder_state(session, load_counterparty_fleet=load_counterparty_fleet)
     return RowRun(session, ladder=TierLadder(ladder_state, orchestration, scores_epoch=None))
 
 
