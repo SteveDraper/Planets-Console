@@ -1,4 +1,4 @@
-"""Tests for remote pool future probes in compute diagnostics."""
+"""Tests for the worker pool's tracking of remote futures."""
 
 from __future__ import annotations
 
@@ -6,21 +6,13 @@ from concurrent.futures import Future
 from unittest.mock import MagicMock
 
 import pytest
-from api.compute.diagnostics.freeze import ShellContextKey
-from api.compute.diagnostics.in_flight import InFlightPoolExecution
-from api.compute.diagnostics.snapshot import (
-    build_compute_diagnostics_snapshot,
-    snapshot_to_wire,
-)
 from api.compute.pools import BandedWorkItem, ComputeWorkerPool, PoolWorkItem
 from api.compute.profile import REMOTE_COMPUTE_BACKENDS
 from api.compute.remote_futures import (
     classify_future_state,
     future_exception_type,
-    remote_future_record,
 )
 from api.compute.scope import ComputeScope
-from api.compute.step_execution_key import StepExecutionKey
 from api.compute.wire import StepResult
 
 from tests.compute_pool_test_helpers import prebuilt_wire_step_work
@@ -59,58 +51,6 @@ def test_classify_future_state_pending_running_done_cancelled():
     assert classify_future_state(cancelled) == "cancelled"
 
 
-def test_snapshot_joins_remote_future_state_onto_in_flight():
-    scope = _scope()
-    shell = ShellContextKey(game_id=scope.game_id, perspective=scope.perspective, turn=scope.turn)
-    future: Future[object] = Future()
-    future.set_result({"ok": True})
-    step_key = StepExecutionKey(
-        orchestrator_id=1,
-        scope=scope,
-        execution_generation=1,
-        step_kind="materialization_leg",
-        step_index=0,
-    )
-    remote = remote_future_record(
-        step_key=step_key,
-        priority_band="stream_attached",
-        backend="interpreter",
-        future=future,
-    )
-    in_flight = InFlightPoolExecution(
-        step_key=step_key,
-        priority_band="stream_attached",
-        backend="interpreter",
-        started_at="2026-07-13T00:00:00+00:00",
-    )
-    snapshot = build_compute_diagnostics_snapshot(
-        shell=shell,
-        ancestor_turns=frozenset({scope.turn}),
-        freeze_armed=False,
-        allowlisted_player_ids=frozenset(),
-        bound_orchestrators=(),
-        pool_queue=(),
-        in_flight=(in_flight,),
-        next_single_step=None,
-        single_step_disabled_reason="freeze_not_armed",
-        completion_history=(),
-        remote_futures=(remote,),
-        remote_executor_probe={
-            "interpreterMaxWorkers": 4,
-            "processMaxWorkers": None,
-            "interpreterQueueDepth": 0,
-            "processQueueDepth": None,
-        },
-    )
-    wire = snapshot_to_wire(snapshot)
-    assert len(wire["inFlight"]) == 1
-    assert wire["inFlight"][0]["futureState"] == "done"
-    assert wire["inFlight"][0]["futureExceptionType"] is None
-    assert wire["remotePool"]["interpreter"]["counts"]["done"] == 1
-    assert wire["remotePool"]["interpreter"]["maxWorkers"] == 4
-    assert wire["remotePool"]["interpreter"]["futures"][0]["futureState"] == "done"
-
-
 @pytest.mark.parametrize("backend", REMOTE_COMPUTE_BACKENDS)
 def test_pool_submits_remote_work_to_its_backend_executor_and_clears_after_done(backend):
     """The work's backend picks the executor; submit retains the Future until done."""
@@ -147,8 +87,6 @@ def test_pool_submits_remote_work_to_its_backend_executor_and_clears_after_done(
         assert records[0].backend == backend
         assert records[0].priority_band == "stream_attached"
         assert classify_future_state(pending) == "pending"
-        probe = pool.remote_executor_probe()
-        assert probe["interpreterMaxWorkers"] == pool.worker_count
 
         pending.set_result(StepResult(outcome="complete", payload={"ok": True}))
         assert pool.snapshot_remote_futures() == ()

@@ -162,6 +162,19 @@ class QueuedWorkItem:
     is_held: bool
 
 
+@dataclass(frozen=True)
+class PoolWorkerHealth:
+    """How a pool's worker threads are doing, from one locked read.
+
+    ``last_dequeue_monotonic`` is a ``time.monotonic()`` reading, or None when
+    no item has been dequeued.
+    """
+
+    alive_workers: int
+    worker_exception_count: int
+    last_dequeue_monotonic: float | None
+
+
 def work_pick_key(priority_band: ComputePriorityBand, step_index: int) -> tuple[int, int]:
     """Return the pick order key: higher band first, then initial steps before continuations."""
     return (PRIORITY_BAND_RANK[priority_band], 0 if step_index == 0 else 1)
@@ -193,22 +206,6 @@ def _begin_pool_step(orchestrator: ComputeOrchestrator, item: PoolWorkItem) -> b
     )
 
 
-def _executor_queue_depth(executor: object | None) -> int | None:
-    """Best-effort pending-work depth for Thread/Interpreter/Process pool executors."""
-    if executor is None:
-        return None
-    work_queue = getattr(executor, "_work_queue", None)
-    if work_queue is None:
-        return None
-    qsize = getattr(work_queue, "qsize", None)
-    if not callable(qsize):
-        return None
-    try:
-        return int(qsize())
-    except Exception:
-        return None
-
-
 class ComputeWorkerPool:
     """Process-wide worker pool with priority dequeue and backend dispatch."""
 
@@ -233,8 +230,7 @@ class ComputeWorkerPool:
         self._interpreter_executor: InterpreterPoolExecutor | None = None
         self._process_executor: ProcessPoolExecutor | None = None
         self._logged_backend_remaps: set[tuple[str, str]] = set()
-        # Futures retained from executor.submit until done-callback finishes so
-        # diagnostics can distinguish pending/running/done orphaned in-flight rows.
+        # Futures retained from executor.submit until done-callback finishes.
         # Dedicated lock: never nest with the diagnostics controller lock. Done
         # callbacks take controller via on_item_finished then unregister here;
         # pool workers take the pool condition then controller in on_item_dequeued.
@@ -332,31 +328,14 @@ class ComputeWorkerPool:
         with self._remote_futures_lock:
             return tuple(self._remote_futures)
 
-    def remote_executor_probe(self) -> dict[str, object]:
-        """Best-effort executor sizing / queue depth for diagnostics (may be None)."""
+    def worker_health(self) -> PoolWorkerHealth:
+        """Return the worker threads' health, read under the pool lock."""
         with self._condition:
-            interpreter = self._interpreter_executor
-            process = self._process_executor
-            worker_count = self._worker_count
-        return {
-            "interpreterMaxWorkers": worker_count if interpreter is not None else None,
-            "processMaxWorkers": worker_count if process is not None else None,
-            "interpreterQueueDepth": _executor_queue_depth(interpreter),
-            "processQueueDepth": _executor_queue_depth(process),
-        }
-
-    def worker_health(self) -> dict[str, object]:
-        """Return alive-thread / exception counters for compute diagnostics."""
-        with self._condition:
-            alive = sum(1 for thread in self._workers if thread.is_alive())
-            exceptions = self._worker_exception_count
-            last_dequeue = self._last_dequeue_monotonic
-        return {
-            "configuredWorkers": self._worker_count,
-            "aliveWorkers": alive,
-            "workerExceptionCount": exceptions,
-            "lastDequeueMonotonic": last_dequeue,
-        }
+            return PoolWorkerHealth(
+                alive_workers=sum(1 for thread in self._workers if thread.is_alive()),
+                worker_exception_count=self._worker_exception_count,
+                last_dequeue_monotonic=self._last_dequeue_monotonic,
+            )
 
     def wake_workers(self) -> bool:
         """Wake pool workers waiting on an empty or fully-held queue."""
@@ -701,8 +680,7 @@ class ComputeWorkerPool:
         try:
             self._complete_item(item, future.result)
         finally:
-            # Unregister after complete/persist so a mid-callback snapshot can still
-            # observe futureState=done while the DAG node remains running.
+            # Unregister last, so the future stays tracked until its item is finished.
             # Use ``_remote_futures_lock`` only -- never the pool condition -- so this
             # cannot ABBA-deadlock with workers that hold the pool condition while
             # calling on_item_dequeued (controller lock).

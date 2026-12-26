@@ -100,20 +100,16 @@ def test_compute_diagnostics_enabled_snapshot_and_freeze():
     assert "completionHistory" in body
     assert body["recentFailures"] == []
     assert "serverStreams" in body
-    assert "remotePool" in body
     assert "liveOccupancy" in body
     assert "concurrencyTimeline" in body
     assert "concurrencyRollup" in body
     assert "catalogReuse" not in body
     assert body["liveOccupancy"]["configuredWorkers"] >= 0
+    assert body["liveOccupancy"]["aliveWorkers"] >= 0
+    assert body["liveOccupancy"]["workerExceptionCount"] == 0
+    assert "lastDequeueMonotonic" in body["liveOccupancy"]
     assert body["concurrencyRollup"]["eventCount"] == 0
     assert "bottleneckClass" not in body["concurrencyRollup"]
-    assert body["remotePool"]["interpreter"]["counts"] == {
-        "pending": 0,
-        "running": 0,
-        "done": 0,
-        "cancelled": 0,
-    }
     missing_client_streams = client.put(
         "/diagnostics/compute/client-streams?gameId=628580&perspective=1&turn=8",
         json=[],

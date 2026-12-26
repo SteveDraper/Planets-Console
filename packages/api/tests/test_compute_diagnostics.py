@@ -1415,41 +1415,55 @@ def test_snapshot_wire_shape_includes_required_sections(sample_turn):
         "completionHistory",
         "recentFailures",
         "serverStreams",
-        "remotePool",
         "liveOccupancy",
         "concurrencyTimeline",
         "concurrencyRollup",
     }
     assert wire["freezeArmed"] is False
     assert wire["inFlight"] == []
-    assert wire["liveOccupancy"]["scopedReadyDepth"] == 0
+    assert wire["liveOccupancy"] == {
+        "configuredWorkers": 1,
+        "aliveWorkers": 1,
+        "workerExceptionCount": 0,
+        "lastDequeueMonotonic": None,
+        "scopedReadyDepth": 0,
+        "scopedInFlightCount": 0,
+        "globalInFlightCount": 0,
+        "globalQueueDepth": 0,
+    }
     assert wire["concurrencyTimeline"] == []
     assert wire["concurrencyRollup"]["eventCount"] == 0
     assert "bottleneckClass" not in wire["concurrencyRollup"]
-    assert wire["remotePool"] == {
-        "interpreter": {
-            "maxWorkers": None,
-            "queueDepth": None,
-            "counts": {"pending": 0, "running": 0, "done": 0, "cancelled": 0},
-            "futures": [],
-        },
-        "process": {
-            "maxWorkers": None,
-            "queueDepth": None,
-            "counts": {"pending": 0, "running": 0, "done": 0, "cancelled": 0},
-            "futures": [],
-        },
-        "dispatch": {
-            "configuredWorkers": 1,
-            "aliveWorkers": 1,
-            "workerExceptionCount": 0,
-            "lastDequeueMonotonic": None,
-        },
-    }
     assert wire["nextSingleStep"] == {
         "target": None,
         "disabledReason": "freeze_not_armed",
     }
+
+
+def test_live_occupancy_reports_the_bound_pools_worker_health(sample_turn):
+    controller, pool, shell, item = _pool_held_item_fixture(sample_turn, worker_count=0)
+    pool.enqueue_for_tests(item)
+    assert _take_queued_item(pool) is item
+    health = pool.worker_health()
+    assert health.last_dequeue_monotonic is not None
+
+    occupancy = snapshot_to_wire(controller.snapshot(shell))["liveOccupancy"]
+
+    assert occupancy["aliveWorkers"] == health.alive_workers == 0
+    assert occupancy["workerExceptionCount"] == health.worker_exception_count == 0
+    assert occupancy["lastDequeueMonotonic"] == health.last_dequeue_monotonic
+
+
+def test_live_occupancy_reports_no_workers_when_no_pool_is_bound():
+    controller = get_compute_diagnostics_controller()
+
+    wire = snapshot_to_wire(controller.snapshot(ShellContextKey(game_id=1, perspective=1, turn=8)))
+
+    occupancy = wire["liveOccupancy"]
+    assert occupancy["configuredWorkers"] == 0
+    assert occupancy["aliveWorkers"] == 0
+    assert occupancy["workerExceptionCount"] == 0
+    assert occupancy["lastDequeueMonotonic"] is None
 
 
 def test_in_flight_appears_on_dequeue_and_clears_on_pool_item_finished(sample_turn):

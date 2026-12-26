@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from collections import Counter
-from collections.abc import Iterable
 from concurrent.futures import Future
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -67,16 +65,3 @@ def future_exception_type(future: Future[object]) -> str | None:
     if exc is None:
         return None
     return type(exc).__name__
-
-
-def count_remote_futures_by_state(
-    records: Iterable[RemotePoolFutureRecord],
-) -> dict[str, int]:
-    """Return pending/running/done/cancelled counts for a future set."""
-    counts: Counter[str] = Counter(classify_future_state(record.future) for record in records)
-    return {
-        "pending": int(counts["pending"]),
-        "running": int(counts["running"]),
-        "done": int(counts["done"]),
-        "cancelled": int(counts["cancelled"]),
-    }

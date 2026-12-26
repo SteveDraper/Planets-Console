@@ -3682,7 +3682,6 @@
     "tests/test_remote_pool_futures_diagnostics.py::test_pool_submits_remote_work_to_its_backend_executor_and_clears_after_done[interpreter]": 0.0017632910166867077,
     "tests/test_remote_pool_futures_diagnostics.py::test_pool_submits_remote_work_to_its_backend_executor_and_clears_after_done[process]": 0.001857208029832691,
     "tests/test_remote_pool_futures_diagnostics.py::test_remote_future_unregister_does_not_take_pool_condition_under_controller": 0.0013670410262420774,
-    "tests/test_remote_pool_futures_diagnostics.py::test_snapshot_joins_remote_future_state_onto_in_flight": 0.000578459061216563,
     "tests/test_row_stream_resolution.py::test_cancel_silences_later_non_complete_triggers": 0.0011299171019345522,
     "tests/test_row_stream_resolution.py::test_cancel_upgrades_once_on_durable_complete": 0.0002897920203395188,
     "tests/test_row_stream_resolution.py::test_hard_terminal_silences_later_peer_failure": 0.0004467919934540987,

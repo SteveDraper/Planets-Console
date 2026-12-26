@@ -31,6 +31,7 @@ from api.compute.backend_runtime import (
     CONFIGURED_INTERPRETER_REMAP_REASON,
     FROZEN_INTERPRETER_REMAP_REASON,
 )
+from api.compute.pools import PoolWorkerHealth
 from api.compute.submission_open import SubmissionOpen
 from api.compute.wire import RunStepFn, StepResult
 
@@ -823,9 +824,11 @@ def test_worker_health_reports_alive_workers() -> None:
     pool = ComputeWorkerPool(worker_count=2)
     try:
         health = pool.worker_health()
-        assert health["configuredWorkers"] == 2
-        assert health["aliveWorkers"] == 2
-        assert health["workerExceptionCount"] == 0
+        assert health == PoolWorkerHealth(
+            alive_workers=2,
+            worker_exception_count=0,
+            last_dequeue_monotonic=None,
+        )
     finally:
         pool.shutdown()
 
@@ -868,7 +871,8 @@ def test_worker_survives_on_dequeued_exception(sample_turn) -> None:
 
         assert second_finished.wait(timeout=3.0), "worker did not recover after on_dequeued boom"
         health = pool.worker_health()
-        assert health["aliveWorkers"] == 1
-        assert health["workerExceptionCount"] >= 1
+        assert health.alive_workers == 1
+        assert health.worker_exception_count >= 1
+        assert health.last_dequeue_monotonic is not None
     finally:
         pool.shutdown()
