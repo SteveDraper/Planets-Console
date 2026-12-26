@@ -415,14 +415,12 @@ def _clear_fleet_player_ledgers(
         perspective=perspective,
         analytic_id=FLEET_ANALYTIC_ID,
     ):
-        entry_key = fleet.ledger_key(game_id, perspective, turn_number, player_id)
-        if fleet.get_ledger(game_id, perspective, turn_number, player_id) is None:
-            continue
-        if dry_run:
-            result.deleted_player_entries.append(entry_key)
-            continue
-        fleet.delete_ledger(game_id, perspective, turn_number, player_id)
-        result.deleted_player_entries.append(entry_key)
+        _delete_key(
+            storage,
+            fleet.ledger_key(game_id, perspective, turn_number, player_id),
+            dry_run=dry_run,
+            deleted=result.deleted_player_entries,
+        )
     if not dry_run:
         fleet.delete_evidence_mark(game_id, perspective, player_id)
 
