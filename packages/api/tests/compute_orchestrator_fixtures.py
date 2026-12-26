@@ -36,16 +36,11 @@ from api.compute import (
     normalize_export_scope_to_compute_scope,
 )
 from api.compute.errors import ComputeScopeAbortedError
-from api.compute.profile import ComputeBackend
 from api.compute.root_plan import RootPlan, open_ignored_root_plan
 from api.compute.submission_open import SubmissionOpen
 from api.compute.wire import BuildStepJobWireFn, RunStepFn
 
-from tests.compute_pool_test_helpers import (
-    complete_running_pool_step,
-    run_interpreter_materialize,
-    run_process_materialize,
-)
+from tests.compute_pool_test_helpers import complete_running_pool_step
 from tests.fixtures.export_framework.diamond_exports import SHARED_ID
 from tests.fixtures.export_framework.harness import (
     DIAMOND_FIXTURE_EXPORT_REGISTRY,
@@ -242,20 +237,9 @@ def inline_compute_registration(
     )
 
 
-def _pool_run_step_for_backend(backend: ComputeBackend):
-    if backend == "thread":
-        return lambda job: {"result": job["scope"]}
-    if backend == "interpreter":
-        return run_interpreter_materialize
-    if backend == "process":
-        return run_process_materialize
-    raise ValueError(f"unsupported pool backend {backend!r}")
-
-
 def pool_step_registration(
     analytic_id: str,
     *,
-    backend: ComputeBackend,
     build_wire: BuildStepJobWireFn,
     run_step: RunStepFn,
     persistence_policy: object | None = None,
@@ -267,7 +251,7 @@ def pool_step_registration(
         export_catalog=empty_export_catalog_for(analytic_id),
         scope_key_spec=ROW_SCOPE_KEY,
         compute_profile=AnalyticComputeProfile(
-            steps=(ComputeStepSpec(step_kind="materialize", backend=backend),),
+            steps=(ComputeStepSpec(step_kind="materialize", backend="thread"),),
         ),
         persistence_policy=persistence_policy or StubPersistencePolicy(),
         build_step_job_wires=(("materialize", build_wire),),
@@ -278,15 +262,13 @@ def pool_step_registration(
 def pool_compute_registration(
     analytic_id: str,
     *,
-    backend: ComputeBackend,
     persistence_policy: object | None = None,
 ) -> TurnAnalyticRegistration:
     """A single pool ``materialize`` step that returns ``{"result": <analytic id>}``."""
     return pool_step_registration(
         analytic_id,
-        backend=backend,
         build_wire=lambda scope, **_kwargs: {"scope": scope.analytic_id},
-        run_step=_pool_run_step_for_backend(backend),
+        run_step=lambda job: {"result": job["scope"]},
         persistence_policy=persistence_policy,
     )
 
@@ -359,11 +341,7 @@ def persist_once_then_abandon(
 
     orchestrator = ComputeOrchestrator(
         compute_registry=build_compute_registry(
-            (
-                pool_compute_registration(
-                    SHARED_ID, backend="thread", persistence_policy=WriteThenAbandonPolicy()
-                ),
-            )
+            (pool_compute_registration(SHARED_ID, persistence_policy=WriteThenAbandonPolicy()),)
         ),
         pool_submitter=RecordingPoolSubmitter(),
     )

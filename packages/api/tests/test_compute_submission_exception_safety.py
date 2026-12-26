@@ -57,7 +57,7 @@ def _shared_scopes(sample_turn, count: int):
 
 
 def _pool_orchestrator(root_plan_hook=None):
-    registration = pool_compute_registration(SHARED_ID, backend="thread")
+    registration = pool_compute_registration(SHARED_ID)
     if root_plan_hook is not None:
         registration = replace(registration, open_root_plan=root_plan_hook)
     submitter = RecordingPoolSubmitter()
@@ -133,8 +133,8 @@ def test_a_force_fresh_attach_that_readies_a_waiting_node_dispatches_it_in_the_s
     orchestrator = ComputeOrchestrator(
         compute_registry=build_compute_registry(
             (
-                pool_compute_registration(SHARED_ID, backend="thread"),
-                pool_compute_registration(BRANCH_B_ID, backend="thread"),
+                pool_compute_registration(SHARED_ID),
+                pool_compute_registration(BRANCH_B_ID),
             )
         ),
         pool_submitter=submitter,

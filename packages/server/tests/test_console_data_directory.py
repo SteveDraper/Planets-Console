@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from unittest.mock import patch
 
@@ -93,20 +94,27 @@ def test_load_packaged_config_ignores_cwd_config_yaml(tmp_path, monkeypatch):
     assert ApiConfig().storage_root == "./.data"
 
 
-def test_load_packaged_config_reads_operator_yaml_from_data_directory(tmp_path):
+def test_load_packaged_config_loads_operator_yaml_and_warns_about_an_unrecognized_key(
+    tmp_path, caplog
+):
     data_dir = tmp_path / "Library" / "Application Support" / "Planets Console"
     data_dir.mkdir(parents=True)
     (data_dir / ".config.yaml").write_text(
         "api:\n  compute_diagnostics: true\n  remap_interpreter_backend_to_thread: true\n",
         encoding="utf-8",
     )
-    with patch(
-        "server.console_data_directory.console_data_directory",
-        return_value=data_dir,
+    with (
+        patch(
+            "server.console_data_directory.console_data_directory",
+            return_value=data_dir,
+        ),
+        caplog.at_level(logging.WARNING, logger="server.config"),
     ):
         root = load_packaged_config()
+    assert [record.getMessage() for record in caplog.records if record.name == "server.config"] == [
+        "Unrecognized config keys: api.remap_interpreter_backend_to_thread"
+    ]
     assert root.api.compute_diagnostics is True
-    assert root.api.remap_interpreter_backend_to_thread is True
     assert root.api.storage_backend == "file"
     assert root.api.storage_root == str(data_dir)
 

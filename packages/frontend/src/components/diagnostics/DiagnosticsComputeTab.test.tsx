@@ -39,24 +39,16 @@ const SCOPE = { gameId: '42', perspective: 1, turn: 7 }
 
 const NEXT_SCOPE_KEY = '42:7:1:fleet'
 
-function emptyRemotePool(): ComputeDiagnosticsSnapshotResponse['remotePool'] {
-  const emptyBackend = {
-    maxWorkers: null,
-    queueDepth: null,
-    counts: { pending: 0, running: 0, done: 0, cancelled: 0 },
-    futures: [] as Record<string, unknown>[],
-  }
-  return { interpreter: emptyBackend, process: { ...emptyBackend, futures: [] } }
-}
-
 function emptyLiveOccupancy(): ComputeDiagnosticsSnapshotResponse['liveOccupancy'] {
   return {
     configuredWorkers: 4,
+    aliveWorkers: 4,
+    workerExceptionCount: 0,
+    lastDequeueMonotonic: null,
     scopedReadyDepth: 0,
     scopedInFlightCount: 0,
     globalInFlightCount: 0,
     globalQueueDepth: 0,
-    backendMix: {},
   }
 }
 
@@ -102,7 +94,6 @@ function snapshotFixture(
     completionHistory: [],
     recentFailures: [],
     serverStreams: [],
-    remotePool: emptyRemotePool(),
     liveOccupancy: emptyLiveOccupancy(),
     concurrencyTimeline: [],
     concurrencyRollup: emptyConcurrencyRollup(),
@@ -206,18 +197,36 @@ describe('DiagnosticsComputeTab', () => {
     expect(JSON.parse(copied)).toEqual(snapshotFixture().poolQueue)
   })
 
+  it('copies live occupancy with the pool worker health', async () => {
+    const user = userEvent.setup()
+    const onCopy = vi.fn()
+    const liveOccupancy = {
+      ...emptyLiveOccupancy(),
+      aliveWorkers: 3,
+      workerExceptionCount: 1,
+      lastDequeueMonotonic: 12.5,
+    }
+    vi.mocked(fetchComputeDiagnosticsSnapshot).mockResolvedValue(snapshotFixture({ liveOccupancy }))
+    render(<DiagnosticsComputeTab scope={SCOPE} onCopy={onCopy} />)
+
+    const occupancySection = (await screen.findByText('Live occupancy')).closest('section')
+    expect(occupancySection).not.toBeNull()
+    await user.click(within(occupancySection as HTMLElement).getByRole('button', { name: 'Copy' }))
+
+    expect(JSON.parse(onCopy.mock.calls[0]?.[0] as string)).toEqual(liveOccupancy)
+  })
+
   it('shows A-D guide, concurrency summary strip, and copyable timeline/rollup', async () => {
     const user = userEvent.setup()
     const onCopy = vi.fn()
     vi.mocked(fetchComputeDiagnosticsSnapshot).mockResolvedValue(
       snapshotFixture({
         liveOccupancy: {
-          configuredWorkers: 4,
+          ...emptyLiveOccupancy(),
           scopedReadyDepth: 2,
           scopedInFlightCount: 1,
           globalInFlightCount: 3,
           globalQueueDepth: 5,
-          backendMix: { thread: 1 },
         },
         concurrencyTimeline: [{ kind: 'ready', scopeKey: NEXT_SCOPE_KEY }],
         concurrencyRollup: {
@@ -351,7 +360,7 @@ describe('DiagnosticsComputeTab', () => {
           stepKind: 'tier_solve',
           stepIndex: 0,
           priorityBand: 'stream_attached',
-          backend: 'interpreter',
+          backend: 'thread',
           source: 'would_dispatch',
           orchestratorId: 2,
         },

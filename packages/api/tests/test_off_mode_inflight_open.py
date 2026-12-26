@@ -23,7 +23,6 @@ from api.analytics.fleet.serialization import persisted_fleet_ledger_to_json
 from api.analytics.fleet.types import FleetEvidenceMark
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute.orchestrator import ComputeOrchestrator, ComputeRequest
-from api.compute.pools import PoolStepWork
 from api.compute.scope import ComputeScope
 from api.compute.submission_open import SubmissionOpen
 from api.compute.wire import DependencyOutputs
@@ -40,8 +39,8 @@ from api_test_support.export_chain_test_fixtures import SettingsOnlyTurnFacts, t
 
 from tests.fleet_exports_helpers import first_player_id
 from tests.off_mode_catch_up_helpers import (
-    FLEET_SCORES_REGISTRY,
     context_at_turn,
+    fleet_wire_capturing_orchestrator,
     store_generation,
     write_evidence_mark,
 )
@@ -84,22 +83,6 @@ def _scope(ctx, player_id: int, turn: int) -> ComputeScope:
     )
 
 
-def _capturing_orchestrator() -> tuple[ComputeOrchestrator, list[tuple[ComputeScope, object]]]:
-    captured: list[tuple[ComputeScope, object]] = []
-
-    def capture(node, _step, *, work: PoolStepWork) -> None:
-        if work.backend != "thread":
-            captured.append((node.scope, work.job_wire_for(node.scope)))
-
-    return (
-        ComputeOrchestrator(
-            compute_registry=FLEET_SCORES_REGISTRY,
-            pool_submitter=capture,
-        ),
-        captured,
-    )
-
-
 def _submit(orchestrator: ComputeOrchestrator, ctx, player_id: int, turn: int) -> None:
     orchestrator.submit(ComputeRequest(ctx=ctx, scope=_scope(ctx, player_id, turn)))
 
@@ -114,14 +97,9 @@ def _fleet_open_turns(orchestrator: ComputeOrchestrator, player_id: int) -> dict
     }
 
 
-def _wire_for(captured: list[tuple[ComputeScope, object]], turn: int) -> dict[str, object]:
-    matches = [
-        wire
-        for scope, wire in captured
-        if scope.analytic_id == FLEET_ANALYTIC_ID and scope.turn == turn and isinstance(wire, dict)
-    ]
-    assert len(matches) == 1
-    return matches[0]
+def _wire_for(captured: list[dict[str, object]], turn: int) -> dict[str, object]:
+    (wire,) = [wire for wire in captured if wire["materializeTurn"] == turn]
+    return wire
 
 
 def _observation_wire(ctx, scope: ComputeScope, submission_open: SubmissionOpen):
@@ -161,7 +139,7 @@ def test_later_open_joins_hops_and_keeps_the_earlier_root(sample_turn):
         sample_turn,
         stored=((38, 38, 1), (39, 39, 1), (40, 40, 1), (41, 411, 1)),
     )
-    orchestrator, captured = _capturing_orchestrator()
+    orchestrator, captured = fleet_wire_capturing_orchestrator()
     scope_40 = _scope(ctx, player_id, 40)
     _submit(orchestrator, ctx, player_id, 40)
     node_38 = orchestrator.nodes[_scope(ctx, player_id, 38)]
@@ -208,7 +186,7 @@ def test_reopening_the_same_turn_leaves_the_running_open(sample_turn):
         sample_turn,
         stored=((39, 39, 4), (40, 40, 1)),
     )
-    orchestrator, captured = _capturing_orchestrator()
+    orchestrator, captured = fleet_wire_capturing_orchestrator()
     scope_40 = _scope(ctx, player_id, 40)
     _submit(orchestrator, ctx, player_id, 40)
     node = orchestrator.nodes[scope_40]
@@ -240,7 +218,7 @@ def test_opening_a_catch_up_hop_adopts_it_as_the_open(sample_turn):
         sample_turn,
         stored=((38, 38, 1), (39, 39, 1), (40, 40, 1)),
     )
-    orchestrator, captured = _capturing_orchestrator()
+    orchestrator, captured = fleet_wire_capturing_orchestrator()
     scope_40 = _scope(ctx, player_id, 40)
     _submit(orchestrator, ctx, player_id, 41)
     assert _fleet_open_turns(orchestrator, player_id) == {38: 41, 39: 41, 40: 41, 41: 41}
@@ -311,7 +289,7 @@ def test_running_hop_keeps_its_wire_and_the_next_leg_adopts_the_open(sample_turn
         sample_turn,
         stored=((39, 39, 4), (40, 40, 1), (41, 41, 1)),
     )
-    orchestrator, captured = _capturing_orchestrator()
+    orchestrator, captured = fleet_wire_capturing_orchestrator()
     scope_40 = _scope(ctx, player_id, 40)
     _submit(orchestrator, ctx, player_id, 41)
     node_40 = orchestrator.nodes[scope_40]

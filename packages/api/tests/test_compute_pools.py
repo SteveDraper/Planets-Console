@@ -5,9 +5,9 @@ Pick-order and published-band tests live in ``test_compute_pool_published_bands`
 
 from __future__ import annotations
 
-import logging
 import threading
 import time
+from collections.abc import Callable
 
 import pytest
 from api.analytics.catalog import TurnAnalyticCatalogEntry
@@ -27,12 +27,13 @@ from api.compute import (
     build_compute_registry,
     normalize_export_scope_to_compute_scope,
 )
-from api.compute.backend_runtime import (
-    CONFIGURED_INTERPRETER_REMAP_REASON,
-    FROZEN_INTERPRETER_REMAP_REASON,
+from api.compute.pools import (
+    PoolWorkerHealth,
+    get_compute_worker_pool,
+    reset_compute_worker_pool_for_tests,
 )
 from api.compute.submission_open import SubmissionOpen
-from api.compute.wire import StepResult
+from api.compute.wire import RunStepFn, StepResult
 
 from tests.compute_orchestrator_fixtures import (
     StubPersistencePolicy,
@@ -40,13 +41,12 @@ from tests.compute_orchestrator_fixtures import (
 from tests.compute_pool_test_helpers import (
     QUEUED_ONLY_STEP_WORK,
     ok_thread_step_work,
-    run_interpreter_materialize,
-    run_process_materialize,
 )
 from tests.fixtures.export_framework.fixture_catalog import make_fixture_catalog
 from tests.fixtures.export_framework.harness import make_fixture_query_context
 
 _ROW_SCOPE_KEY = ScopeKeySpec(axes=("perspective", "turn", "player_id"))
+_BLOCKED_STEP_WAIT_SECONDS = 5.0
 _ANALYTIC_ID = "pool-fairness"
 _FLEET_ANALYTIC_ID = "pool-fleet"
 
@@ -97,7 +97,6 @@ def _work_item(
     *,
     scope: ComputeScope,
     step_index: int = 0,
-    backend: str = "thread",
     orchestrator_id: int = 0,
     step_kind: str | None = None,
     work: PoolStepWork = QUEUED_ONLY_STEP_WORK,
@@ -107,7 +106,7 @@ def _work_item(
         scope=scope,
         execution_generation=0,
         step_kind=step_kind or ("tier1" if step_index == 0 else "tier2"),
-        backend=backend,
+        backend="thread",
         step_index=step_index,
         work=work,
     )
@@ -241,334 +240,6 @@ def test_pool_continuation_jobs_round_robin_across_scopes(sample_turn):
     ]
 
 
-def _interpreter_backend_registration() -> TurnAnalyticRegistration:
-    return TurnAnalyticRegistration(
-        catalog_entry=_catalog_entry(_FLEET_ANALYTIC_ID),
-        compute=lambda _ctx: {"analyticId": _FLEET_ANALYTIC_ID},
-        export_catalog=make_fixture_catalog(_FLEET_ANALYTIC_ID),
-        scope_key_spec=_ROW_SCOPE_KEY,
-        compute_profile=AnalyticComputeProfile(
-            steps=(ComputeStepSpec(step_kind="materialize", backend="interpreter"),),
-        ),
-        persistence_policy=StubPersistencePolicy(),
-        build_step_job_wires=(
-            ("materialize", lambda scope, **_kwargs: {"scope": scope.analytic_id}),
-        ),
-        run_steps=(("materialize", run_interpreter_materialize),),
-    )
-
-
-def test_pool_dispatches_interpreter_backend(sample_turn):
-    compute_registry = build_compute_registry((_interpreter_backend_registration(),))
-    ctx = make_fixture_query_context(sample_turn, registry=_POOL_EXPORT_REGISTRY)
-    pool = ComputeWorkerPool(worker_count=1)
-    orchestrator = ComputeOrchestrator(compute_registry=compute_registry, worker_pool=pool)
-    scope = _scope_for_player(sample_turn, next(row.ownerid for row in sample_turn.scores))
-    scope = ComputeScope(
-        analytic_id=_FLEET_ANALYTIC_ID,
-        game_id=scope.game_id,
-        perspective=scope.perspective,
-        turn=scope.turn,
-        player_id=scope.player_id,
-    )
-
-    handle = orchestrator.submit(ComputeRequest(ctx=ctx, scope=scope))
-
-    deadline = time.monotonic() + 3.0
-    while time.monotonic() < deadline:
-        if handle.state == "complete":
-            break
-        time.sleep(0.01)
-
-    pool.shutdown()
-    assert handle.state == "complete", handle.error
-    assert handle.result_wire == {"result": _FLEET_ANALYTIC_ID}
-    assert pool.metrics.interpreter_executions == 1
-
-
-def test_effective_compute_backend_remaps_interpreter_when_frozen(monkeypatch):
-    from api.compute.backend_runtime import effective_compute_backend
-    from api.config import ApiConfig, set_config
-
-    set_config(ApiConfig(storage_backend="ephemeral", remap_interpreter_backend_to_thread=False))
-    monkeypatch.setattr("api.compute.backend_runtime.process_is_frozen", lambda: True)
-
-    assert effective_compute_backend("interpreter") == "thread"
-    assert effective_compute_backend("thread") == "thread"
-    assert effective_compute_backend("process") == "process"
-    assert effective_compute_backend("inline") == "inline"
-
-
-def test_effective_compute_backend_keeps_interpreter_when_not_frozen(monkeypatch):
-    from api.compute.backend_runtime import effective_compute_backend
-    from api.config import ApiConfig, set_config
-
-    set_config(ApiConfig(storage_backend="ephemeral", remap_interpreter_backend_to_thread=False))
-    monkeypatch.setattr("api.compute.backend_runtime.process_is_frozen", lambda: False)
-
-    assert effective_compute_backend("interpreter") == "interpreter"
-
-
-def test_effective_compute_backend_remaps_interpreter_when_config_flag_set(monkeypatch):
-    from api.compute.backend_runtime import effective_compute_backend
-    from api.config import ApiConfig, set_config
-
-    monkeypatch.setattr("api.compute.backend_runtime.process_is_frozen", lambda: False)
-    set_config(ApiConfig(storage_backend="ephemeral", remap_interpreter_backend_to_thread=True))
-
-    assert effective_compute_backend("interpreter") == "thread"
-    assert effective_compute_backend("thread") == "thread"
-
-
-def test_interpreter_remap_reason_names_the_cause_in_force(monkeypatch):
-    from api.compute.backend_runtime import interpreter_remap_reason
-    from api.config import ApiConfig, set_config
-
-    cases = (
-        (False, False, None),
-        (False, True, CONFIGURED_INTERPRETER_REMAP_REASON),
-        (True, False, FROZEN_INTERPRETER_REMAP_REASON),
-        (True, True, FROZEN_INTERPRETER_REMAP_REASON),
-    )
-    for is_frozen, is_flag_set, expected_reason in cases:
-        monkeypatch.setattr(
-            "api.compute.backend_runtime.process_is_frozen", lambda frozen=is_frozen: frozen
-        )
-        set_config(
-            ApiConfig(storage_backend="ephemeral", remap_interpreter_backend_to_thread=is_flag_set)
-        )
-        assert interpreter_remap_reason() == expected_reason, (is_frozen, is_flag_set)
-
-
-def _logged_remap_reasons(caplog) -> list[str]:
-    return [
-        record.args[2]
-        for record in caplog.records
-        if record.name == "api.compute.pools"
-        and record.msg.startswith("Compute backend %r remapped")
-    ]
-
-
-def test_pool_remaps_interpreter_backend_to_thread_when_frozen(sample_turn, monkeypatch, caplog):
-    caplog.set_level(logging.INFO, logger="api.compute.pools")
-    monkeypatch.setattr("api.compute.backend_runtime.process_is_frozen", lambda: True)
-
-    def _forbidden_interpreter_pool(*_args, **_kwargs):
-        raise AssertionError("InterpreterPoolExecutor must not start in a frozen process")
-
-    monkeypatch.setattr(
-        "api.compute.pools.InterpreterPoolExecutor",
-        _forbidden_interpreter_pool,
-    )
-    compute_registry = build_compute_registry((_interpreter_backend_registration(),))
-    ctx = make_fixture_query_context(sample_turn, registry=_POOL_EXPORT_REGISTRY)
-    pool = ComputeWorkerPool(worker_count=1)
-    orchestrator = ComputeOrchestrator(compute_registry=compute_registry, worker_pool=pool)
-    scope = _scope_for_player(sample_turn, next(row.ownerid for row in sample_turn.scores))
-    scope = ComputeScope(
-        analytic_id=_FLEET_ANALYTIC_ID,
-        game_id=scope.game_id,
-        perspective=scope.perspective,
-        turn=scope.turn,
-        player_id=scope.player_id,
-    )
-
-    handle = orchestrator.submit(ComputeRequest(ctx=ctx, scope=scope))
-
-    deadline = time.monotonic() + 3.0
-    while time.monotonic() < deadline:
-        if handle.state == "complete":
-            break
-        time.sleep(0.01)
-
-    pool.shutdown()
-    assert handle.state == "complete", handle.error
-    assert handle.result_wire == {"result": _FLEET_ANALYTIC_ID}
-    assert pool.metrics.thread_executions == 1
-    assert pool.metrics.interpreter_executions == 0
-    assert _logged_remap_reasons(caplog) == [FROZEN_INTERPRETER_REMAP_REASON]
-
-
-def test_pool_remaps_interpreter_backend_to_thread_when_config_flag_set(
-    sample_turn, monkeypatch, caplog
-):
-    caplog.set_level(logging.INFO, logger="api.compute.pools")
-    from api.config import ApiConfig, set_config
-
-    monkeypatch.setattr("api.compute.backend_runtime.process_is_frozen", lambda: False)
-    set_config(ApiConfig(storage_backend="ephemeral", remap_interpreter_backend_to_thread=True))
-
-    def _forbidden_interpreter_pool(*_args, **_kwargs):
-        raise AssertionError(
-            "InterpreterPoolExecutor must not start when remap_interpreter_backend_to_thread is set"
-        )
-
-    monkeypatch.setattr(
-        "api.compute.pools.InterpreterPoolExecutor",
-        _forbidden_interpreter_pool,
-    )
-    compute_registry = build_compute_registry((_interpreter_backend_registration(),))
-    ctx = make_fixture_query_context(sample_turn, registry=_POOL_EXPORT_REGISTRY)
-    pool = ComputeWorkerPool(worker_count=1)
-    orchestrator = ComputeOrchestrator(compute_registry=compute_registry, worker_pool=pool)
-    scope = _scope_for_player(sample_turn, next(row.ownerid for row in sample_turn.scores))
-    scope = ComputeScope(
-        analytic_id=_FLEET_ANALYTIC_ID,
-        game_id=scope.game_id,
-        perspective=scope.perspective,
-        turn=scope.turn,
-        player_id=scope.player_id,
-    )
-
-    handle = orchestrator.submit(ComputeRequest(ctx=ctx, scope=scope))
-
-    deadline = time.monotonic() + 3.0
-    while time.monotonic() < deadline:
-        if handle.state == "complete":
-            break
-        time.sleep(0.01)
-
-    pool.shutdown()
-    assert handle.state == "complete", handle.error
-    assert handle.result_wire == {"result": _FLEET_ANALYTIC_ID}
-    assert pool.metrics.thread_executions == 1
-    assert pool.metrics.interpreter_executions == 0
-    assert _logged_remap_reasons(caplog) == [CONFIGURED_INTERPRETER_REMAP_REASON]
-
-
-def test_shutdown_releases_pool_condition_before_waiting_on_executors():
-    """Remote done-callbacks take the pool condition; shutdown must not hold it while waiting.
-
-    Regression for CI hangs after fleet stream tests: ``reset_compute_worker_pool_for_tests``
-    called ``InterpreterPoolExecutor.shutdown(wait=True)`` under ``self._condition``, so
-    in-flight done-callbacks deadlocked and the next test never started.
-    """
-    pool = ComputeWorkerPool(worker_count=0)
-    entered_shutdown = threading.Event()
-    callback_acquired_condition = threading.Event()
-    allow_shutdown_return = threading.Event()
-
-    class _FakeExecutor:
-        def shutdown(self, wait: bool = False, cancel_futures: bool = False) -> None:
-            del cancel_futures
-            entered_shutdown.set()
-            if not wait:
-                return
-
-            def _done_callback_needs_condition() -> None:
-                with pool._condition:
-                    callback_acquired_condition.set()
-
-            callback_thread = threading.Thread(
-                target=_done_callback_needs_condition,
-                daemon=True,
-            )
-            callback_thread.start()
-            assert callback_acquired_condition.wait(timeout=2.0), (
-                "shutdown held pool condition while waiting; done-callback deadlocked"
-            )
-            allow_shutdown_return.wait(timeout=2.0)
-            callback_thread.join(timeout=1.0)
-
-    with pool._condition:
-        pool._interpreter_executor = _FakeExecutor()
-
-    shutdown_thread = threading.Thread(
-        target=lambda: pool.shutdown(wait_for_interpreters=True),
-        daemon=True,
-    )
-    shutdown_thread.start()
-    assert entered_shutdown.wait(timeout=2.0)
-    allow_shutdown_return.set()
-    shutdown_thread.join(timeout=2.0)
-    assert not shutdown_thread.is_alive()
-
-
-def test_reset_compute_worker_pool_does_not_hold_singleton_lock_across_shutdown():
-    """Singleton reset must clear the global slot before waiting on executor shutdown."""
-    from api.compute.pools import (
-        get_compute_worker_pool,
-        reset_compute_worker_pool_for_tests,
-    )
-
-    reset_compute_worker_pool_for_tests(worker_count=0)
-    pool = get_compute_worker_pool()
-    entered_shutdown = threading.Event()
-    got_pool_during_shutdown = threading.Event()
-    allow_shutdown_return = threading.Event()
-
-    class _FakeExecutor:
-        def shutdown(self, wait: bool = False, cancel_futures: bool = False) -> None:
-            del cancel_futures
-            entered_shutdown.set()
-            if wait:
-                # Re-entering the singleton during wait must not deadlock.
-                get_compute_worker_pool()
-                got_pool_during_shutdown.set()
-                allow_shutdown_return.wait(timeout=2.0)
-
-    with pool._condition:
-        pool._interpreter_executor = _FakeExecutor()
-
-    reset_thread = threading.Thread(
-        target=lambda: reset_compute_worker_pool_for_tests(worker_count=0),
-        daemon=True,
-    )
-    reset_thread.start()
-    assert entered_shutdown.wait(timeout=2.0)
-    assert got_pool_during_shutdown.wait(timeout=2.0), (
-        "reset held singleton lock across executor shutdown wait"
-    )
-    allow_shutdown_return.set()
-    reset_thread.join(timeout=2.0)
-    assert not reset_thread.is_alive()
-
-
-def _process_backend_registration() -> TurnAnalyticRegistration:
-    return TurnAnalyticRegistration(
-        catalog_entry=_catalog_entry(_FLEET_ANALYTIC_ID),
-        compute=lambda _ctx: {"analyticId": _FLEET_ANALYTIC_ID},
-        export_catalog=make_fixture_catalog(_FLEET_ANALYTIC_ID),
-        scope_key_spec=_ROW_SCOPE_KEY,
-        compute_profile=AnalyticComputeProfile(
-            steps=(ComputeStepSpec(step_kind="materialize", backend="process"),),
-        ),
-        persistence_policy=StubPersistencePolicy(),
-        build_step_job_wires=(
-            ("materialize", lambda scope, **_kwargs: {"scope": scope.analytic_id}),
-        ),
-        run_steps=(("materialize", run_process_materialize),),
-    )
-
-
-def test_pool_dispatches_process_backend(sample_turn):
-    compute_registry = build_compute_registry((_process_backend_registration(),))
-    ctx = make_fixture_query_context(sample_turn, registry=_POOL_EXPORT_REGISTRY)
-    pool = ComputeWorkerPool(worker_count=1)
-    orchestrator = ComputeOrchestrator(compute_registry=compute_registry, worker_pool=pool)
-    scope = _scope_for_player(sample_turn, next(row.ownerid for row in sample_turn.scores))
-    scope = ComputeScope(
-        analytic_id=_FLEET_ANALYTIC_ID,
-        game_id=scope.game_id,
-        perspective=scope.perspective,
-        turn=scope.turn,
-        player_id=scope.player_id,
-    )
-
-    handle = orchestrator.submit(ComputeRequest(ctx=ctx, scope=scope))
-
-    deadline = time.monotonic() + 3.0
-    while time.monotonic() < deadline:
-        if handle.state == "complete":
-            break
-        time.sleep(0.01)
-
-    pool.shutdown()
-    assert handle.state == "complete", handle.error
-    assert handle.result_wire == {"result": _FLEET_ANALYTIC_ID}
-    assert pool.metrics.process_executions == 1
-
-
 def test_configured_worker_count_reads_environment(monkeypatch: pytest.MonkeyPatch):
     from api.compute.pools import configured_worker_count
 
@@ -583,30 +254,13 @@ def test_configured_worker_count_default_is_eight(monkeypatch: pytest.MonkeyPatc
     assert configured_worker_count() == 8
 
 
-def _single_step_thread_registration() -> TurnAnalyticRegistration:
-    return TurnAnalyticRegistration(
-        catalog_entry=_catalog_entry(),
-        compute=lambda _ctx: {"analyticId": _ANALYTIC_ID},
-        export_catalog=make_fixture_catalog(_ANALYTIC_ID),
-        scope_key_spec=_ROW_SCOPE_KEY,
-        compute_profile=AnalyticComputeProfile(
-            steps=(ComputeStepSpec(step_kind="materialize", backend="thread"),),
-        ),
-        persistence_policy=StubPersistencePolicy(),
-        build_step_job_wires=(
-            ("materialize", lambda scope, **_kwargs: {"player_id": scope.player_id}),
-        ),
-        run_steps=(("materialize", lambda job: {"result": job["player_id"]}),),
-    )
+def _echo_player_id(job: dict[str, int]) -> dict[str, int]:
+    return {"result": job["player_id"]}
 
 
-def _gated_single_step_thread_registration(
-    gate: threading.Event,
+def _single_step_thread_registration(
+    run_materialize: RunStepFn = _echo_player_id,
 ) -> TurnAnalyticRegistration:
-    def run_materialize(job):
-        gate.wait(timeout=1.0)
-        return {"result": job["player_id"]}
-
     return TurnAnalyticRegistration(
         catalog_entry=_catalog_entry(),
         compute=lambda _ctx: {"analyticId": _ANALYTIC_ID},
@@ -623,10 +277,100 @@ def _gated_single_step_thread_registration(
     )
 
 
+def _block_worker_in_step(
+    sample_turn,
+    pool: ComputeWorkerPool,
+    *,
+    after_release: Callable[[], None] = lambda: None,
+) -> threading.Event:
+    """Occupy a worker of ``pool`` with a step that ends once the returned event is set."""
+    has_started = threading.Event()
+    release = threading.Event()
+
+    def run_until_released(job):
+        has_started.set()
+        assert release.wait(timeout=_BLOCKED_STEP_WAIT_SECONDS)
+        after_release()
+        return _echo_player_id(job)
+
+    orchestrator = ComputeOrchestrator(
+        compute_registry=build_compute_registry(
+            (_single_step_thread_registration(run_until_released),)
+        ),
+        worker_pool=pool,
+    )
+    ctx = make_fixture_query_context(sample_turn, registry=_POOL_EXPORT_REGISTRY)
+    scope = _scope_for_player(sample_turn, next(row.ownerid for row in sample_turn.scores))
+    orchestrator.submit(ComputeRequest(ctx=ctx, scope=scope))
+    assert has_started.wait(timeout=_BLOCKED_STEP_WAIT_SECONDS)
+    return release
+
+
+def _release_step_when_joined(
+    monkeypatch: pytest.MonkeyPatch, pool: ComputeWorkerPool, release: threading.Event
+) -> list[bool]:
+    """Set ``release`` only once shutdown joins ``pool``'s one worker.
+
+    Returns a list that gains, per join, whether the worker ended during it. A
+    worker that needs a lock the joining thread holds cannot.
+    """
+    (worker,) = pool._workers  # noqa: SLF001
+    join_worker = worker.join
+    ended_during_join: list[bool] = []
+
+    def release_then_join(timeout: float | None = None) -> None:
+        del timeout
+        release.set()
+        join_worker(timeout=_BLOCKED_STEP_WAIT_SECONDS)
+        ended_during_join.append(not worker.is_alive())
+
+    monkeypatch.setattr(worker, "join", release_then_join)
+    return ended_during_join
+
+
+def test_shutdown_does_not_hold_the_pool_condition_while_joining_workers(sample_turn, monkeypatch):
+    """A finishing step takes the pool condition, so shutdown must join without holding it."""
+    pool = ComputeWorkerPool(worker_count=1)
+    release = _block_worker_in_step(sample_turn, pool)
+    ended_during_join = _release_step_when_joined(monkeypatch, pool, release)
+
+    pool.shutdown()
+
+    assert ended_during_join == [True]
+
+
+def test_singleton_reset_does_not_hold_the_singleton_lock_while_joining_workers(
+    sample_turn, monkeypatch
+):
+    """A finishing step may ask for the process pool, so reset must join without the lock."""
+    pool = reset_compute_worker_pool_for_tests(worker_count=1)
+    pools_seen_by_step: list[ComputeWorkerPool] = []
+    release = _block_worker_in_step(
+        sample_turn,
+        pool,
+        after_release=lambda: pools_seen_by_step.append(get_compute_worker_pool()),
+    )
+    ended_during_join = _release_step_when_joined(monkeypatch, pool, release)
+
+    reset_compute_worker_pool_for_tests(worker_count=0)
+
+    assert ended_during_join == [True]
+    (pool_during_reset,) = pools_seen_by_step
+    assert pool_during_reset is not pool
+    pool_during_reset.shutdown()
+
+
 def test_two_orchestrators_shared_pool_interleaved_submits(sample_turn):
     """One orchestrator on a shared pool completes interleaved cross-scope submits."""
     gate = threading.Event()
-    compute_registry = build_compute_registry((_gated_single_step_thread_registration(gate),))
+
+    def run_when_gate_opens(job):
+        gate.wait(timeout=1.0)
+        return _echo_player_id(job)
+
+    compute_registry = build_compute_registry(
+        (_single_step_thread_registration(run_when_gate_opens),)
+    )
     ctx = make_fixture_query_context(sample_turn, registry=_POOL_EXPORT_REGISTRY)
     pool = ComputeWorkerPool(worker_count=1)
     orchestrator = ComputeOrchestrator(compute_registry=compute_registry, worker_pool=pool)
@@ -698,13 +442,14 @@ def test_concurrent_submit_with_multiple_pool_workers(sample_turn):
         assert orchestrator.nodes[scope].result_wire == {"result": scope.player_id}
 
 
-def _fleet_materialization_leg_registration() -> TurnAnalyticRegistration:
+def _fleet_profile_registration(run_observation_leg: RunStepFn) -> TurnAnalyticRegistration:
+    """Fleet's own compute profile over fixture job wires, with the given observation step."""
     from api.analytics.fleet.compute_orchestration import (
+        FLEET_COMPUTE_PROFILE,
         FLEET_FINALIZATION_LEG,
-        FLEET_MATERIALIZATION_LEG,
+        FLEET_OBSERVATION_LEG,
     )
     from api.analytics.fleet.compute_plane.finalization_leg import run_fleet_finalization_leg
-    from api.analytics.fleet.compute_plane.observation_leg import run_fleet_observation_leg
 
     def build_job_wire(scope, *, dependency_outputs, ctx, **_kwargs):
         del dependency_outputs, _kwargs
@@ -734,26 +479,29 @@ def _fleet_materialization_leg_registration() -> TurnAnalyticRegistration:
         compute=lambda _ctx: {"analyticId": _FLEET_ANALYTIC_ID},
         export_catalog=make_fixture_catalog(_FLEET_ANALYTIC_ID),
         scope_key_spec=_ROW_SCOPE_KEY,
-        compute_profile=AnalyticComputeProfile(
-            steps=(
-                ComputeStepSpec(step_kind=FLEET_MATERIALIZATION_LEG, backend="interpreter"),
-                ComputeStepSpec(step_kind=FLEET_FINALIZATION_LEG, backend="inline"),
-            ),
-        ),
+        compute_profile=FLEET_COMPUTE_PROFILE,
         persistence_policy=StubPersistencePolicy(),
         build_step_job_wires=(
-            (FLEET_MATERIALIZATION_LEG, build_job_wire),
+            (FLEET_OBSERVATION_LEG, build_job_wire),
             (FLEET_FINALIZATION_LEG, build_finalization_wire),
         ),
         run_steps=(
-            (FLEET_MATERIALIZATION_LEG, run_fleet_observation_leg),
+            (FLEET_OBSERVATION_LEG, run_observation_leg),
             (FLEET_FINALIZATION_LEG, run_fleet_finalization_leg),
         ),
     )
 
 
-def test_pool_dispatches_fleet_materialization_leg_interpreter(sample_turn):
-    compute_registry = build_compute_registry((_fleet_materialization_leg_registration(),))
+def test_fleet_observation_leg_runs_on_the_pool_worker_thread(sample_turn):
+    from api.analytics.fleet.compute_plane.observation_leg import run_fleet_observation_leg
+
+    observation_threads: list[threading.Thread] = []
+
+    def run_observation_leg(job_wire):
+        observation_threads.append(threading.current_thread())
+        return run_fleet_observation_leg(job_wire)
+
+    compute_registry = build_compute_registry((_fleet_profile_registration(run_observation_leg),))
     ctx = make_fixture_query_context(sample_turn, registry=_POOL_EXPORT_REGISTRY)
     pool = ComputeWorkerPool(worker_count=1)
     orchestrator = ComputeOrchestrator(compute_registry=compute_registry, worker_pool=pool)
@@ -767,20 +515,16 @@ def test_pool_dispatches_fleet_materialization_leg_interpreter(sample_turn):
     )
 
     handle = orchestrator.submit(ComputeRequest(ctx=ctx, scope=scope))
+    try:
+        handle.wait(timeout=3.0)
+    finally:
+        pool.shutdown()
 
-    deadline = time.monotonic() + 3.0
-    while time.monotonic() < deadline:
-        if handle.state == "complete":
-            break
-        time.sleep(0.01)
-
-    pool.shutdown()
-    assert handle.state == "complete", handle.error
     assert isinstance(handle.result_wire, dict)
     assert "persistedLedgerWire" not in handle.result_wire
     assert handle.result_wire["fleetPersistLeg"] == "finalization"
     assert handle.result_wire["materializeTurn"] == scope.turn
-    assert pool.metrics.interpreter_executions == 1
+    assert observation_threads == pool._workers  # noqa: SLF001
 
 
 def test_on_item_enqueued_runs_outside_pool_lock(sample_turn):
@@ -823,9 +567,11 @@ def test_worker_health_reports_alive_workers() -> None:
     pool = ComputeWorkerPool(worker_count=2)
     try:
         health = pool.worker_health()
-        assert health["configuredWorkers"] == 2
-        assert health["aliveWorkers"] == 2
-        assert health["workerExceptionCount"] == 0
+        assert health == PoolWorkerHealth(
+            alive_workers=2,
+            worker_exception_count=0,
+            last_dequeue_monotonic=None,
+        )
     finally:
         pool.shutdown()
 
@@ -868,7 +614,8 @@ def test_worker_survives_on_dequeued_exception(sample_turn) -> None:
 
         assert second_finished.wait(timeout=3.0), "worker did not recover after on_dequeued boom"
         health = pool.worker_health()
-        assert health["aliveWorkers"] == 1
-        assert health["workerExceptionCount"] >= 1
+        assert health.alive_workers == 1
+        assert health.worker_exception_count >= 1
+        assert health.last_dequeue_monotonic is not None
     finally:
         pool.shutdown()

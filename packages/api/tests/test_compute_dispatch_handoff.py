@@ -269,9 +269,7 @@ def test_a_pool_submitter_that_raises_fails_its_node(sample_turn):
     scope, _other = _two_shared_scopes(sample_turn)
     submitter = RecordingPoolSubmitter(raise_on_submit=_ListenerError("pool refused the item"))
     orchestrator = ComputeOrchestrator(
-        compute_registry=build_compute_registry(
-            (pool_compute_registration(SHARED_ID, backend="thread"),)
-        ),
+        compute_registry=build_compute_registry((pool_compute_registration(SHARED_ID),)),
         pool_submitter=submitter,
     )
 
@@ -293,9 +291,7 @@ def test_an_enqueue_hook_that_raises_leaves_the_accepted_pool_item_queued_and_ru
     pool.set_on_item_enqueued(on_enqueued)
     try:
         orchestrator = ComputeOrchestrator(
-            compute_registry=build_compute_registry(
-                (pool_compute_registration(SHARED_ID, backend="thread"),)
-            ),
+            compute_registry=build_compute_registry((pool_compute_registration(SHARED_ID),)),
             worker_pool=pool,
         )
 
@@ -313,9 +309,7 @@ def test_a_hand_off_failure_for_an_accepted_pool_item_leaves_its_node_running(
 ):
     scope, _other = _two_shared_scopes(sample_turn)
     orchestrator = ComputeOrchestrator(
-        compute_registry=build_compute_registry(
-            (pool_compute_registration(SHARED_ID, backend="thread"),)
-        ),
+        compute_registry=build_compute_registry((pool_compute_registration(SHARED_ID),)),
         pool_submitter=RecordingPoolSubmitter(),
     )
     accepted = []
@@ -329,7 +323,7 @@ def test_a_hand_off_failure_for_an_accepted_pool_item_leaves_its_node_running(
     orchestrator.submit(ComputeRequest(ctx=_ctx(sample_turn), scope=scope))
     assert len(accepted) == 1
 
-    orchestrator._fail_running_step(accepted[0], "pool", _HandOffError("late failure"))
+    orchestrator._fail_running_step(accepted[0], _HandOffError("late failure"))
 
     assert orchestrator.nodes[scope].state == "running"
     assert orchestrator.nodes[scope].error is None
@@ -420,7 +414,7 @@ def test_a_pass_hands_its_pool_work_to_the_pool_before_it_runs_its_inline_work(s
                     inline_compute_registration(BRANCH_B_ID),
                     run_steps=(("materialize", inline_run_step),),
                 ),
-                pool_compute_registration(BRANCH_C_ID, backend="thread"),
+                pool_compute_registration(BRANCH_C_ID),
             )
         ),
         pool_submitter=submitter,

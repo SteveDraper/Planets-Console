@@ -13,7 +13,7 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 
 from api.analytics.fleet.evidence_mark_store import FleetEvidenceMarkStore
 from api.analytics.fleet.fleet_table_stream_registry import (
@@ -33,7 +33,6 @@ from api.compute import ComputeOrchestrator, ComputeRequest
 from api.compute.pools import ComputeWorkerPool, reset_compute_worker_pool_for_tests
 from api.compute.runtime import get_compute_orchestrator
 from api.compute.scope import ComputeScope
-from api.config import get_config, set_config
 from api.errors import NotFoundError
 from api.serialization.backfill_earlier_turns import (
     backfill_earlier_turns_document,
@@ -227,7 +226,6 @@ def build_production_dag(sample_turn, monkeypatch) -> Iterator[ProductionDag]:
     reset_inference_table_stream_registry_for_tests()
     reset_fleet_table_stream_registry_for_tests()
     pool = reset_compute_worker_pool_for_tests(worker_count=0)
-    set_config(replace(get_config(), remap_interpreter_backend_to_thread=True))
     orchestrator = get_compute_orchestrator(worker_pool=pool)
     turns = TurnSource(
         sample_turn,

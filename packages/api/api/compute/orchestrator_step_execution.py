@@ -16,7 +16,6 @@ from functools import partial
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from api.compute.backend_runtime import effective_pool_backend
 from api.compute.orchestrator_pending import (
     DispatchedWork,
     PendingInlineExecution,
@@ -37,7 +36,6 @@ from api.compute.running_step import StepExit
 from api.compute.wire import BuildStepJobWireKwargs, DependencyOutputs
 
 if TYPE_CHECKING:
-    from api.compute.orchestrator_observers import StepSurface
     from api.compute.orchestrator_state import ComputeNodeRun
     from api.compute.scope import ComputeScope
 
@@ -216,8 +214,8 @@ class OrchestratorStepExecutionMixin:
         """Snapshot the job-wire builder kwargs for ``node``'s current step.
 
         Caller holds the orchestrator lock. Taken once per step, at dispatch:
-        inline, interpreter, process and thread builders all run from this
-        snapshot after the lock is released.
+        inline and thread builders both run from this snapshot after the lock is
+        released.
         """
         dependency_outputs = DependencyOutputs()
         for dependency_scope in node.dependency_scopes:
@@ -298,12 +296,11 @@ class OrchestratorStepExecutionMixin:
                 self._run_inline_outside_lock(item)
             except BaseException as exc:
                 logger.exception("Handing off inline step for %r failed", item.node.scope)
-                self._fail_running_step(item, "inline", exc)
+                self._fail_running_step(item, exc)
 
     def _fail_running_step(
         self,
         item: PendingStep,
-        surface: StepSurface,
         error: BaseException,
     ) -> None:
         """Fail ``item``'s node when this attempt failed before it was handed on.
@@ -321,9 +318,8 @@ class OrchestratorStepExecutionMixin:
                 return
             self._observers.notify_step_complete(
                 node,
-                item.step.step_kind,
+                item.step,
                 step_index=node.step_index,
-                surface=surface,
                 terminal_state="failed",
             )
             self._fail_node(node, error)
@@ -415,7 +411,7 @@ class OrchestratorStepExecutionMixin:
         node = pending.node
         may_start = partial(
             self._begin_step,
-            "inline",
+            "inline_item_dropped",
             node.scope,
             pending.execution_generation,
             step_kind=pending.step.step_kind,
@@ -470,9 +466,8 @@ class OrchestratorStepExecutionMixin:
             try:
                 self._finish_step(
                     running,
-                    pending.step.step_kind,
+                    pending.step,
                     step_index=running.step_index,
-                    surface="inline",
                     result_wire=result_wire,
                     failure=failure,
                 )
@@ -491,10 +486,8 @@ class OrchestratorStepExecutionMixin:
         """Turn each submission's dispatch-time builder inputs into pool work and submit it.
 
         No job wire is built here: the pool worker builds it from the one
-        snapshot taken at dispatch, whatever the step's backend, so the thread
-        that runs a dispatch pass (often a request thread) builds none. The
-        backend the step runs on is resolved here, once
-        (:func:`effective_pool_backend`).
+        snapshot taken at dispatch, so the thread that runs a dispatch pass
+        (often a request thread) builds none.
 
         Never raises. A submission whose work or submit raises fails its own
         attempt (:meth:`_fail_running_step`); the rest are still submitted.
@@ -509,7 +502,6 @@ class OrchestratorStepExecutionMixin:
             step = submission.step
             try:
                 work = PoolStepWork(
-                    backend=effective_pool_backend(step.backend),
                     build_job_wire=submission.registration.build_step_job_wire[step.step_kind],
                     job_wire_kwargs=submission.job_wire_kwargs,
                     run_step=submission.registration.run_step[step.step_kind],
@@ -523,4 +515,4 @@ class OrchestratorStepExecutionMixin:
                     self._metrics.pool_submissions += 1
             except BaseException as exc:
                 logger.exception("Submitting pool step for %r failed", node.scope)
-                self._fail_running_step(submission, "pool", exc)
+                self._fail_running_step(submission, exc)

@@ -24,7 +24,7 @@ from api.compute.errors import (
     NestedBlockingWaitError,
     NestedRootPlanSubmitError,
 )
-from api.compute.profile import StepSurface
+from api.compute.profile import ComputeStepSpec
 from api.compute.scope import ComputeScope
 
 if TYPE_CHECKING:
@@ -58,13 +58,14 @@ class ScopeLifecycleSnapshot:
 
 
 ScopeOutcomeListener = Callable[[ScopeLifecycleSnapshot], None]
+# Fired after lock release when a step finishes, with the finished step and its
+# index. The node may already have moved on to its next step.
 StepCompleteListener = Callable[
     [
         ComputeScope,
         "ComputeNodeRun",
-        str,
+        ComputeStepSpec,
         int,
-        StepSurface,
         Literal["success", "failed"],
     ],
     None,
@@ -80,15 +81,15 @@ ReadyQueueChangedListener = Callable[[tuple[ComputeScope, ...]], None]
 # Fired when an inline step begins execution outside the orchestrator lock.
 # A listener that raises is logged and contained: the step still runs.
 InlineStartListener = Callable[[ComputeScope, "ComputeNodeRun", str], None]
-# A step item left unapplied: ``pool_item_dropped`` when a worker picks a pool
-# item and drops it without running its step, ``inline_item_dropped`` when a
-# committed inline record is dropped before its wire build or its run,
+# A step item dropped before its step ran: ``pool_item_dropped`` when a worker
+# picks a pool item and drops it, ``inline_item_dropped`` when a committed inline
+# record is dropped before its wire build or its run.
+StepItemDroppedKind = Literal["pool_item_dropped", "inline_item_dropped"]
+# A step item left unapplied: one dropped before its step ran,
 # ``pool_finish_ignored`` when a pool step finishes after its execution ended,
-# and ``inline_finish_ignored`` when an inline step does.
+# or ``inline_finish_ignored`` when an inline step does.
 # ``StepItemIgnoredReason`` says why.
-StepItemIgnoredKind = Literal[
-    "pool_item_dropped", "inline_item_dropped", "pool_finish_ignored", "inline_finish_ignored"
-]
+StepItemIgnoredKind = Literal[StepItemDroppedKind, "pool_finish_ignored", "inline_finish_ignored"]
 STEP_ITEM_IGNORED_KINDS: frozenset[StepItemIgnoredKind] = frozenset(get_args(StepItemIgnoredKind))
 
 
@@ -97,8 +98,7 @@ class StepItemIgnoredReason(StrEnum):
 
     The first three say the item's execution is no longer running.
     ``START_REFUSED`` says it was running, and the start-or-requeue gate
-    ended it before the step started (``pool_item_dropped`` and
-    ``inline_item_dropped`` only).
+    ended it before the step started (``StepItemDroppedKind`` only).
     """
 
     MISSING_NODE = "missing_node"
@@ -537,13 +537,12 @@ class OrchestratorObservers:
     def notify_step_complete(
         self,
         node: ComputeNodeRun,
-        step_kind: str,
+        finished_step: ComputeStepSpec,
         *,
         step_index: int,
-        surface: StepSurface,
         terminal_state: Literal["success", "failed"],
     ) -> None:
-        """Schedule step-complete listeners with the finished ``step_index``.
+        """Schedule step-complete listeners with ``finished_step`` and its ``step_index``.
 
         ``step_index`` must be captured before ``_apply_step_result`` continues the
         node (which advances ``node.step_index`` before post-lock drain).
@@ -554,19 +553,11 @@ class OrchestratorObservers:
             def _notify(
                 listener=listener,
                 node=node,
-                step_kind=step_kind,
+                finished_step=finished_step,
                 step_index=step_index,
-                surface=surface,
                 terminal_state=terminal_state,
             ):
-                listener(
-                    node.scope,
-                    node,
-                    step_kind,
-                    step_index,
-                    surface,
-                    terminal_state,
-                )
+                listener(node.scope, node, finished_step, step_index, terminal_state)
 
             self._post_lock_callbacks.append(_notify)
 

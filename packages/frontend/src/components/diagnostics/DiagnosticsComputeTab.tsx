@@ -115,7 +115,7 @@ const BOTTLENECK_CLASS_GUIDE = [
     id: 'C',
     title: 'Backend / GIL ceiling',
     detail:
-      'Multiple workers in flight, but thread/interpreter choice keeps host CPU near one core except solver spikes.',
+      'Multiple workers in flight, but the GIL keeps host CPU near one core except solver spikes.',
   },
   {
     id: 'D',
@@ -155,11 +155,8 @@ function BottleneckClassificationGuide() {
   )
 }
 
-function formatBackendMix(mix: Record<string, number> | undefined): string {
-  if (mix == null) {
-    return '—'
-  }
-  const entries = Object.entries(mix)
+function formatBackendHistogram(histogram: Record<string, number>): string {
+  const entries = Object.entries(histogram)
   if (entries.length === 0) {
     return 'none'
   }
@@ -197,10 +194,6 @@ function ConcurrencySummaryStrip({
           </dd>
         </div>
         <div>
-          <dt className="text-slate-500">Live backend mix</dt>
-          <dd className="font-mono text-slate-100">{formatBackendMix(occupancy.backendMix)}</dd>
-        </div>
-        <div>
           <dt className="text-slate-500">Timeline events</dt>
           <dd className="font-mono text-slate-100">{rollup.eventCount}</dd>
         </div>
@@ -219,7 +212,7 @@ function ConcurrencySummaryStrip({
         <div className="sm:col-span-2">
           <dt className="text-slate-500">Backend histogram (timeline)</dt>
           <dd className="font-mono text-slate-100">
-            {formatBackendMix(rollup.backendHistogram)}
+            {formatBackendHistogram(rollup.backendHistogram)}
           </dd>
         </div>
       </dl>
@@ -625,7 +618,6 @@ export function DiagnosticsComputeTab({ scope, onCopy }: DiagnosticsComputeTabPr
           />
           <SectionPanel title="Pool queue" value={snapshot.poolQueue} onCopy={onCopy} />
           <SectionPanel title="In-flight" value={snapshot.inFlight} onCopy={onCopy} />
-          <SectionPanel title="Remote pool" value={snapshot.remotePool} onCopy={onCopy} />
           <SectionPanel title="DAG nodes" value={snapshot.dagNodes} onCopy={onCopy} />
           <SectionPanel title="Ready queue" value={snapshot.readyQueue} onCopy={onCopy} />
           <SectionPanel title="Completion history" value={snapshot.completionHistory} onCopy={onCopy} />

@@ -21,7 +21,7 @@ from tests.stale_pool_item_helpers import StaleItemHarness
 @pytest.fixture
 def harness(sample_turn) -> Iterator[StaleItemHarness]:
     """One thread-backed scope on a worker-less pool, with its ignore records."""
-    harness = StaleItemHarness(sample_turn, "thread")
+    harness = StaleItemHarness(sample_turn)
     yield harness
     harness.pool.shutdown()
 

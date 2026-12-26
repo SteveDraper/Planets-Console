@@ -231,7 +231,7 @@ def _shared_scope(sample_turn):
 
 
 def _pool_orchestrator(root_plan_hook: ArmableRootPlanHook | None = None):
-    registration = pool_compute_registration(SHARED_ID, backend="thread")
+    registration = pool_compute_registration(SHARED_ID)
     if root_plan_hook is not None:
         registration = replace(registration, open_root_plan=root_plan_hook)
     return ComputeOrchestrator(

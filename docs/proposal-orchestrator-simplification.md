@@ -166,6 +166,8 @@ All rows include the phase 1 changes. "Hulls" compares ship types only, not engi
 
 ## Phase 3: delete what nothing uses
 
+The first row below, the interpreter and process backends, is done ([885](https://github.com/SteveDraper/Planets-Console/issues/885)).
+
 | Remove | Why |
 |---|---|
 | Interpreter and process backends, the packaged-build remap, their diagnostics | The only user is fleet's [`observation_leg`](../packages/api/api/analytics/fleet/compute_plane/observation_leg.py#L20), which copies about five values. The real fleet work happens when the result is saved, in the main interpreter. Moving the step to a thread changed nothing. |

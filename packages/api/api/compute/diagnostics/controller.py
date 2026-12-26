@@ -43,6 +43,7 @@ from api.compute.orchestrator import OrchestratorNodeSnapshot
 from api.compute.pools import (
     BandedWorkItem,
     ComputeWorkerPool,
+    PoolWorkerHealth,
     PoolWorkItem,
     get_compute_worker_pool,
 )
@@ -171,11 +172,6 @@ class ComputeDiagnosticsController(DiagnosticsOrchestratorBindMixin):
             shell,
             pool_queue_items=tuple(queued.banded for queued in pool_queue),
         )
-        remote_futures = self._pool.snapshot_remote_futures() if self._pool is not None else ()
-        remote_executor_probe = (
-            self._pool.remote_executor_probe() if self._pool is not None else None
-        )
-        dispatch_workers = self._pool.worker_health() if self._pool is not None else None
         return build_compute_diagnostics_snapshot(
             shell=shell,
             ancestor_turns=ancestor_turns,
@@ -191,9 +187,7 @@ class ComputeDiagnosticsController(DiagnosticsOrchestratorBindMixin):
             concurrency_timeline=self._timeline.recent(shell),
             global_in_flight_count=len(self._in_flight_snapshot()),
             configured_workers=self._configured_workers(),
-            remote_futures=remote_futures,
-            remote_executor_probe=remote_executor_probe,
-            dispatch_workers=dispatch_workers,
+            worker_health=self._worker_health(),
         )
 
     def preview_single_step(
@@ -370,6 +364,16 @@ class ComputeDiagnosticsController(DiagnosticsOrchestratorBindMixin):
     def _configured_workers(self) -> int:
         return self._pool.worker_count if self._pool is not None else 0
 
+    def _worker_health(self) -> PoolWorkerHealth:
+        """Return the bound pool's worker health, or that of no workers when none is bound."""
+        if self._pool is None:
+            return PoolWorkerHealth(
+                alive_workers=0,
+                worker_exception_count=0,
+                last_dequeue_monotonic=None,
+            )
+        return self._pool.worker_health()
+
     def _bound_orchestrators_snapshot(self) -> tuple[BoundOrchestrator, ...]:
         with self._lock:
             return tuple(self._bound_orchestrators)
@@ -402,7 +406,7 @@ class ComputeDiagnosticsController(DiagnosticsOrchestratorBindMixin):
     def _live_in_flight_snapshot(self) -> tuple[InFlightPoolExecution, ...]:
         """Return in-flight rows that still have a matching ``running`` DAG node.
 
-        Filters orphans left when a pool remote future outlives abort/completion on
+        Filters orphans left when a running pool step outlives abort/completion on
         the orchestrator node (or when finish hooks have not yet run). Read-only:
         does not mutate ``_in_flight``; lifecycle paths call
         :meth:`_reconcile_orphan_in_flight` to purge.
@@ -415,7 +419,7 @@ class ComputeDiagnosticsController(DiagnosticsOrchestratorBindMixin):
     def _reconcile_orphan_in_flight(self) -> None:
         """Purge in-flight rows that no longer match a running DAG node.
 
-        Authoritative cleanup for orphans (remote future vs abort). Invoked from
+        Authoritative cleanup for orphans (running step vs abort). Invoked from
         pool-failed step-complete -- never from snapshot assembly. Success rows
         stay until ``on_item_finished`` so persist-before-complete remains visible.
         """

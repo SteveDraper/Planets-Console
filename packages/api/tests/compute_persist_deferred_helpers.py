@@ -97,17 +97,13 @@ def running_branch(
         (
             replace(
                 pool_compute_registration(
-                    SHARED_ID, backend="thread", persistence_policy=RecordingPersistencePolicy()
+                    SHARED_ID, persistence_policy=RecordingPersistencePolicy()
                 ),
                 open_root_plan=shared_root_plan,
             ),
-            pool_compute_registration(
-                BRANCH_B_ID, backend="thread", persistence_policy=branch_policy
-            ),
+            pool_compute_registration(BRANCH_B_ID, persistence_policy=branch_policy),
             inline_compute_registration(BRANCH_C_ID),
-            pool_compute_registration(
-                ROOT_ID, backend="thread", persistence_policy=RecordingPersistencePolicy()
-            ),
+            pool_compute_registration(ROOT_ID, persistence_policy=RecordingPersistencePolicy()),
             *extra_registrations,
         )
     )

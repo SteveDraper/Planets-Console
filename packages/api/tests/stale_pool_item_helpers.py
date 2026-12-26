@@ -1,9 +1,12 @@
-"""A worker-less pool, and an orchestrator whose one step names its dispatching execution."""
+"""A worker-less pool, and an orchestrator whose one step names its dispatching execution.
+
+The step calls a test action while it runs, so a test can end or replace the
+execution between the step's start and its finish.
+"""
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from concurrent.futures import Future
 
 from api.analytics.registration import TurnAnalyticRegistration
 from api.compute import (
@@ -18,7 +21,6 @@ from api.compute import (
 )
 from api.compute.errors import ComputeScopeAbortedError
 from api.compute.orchestrator_observers import STEP_ITEM_IGNORED_KINDS
-from api.compute.profile import ComputeBackend
 
 from tests.compute_lifecycle_records import record_lifecycle
 from tests.compute_orchestrator_fixtures import (
@@ -34,40 +36,28 @@ from tests.test_compute_pools import (
     _scope_for_player,
 )
 
+# What a test does while a step runs; its return value is ignored.
+DuringRun = Callable[[], object]
 
-class ManualRemoteExecutor:
-    """Interpreter executor stand-in whose futures the test resolves by hand."""
 
-    def __init__(self) -> None:
-        self.submitted: list[tuple[object, Future[object]]] = []
-
-    def submit(self, _run_step: Callable[[object], object], job_wire: object) -> Future[object]:
-        future: Future[object] = Future()
-        self.submitted.append((job_wire, future))
-        return future
-
-    def shutdown(self, *, wait: bool, cancel_futures: bool) -> None:
-        del wait, cancel_futures
-
-    def finish(self, index: int) -> None:
-        """Finish one submitted step with its job wire as the result."""
-        job_wire, future = self.submitted[index]
-        future.set_result(job_wire)
-
-    def fail(self, index: int, error: Exception) -> None:
-        """Finish one submitted step by raising ``error``."""
-        _job_wire, future = self.submitted[index]
-        future.set_exception(error)
+def do_nothing() -> None:
+    """The ``DuringRun`` action of a step no test interferes with."""
 
 
 def generation_echo_registration(
-    backend: ComputeBackend,
     thread_runs: list[int],
+    *,
+    during_run: DuringRun = do_nothing,
 ) -> TurnAnalyticRegistration:
-    """One-step registration whose wire and result name the dispatching execution."""
+    """One-step registration whose wire and result name the dispatching execution.
+
+    Each run records its execution in ``thread_runs``, then calls ``during_run``
+    before it returns. An error ``during_run`` raises is the step's error.
+    """
 
     def run_materialize(job: dict[str, int]) -> dict[str, int]:
         thread_runs.append(job["generation"])
+        during_run()
         return job
 
     return TurnAnalyticRegistration(
@@ -76,7 +66,7 @@ def generation_echo_registration(
         export_catalog=make_fixture_catalog(_ANALYTIC_ID),
         scope_key_spec=_ROW_SCOPE_KEY,
         compute_profile=AnalyticComputeProfile(
-            steps=(ComputeStepSpec(step_kind="materialize", backend=backend),),
+            steps=(ComputeStepSpec(step_kind="materialize", backend="thread"),),
         ),
         persistence_policy=StubPersistencePolicy(),
         build_step_job_wires=(
@@ -94,12 +84,17 @@ def generation_echo_registration(
 class StaleItemHarness:
     """A worker-less pool, one orchestrator on it, and the pool's finish and ignore records."""
 
-    def __init__(self, sample_turn, backend: ComputeBackend) -> None:
+    def __init__(self, sample_turn) -> None:
         self.thread_runs: list[int] = []
+        self._during_run: DuringRun = do_nothing
         self.pool = ComputeWorkerPool(worker_count=0)
         self.orchestrator = ComputeOrchestrator(
             compute_registry=build_compute_registry(
-                (generation_echo_registration(backend, self.thread_runs),)
+                (
+                    generation_echo_registration(
+                        self.thread_runs, during_run=lambda: self._during_run()
+                    ),
+                )
             ),
             worker_pool=self.pool,
         )
@@ -110,8 +105,6 @@ class StaleItemHarness:
         self.finished_items: list[PoolWorkItem] = []
         self.pool.set_on_item_finished(self.finished_items.append)
         self.ignored = record_lifecycle(self.orchestrator, STEP_ITEM_IGNORED_KINDS)
-        self.remote_executor = ManualRemoteExecutor()
-        self.pool._interpreter_executor = self.remote_executor  # type: ignore[assignment]
 
     def submit(self, *, force_fresh: bool = False) -> int:
         """Submit the scope and return the generation of the execution now running."""
@@ -127,10 +120,14 @@ class StaleItemHarness:
         assert self.orchestrator.abort_scope(self.scope, ComputeScopeAbortedError("cancelled"))
         return self.submit(force_fresh=True)
 
-    def run_next_item(self) -> None:
-        """Pick the next queued item and run it as a pool worker would."""
+    def run_next_item(self, *, during_run: DuringRun = do_nothing) -> None:
+        """Pick the next queued item and run it as a pool worker would.
+
+        ``during_run`` is called from inside the step, if the step runs.
+        """
         picked = self.pool.take_next_item_for_tests()
         assert picked is not None
+        self._during_run = during_run
         self.pool._execute_item(picked)
 
     def node_outcome(self) -> tuple[str, object]:

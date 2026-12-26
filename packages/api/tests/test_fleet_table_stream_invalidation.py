@@ -61,9 +61,14 @@ def memory_backend():
     return backend
 
 
-def _install_workerless_scheduler(
-    monkeypatch: pytest.MonkeyPatch, make_fleet_table_stream_scheduler
+def _install_scheduler(
+    monkeypatch: pytest.MonkeyPatch, make_fleet_table_stream_scheduler, *, worker_count: int
 ) -> FleetTableStreamScheduler:
+    """Install a fresh scheduler for the stream over a process pool of ``worker_count`` workers.
+
+    With no workers a rescheduled run stays registered and its ledger stays
+    bumped, so a test can read both.
+    """
     from api.analytics.military_score_inference.inference_scheduler import (
         reset_inference_row_scheduler_for_tests,
     )
@@ -71,9 +76,10 @@ def _install_workerless_scheduler(
     from api.compute.runtime import reset_orchestrators_for_tests
 
     reset_orchestrators_for_tests()
-    reset_compute_worker_pool_for_tests(worker_count=1)
     reset_inference_row_scheduler_for_tests()
     reset_fleet_table_stream_scheduler_for_tests()
+    # Last, since the scores scheduler reset drops the process pool.
+    reset_compute_worker_pool_for_tests(worker_count=worker_count)
     scheduler = make_fleet_table_stream_scheduler()
 
     def _get_scheduler() -> FleetTableStreamScheduler:
@@ -168,9 +174,7 @@ def test_all_cached_replay_keeps_stream_open_for_evidence_invalidation_integrati
     from tests.scores_exports_helpers import put_persisted_row
 
     reset_fleet_table_stream_registry_for_tests()
-    scheduler = _install_workerless_scheduler(
-        monkeypatch, make_fleet_table_stream_scheduler=make_fleet_table_stream_scheduler
-    )
+    scheduler = _install_scheduler(monkeypatch, make_fleet_table_stream_scheduler, worker_count=0)
     player_ids = tuple(row.ownerid for row in sample_turn.scores[:2])
     turn_number = sample_turn.settings.turn
     inference_persistence = InferenceRowPersistenceService(memory_backend)
@@ -348,9 +352,7 @@ def test_evidence_invalidation_reschedules_player_on_open_stream_integration(
     from tests.scores_exports_helpers import put_persisted_row
 
     reset_fleet_table_stream_registry_for_tests()
-    scheduler = _install_workerless_scheduler(
-        monkeypatch, make_fleet_table_stream_scheduler=make_fleet_table_stream_scheduler
-    )
+    scheduler = _install_scheduler(monkeypatch, make_fleet_table_stream_scheduler, worker_count=0)
     player_ids = tuple(row.ownerid for row in sample_turn.scores[:2])
     turn_number = sample_turn.settings.turn
     inference_persistence = InferenceRowPersistenceService(memory_backend)
@@ -506,9 +508,7 @@ def test_scores_evidence_invalidation_rematerializes_orchestrator_completed_flee
     from tests.scores_exports_helpers import put_persisted_row
 
     reset_fleet_table_stream_registry_for_tests()
-    scheduler = _install_workerless_scheduler(
-        monkeypatch, make_fleet_table_stream_scheduler=make_fleet_table_stream_scheduler
-    )
+    scheduler = _install_scheduler(monkeypatch, make_fleet_table_stream_scheduler, worker_count=1)
     player_id = sample_turn.scores[0].ownerid
     player_ids = (player_id,)
     turn_number = sample_turn.settings.turn

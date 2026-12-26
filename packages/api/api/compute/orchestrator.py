@@ -19,6 +19,7 @@ from api.compute.orchestrator_ensure import OrchestratorEnsureMixin
 from api.compute.orchestrator_lifecycle import OrchestratorLifecycleMixin
 from api.compute.orchestrator_observers import (
     OrchestratorObservers,
+    StepItemDroppedKind,
     StepItemIgnoredKind,
     StepItemIgnoredReason,
 )
@@ -35,7 +36,6 @@ from api.compute.orchestrator_step_execution import OrchestratorStepExecutionMix
 from api.compute.orchestrator_submission import OrchestratorSubmissionMixin
 from api.compute.pools import ComputeWorkerPool, PoolSubmitter
 from api.compute.priority_band import ComputePriorityBand
-from api.compute.profile import StepSurface
 from api.compute.registry import AnalyticComputeRegistration
 from api.compute.running_step import StepExit
 from api.compute.scope import ComputeScope
@@ -310,14 +310,18 @@ class ComputeOrchestrator(
     ) -> bool:
         """Return whether a picked pool item may run its step.
 
-        A worker asks at the pick and again after building the wire, whatever
-        the step's backend, since the execution can end during the build. The
-        decision is :meth:`_begin_step`'s; a dropped item's callbacks are
-        drained here. :meth:`complete_pool_step` checks the binding once
-        more, since the execution can end while the step runs.
+        A worker asks at the pick and again after building the wire, since the
+        execution can end during the build. The decision is
+        :meth:`_begin_step`'s; a dropped item's callbacks are drained here.
+        :meth:`complete_pool_step` checks the binding once more, since the
+        execution can end while the step runs.
         """
         if self._begin_step(
-            "pool", scope, execution_generation, step_kind=step_kind, step_index=step_index
+            "pool_item_dropped",
+            scope,
+            execution_generation,
+            step_kind=step_kind,
+            step_index=step_index,
         ):
             return True
         self._observers.drain_post_lock_callbacks()
@@ -325,7 +329,7 @@ class ComputeOrchestrator(
 
     def _begin_step(
         self,
-        surface: StepSurface,
+        dropped_kind: StepItemDroppedKind,
         scope: ComputeScope,
         execution_generation: int,
         *,
@@ -337,9 +341,8 @@ class ComputeOrchestrator(
         Takes the orchestrator lock. A step is bound to the execution that
         dispatched it. When that execution of ``scope`` is no longer running
         (aborted, or replaced by a newer execution), or the start-or-requeue
-        gate ends it here, the step is dropped: this records
-        ``pool_item_dropped`` or ``inline_item_dropped`` for ``surface``, with a
-        reason that tells the two apart, and returns False. A pool item asks at
+        gate ends it here, the step is dropped: this records ``dropped_kind``,
+        with a reason that tells the two apart, and returns False. A pool item asks at
         its pick and after its wire build (:meth:`begin_pool_step`); an inline
         record asks before and after its wire build, so a record that waited
         on the background lane while its execution ended never builds.
@@ -355,7 +358,7 @@ class ComputeOrchestrator(
             else:
                 return True
             self._notify_step_item_ignored(
-                _STEP_ITEM_DROPPED_KIND[surface],
+                dropped_kind,
                 scope,
                 node,
                 execution_generation,
@@ -413,9 +416,8 @@ class ComputeOrchestrator(
                     self._current_step_spec(
                         node,
                         self._compute_registry[node.scope.analytic_id],
-                    ).step_kind,
+                    ),
                     step_index=node.step_index,
-                    surface="pool",
                     result_wire=result_wire,
                     failure=error,
                 )
@@ -804,12 +806,6 @@ class ComputeOrchestrator(
         return any(
             node.state in {"waiting_deps", "ready", "running"} for node in self._nodes.values()
         )
-
-
-# What a dropped step records, by the surface it would have run on.
-_STEP_ITEM_DROPPED_KIND: Mapping[StepSurface, StepItemIgnoredKind] = MappingProxyType(
-    {"pool": "pool_item_dropped", "inline": "inline_item_dropped"}
-)
 
 
 def _unbound_step_item_reason(

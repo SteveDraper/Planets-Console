@@ -22,7 +22,6 @@ from api.compute.persistence import (
     PersistDeferredError,
     PersistDependencyRecovery,
 )
-from api.compute.profile import StepSurface
 from api.compute.running_step import StepExit
 from api.compute.scope import format_compute_scope_key
 from api.compute.traceback_text import keep_tracebacks_as_text
@@ -36,6 +35,7 @@ from api.exceptions import DiscardedWorkRefused
 
 if TYPE_CHECKING:
     from api.compute.orchestrator import ComputeOrchestrator
+    from api.compute.profile import ComputeStepSpec
     from api.compute.registry import AnalyticComputeRegistration
 
 # The exit each step outcome takes first once the step has finished.
@@ -354,10 +354,9 @@ class OrchestratorLifecycleMixin:
     def _finish_step(
         self: ComputeOrchestrator,
         node: ComputeNodeRun,
-        step_kind: str,
+        finished_step: ComputeStepSpec,
         *,
         step_index: int,
-        surface: StepSurface,
         result_wire: object | None,
         failure: BaseException | None,
     ) -> None:
@@ -377,9 +376,8 @@ class OrchestratorLifecycleMixin:
                 failure = exc
         self._observers.notify_step_complete(
             node,
-            step_kind,
+            finished_step,
             step_index=step_index,
-            surface=surface,
             terminal_state="failed" if failure is not None else "success",
         )
         if failure is not None:

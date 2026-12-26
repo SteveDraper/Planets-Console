@@ -121,7 +121,6 @@ class OpenExecution:
     """
 
     started_at: datetime
-    backend: str | None
     priority_band: ComputePriorityBand
 
 
@@ -130,7 +129,6 @@ class ClosedExecution:
     """A finished execution paired with its start event."""
 
     duration_ms: float
-    backend: str | None
     priority_band: ComputePriorityBand
 
 
@@ -145,7 +143,6 @@ class OpenExecutionTracker:
         self,
         step: StepExecutionKey,
         *,
-        backend: str | None,
         priority_band: ComputePriorityBand,
         started_at: datetime | None = None,
     ) -> datetime:
@@ -153,7 +150,6 @@ class OpenExecutionTracker:
         with self._lock:
             self._open[step] = OpenExecution(
                 started_at=started,
-                backend=backend,
                 priority_band=priority_band,
             )
         return started
@@ -166,7 +162,6 @@ class OpenExecutionTracker:
             return None
         return ClosedExecution(
             duration_ms=(datetime.now(UTC) - opened.started_at).total_seconds() * 1000.0,
-            backend=opened.backend,
             priority_band=opened.priority_band,
         )
 

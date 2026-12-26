@@ -37,6 +37,12 @@ Supersedes the earlier “per-stream orchestrator binding” parity wording. The
 
 Declared `interpreter` steps are unchanged. A frozen console-package process remaps them to `thread` at pool dispatch: PyInstaller subinterpreters do not receive the frozen importer, so `InterpreterPoolExecutor` cannot reconstruct application callables (`NotShareableError` / `BrokenInterpreterPool`).
 
+## Amendment ([#885](https://github.com/SteveDraper/Planets-Console/issues/885))
+
+Supersedes the backend list and the fleet default in locked choice 6, the #451 amendment, and the `InterpreterPoolExecutor` / `ProcessPoolExecutor` consequence below. Step backends are `inline` and `thread` only. Fleet's `observation_leg` runs on `thread`, not `inline`: its wire build loads a turn and its persist reads and writes ledgers, which would otherwise run on the thread that hands it off, often a request thread. A step runs on the backend it declares, packaged or not, so there is no remap. The pool worker that picks an item builds its wire, runs it and reports its finish.
+
+The one interpreter step did little work and gained nothing from its own interpreter ([review](../proposal-orchestrator-simplification.md)), a packaged build could not run it there, and the executor's own queue ignored priority bands. No executor seam is kept for one process per player chain ([#892](https://github.com/SteveDraper/Planets-Console/issues/892)), which is a different design from a per-step backend. Prior mining keeps its own process pool, outside the orchestrator.
+
 ## Consequences
 
 - New `packages/api/api/compute/` package; extend `TurnAnalyticRegistration` with scope profile, compute profile, persistence policy, wire builders.

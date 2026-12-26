@@ -158,11 +158,11 @@ def test_an_aborted_inline_step_that_raises_keeps_the_abort_as_its_error(sample_
     assert _reasons_and_errors(harness.ignored) == [(StepItemIgnoredReason.NODE_NOT_RUNNING, True)]
 
 
-def test_aborting_a_running_inline_step_records_its_completion_on_the_inline_surface(
+def test_aborting_a_running_inline_step_records_its_completion_as_an_inline_step(
     sample_turn,
 ):
     harness: _InlineHarness
-    completions: list[tuple[str, str, str]] = []
+    completions: list[tuple[ComputeStepSpec, str]] = []
 
     def run(_job):
         harness.orchestrator.abort_scope(harness.scope, _ABORT)
@@ -170,15 +170,15 @@ def test_aborting_a_running_inline_step_records_its_completion_on_the_inline_sur
 
     harness = _InlineHarness(sample_turn, run)
     harness.orchestrator.observers.register_step_complete_listener(
-        lambda _scope, _node, step_kind, _index, surface, terminal_state: completions.append(
-            (step_kind, surface, terminal_state)
+        lambda _scope, _node, finished_step, _index, terminal_state: completions.append(
+            (finished_step, terminal_state)
         )
     )
 
     harness.submit()
 
     harness.assert_ended_once(error=_ABORT)
-    assert completions == [("materialize", "inline", "failed")]
+    assert completions == [(ComputeStepSpec(step_kind="materialize", backend="inline"), "failed")]
 
 
 def test_an_inline_step_a_settle_aborts_while_it_runs_does_not_continue_into_its_next_step(

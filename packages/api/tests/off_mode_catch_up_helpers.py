@@ -16,6 +16,8 @@ from api.analytics.fleet.types import (
 from api.analytics.scores import REGISTRATION as SCORES_REGISTRATION
 from api.compute.dag import plan_compute_dag
 from api.compute.orchestrator import ComputeNodeRun, ComputeOrchestrator
+from api.compute.pools import PoolStepWork
+from api.compute.profile import ComputeStepSpec
 from api.compute.registry import build_compute_registry
 from api.compute.scope import ComputeScope, compute_scope_to_export_scope
 from api.compute.submission_open import SubmissionOpen
@@ -148,9 +150,32 @@ def install_submission_root(
     return node
 
 
+def fleet_wire_capturing_orchestrator() -> tuple[ComputeOrchestrator, list[dict[str, object]]]:
+    """Fleet and scores orchestrator whose pool runs nothing, and the fleet job wires it was handed.
+
+    A fleet step's wire is built as it is handed to the pool. Scores steps are
+    accepted and left unbuilt.
+    """
+    fleet_wires: list[dict[str, object]] = []
+
+    def capture(node: ComputeNodeRun, _step: ComputeStepSpec, *, work: PoolStepWork) -> None:
+        if node.scope.analytic_id != FLEET_ANALYTIC_ID:
+            return
+        wire = work.job_wire_for(node.scope)
+        assert isinstance(wire, dict)
+        fleet_wires.append(wire)
+
+    orchestrator = ComputeOrchestrator(
+        compute_registry=FLEET_SCORES_REGISTRY,
+        pool_submitter=capture,
+    )
+    return orchestrator, fleet_wires
+
+
 __all__ = [
     "FLEET_SCORES_REGISTRY",
     "context_at_turn",
+    "fleet_wire_capturing_orchestrator",
     "install_submission_root",
     "open_turn_fields",
     "planned_scope_keys",

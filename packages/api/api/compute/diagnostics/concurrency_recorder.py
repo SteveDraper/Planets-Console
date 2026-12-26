@@ -7,11 +7,7 @@ from collections.abc import Callable, Sequence
 
 from api.compute.diagnostics.bindings import BoundOrchestrator, bound_matches_shell
 from api.compute.diagnostics.freeze import ShellContextKey
-from api.compute.diagnostics.history import (
-    CompletionSurface,
-    CompletionTerminalState,
-    ComputeCompletionHistory,
-)
+from api.compute.diagnostics.history import CompletionTerminalState, ComputeCompletionHistory
 from api.compute.diagnostics.in_flight import InFlightPoolExecution
 from api.compute.diagnostics.scope import scope_in_diagnostic_scope
 from api.compute.diagnostics.timeline import (
@@ -26,6 +22,7 @@ from api.compute.diagnostics.timeline import (
 )
 from api.compute.orchestrator_state import ComputeNodeRun
 from api.compute.priority_band import ComputePriorityBand
+from api.compute.profile import ComputeBackend
 from api.compute.scope import ComputeScope, format_compute_scope_key
 from api.compute.step_execution_key import StepExecutionKey
 
@@ -189,11 +186,7 @@ class ConcurrencyTimelineRecorder:
     ) -> None:
         """Append one event for a known step execution (enqueue / start / inline_start)."""
         if open_execution:
-            self._open_executions.open(
-                step,
-                backend=backend,
-                priority_band=priority_band,
-            )
+            self._open_executions.open(step, priority_band=priority_band)
         gauges = self._occupancy_gauges(
             shell,
             global_queue_depth=global_queue_depth,
@@ -221,9 +214,8 @@ class ConcurrencyTimelineRecorder:
         step: StepExecutionKey,
         closed: ClosedExecution | None,
         node: ComputeNodeRun,
-        surface: CompletionSurface,
         terminal_state: CompletionTerminalState,
-        backend: str | None,
+        backend: ComputeBackend,
         global_queue_depth: int | None = None,
     ) -> None:
         """One finish sink: timeline complete/inline_complete + completion history.
@@ -235,14 +227,9 @@ class ConcurrencyTimelineRecorder:
         ``node.priority_band`` stands in only when no start was recorded.
         """
         if closed is None:
-            duration_ms, started_backend, priority_band = None, None, node.priority_band
+            duration_ms, priority_band = None, node.priority_band
         else:
-            duration_ms, started_backend, priority_band = (
-                closed.duration_ms,
-                closed.backend,
-                closed.priority_band,
-            )
-        resolved_backend = backend if backend is not None else started_backend
+            duration_ms, priority_band = closed.duration_ms, closed.priority_band
         # Use the ready-queue cache only. Live ``diagnostics_snapshot`` here deadlocks:
         # finish listeners run from ``drain_post_lock_callbacks`` while a peer may hold
         # the scores scheduler lock and wait on an orchestrator condition (or the reverse
@@ -252,7 +239,7 @@ class ConcurrencyTimelineRecorder:
             global_queue_depth=global_queue_depth,
             sample_ready_from_orchestrators=False,
         )
-        timeline_kind: TimelineEventKind = "inline_complete" if surface == "inline" else "complete"
+        timeline_kind: TimelineEventKind = "inline_complete" if backend == "inline" else "complete"
         self._append(
             shell,
             kind=timeline_kind,
@@ -261,18 +248,17 @@ class ConcurrencyTimelineRecorder:
             step_kind=step.step_kind,
             step_index=step.step_index,
             priority_band=priority_band,
-            backend=resolved_backend,
+            backend=backend,
             terminal_state=terminal_state,
             duration_ms=duration_ms,
         )
         self._history_for_shell(shell).append(
             scope_key=format_compute_scope_key(step.scope),
-            surface=surface,
             terminal_state=terminal_state,
             step_kind=step.step_kind,
             step_index=step.step_index,
             priority_band=priority_band,
-            backend=resolved_backend,
+            backend=backend,
             duration_ms=duration_ms,
         )
 

@@ -41,25 +41,16 @@ export type NextSingleStepPreview = {
     | null
 }
 
-export type RemotePoolBackendProbe = {
-  maxWorkers: number | null
-  queueDepth: number | null
-  counts: {
-    pending: number
-    running: number
-    done: number
-    cancelled: number
-  }
-  futures: Record<string, unknown>[]
-}
-
 export type ComputeDiagnosticsLiveOccupancy = {
   configuredWorkers: number
+  aliveWorkers: number
+  workerExceptionCount: number
+  /** Server monotonic clock reading in seconds; null when no pool item has been dequeued. */
+  lastDequeueMonotonic: number | null
   scopedReadyDepth: number
   scopedInFlightCount: number
   globalInFlightCount: number
   globalQueueDepth: number
-  backendMix: Record<string, number>
 }
 
 export type ComputeDiagnosticsConcurrencyRollup = {
@@ -88,10 +79,6 @@ export type ComputeDiagnosticsSnapshotResponse = {
   completionHistory: Record<string, unknown>[]
   recentFailures: Record<string, unknown>[]
   serverStreams: Record<string, unknown>[]
-  remotePool: {
-    interpreter: RemotePoolBackendProbe
-    process: RemotePoolBackendProbe
-  }
   liveOccupancy: ComputeDiagnosticsLiveOccupancy
   concurrencyTimeline: Record<string, unknown>[]
   concurrencyRollup: ComputeDiagnosticsConcurrencyRollup

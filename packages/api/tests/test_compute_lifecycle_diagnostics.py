@@ -1,5 +1,5 @@
-"""Causal lifecycle events on the compute concurrency timeline, and the open starts
-that a pool step's finish releases."""
+"""Causal lifecycle events on the compute concurrency timeline, and the finishes
+that a step records there, with the open starts they release."""
 
 from __future__ import annotations
 
@@ -11,9 +11,11 @@ import pytest
 from api.analytics.registration import TurnAnalyticRegistration
 from api.compute import (
     COMPUTE_REGISTRY,
+    AnalyticComputeProfile,
     BandedWorkItem,
     ComputeOrchestrator,
     ComputeRequest,
+    ComputeStepSpec,
     build_compute_registry,
 )
 from api.compute.diagnostics import (
@@ -29,6 +31,7 @@ from api.compute.pools import (
     reset_compute_worker_pool_for_tests,
     shutdown_compute_worker_pool_for_tests,
 )
+from api.compute.profile import ComputeBackend
 from api.compute.wire import StepResult
 from api.config import ApiConfig, set_config
 
@@ -46,7 +49,11 @@ from tests.fixtures.export_framework.harness import (
     DIAMOND_FIXTURE_EXPORT_REGISTRY,
     make_fixture_query_context,
 )
-from tests.stale_pool_item_helpers import ManualRemoteExecutor, generation_echo_registration
+from tests.stale_pool_item_helpers import (
+    DuringRun,
+    do_nothing,
+    generation_echo_registration,
+)
 from tests.test_compute_pools import (
     _POOL_EXPORT_REGISTRY,
     _multi_step_thread_registration,
@@ -77,7 +84,7 @@ def test_force_fresh_replace_and_stale_pool_finish_appear_on_timeline(sample_tur
         del step
         pool_submissions.append(node.scope)
 
-    registry = build_compute_registry((pool_compute_registration(SHARED_ID, backend="thread"),))
+    registry = build_compute_registry((pool_compute_registration(SHARED_ID),))
     orchestrator = ComputeOrchestrator(
         compute_registry=registry,
         pool_submitter=pool_submitter,
@@ -217,10 +224,9 @@ def test_persist_deferred_lifecycle_event_includes_related_scope(sample_turn):
 
     registry = build_compute_registry(
         (
-            pool_compute_registration(SHARED_ID, backend="thread"),
+            pool_compute_registration(SHARED_ID),
             pool_compute_registration(
                 BRANCH_B_ID,
-                backend="thread",
                 persistence_policy=deferred_persistence,
             ),
         )
@@ -268,7 +274,7 @@ def test_epoch_retry_lifecycle_event_reports_canonical_step_index(sample_turn):
         del node, step
 
     registry = build_compute_registry(
-        (pool_compute_registration(SHARED_ID, backend="thread", persistence_policy=persistence),)
+        (pool_compute_registration(SHARED_ID, persistence_policy=persistence),)
     )
     orchestrator = ComputeOrchestrator(
         compute_registry=registry,
@@ -305,7 +311,7 @@ def test_step_parked_lifecycle_event_reports_canonical_step_index(sample_turn):
     def pool_submitter(node, step, **_kwargs) -> None:
         del node, step
 
-    registry = build_compute_registry((pool_compute_registration(SHARED_ID, backend="thread"),))
+    registry = build_compute_registry((pool_compute_registration(SHARED_ID),))
     orchestrator = ComputeOrchestrator(
         compute_registry=registry,
         pool_submitter=pool_submitter,
@@ -335,14 +341,13 @@ def test_step_parked_lifecycle_event_reports_canonical_step_index(sample_turn):
 class _PoolStepUnderShell:
     """One scope on a worker-less diagnosed pool, submitted under its own operator shell.
 
-    Remote steps run on a manual interpreter executor, so the test decides when
-    each one finishes.
+    A registration that calls ``during_run`` from its step lets the test act
+    between the step's start and its finish.
     """
 
     def __init__(self, sample_turn, registration: TurnAnalyticRegistration) -> None:
         self.pool = reset_compute_worker_pool_for_tests(worker_count=0)
-        self.executor = ManualRemoteExecutor()
-        self.pool._interpreter_executor = self.executor  # type: ignore[assignment]
+        self.during_run: DuringRun = do_nothing
         self.orchestrator = ComputeOrchestrator(
             compute_registry=build_compute_registry((registration,)),
             worker_pool=self.pool,
@@ -395,37 +400,41 @@ def make_pool_step(
     shutdown_compute_worker_pool_for_tests()
 
 
-def _remote_step(make_pool_step) -> _PoolStepUnderShell:
-    return make_pool_step(generation_echo_registration("interpreter", []))
+def _interruptible_step(make_pool_step) -> _PoolStepUnderShell:
+    """A pool step that calls its ``during_run`` while it runs."""
+    step = make_pool_step(generation_echo_registration([], during_run=lambda: step.during_run()))
+    return step
 
 
 # Each finish runs ``after_start`` between the step's start and its finish.
 _PoolStepFinish = Callable[[_PoolStepUnderShell, Callable[[], None]], BandedWorkItem]
 
 
-def _complete(step: _PoolStepUnderShell, after_start: Callable[[], None]) -> BandedWorkItem:
+def _run(step: _PoolStepUnderShell, during_run: DuringRun) -> BandedWorkItem:
     picked = step.start()
+    step.during_run = during_run
     step.pool._execute_item(picked)
-    after_start()
-    step.executor.finish(0)
     return picked
+
+
+def _complete(step: _PoolStepUnderShell, after_start: Callable[[], None]) -> BandedWorkItem:
+    return _run(step, after_start)
 
 
 def _fail(step: _PoolStepUnderShell, after_start: Callable[[], None]) -> BandedWorkItem:
-    picked = step.start()
-    step.pool._execute_item(picked)
-    after_start()
-    step.executor.fail(0, RuntimeError("step failed"))
-    return picked
+    def raise_step_error() -> None:
+        after_start()
+        raise RuntimeError("step failed")
+
+    return _run(step, raise_step_error)
 
 
 def _finish_late(step: _PoolStepUnderShell, after_start: Callable[[], None]) -> BandedWorkItem:
-    picked = step.start()
-    step.pool._execute_item(picked)
-    after_start()
-    step.abort()
-    step.executor.finish(0)
-    return picked
+    def abort_step() -> None:
+        after_start()
+        step.abort()
+
+    return _run(step, abort_step)
 
 
 def _drop(step: _PoolStepUnderShell, after_start: Callable[[], None]) -> BandedWorkItem:
@@ -452,7 +461,7 @@ _POOL_STEP_FINISHES = pytest.mark.parametrize(
 def test_pool_step_finish_after_a_shell_switch_releases_its_open_start(
     make_pool_step, finish: _PoolStepFinish, finish_kind: str
 ):
-    step = _remote_step(make_pool_step)
+    step = _interruptible_step(make_pool_step)
 
     picked = finish(step, step.switch_shell)
 
@@ -466,9 +475,9 @@ def test_pool_step_finish_after_a_shell_switch_releases_its_open_start(
 def test_pool_step_finish_in_its_starting_shell_records_and_releases_its_open_start(
     make_pool_step, finish: _PoolStepFinish, finish_kind: str
 ):
-    step = _remote_step(make_pool_step)
+    step = _interruptible_step(make_pool_step)
 
-    picked = finish(step, lambda: None)
+    picked = finish(step, do_nothing)
 
     kinds = step.timeline_kinds(picked)
     assert "start" in kinds
@@ -484,24 +493,49 @@ def test_pool_step_finish_in_its_starting_shell_records_and_releases_its_open_st
     assert not step.holds_open_start(picked)
 
 
-def test_pool_step_continuing_into_another_step_kind_releases_its_open_start(
-    make_pool_step, monkeypatch
+@pytest.mark.parametrize(
+    ("backend", "finish_kind"),
+    [("inline", "inline_complete"), ("thread", "complete")],
+)
+def test_step_continuing_into_another_profile_step_records_and_releases_its_open_start(
+    make_pool_step, monkeypatch, backend: ComputeBackend, finish_kind: str
 ):
     gate = threading.Event()
     gate.set()
-    registration = _multi_step_thread_registration([], gate)
+    registration = replace(
+        _multi_step_thread_registration([], gate),
+        compute_profile=AnalyticComputeProfile(
+            steps=(
+                ComputeStepSpec(step_kind="tier1", backend=backend),
+                ComputeStepSpec(step_kind="tier2", backend="thread"),
+            )
+        ),
+    )
     # Diagnostics resolve profile steps from the process registry.
     monkeypatch.setitem(
         COMPUTE_REGISTRY,
         registration.catalog_entry.id,
         build_compute_registry((registration,))[registration.catalog_entry.id],
     )
+
     step = make_pool_step(registration)
+    if backend == "thread":
+        step.pool._execute_item(step.start())
 
-    picked = step.start()
-    step.pool._execute_item(picked)
-
-    node = step.orchestrator.nodes[step.scope]
-    assert node.step_index == picked.item.step_index + 1
-    assert node.profile_step_index == 1
-    assert not step.holds_open_start(picked)
+    assert step.orchestrator.nodes[step.scope].profile_step_index == 1
+    finishes = [
+        event
+        for event in step.controller.timeline_recent(step.shell)
+        if event.terminal_state is not None
+    ]
+    assert [(event.kind, event.step_kind, event.backend) for event in finishes] == [
+        (finish_kind, "tier1", backend)
+    ]
+    (finish,) = finishes
+    assert finish.terminal_state == "success"
+    # The finish has a duration only when it took the step's open start.
+    assert finish.duration_ms is not None
+    (completion,) = snapshot_to_wire(step.controller.snapshot(step.shell))["completionHistory"]
+    assert (completion["stepKind"], completion["stepIndex"]) == ("tier1", 0)
+    assert (completion["backend"], completion["terminalState"]) == (backend, "success")
+    assert completion["durationMs"] == finish.duration_ms

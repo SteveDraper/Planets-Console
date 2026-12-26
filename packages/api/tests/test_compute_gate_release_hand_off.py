@@ -14,6 +14,7 @@ from __future__ import annotations
 import threading
 from dataclasses import dataclass, field, replace
 from functools import partial
+from typing import get_args
 
 import pytest
 from api.analytics.export_context import (
@@ -46,7 +47,7 @@ from api.compute.diagnostics import (
 from api.compute.diagnostics.controller import ComputeDiagnosticsController
 from api.compute.errors import ComputeScopeAbortedError
 from api.compute.orchestrator_background_lane import BACKGROUND_LANE_THREAD_NAME
-from api.compute.orchestrator_observers import StepItemIgnoredReason
+from api.compute.orchestrator_observers import StepItemDroppedKind, StepItemIgnoredReason
 from api.compute.profile import AnalyticComputeProfile, ComputeStepSpec
 from api.compute.running_step import RunningStepDisposition
 from api.compute.runtime import reset_orchestrators_for_tests
@@ -312,8 +313,10 @@ def test_the_inline_item_runs_after_the_callbacks_its_commit_queued(diagnosed):
     assert order == ["commit callback", "inline step"]
 
 
-@pytest.mark.parametrize("surface", ["pool", "inline"])
-def test_both_surfaces_share_one_start_decision(diagnosed, hold_background_lane, surface):
+@pytest.mark.parametrize("dropped_kind", get_args(StepItemDroppedKind))
+def test_pool_and_inline_steps_share_one_start_decision(
+    diagnosed, hold_background_lane, dropped_kind
+):
     dropped = _dropped_step_records(diagnosed.orchestrator)
     hold = diagnosed.orchestrator.observers.register_dispatch_gate(lambda _node: False)
     diagnosed.submit()
@@ -321,7 +324,7 @@ def test_both_surfaces_share_one_start_decision(diagnosed, hold_background_lane,
     hold()
     begin = partial(
         diagnosed.orchestrator._begin_step,
-        surface,
+        dropped_kind,
         diagnosed.scope,
         generation,
         step_kind=f"{STEP_KIND}_0",
@@ -342,8 +345,8 @@ def test_both_surfaces_share_one_start_decision(diagnosed, hold_background_lane,
 
     # The lane's own record, dropped after the explicit asks, comes last.
     assert dropped[:2] == [
-        (f"{surface}_item_dropped", StepItemIgnoredReason.NODE_NOT_RUNNING),
-        (f"{surface}_item_dropped", StepItemIgnoredReason.START_REFUSED),
+        (dropped_kind, StepItemIgnoredReason.NODE_NOT_RUNNING),
+        (dropped_kind, StepItemIgnoredReason.START_REFUSED),
     ]
     assert diagnosed.threads.calls == []
 
@@ -365,9 +368,7 @@ def test_a_release_with_only_pool_work_submits_it_before_returning_and_posts_not
 ):
     submitter = RecordingPoolSubmitter()
     orchestrator = ComputeOrchestrator(
-        compute_registry=build_compute_registry(
-            (pool_compute_registration(SHARED_ID, backend="thread"),)
-        ),
+        compute_registry=build_compute_registry((pool_compute_registration(SHARED_ID),)),
         pool_submitter=submitter,
     )
     ctx = make_fixture_query_context(sample_turn, registry=DIAMOND_FIXTURE_EXPORT_REGISTRY)

@@ -1,4 +1,4 @@
-"""Global compute worker pool: band-ordered picks and backend dispatch.
+"""Global compute worker pool: a worker picks a step by band order, then runs it.
 
 A queued step carries no band. When a worker picks, each candidate ranks by
 the band its orchestrator currently publishes for its scope, read without the
@@ -13,21 +13,12 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable, Iterable
-from concurrent.futures import Future, InterpreterPoolExecutor, ProcessPoolExecutor
 from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING, Protocol
 
-from api.compute.backend_runtime import interpreter_remap_reason
 from api.compute.priority_band import PRIORITY_BAND_RANK, ComputePriorityBand
-from api.compute.profile import (
-    REMOTE_COMPUTE_BACKENDS,
-    ComputeBackend,
-    ComputeStepSpec,
-    PoolComputeBackend,
-    RemoteComputeBackend,
-)
-from api.compute.remote_futures import RemotePoolFutureRecord, remote_future_record
+from api.compute.profile import ComputeBackend, ComputeStepSpec
 from api.compute.scope import ComputeScope
 from api.compute.step_execution_key import StepExecutionKey
 from api.compute.wire import BuildStepJobWireFn, BuildStepJobWireKwargs, RunStepFn
@@ -48,19 +39,16 @@ _DEQUEUE_WAIT_SECONDS = 0.25
 class PoolStepWork:
     """A pool step as dispatched: its builder inputs and the functions that use them.
 
-    The orchestrator snapshots ``job_wire_kwargs`` under its lock at dispatch
-    and resolves ``backend``, the backend the step runs on, once at hand-off.
+    The orchestrator snapshots ``job_wire_kwargs`` under its lock at dispatch.
     A pool worker builds the job wire from that snapshot, checks again that the
     execution which dispatched the step is still running and that the
-    start-or-requeue gate permits the step, and only then runs the step
-    (``thread``) or submits it to the executor for ``backend``. The inline
-    path re-checks after its own wire build the same way.
+    start-or-requeue gate permits the step, and only then runs the step. The
+    inline path re-checks after its own wire build the same way.
 
     Compared and hashed by identity: its builder inputs are a mutable mapping,
     and one dispatch's work is never equal to another's.
     """
 
-    backend: PoolComputeBackend
     build_job_wire: BuildStepJobWireFn
     job_wire_kwargs: BuildStepJobWireKwargs
     run_step: RunStepFn
@@ -100,7 +88,7 @@ class PoolWorkItem:
     The item is bound to the execution of ``scope`` that dispatched it
     (``execution_generation``). Its orchestrator neither runs nor completes it
     for any other execution. ``backend`` is the step's declared backend;
-    ``work`` says how the step runs, and ``work.backend`` is the backend it runs on.
+    ``work`` says how the step runs.
     """
 
     orchestrator_id: int
@@ -138,12 +126,14 @@ class BandedWorkItem:
 
 @dataclass
 class PoolMetrics:
-    """Counters for pool dequeue and backend dispatch."""
+    """Counters for pool dequeues and step executions.
+
+    ``thread_executions`` counts each item that passed the pick's gate, so it
+    includes one dropped by the second check, after its wire build.
+    """
 
     dequeues: int = 0
     thread_executions: int = 0
-    interpreter_executions: int = 0
-    process_executions: int = 0
 
 
 @dataclass(frozen=True)
@@ -160,6 +150,19 @@ class QueuedWorkItem:
 
     banded: BandedWorkItem
     is_held: bool
+
+
+@dataclass(frozen=True)
+class PoolWorkerHealth:
+    """How a pool's worker threads are doing, from one locked read.
+
+    ``last_dequeue_monotonic`` is a ``time.monotonic()`` reading, or None when
+    no item has been dequeued.
+    """
+
+    alive_workers: int
+    worker_exception_count: int
+    last_dequeue_monotonic: float | None
 
 
 def work_pick_key(priority_band: ComputePriorityBand, step_index: int) -> tuple[int, int]:
@@ -193,24 +196,8 @@ def _begin_pool_step(orchestrator: ComputeOrchestrator, item: PoolWorkItem) -> b
     )
 
 
-def _executor_queue_depth(executor: object | None) -> int | None:
-    """Best-effort pending-work depth for Thread/Interpreter/Process pool executors."""
-    if executor is None:
-        return None
-    work_queue = getattr(executor, "_work_queue", None)
-    if work_queue is None:
-        return None
-    qsize = getattr(work_queue, "qsize", None)
-    if not callable(qsize):
-        return None
-    try:
-        return int(qsize())
-    except Exception:
-        return None
-
-
 class ComputeWorkerPool:
-    """Process-wide worker pool with priority dequeue and backend dispatch."""
+    """Process-wide worker pool: each worker picks a step by priority and runs it."""
 
     def __init__(
         self,
@@ -230,18 +217,6 @@ class ComputeWorkerPool:
         self._on_item_dequeued: Callable[[BandedWorkItem, int], None] | None = None
         self._on_item_enqueued: Callable[[BandedWorkItem, int], None] | None = None
         self._on_item_finished: Callable[[PoolWorkItem], None] | None = None
-        self._interpreter_executor: InterpreterPoolExecutor | None = None
-        self._process_executor: ProcessPoolExecutor | None = None
-        self._logged_backend_remaps: set[tuple[str, str]] = set()
-        # Futures retained from executor.submit until done-callback finishes so
-        # diagnostics can distinguish pending/running/done orphaned in-flight rows.
-        # Dedicated lock: never nest with the diagnostics controller lock. Done
-        # callbacks take controller via on_item_finished then unregister here;
-        # pool workers take the pool condition then controller in on_item_dequeued.
-        # Sharing the pool condition for unregister deadlocks (pool→controller vs
-        # controller→pool).
-        self._remote_futures_lock = threading.Lock()
-        self._remote_futures: list[RemotePoolFutureRecord] = []
         self._worker_exception_count = 0
         self._last_dequeue_monotonic: float | None = None
         for _ in range(self._worker_count):
@@ -327,36 +302,14 @@ class ComputeWorkerPool:
         with self._condition:
             return tuple(self._with_published_band_locked(item) for item in self._work_queue)
 
-    def snapshot_remote_futures(self) -> tuple[RemotePoolFutureRecord, ...]:
-        """Return interpreter/process futures still tracked between submit and finish."""
-        with self._remote_futures_lock:
-            return tuple(self._remote_futures)
-
-    def remote_executor_probe(self) -> dict[str, object]:
-        """Best-effort executor sizing / queue depth for diagnostics (may be None)."""
+    def worker_health(self) -> PoolWorkerHealth:
+        """Return the worker threads' health, read under the pool lock."""
         with self._condition:
-            interpreter = self._interpreter_executor
-            process = self._process_executor
-            worker_count = self._worker_count
-        return {
-            "interpreterMaxWorkers": worker_count if interpreter is not None else None,
-            "processMaxWorkers": worker_count if process is not None else None,
-            "interpreterQueueDepth": _executor_queue_depth(interpreter),
-            "processQueueDepth": _executor_queue_depth(process),
-        }
-
-    def worker_health(self) -> dict[str, object]:
-        """Return alive-thread / exception counters for compute diagnostics."""
-        with self._condition:
-            alive = sum(1 for thread in self._workers if thread.is_alive())
-            exceptions = self._worker_exception_count
-            last_dequeue = self._last_dequeue_monotonic
-        return {
-            "configuredWorkers": self._worker_count,
-            "aliveWorkers": alive,
-            "workerExceptionCount": exceptions,
-            "lastDequeueMonotonic": last_dequeue,
-        }
+            return PoolWorkerHealth(
+                alive_workers=sum(1 for thread in self._workers if thread.is_alive()),
+                worker_exception_count=self._worker_exception_count,
+                last_dequeue_monotonic=self._last_dequeue_monotonic,
+            )
 
     def wake_workers(self) -> bool:
         """Wake pool workers waiting on an empty or fully-held queue."""
@@ -434,13 +387,16 @@ class ComputeWorkerPool:
             except BaseException:
                 logger.exception("Compute pool enqueue hook failed for %r", item.scope)
 
-    def shutdown(self, *, wait_for_interpreters: bool = False) -> None:
+    def shutdown(self) -> None:
+        """Stop the workers, waiting up to a second for each.
+
+        The waits hold no lock: a step that is finishing takes the pool condition.
+        """
         with self._condition:
             self._shutdown = True
             self._condition.notify_all()
         for thread in self._workers:
             thread.join(timeout=1.0)
-        self._shutdown_executors(wait=wait_for_interpreters)
 
     def _worker_loop(self) -> None:
         while True:
@@ -547,14 +503,6 @@ class ComputeWorkerPool:
         """Pair ``item`` with the band it would be picked at now."""
         return self._queued_item_state_locked(item).banded
 
-    def _record_backend_execution_locked(self, backend: ComputeBackend) -> None:
-        if backend == "thread":
-            self._metrics.thread_executions += 1
-        elif backend == "interpreter":
-            self._metrics.interpreter_executions += 1
-        elif backend == "process":
-            self._metrics.process_executions += 1
-
     def _lookup_orchestrator(self, orchestrator_id: int) -> ComputeOrchestrator | None:
         with self._condition:
             return self._orchestrators.get(orchestrator_id)
@@ -566,129 +514,45 @@ class ComputeWorkerPool:
         dispatched the item is still running and that the start-or-requeue
         gate permits the step (``begin_pool_step``). Otherwise the
         orchestrator records ``pool_item_dropped`` with its typed reason, and
-        the item finishes here without running its step. Every backend then
-        builds its wire on this worker and is confirmed again
-        (:meth:`_build_and_run_step`).
-
-        A ``thread`` step runs synchronously on the pool worker. An
-        ``interpreter`` or ``process`` step goes to the executor for its
-        backend and completes via a done callback, so a stuck remote future
-        cannot pin a pool worker thread (and stall the rest of the queue under
-        freeze single-step). The done callback then owns the item's finish;
-        every other path finishes it here.
-
-        Frozen processes and ``api.remap_interpreter_backend_to_thread`` remap
-        ``interpreter`` to ``thread`` when the orchestrator builds the work:
-        PyInstaller subinterpreters cannot import application modules. An item
-        whose declared backend differs from ``work.backend`` is such a remap.
+        the step does not run. Either way the item finishes here, on the
+        worker that picked it.
         """
         item = picked.item
-        is_finish_owned_by_future = False
         try:
             orchestrator = self._lookup_orchestrator(item.orchestrator_id)
             if orchestrator is None or not _begin_pool_step(orchestrator, item):
                 return
-            work = item.work
-            if item.backend != work.backend:
-                self._log_backend_remap(item.backend, work.backend)
             with self._condition:
-                self._record_backend_execution_locked(work.backend)
-            is_finish_owned_by_future = self._build_and_run_step(orchestrator, picked, work)
+                self._metrics.thread_executions += 1
+            self._build_and_run_step(orchestrator, item)
         finally:
-            if not is_finish_owned_by_future:
-                self._notify_item_finished(item)
+            self._notify_item_finished(item)
 
-    def _build_and_run_step(
-        self,
-        orchestrator: ComputeOrchestrator,
-        picked: BandedWorkItem,
-        work: PoolStepWork,
-    ) -> bool:
-        """Build the step's wire on this worker, then run or submit it if it may still start.
+    def _build_and_run_step(self, orchestrator: ComputeOrchestrator, item: PoolWorkItem) -> None:
+        """Build the step's wire, then run the step if it may still start, and report it.
 
         While the wire builds, the execution can end (an abort or a replace),
         or a settle can raise its running-step disposition so that the
         start-or-requeue gate refuses the step. ``begin_pool_step`` is asked
         again after the build, so such an item is dropped there exactly as at
-        the pick, with its typed reason, and never runs or reaches an
-        executor. A wire build that raises fails the step through
-        ``complete_pool_step``, as does a failure to get the executor or to
-        submit to it (``_submit_remote_step``).
-
-        Returns whether a remote future now owns the item's finish.
+        the pick, with its typed reason, and never runs. A wire build or a step
+        that raises fails the step through ``complete_pool_step``.
         """
-        item = picked.item
         try:
             with orchestrator.observers.running_step():
-                job_wire = work.job_wire_for(item.scope)
+                job_wire = item.work.job_wire_for(item.scope)
         except BaseException as exc:
-            self._report_item_outcome(item, result_wire=None, error=exc)
-            return False
-        if not _begin_pool_step(orchestrator, item):
-            return False
-        if work.backend == "thread":
-
-            def run_thread_step() -> object:
-                with orchestrator.observers.running_step():
-                    return work.run_step(job_wire)
-
-            self._complete_item(item, run_thread_step)
-            return False
-        try:
-            future = self._submit_remote_step(work.backend, work.run_step, job_wire)
-        except BaseException as exc:
-            self._report_item_outcome(item, result_wire=None, error=exc)
-            return False
-        self._register_remote_future(picked, work.backend, future)
-        future.add_done_callback(
-            lambda completed, pool_item=item: self._on_remote_future_done(
-                pool_item,
-                completed,
-            )
-        )
-        return True
-
-    def _log_backend_remap(
-        self,
-        declared: ComputeBackend,
-        effective: ComputeBackend,
-    ) -> None:
-        """Log once per pool that ``declared`` steps run as ``effective``, and why.
-
-        The reason comes from ``interpreter_remap_reason``, the rule that made the
-        remap. If the remap setting has been cleared since the item was dispatched,
-        no reason is in force and nothing is logged.
-        """
-        reason = interpreter_remap_reason()
-        if reason is None:
+            self._report_item_outcome(item, error=exc)
             return
-        key = (declared, effective)
-        with self._condition:
-            if key in self._logged_backend_remaps:
-                return
-            self._logged_backend_remaps.add(key)
-        logger.info("Compute backend %r remapped to %r (%s)", declared, effective, reason)
-
-    def _register_remote_future(
-        self,
-        picked: BandedWorkItem,
-        backend: RemoteComputeBackend,
-        future: Future[object],
-    ) -> None:
-        record = remote_future_record(
-            step_key=picked.item.step_key,
-            priority_band=picked.priority_band,
-            backend=backend,
-            future=future,
-        )
-        with self._remote_futures_lock:
-            self._remote_futures.append(record)
-
-    def _unregister_remote_future(self, future: Future[object]) -> None:
-        with self._remote_futures_lock:
-            self._remote_futures = [
-                record for record in self._remote_futures if record.future is not future
-            ]
+        if not _begin_pool_step(orchestrator, item):
+            return
+        try:
+            with orchestrator.observers.running_step():
+                result_wire = item.work.run_step(job_wire)
+        except BaseException as exc:
+            self._report_item_outcome(item, error=exc)
+            return
+        self._report_item_outcome(item, result_wire=result_wire)
 
     def _notify_item_finished(self, item: PoolWorkItem) -> None:
         with self._condition:
@@ -697,125 +561,17 @@ class ComputeWorkerPool:
         if on_finished is not None:
             on_finished(item)
 
-    def _on_remote_future_done(self, item: PoolWorkItem, future: Future[object]) -> None:
-        try:
-            self._complete_item(item, future.result)
-        finally:
-            # Unregister after complete/persist so a mid-callback snapshot can still
-            # observe futureState=done while the DAG node remains running.
-            # Use ``_remote_futures_lock`` only -- never the pool condition -- so this
-            # cannot ABBA-deadlock with workers that hold the pool condition while
-            # calling on_item_dequeued (controller lock).
-            try:
-                self._notify_item_finished(item)
-            finally:
-                self._unregister_remote_future(future)
-
-    def _remote_executor_locked(
-        self,
-        backend: RemoteComputeBackend,
-    ) -> InterpreterPoolExecutor | ProcessPoolExecutor:
-        """Return the executor that runs ``backend`` steps, starting it on first use."""
-        if backend == "interpreter":
-            if self._interpreter_executor is None:
-                self._interpreter_executor = InterpreterPoolExecutor(max_workers=self._worker_count)
-            return self._interpreter_executor
-        if self._process_executor is None:
-            self._process_executor = ProcessPoolExecutor(max_workers=self._worker_count)
-        return self._process_executor
-
-    def _submit_remote_step(
-        self,
-        backend: RemoteComputeBackend,
-        run_step: RunStepFn,
-        job_wire: object,
-    ) -> Future[object]:
-        """Submit ``run_step(job_wire)`` to the executor for ``backend`` and return the future.
-
-        A ``RuntimeError`` from ``submit`` means the executor can take no more
-        work: it is broken (``BrokenExecutor``, e.g. after a worker died) or
-        shut down. That executor is dropped and shut down, so the next step on
-        the backend starts a new one. The error is re-raised for the caller to
-        report as this step's error.
-        """
-        with self._condition:
-            executor = self._remote_executor_locked(backend)
-        try:
-            return executor.submit(run_step, job_wire)
-        except RuntimeError:
-            self._discard_remote_executor(backend, executor)
-            raise
-
-    def _discard_remote_executor(
-        self,
-        backend: RemoteComputeBackend,
-        executor: InterpreterPoolExecutor | ProcessPoolExecutor,
-    ) -> None:
-        """Drop ``executor`` from the cache, if still cached, and shut it down outside the lock.
-
-        Another worker may already have replaced it, in which case the new
-        executor stays and this one is left to the worker that dropped it.
-        """
-        with self._condition:
-            if self._cached_remote_executor_locked(backend) is not executor:
-                return
-            self._take_remote_executor_locked(backend)
-        executor.shutdown(wait=False)
-
-    def _cached_remote_executor_locked(
-        self,
-        backend: RemoteComputeBackend,
-    ) -> InterpreterPoolExecutor | ProcessPoolExecutor | None:
-        if backend == "interpreter":
-            return self._interpreter_executor
-        return self._process_executor
-
-    def _take_remote_executor_locked(
-        self,
-        backend: RemoteComputeBackend,
-    ) -> InterpreterPoolExecutor | ProcessPoolExecutor | None:
-        """Remove and return the cached executor for ``backend``, or None."""
-        executor = self._cached_remote_executor_locked(backend)
-        if backend == "interpreter":
-            self._interpreter_executor = None
-        else:
-            self._process_executor = None
-        return executor
-
-    def _shutdown_executors(self, *, wait: bool = False) -> None:
-        # Drop executor refs under the pool lock, then shut down outside it.
-        # Interpreter/process done-callbacks take ``self._condition`` (via
-        # ``_notify_item_finished``); waiting on ``shutdown(wait=True)`` while
-        # holding that lock deadlocks when in-flight remote work completes.
-        with self._condition:
-            executors = [
-                self._take_remote_executor_locked(backend) for backend in REMOTE_COMPUTE_BACKENDS
-            ]
-        for executor in executors:
-            if executor is not None:
-                executor.shutdown(wait=wait, cancel_futures=wait)
-
-    def _complete_item(self, item: PoolWorkItem, get_result_wire: Callable[[], object]) -> None:
-        """Report the step's result wire, or the error getting it, to the item's orchestrator.
-
-        The orchestrator applies it only to the execution that dispatched the item.
-        """
-        result_wire: object | None = None
-        error: BaseException | None = None
-        try:
-            result_wire = get_result_wire()
-        except BaseException as exc:
-            error = exc
-        self._report_item_outcome(item, result_wire=result_wire, error=error)
-
     def _report_item_outcome(
         self,
         item: PoolWorkItem,
         *,
-        result_wire: object | None,
-        error: BaseException | None,
+        result_wire: object | None = None,
+        error: BaseException | None = None,
     ) -> None:
-        """Hand one step's result wire, or its error, to the item's orchestrator, if registered."""
+        """Hand one step's result wire, or its error, to the item's orchestrator, if registered.
+
+        The orchestrator applies it only to the execution that dispatched the item.
+        """
         orchestrator = self._lookup_orchestrator(item.orchestrator_id)
         if orchestrator is None:
             return
@@ -841,25 +597,30 @@ def get_compute_worker_pool() -> ComputeWorkerPool:
         return _global_worker_pool
 
 
-def shutdown_compute_worker_pool_for_tests() -> None:
-    """Tear down the process-wide pool singleton (tests only)."""
+def retire_compute_worker_pool_for_tests(pool: ComputeWorkerPool) -> None:
+    """Stop ``pool`` and join its workers, dropping it if it is the singleton (tests only)."""
     global _global_worker_pool
     with _global_worker_pool_lock:
+        if _global_worker_pool is pool:
+            _global_worker_pool = None
+    # Shut down outside the singleton lock: a step that is finishing may call
+    # ``get_compute_worker_pool`` while its worker is joined.
+    pool.shutdown()
+    if still_running := pool.worker_health().alive_workers:
+        logger.warning("%d compute pool workers outlived their join", still_running)
+
+
+def shutdown_compute_worker_pool_for_tests() -> None:
+    """Tear down the process-wide pool singleton (tests only)."""
+    with _global_worker_pool_lock:
         pool = _global_worker_pool
-        _global_worker_pool = None
-    # Shut down outside the singleton lock: completion callbacks may re-enter
-    # ``get_compute_worker_pool`` / pool internals while ``wait=True``.
     if pool is not None:
-        pool.shutdown(wait_for_interpreters=True)
+        retire_compute_worker_pool_for_tests(pool)
 
 
 def reset_compute_worker_pool_for_tests(*, worker_count: int = 0) -> ComputeWorkerPool:
     global _global_worker_pool
-    with _global_worker_pool_lock:
-        previous = _global_worker_pool
-        _global_worker_pool = None
-    if previous is not None:
-        previous.shutdown(wait_for_interpreters=True)
+    shutdown_compute_worker_pool_for_tests()
     with _global_worker_pool_lock:
         _global_worker_pool = ComputeWorkerPool(worker_count=worker_count)
         return _global_worker_pool

@@ -42,8 +42,6 @@ if TYPE_CHECKING:
 
 FLEET_OBSERVATION_LEG = "observation_leg"
 FLEET_FINALIZATION_LEG = "finalization_leg"
-# Legacy alias for tests and diagnostics that still name the interpreter leg.
-FLEET_MATERIALIZATION_LEG = FLEET_OBSERVATION_LEG
 
 # Two-phase fleet materialization:
 # 1. Observation carries no ledger. Persist copies the prior stored now,
@@ -53,10 +51,7 @@ FLEET_MATERIALIZATION_LEG = FLEET_OBSERVATION_LEG
 
 FLEET_COMPUTE_PROFILE = AnalyticComputeProfile(
     steps=(
-        ComputeStepSpec(
-            step_kind=FLEET_OBSERVATION_LEG,
-            backend="interpreter",
-        ),
+        ComputeStepSpec(step_kind=FLEET_OBSERVATION_LEG, backend="thread"),
         ComputeStepSpec(step_kind=FLEET_FINALIZATION_LEG, backend="inline"),
     ),
 )
@@ -217,7 +212,7 @@ class FleetPersistencePolicy:
     that file when the same-turn scoreboard is terminal, and leaves it in place
     when the scoreboard row is not. The stored ledger is written back onto
     ``result_wire["persistedLedgerWire"]`` so listeners and in-run priors see
-    the file, not the pre-persist interpreter payload.
+    the file, not the step's pre-persist payload.
     """
 
     def is_satisfied(self, ctx: AnalyticQueryContext, scope: ComputeScope) -> bool:

@@ -82,7 +82,6 @@ def test_record_finish_uses_ready_cache_not_live_orchestrator_snapshot() -> None
         step=_step(scope, "tier_solve", node.step_index),
         closed=None,
         node=node,
-        surface="pool",
         terminal_state="success",
         backend="thread",
     )
@@ -164,9 +163,8 @@ def test_listener_gauges_use_last_known_global_queue_depth() -> None:
         step=step,
         closed=recorder.close_execution(step),
         node=node,
-        surface="inline",
         terminal_state="success",
-        backend="thread",
+        backend="inline",
     )
     recorder.record_node_event(
         shell,
