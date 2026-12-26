@@ -244,7 +244,6 @@ def test_test_reset_joins_the_pool_workers_before_it_closes_the_lane(sample_turn
 
     registration = pool_step_registration(
         SHARED_ID,
-        backend="thread",
         build_wire=lambda _scope, **_kwargs: {},
         run_step=lambda _job: StepResult(outcome="persist"),
         persistence_policy=WakingPolicy(),
@@ -254,9 +253,9 @@ def test_test_reset_joins_the_pool_workers_before_it_closes_the_lane(sample_turn
     installed = get_compute_orchestrator(worker_pool=pool)
     shutdown_pool = pool.shutdown
 
-    def shutdown_releasing_the_wake(**kwargs: bool) -> None:
+    def shutdown_releasing_the_wake() -> None:
         reset_started.set()
-        shutdown_pool(**kwargs)
+        shutdown_pool()
 
     monkeypatch.setattr(pool, "shutdown", shutdown_releasing_the_wake)
     ctx = make_fixture_query_context(sample_turn, registry=DIAMOND_FIXTURE_EXPORT_REGISTRY)

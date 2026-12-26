@@ -406,7 +406,7 @@ class ComputeDiagnosticsController(DiagnosticsOrchestratorBindMixin):
     def _live_in_flight_snapshot(self) -> tuple[InFlightPoolExecution, ...]:
         """Return in-flight rows that still have a matching ``running`` DAG node.
 
-        Filters orphans left when a pool remote future outlives abort/completion on
+        Filters orphans left when a running pool step outlives abort/completion on
         the orchestrator node (or when finish hooks have not yet run). Read-only:
         does not mutate ``_in_flight``; lifecycle paths call
         :meth:`_reconcile_orphan_in_flight` to purge.
@@ -419,7 +419,7 @@ class ComputeDiagnosticsController(DiagnosticsOrchestratorBindMixin):
     def _reconcile_orphan_in_flight(self) -> None:
         """Purge in-flight rows that no longer match a running DAG node.
 
-        Authoritative cleanup for orphans (remote future vs abort). Invoked from
+        Authoritative cleanup for orphans (running step vs abort). Invoked from
         pool-failed step-complete -- never from snapshot assembly. Success rows
         stay until ``on_item_finished`` so persist-before-complete remains visible.
         """

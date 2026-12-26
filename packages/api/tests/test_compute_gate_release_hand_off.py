@@ -365,9 +365,7 @@ def test_a_release_with_only_pool_work_submits_it_before_returning_and_posts_not
 ):
     submitter = RecordingPoolSubmitter()
     orchestrator = ComputeOrchestrator(
-        compute_registry=build_compute_registry(
-            (pool_compute_registration(SHARED_ID, backend="thread"),)
-        ),
+        compute_registry=build_compute_registry((pool_compute_registration(SHARED_ID),)),
         pool_submitter=submitter,
     )
     ctx = make_fixture_query_context(sample_turn, registry=DIAMOND_FIXTURE_EXPORT_REGISTRY)

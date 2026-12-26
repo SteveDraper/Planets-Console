@@ -14,7 +14,7 @@ from server.process_host.packaged_runtime_probe import (
 from server.process_host.runtime import main
 
 
-def test_packaged_runtime_probe_json_reports_gil_file_jobs_and_interpreter_error(tmp_path):
+def test_packaged_runtime_probe_json_reports_gil_and_file_jobs(tmp_path):
     storage_root = tmp_path / "probe-store"
     payload = run_packaged_runtime_probe(storage_root=storage_root)
 
@@ -54,8 +54,6 @@ def test_packaged_runtime_probe_json_reports_gil_file_jobs_and_interpreter_error
     assert app_kit_on["gil"] is None
     assert app_kit_on["largeDocument"] is None
     assert app_kit_on["scoresSolve"] is None
-    error = payload["interpreterPoolImportError"]
-    assert error is None or isinstance(error, str)
     assert storage_root.is_dir()
     assert not (tmp_path / "Library").exists()
 
@@ -119,7 +117,6 @@ def test_main_console_package_probe_writes_output_and_skips_app(tmp_path, monkey
                 "largeDocument": None,
                 "scoresSolve": None,
             },
-            "interpreterPoolImportError": None,
         },
     )
     monkeypatch.setattr(
@@ -197,7 +194,6 @@ def test_main_console_package_probe_forwards_scores_solve_tree(tmp_path, monkeyp
                     "largeDocument": None,
                     "scoresSolve": None,
                 },
-                "interpreterPoolImportError": None,
             }
         ),
     )

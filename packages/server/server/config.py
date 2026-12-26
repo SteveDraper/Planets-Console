@@ -327,11 +327,6 @@ def load_config(
         "compute_diagnostics_start_frozen",
         ApiConfig().compute_diagnostics_start_frozen,
     )
-    raw_remap_interpreter = _require_api_bool(
-        api_dict,
-        "remap_interpreter_backend_to_thread",
-        ApiConfig().remap_interpreter_backend_to_thread,
-    )
     raw_timeline_capacity = _require_api_positive_int(
         api_dict,
         "compute_diagnostics_timeline_capacity",
@@ -373,7 +368,6 @@ def load_config(
         compute_diagnostics=raw_compute_diag,
         compute_diagnostics_start_frozen=raw_start_frozen,
         compute_diagnostics_timeline_capacity=raw_timeline_capacity,
-        remap_interpreter_backend_to_thread=raw_remap_interpreter,
         credentials_obfuscation_secret=cred_secret,
         homeworld_locator=_parse_homeworld_locator_config(api_dict.get("homeworld_locator")),
     )

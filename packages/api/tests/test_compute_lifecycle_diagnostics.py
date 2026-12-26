@@ -81,7 +81,7 @@ def test_force_fresh_replace_and_stale_pool_finish_appear_on_timeline(sample_tur
         del step
         pool_submissions.append(node.scope)
 
-    registry = build_compute_registry((pool_compute_registration(SHARED_ID, backend="thread"),))
+    registry = build_compute_registry((pool_compute_registration(SHARED_ID),))
     orchestrator = ComputeOrchestrator(
         compute_registry=registry,
         pool_submitter=pool_submitter,
@@ -221,10 +221,9 @@ def test_persist_deferred_lifecycle_event_includes_related_scope(sample_turn):
 
     registry = build_compute_registry(
         (
-            pool_compute_registration(SHARED_ID, backend="thread"),
+            pool_compute_registration(SHARED_ID),
             pool_compute_registration(
                 BRANCH_B_ID,
-                backend="thread",
                 persistence_policy=deferred_persistence,
             ),
         )
@@ -272,7 +271,7 @@ def test_epoch_retry_lifecycle_event_reports_canonical_step_index(sample_turn):
         del node, step
 
     registry = build_compute_registry(
-        (pool_compute_registration(SHARED_ID, backend="thread", persistence_policy=persistence),)
+        (pool_compute_registration(SHARED_ID, persistence_policy=persistence),)
     )
     orchestrator = ComputeOrchestrator(
         compute_registry=registry,
@@ -309,7 +308,7 @@ def test_step_parked_lifecycle_event_reports_canonical_step_index(sample_turn):
     def pool_submitter(node, step, **_kwargs) -> None:
         del node, step
 
-    registry = build_compute_registry((pool_compute_registration(SHARED_ID, backend="thread"),))
+    registry = build_compute_registry((pool_compute_registration(SHARED_ID),))
     orchestrator = ComputeOrchestrator(
         compute_registry=registry,
         pool_submitter=pool_submitter,

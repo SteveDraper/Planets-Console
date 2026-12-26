@@ -16,7 +16,6 @@ from functools import partial
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from api.compute.backend_runtime import effective_pool_backend
 from api.compute.orchestrator_pending import (
     DispatchedWork,
     PendingInlineExecution,
@@ -216,8 +215,8 @@ class OrchestratorStepExecutionMixin:
         """Snapshot the job-wire builder kwargs for ``node``'s current step.
 
         Caller holds the orchestrator lock. Taken once per step, at dispatch:
-        inline, interpreter, process and thread builders all run from this
-        snapshot after the lock is released.
+        inline and thread builders both run from this snapshot after the lock is
+        released.
         """
         dependency_outputs = DependencyOutputs()
         for dependency_scope in node.dependency_scopes:
@@ -491,10 +490,8 @@ class OrchestratorStepExecutionMixin:
         """Turn each submission's dispatch-time builder inputs into pool work and submit it.
 
         No job wire is built here: the pool worker builds it from the one
-        snapshot taken at dispatch, whatever the step's backend, so the thread
-        that runs a dispatch pass (often a request thread) builds none. The
-        backend the step runs on is resolved here, once
-        (:func:`effective_pool_backend`).
+        snapshot taken at dispatch, so the thread that runs a dispatch pass
+        (often a request thread) builds none.
 
         Never raises. A submission whose work or submit raises fails its own
         attempt (:meth:`_fail_running_step`); the rest are still submitted.
@@ -509,7 +506,6 @@ class OrchestratorStepExecutionMixin:
             step = submission.step
             try:
                 work = PoolStepWork(
-                    backend=effective_pool_backend(step.backend),
                     build_job_wire=submission.registration.build_step_job_wire[step.step_kind],
                     job_wire_kwargs=submission.job_wire_kwargs,
                     run_step=submission.registration.run_step[step.step_kind],

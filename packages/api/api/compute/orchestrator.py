@@ -310,11 +310,11 @@ class ComputeOrchestrator(
     ) -> bool:
         """Return whether a picked pool item may run its step.
 
-        A worker asks at the pick and again after building the wire, whatever
-        the step's backend, since the execution can end during the build. The
-        decision is :meth:`_begin_step`'s; a dropped item's callbacks are
-        drained here. :meth:`complete_pool_step` checks the binding once
-        more, since the execution can end while the step runs.
+        A worker asks at the pick and again after building the wire, since the
+        execution can end during the build. The decision is
+        :meth:`_begin_step`'s; a dropped item's callbacks are drained here.
+        :meth:`complete_pool_step` checks the binding once more, since the
+        execution can end while the step runs.
         """
         if self._begin_step(
             "pool", scope, execution_generation, step_kind=step_kind, step_index=step_index

@@ -185,13 +185,17 @@ def test_validate_compute_registration_skips_when_profile_absent():
             },
             "duplicate compute step_kind",
         ),
-        (
-            {
-                "compute_profile": AnalyticComputeProfile(
-                    steps=(ComputeStepSpec(step_kind="materialize", backend="unknown"),),
-                ),
-            },
-            "unknown backend",
+        *(
+            pytest.param(
+                {
+                    "compute_profile": AnalyticComputeProfile(
+                        steps=(ComputeStepSpec(step_kind="materialize", backend=backend),),
+                    ),
+                },
+                "unknown backend",
+                id=f"{backend}-backend",
+            )
+            for backend in ("unknown", "interpreter", "process")
         ),
         (
             {
@@ -298,7 +302,7 @@ def test_fleet_compute_profile_is_a_thread_step_then_an_inline_step():
     ],
 )
 def test_compute_plane_import_does_not_load_transport_stack(compute_plane_module):
-    """Compute-plane modules load in subinterpreters, so must not pull FastAPI or Pydantic."""
+    """Importing a compute-plane module must not pull FastAPI or Pydantic."""
     import subprocess
     import sys
     from pathlib import Path

@@ -106,10 +106,9 @@ def test_dependents_dispatch_when_a_post_lock_callback_raises_after_a_dependency
             (
                 pool_compute_registration(
                     SHARED_ID,
-                    backend="thread",
                     persistence_policy=_PersistWithRaisingNotification(),
                 ),
-                pool_compute_registration(BRANCH_B_ID, backend="thread"),
+                pool_compute_registration(BRANCH_B_ID),
             )
         ),
         pool_submitter=pool_submitter,

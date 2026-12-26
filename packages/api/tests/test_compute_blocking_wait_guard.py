@@ -207,7 +207,7 @@ def test_a_thread_pool_step_that_waits_fails_its_node(sample_turn):
         return job
 
     registration = replace(
-        pool_compute_registration(SHARED_ID, backend="thread"),
+        pool_compute_registration(SHARED_ID),
         run_steps=(("materialize", run_step),),
     )
     try:

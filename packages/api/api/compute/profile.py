@@ -5,13 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal, get_args
 
-# Backends whose steps run on an executor outside the pool worker thread.
-RemoteComputeBackend = Literal["interpreter", "process"]
-ComputeBackend = Literal["inline", "thread", RemoteComputeBackend]
-# Backends whose steps run as compute worker pool items.
-PoolComputeBackend = Literal["thread", RemoteComputeBackend]
-
-REMOTE_COMPUTE_BACKENDS: tuple[RemoteComputeBackend, ...] = get_args(RemoteComputeBackend)
+# ``inline`` runs on the thread that hands the step off, ``thread`` on a compute pool worker.
+ComputeBackend = Literal["inline", "thread"]
 VALID_COMPUTE_BACKENDS: frozenset[ComputeBackend] = frozenset(get_args(ComputeBackend))
 
 # Where a step runs: on the submitting thread, or as a pool item.
@@ -27,7 +22,7 @@ class ComputeStepSpec:
 
     @property
     def surface(self) -> StepSurface:
-        """``inline`` for the inline backend; every other backend runs as a pool item."""
+        """``inline`` for the inline backend; a ``thread`` step runs as a pool item."""
         return "inline" if self.backend == "inline" else "pool"
 
 

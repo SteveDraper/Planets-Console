@@ -21,7 +21,7 @@ Think of the backend as two cooperating planes:
 
 ```text
 ┌─────────────────────────────────────────────────────────────────┐
-│  ORCHESTRATION PLANE (main interpreter)                         │
+│  ORCHESTRATION PLANE                                            │
 │  • Accepts ComputeRequest(analytic, scope, step_kind, …)        │
 │  • Walks ENSURE_DEPENDENCIES → DAG of compute scopes           │
 │  • Singleflight + attach_inflight for duplicate requests         │
@@ -32,9 +32,9 @@ Think of the backend as two cooperating planes:
 └───────────────────────────┬─────────────────────────────────────┘
                             │ JobWire → ResultWire (serializable)
 ┌───────────────────────────▼─────────────────────────────────────┐
-│  COMPUTE PLANE (inline | thread | interpreter | process)         │
+│  COMPUTE PLANE (inline | thread)                                │
 │  • Pure leaf functions: no ctx.query(), no blocking ensure       │
-│  • Reads prefetched wire and/or storage_root (read-only)       │
+│  • Reads its prefetched job wire                               │
 │  • Returns result wire to orchestrator                         │
 └─────────────────────────────────────────────────────────────────┘
 ```
@@ -58,7 +58,7 @@ Think of the backend as two cooperating planes:
 
 1. **Analytic-neutral scheduling** -- one DAG walker, one global worker pool, one singleflight model.
 2. **True parallelism** -- cross-analytic and cross-player work shares cores; no pool starvation from blocking `ensure_export` inside workers.
-3. **Declarative execution** -- backends (`inline`, `thread`, `interpreter`, `process`) and scope key axes declared on registration, not hardcoded in the orchestrator.
+3. **Declarative execution** -- backends (`inline`, `thread`) and scope key axes declared on registration, not hardcoded in the orchestrator.
 4. **Explicit dependency data** -- dependents receive ancestor outputs on job wire, not live `ctx.query()` in parallel workers.
 5. **Uniform API trajectory** -- same `ComputeRequest` surface for ensure jobs, streams, and (later) table/map compute and BFF HTTP. The **MCP adapter** is an in-process Core caller of **analytic export ensure**, not a `ComputeRequest` API ([How this MCP product relates to orchestrator phase 3](https://github.com/SteveDraper/Planets-Console/issues/320)).
 
@@ -234,7 +234,7 @@ One **TurnInfo LRU per process**, keyed by `(game_id, perspective, turn)` (`comp
 
 The orchestrator holds no turn cache. Orchestration-plane work reads turns through the bundle's `query_context.load_turn` unchanged; in production that loader goes through `reader.get_turn_info`, so there is one fill path and one error policy. After planning a root, `warm_planned_scope_turns` (`orchestrator_submission.py`) loads each concrete turn the planned scopes and their dependency scopes name through `ctx.load_turn`. Contexts that hold a memo (`cached_load`, `load_turn_for_ambient`) never touch the process cache.
 
-Worker processes and interpreters hold no TurnInfo cache: the fleet observation job does not carry a turn, and homeworld gets its turn on the job wire. The scores timing probe reads through a reader built with no cache. This is **not** a `StorageBackend` document cache -- storage stays `JSONValue` only. The file backend may keep a distinct bounded LRU of admitted breakpoint JSON (`packages/api/api/storage/document_lru.py`); that cache does not hold `TurnInfo` and does not admit turn RST.
+The fleet observation job does not carry a turn, and homeworld gets its turn on the job wire. The scores timing probe reads through a reader built with no cache. This is **not** a `StorageBackend` document cache -- storage stays `JSONValue` only. The file backend may keep a distinct bounded LRU of admitted breakpoint JSON (`packages/api/api/storage/document_lru.py`); that cache does not hold `TurnInfo` and does not admit turn RST.
 
 ### Fleet persist correlation
 
@@ -357,9 +357,9 @@ Declared per analytic on `AnalyticComputeProfile` (`ComputeStepSpec` per `step_k
 | Backend | Use | v1 default examples |
 |---------|-----|-------------------|
 | **inline** | Work that needs in-process state (query context, adapter locks) and runs on the thread that hands it off | cache probe, materialize-from-persistence, JSONPath projection, homeworld baseline and refine, scores materialize, fleet finalization |
-| **thread** | In-process; shared memory for session state | scores tier steps (CP-SAT releases GIL) |
-| **interpreter** | `InterpreterPoolExecutor` (Python 3.14); true multi-core without process overhead | fleet observation leg. **Packaged (`sys.frozen`) runtime remaps this to `thread`**: PyInstaller subinterpreters do not get the frozen importer, so the initializer cannot import `api` (`NotShareableError` / `BrokenInterpreterPool`; [#451](https://github.com/SteveDraper/Planets-Console/issues/451)). Unpackaged/dev can match that remap with `api.remap_interpreter_backend_to_thread: true`. Fleet observation is Python ledger/JSON bookkeeping, not SAT, so the GIL trade is acceptable for the packaged path. |
-| **process** | `ProcessPoolExecutor`; strongest isolation | prior-mining extraction (existing) |
+| **thread** | Work that should not hold the handing-off thread. A compute pool worker builds the wire, runs the step and reports its finish, sharing memory with the rest of the process | scores tier steps (CP-SAT releases the GIL), fleet observation leg (its wire build loads a turn) |
+
+A step runs on the backend it declares, packaged or not. Prior-mining extraction uses its own process pool (`prior_mining/extraction_pool.py`), outside the orchestrator.
 
 Registry built at import; unknown `step_kind` or backend → `RuntimeError` at startup.
 
@@ -367,18 +367,19 @@ Registry built at import; unknown `step_kind` or backend → `RuntimeError` at s
 
 ### Parallel worker contract
 
-Interpreter/process steps:
+Thread steps:
 
 - Receive **serializable `JobWire`** (orchestrator may prefetch `turn_wire`, `prior_ledger_wire`, dependency slices).
-- May read storage via worker-local `StorageBackend(storage_root)` when wire omits large payloads (ancestor already **complete**).
 - Return **`ResultWire`** with an explicit **step outcome** (`continue`, `persist`, `complete`, or `park`); see [Compute step outcome](#compute-step-outcome).
 - **Never** hold `AnalyticQueryContext`, schedulers, or gap-fill coordinators.
 
-Thread steps (scores tiers) resolve per-row adapter state (`RowRun`) by `run_id` on the job wire; ladder progress stays adapter-owned between continuations. They must not block on cross-node ensure or call `ensure_fleet_export` in the worker.
+- **Never** block on cross-node ensure or call `ensure_fleet_export`.
+
+Scores tiers resolve per-row adapter state (`RowRun`) by `run_id` on the job wire; ladder progress stays adapter-owned between continuations.
 
 ### Job wire and dependency outputs
 
-The orchestrator snapshots a step's builder inputs (`BuildStepJobWireKwargs`) once, under its lock, when it dispatches the step. Builders run outside the lock from that snapshot. An inline step's wire is built just before it runs. Every pool step carries the snapshot to the pool worker that picks it (`PoolStepWork`), and the wire is built there, whatever the backend: a thread step then runs on that worker, and an interpreter or process step is submitted to its executor. So the thread that runs a dispatch pass, often a request thread, builds no pool step's wire. The backend a pool step runs on is resolved once, at hand-off (`effective_pool_backend`, which applies the interpreter remap). The pool's per-backend execution counters include items dropped by the re-check after the build.
+The orchestrator snapshots a step's builder inputs (`BuildStepJobWireKwargs`) once, under its lock, when it dispatches the step. Builders run outside the lock from that snapshot. An inline step's wire is built just before it runs. Every pool step carries the snapshot to the pool worker that picks it (`PoolStepWork`), and that worker builds the wire, runs the step and reports its finish. So the thread that runs a dispatch pass, often a request thread, builds no pool step's wire. The pool's `thread_executions` counter includes items dropped by the re-check after the build.
 
 Wire builders run on the **orchestration plane** and may use the node's orchestration bundle (`export_services`, ensure-memo, shell-scoped `load_turn`) to assemble inputs:
 
@@ -422,8 +423,6 @@ Scores `ENSURE_DEPENDENCIES` already declare `fleet@(host_turn - 1, same player)
 | **Job wire prefetch** | Dependency outputs and turns already loaded included in wire |
 | **Persistence** | Durable cache; analytic `PersistencePolicy` hooks |
 
-Defer cross-process shared mutable caches; parent and worker heaps stay separate.
-
 ---
 
 ## Scheduling
@@ -438,7 +437,7 @@ Defer cross-process shared mutable caches; parent and worker heaps stay separate
 
 An accepted **Backfill earlier turns** walk with both the fleet analytic and the scoreboard disabled keeps running. Steps no worker has picked yet, and later hops, run at background. A shell-turn change while either toggle stays on leaves the walk you left running in that same waiting band, except for the turns the new shell's walk reaches: a later shell turn reaches the whole earlier walk and keeps it stream-attached, and an earlier one leaves the turns above it at background. Reopening that turn makes every step not yet picked stream-attached again. A perspective change uses that same waiting band. On a turn or perspective change an in-flight scoreboard step may persist. A homeworld locator stream watches nothing, so it never lifts a walk. A game change stops that game's accepted walks: queued hops are dropped, an in-flight scoreboard step does not persist, and an in-flight fleet step may still stamp. See [design-fleet-analytic.md](design-fleet-analytic.md) section 5.2.
 
-A committed pool step waits in the pool queue as `running`, ranked there by band at each pick. Once a worker hands an interpreter or process step to its executor, the executor's own queue is first in, first out: a released interpreter backlog can reach the executor ahead of a later stream-attached step ([#687](https://github.com/SteveDraper/Planets-Console/issues/687)). A queued pool step carries no band of its own. Each dispatch pass starts by deriving and publishing an immutable `{scope: PublishedExecution}` map of the orchestrator's non-terminal nodes (`_derive_and_publish_bands`, the only publish site): each node's band and its execution generation. The worker pool ranks every queued candidate by that map each time a worker picks, without taking the orchestrator lock (`published_execution`). A step whose scope has no published entry (orchestrator gone, or node terminal) ranks as background. A step keeps the band it was picked at: in-flight rows, remote-future rows, and completion history report that band.
+A committed pool step waits in the pool queue as `running`, ranked there by band at each pick. A queued pool step carries no band of its own. Each dispatch pass starts by deriving and publishing an immutable `{scope: PublishedExecution}` map of the orchestrator's non-terminal nodes (`_derive_and_publish_bands`, the only publish site): each node's band and its execution generation. The worker pool ranks every queued candidate by that map each time a worker picks, without taking the orchestrator lock (`published_execution`). A step whose scope has no published entry (orchestrator gone, or node terminal) ranks as background. A step keeps the band it was picked at: in-flight rows and completion history report that band.
 
 A dequeue predicate (compute-diagnostics freeze) holds live work only. An item whose execution is not the one published for its scope, or whose scope has none, has ended: the pool picks it first, in queue order and whatever the predicate says, and the binding check below drops it. An ended item ranks background, not at a replacement execution's band. The diagnostics snapshot labels each queued item held or not by the pick's own rule, in the same locked pass that captures the queue. This never releases live work. An item's generation is fixed when its node is created and is published by the pass that dispatches it, before the item is queued, and it stays published until the node goes terminal or is replaced. A pass always follows a terminal transition (`_handle_dependency_terminal` schedules one, and an abort or settle caller drains it or leaves it to the drain already active on its thread), so an ended item does not wait long; workers re-poll every 0.25 s. A mismatch is a lock-free sufficient condition of staleness. `NodeExecutionBinding.is_running_execution` stays the definition the drop applies.
 
@@ -661,7 +660,7 @@ Tracked under [#190](https://github.com/SteveDraper/Planets-Console/issues/190):
 |-------|-------|-------------|
 | Foundation | [#195](https://github.com/SteveDraper/Planets-Console/issues/195) | `ComputeScope`, profiles, registry validation |
 | Core scheduler | [#196](https://github.com/SteveDraper/Planets-Console/issues/196) | DAG gating, singleflight, `attach_inflight`, inline backend |
-| Worker pools | [#197](https://github.com/SteveDraper/Planets-Console/issues/197) | Global pool, priority bands, four backends |
+| Worker pools | [#197](https://github.com/SteveDraper/Planets-Console/issues/197) | Global pool, priority bands, step backends |
 | Job wire + epochs | [#198](https://github.com/SteveDraper/Planets-Console/issues/198) | Wire builders, `DependencyOutputs`, invalidation re-check, persist coordination |
 | Fleet migration | [#199](https://github.com/SteveDraper/Planets-Console/issues/199) | Fleet leg steps; delete `FleetTableStreamScheduler` worker pool |
 | Scores migration | [#200](https://github.com/SteveDraper/Planets-Console/issues/200) | Tier steps; orchestrator primitives; delete `InferenceRowScheduler` worker pool; fleet overlay + `has_final_ledger` fix |

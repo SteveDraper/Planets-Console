@@ -88,10 +88,9 @@ class _PersistDeferredHarness:
         self.orchestrator = ComputeOrchestrator(
             compute_registry=build_compute_registry(
                 (
-                    pool_compute_registration(SHARED_ID, backend="thread"),
+                    pool_compute_registration(SHARED_ID),
                     pool_compute_registration(
                         BRANCH_B_ID,
-                        backend="thread",
                         persistence_policy=self.persistence,
                     ),
                 )
@@ -282,7 +281,6 @@ class _PoolStepHarness:
                 (
                     pool_step_registration(
                         SHARED_ID,
-                        backend="thread",
                         build_wire=self._build_wire,
                         run_step=self._run_step,
                     ),

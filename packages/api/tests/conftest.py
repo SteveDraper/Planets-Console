@@ -48,7 +48,7 @@ def _isolate_compute_orchestrator_singleton(_fail_on_contained_callback_errors):
 
     If a prior test left the worker pool at ``worker_count=0`` (the default for
     ``reset_compute_worker_pool_for_tests``), restore configured workers so
-    ensure_scope can dequeue interpreter/thread work.
+    ensure_scope can dequeue pool work.
     """
     from api.compute.pools import (
         configured_worker_count,
@@ -95,33 +95,23 @@ def _isolate_compute_diagnostics_state(
     # Force the flag off at setup too -- a prior diagnostics process/crash can leave
     # compute_diagnostics=True, which wires freeze gates into unrelated stream tests.
     cfg = get_config()
-    if (
-        cfg.compute_diagnostics
-        or cfg.compute_diagnostics_start_frozen
-        or cfg.remap_interpreter_backend_to_thread
-    ):
+    if cfg.compute_diagnostics or cfg.compute_diagnostics_start_frozen:
         set_config(
             replace(
                 cfg,
                 compute_diagnostics=False,
                 compute_diagnostics_start_frozen=False,
-                remap_interpreter_backend_to_thread=False,
             )
         )
     yield
     reset_compute_diagnostics_for_tests()
     cfg = get_config()
-    if (
-        cfg.compute_diagnostics
-        or cfg.compute_diagnostics_start_frozen
-        or cfg.remap_interpreter_backend_to_thread
-    ):
+    if cfg.compute_diagnostics or cfg.compute_diagnostics_start_frozen:
         set_config(
             replace(
                 cfg,
                 compute_diagnostics=False,
                 compute_diagnostics_start_frozen=False,
-                remap_interpreter_backend_to_thread=False,
             )
         )
 

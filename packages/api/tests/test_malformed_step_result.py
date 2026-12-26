@@ -85,11 +85,7 @@ def _running_pool_node(sample_turn):
 
     orchestrator = ComputeOrchestrator(
         compute_registry=build_compute_registry(
-            (
-                pool_compute_registration(
-                    SHARED_ID, backend="thread", persistence_policy=persistence
-                ),
-            )
+            (pool_compute_registration(SHARED_ID, persistence_policy=persistence),)
         ),
         pool_submitter=RecordingPoolSubmitter(),
     )

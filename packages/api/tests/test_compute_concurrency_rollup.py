@@ -52,12 +52,12 @@ def test_rollup_empty_events():
 def test_rollup_unique_players_backend_histogram_and_depths():
     events = (
         _event(scope_key="scores@g1@p1@t8@pl3", backend="thread", ready=1, global_if=1),
-        _event(scope_key="fleet@g1@p1@t8@pl7", backend="interpreter", ready=3, global_if=4),
+        _event(scope_key="fleet@g1@p1@t8@pl7", backend="inline", ready=3, global_if=4),
         _event(scope_key="scores@g1@p1@t8@pl3", backend="thread", ready=2, global_if=2),
     )
     rollup = build_concurrency_timeline_rollup(events)  # type: ignore[arg-type]
     assert rollup.unique_players == (3, 7)
-    assert rollup.backend_histogram == {"interpreter": 1, "thread": 2}
+    assert rollup.backend_histogram == {"inline": 1, "thread": 2}
     assert rollup.max_scoped_ready_depth == 3
     assert rollup.max_global_in_flight == 4
     assert rollup.configured_workers == 4

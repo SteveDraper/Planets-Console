@@ -91,9 +91,7 @@ def _perspective_scopes(sample_turn, perspectives: tuple[int, ...]) -> tuple[Com
 
 def _pool_orchestrator(pool_submitter) -> ComputeOrchestrator:
     return ComputeOrchestrator(
-        compute_registry=build_compute_registry(
-            (pool_compute_registration(SHARED_ID, backend="thread"),)
-        ),
+        compute_registry=build_compute_registry((pool_compute_registration(SHARED_ID),)),
         pool_submitter=pool_submitter,
     )
 
@@ -146,9 +144,7 @@ def test_an_item_dropped_at_its_pick_leaves_no_ready_pool_step_behind(sample_tur
     pool = ComputeWorkerPool(worker_count=0)
     try:
         orchestrator = ComputeOrchestrator(
-            compute_registry=build_compute_registry(
-                (pool_compute_registration(SHARED_ID, backend="thread"),)
-            ),
+            compute_registry=build_compute_registry((pool_compute_registration(SHARED_ID),)),
             worker_pool=pool,
         )
         _submit_held_then_dispatch(orchestrator, _ctx(sample_turn), (dropped, *others))
@@ -278,7 +274,7 @@ def test_one_pass_fills_every_free_pool_worker(sample_turn):
     worker_count = 2
     probe = _ConcurrencyProbe(expected=worker_count)
     registration = replace(
-        pool_compute_registration(SHARED_ID, backend="thread"),
+        pool_compute_registration(SHARED_ID),
         run_steps=(("materialize", probe.run_step),),
     )
     pool = ComputeWorkerPool(worker_count=worker_count)
@@ -308,7 +304,7 @@ def _bound_backlog(sample_turn):
     ctx = _ctx(sample_turn)
     built_wires: list[ComputeScope] = []
     registration = replace(
-        pool_compute_registration(SHARED_ID, backend="thread"),
+        pool_compute_registration(SHARED_ID),
         build_step_job_wires=(
             (
                 "materialize",

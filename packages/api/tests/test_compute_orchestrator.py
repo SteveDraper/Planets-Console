@@ -86,10 +86,6 @@ def _two_step_inline_compute_registration(
     )
 
 
-def _thread_compute_registration(analytic_id: str) -> TurnAnalyticRegistration:
-    return pool_compute_registration(analytic_id, backend="thread")
-
-
 def _diamond_compute_registry():
     registrations = (
         inline_compute_registration(ROOT_ID),
@@ -170,10 +166,10 @@ def test_blocked_nodes_are_not_ready_until_dependencies_complete(sample_turn):
 
     thread_registry = build_compute_registry(
         (
-            _thread_compute_registration(ROOT_ID),
-            _thread_compute_registration(BRANCH_B_ID),
-            _thread_compute_registration(BRANCH_C_ID),
-            _thread_compute_registration(SHARED_ID),
+            pool_compute_registration(ROOT_ID),
+            pool_compute_registration(BRANCH_B_ID),
+            pool_compute_registration(BRANCH_C_ID),
+            pool_compute_registration(SHARED_ID),
         )
     )
     orchestrator = ComputeOrchestrator(
@@ -202,7 +198,7 @@ def test_attach_inflight_while_leader_not_terminal(sample_turn):
         registry=DIAMOND_FIXTURE_EXPORT_REGISTRY,
     )
     export_scope = make_export_scope(sample_turn)
-    thread_registry = build_compute_registry((_thread_compute_registration(SHARED_ID),))
+    thread_registry = build_compute_registry((pool_compute_registration(SHARED_ID),))
 
     ready_orchestrator = ComputeOrchestrator(
         compute_registry=thread_registry,
@@ -218,10 +214,10 @@ def test_attach_inflight_while_leader_not_terminal(sample_turn):
 
     diamond_registry = build_compute_registry(
         (
-            _thread_compute_registration(ROOT_ID),
-            _thread_compute_registration(BRANCH_B_ID),
-            _thread_compute_registration(BRANCH_C_ID),
-            _thread_compute_registration(SHARED_ID),
+            pool_compute_registration(ROOT_ID),
+            pool_compute_registration(BRANCH_B_ID),
+            pool_compute_registration(BRANCH_C_ID),
+            pool_compute_registration(SHARED_ID),
         )
     )
     deps_orchestrator = ComputeOrchestrator(
@@ -248,10 +244,10 @@ def test_compute_scope_aborted_does_not_cascade_fail_dependents(sample_turn):
     export_scope = make_export_scope(sample_turn)
     compute_registry = build_compute_registry(
         (
-            _thread_compute_registration(ROOT_ID),
-            _thread_compute_registration(BRANCH_B_ID),
-            _thread_compute_registration(BRANCH_C_ID),
-            _thread_compute_registration(SHARED_ID),
+            pool_compute_registration(ROOT_ID),
+            pool_compute_registration(BRANCH_B_ID),
+            pool_compute_registration(BRANCH_C_ID),
+            pool_compute_registration(SHARED_ID),
         )
     )
     orchestrator = ComputeOrchestrator(
@@ -306,7 +302,7 @@ def test_attach_inflight_does_not_double_pool_workers(sample_turn):
         registry=DIAMOND_FIXTURE_EXPORT_REGISTRY,
     )
     export_scope = make_export_scope(sample_turn)
-    thread_registry = build_compute_registry((_thread_compute_registration(SHARED_ID),))
+    thread_registry = build_compute_registry((pool_compute_registration(SHARED_ID),))
     pool_submissions: list[str] = []
 
     def pool_submitter(node, _step, **_kwargs) -> None:
@@ -620,9 +616,9 @@ def test_submit_does_not_run_step_before_dependencies_complete(sample_turn):
             ),
             run_steps=(("materialize", run_root_step),),
         ),
-        _thread_compute_registration(BRANCH_B_ID),
-        _thread_compute_registration(BRANCH_C_ID),
-        _thread_compute_registration(SHARED_ID),
+        pool_compute_registration(BRANCH_B_ID),
+        pool_compute_registration(BRANCH_C_ID),
+        pool_compute_registration(SHARED_ID),
     )
     compute_registry = build_compute_registry(registrations)
     orchestrator = ComputeOrchestrator(
@@ -661,10 +657,10 @@ def test_run_until_idle_terminates_after_ancestor_failure(sample_turn):
     export_scope = make_export_scope(sample_turn)
     thread_registry = build_compute_registry(
         (
-            _thread_compute_registration(ROOT_ID),
-            _thread_compute_registration(BRANCH_B_ID),
-            _thread_compute_registration(BRANCH_C_ID),
-            _thread_compute_registration(SHARED_ID),
+            pool_compute_registration(ROOT_ID),
+            pool_compute_registration(BRANCH_B_ID),
+            pool_compute_registration(BRANCH_C_ID),
+            pool_compute_registration(SHARED_ID),
         )
     )
     orchestrator = ComputeOrchestrator(
@@ -760,7 +756,7 @@ def test_leader_handle_exposes_error_after_pool_failure(sample_turn):
         registry=DIAMOND_FIXTURE_EXPORT_REGISTRY,
     )
     export_scope = make_export_scope(sample_turn)
-    thread_registry = build_compute_registry((_thread_compute_registration(SHARED_ID),))
+    thread_registry = build_compute_registry((pool_compute_registration(SHARED_ID),))
     pool_failure = RuntimeError("pool step failed")
     orchestrator = ComputeOrchestrator(
         compute_registry=thread_registry,
@@ -877,7 +873,6 @@ def test_stale_epoch_discards_result_and_requeues_pool_backend(sample_turn):
         (
             pool_compute_registration(
                 SHARED_ID,
-                backend="thread",
                 persistence_policy=persistence,
             ),
         )
@@ -935,7 +930,6 @@ def test_stale_epoch_during_persist_does_not_complete(sample_turn):
         (
             pool_compute_registration(
                 SHARED_ID,
-                backend="thread",
                 persistence_policy=persistence,
             ),
         )
@@ -1371,10 +1365,10 @@ def test_dispatch_gate_skips_gated_ready_nodes_without_starving_others(sample_tu
 
     thread_registry = build_compute_registry(
         (
-            _thread_compute_registration(ROOT_ID),
-            _thread_compute_registration(BRANCH_B_ID),
-            _thread_compute_registration(BRANCH_C_ID),
-            _thread_compute_registration(SHARED_ID),
+            pool_compute_registration(ROOT_ID),
+            pool_compute_registration(BRANCH_B_ID),
+            pool_compute_registration(BRANCH_C_ID),
+            pool_compute_registration(SHARED_ID),
         )
     )
     orchestrator = ComputeOrchestrator(
@@ -1415,10 +1409,10 @@ def test_pool_submitter_never_runs_while_orchestrator_lock_is_held(sample_turn):
 
     thread_registry = build_compute_registry(
         (
-            _thread_compute_registration(ROOT_ID),
-            _thread_compute_registration(BRANCH_B_ID),
-            _thread_compute_registration(BRANCH_C_ID),
-            _thread_compute_registration(SHARED_ID),
+            pool_compute_registration(ROOT_ID),
+            pool_compute_registration(BRANCH_B_ID),
+            pool_compute_registration(BRANCH_C_ID),
+            pool_compute_registration(SHARED_ID),
         )
     )
     orchestrator = ComputeOrchestrator(
@@ -1643,10 +1637,9 @@ def test_persist_deferred_demotes_waiting_deps_and_force_freshes_dependency(samp
 
     registry = build_compute_registry(
         (
-            pool_compute_registration(SHARED_ID, backend="thread"),
+            pool_compute_registration(SHARED_ID),
             pool_compute_registration(
                 BRANCH_B_ID,
-                backend="thread",
                 persistence_policy=deferred_persistence,
             ),
         )
@@ -1756,10 +1749,9 @@ def test_persist_deferred_grafts_recovery_dependency_when_ensure_edge_missing(
 
     registry = build_compute_registry(
         (
-            pool_compute_registration(SHARED_ID, backend="thread"),
+            pool_compute_registration(SHARED_ID),
             pool_compute_registration(
                 BRANCH_B_ID,
-                backend="thread",
                 persistence_policy=deferred_persistence,
             ),
         )
@@ -1852,10 +1844,9 @@ def test_force_fresh_waiting_deps_recreates_aborted_dependency(sample_turn):
 
     registry = build_compute_registry(
         (
-            pool_compute_registration(SHARED_ID, backend="thread"),
+            pool_compute_registration(SHARED_ID),
             pool_compute_registration(
                 BRANCH_B_ID,
-                backend="thread",
                 persistence_policy=deferred_persistence,
             ),
         )
@@ -2028,18 +2019,16 @@ def test_force_fresh_diamond_recreates_shared_abort_failed_dep_once(sample_turn)
 
     registry = build_compute_registry(
         (
-            pool_compute_registration(SHARED_ID, backend="thread"),
+            pool_compute_registration(SHARED_ID),
             pool_compute_registration(
                 BRANCH_B_ID,
-                backend="thread",
                 persistence_policy=deferred_b,
             ),
             pool_compute_registration(
                 BRANCH_C_ID,
-                backend="thread",
                 persistence_policy=deferred_c,
             ),
-            pool_compute_registration(ROOT_ID, backend="thread"),
+            pool_compute_registration(ROOT_ID),
         )
     )
     orchestrator = ComputeOrchestrator(
@@ -2133,14 +2122,13 @@ def test_force_fresh_waiting_deps_chain_recreates_abort_failed_leaf(sample_turn)
 
     registry = build_compute_registry(
         (
-            pool_compute_registration(SHARED_ID, backend="thread"),
+            pool_compute_registration(SHARED_ID),
             pool_compute_registration(
                 BRANCH_B_ID,
-                backend="thread",
                 persistence_policy=deferred_b,
             ),
-            pool_compute_registration(BRANCH_C_ID, backend="thread"),
-            pool_compute_registration(ROOT_ID, backend="thread"),
+            pool_compute_registration(BRANCH_C_ID),
+            pool_compute_registration(ROOT_ID),
         )
     )
     orchestrator = ComputeOrchestrator(
@@ -2251,10 +2239,9 @@ def test_force_fresh_waiting_deps_does_not_recreate_non_abort_failed_dep(sample_
 
     registry = build_compute_registry(
         (
-            pool_compute_registration(SHARED_ID, backend="thread"),
+            pool_compute_registration(SHARED_ID),
             pool_compute_registration(
                 BRANCH_B_ID,
-                backend="thread",
                 persistence_policy=deferred_persistence,
             ),
         )
@@ -2313,10 +2300,10 @@ def test_diagnostics_snapshot_captures_nodes_and_ready_under_one_lock(sample_tur
 
     thread_registry = build_compute_registry(
         (
-            _thread_compute_registration(ROOT_ID),
-            _thread_compute_registration(BRANCH_B_ID),
-            _thread_compute_registration(BRANCH_C_ID),
-            _thread_compute_registration(SHARED_ID),
+            pool_compute_registration(ROOT_ID),
+            pool_compute_registration(BRANCH_B_ID),
+            pool_compute_registration(BRANCH_C_ID),
+            pool_compute_registration(SHARED_ID),
         )
     )
     orchestrator = ComputeOrchestrator(
@@ -2359,9 +2346,7 @@ def test_dispatch_ready_work_releases_continuation_after_gate_clears(sample_turn
     def pool_submitter(node, _step, **_kwargs) -> None:
         pool_submissions.append(node.scope)
 
-    compute_registry = build_compute_registry(
-        (pool_compute_registration(SHARED_ID, backend="thread"),)
-    )
+    compute_registry = build_compute_registry((pool_compute_registration(SHARED_ID),))
     orchestrator = ComputeOrchestrator(
         compute_registry=compute_registry,
         pool_submitter=pool_submitter,
@@ -2495,10 +2480,10 @@ def test_composed_dispatch_gates_and_together_and_unregister_is_selective(sample
 
     thread_registry = build_compute_registry(
         (
-            _thread_compute_registration(ROOT_ID),
-            _thread_compute_registration(BRANCH_B_ID),
-            _thread_compute_registration(BRANCH_C_ID),
-            _thread_compute_registration(SHARED_ID),
+            pool_compute_registration(ROOT_ID),
+            pool_compute_registration(BRANCH_B_ID),
+            pool_compute_registration(BRANCH_C_ID),
+            pool_compute_registration(SHARED_ID),
         )
     )
     orchestrator = ComputeOrchestrator(

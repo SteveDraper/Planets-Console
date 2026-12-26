@@ -5,14 +5,12 @@ from __future__ import annotations
 import json
 import sys
 from collections.abc import Callable
-from concurrent.futures import InterpreterPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
 from api.analytics.fleet.observation_persist_jobs import time_observation_persist_jobs
 from api.analytics.scores.tier_solve_jobs import time_scores_tier_solve_jobs
-from api.compute.backend_runtime import process_is_frozen
 from api.compute.runtime import peek_compute_orchestrator
 from api.compute.sat_gil_overlap import SatGilOverlap, measure_sat_gil_overlap
 from api.config import get_config
@@ -26,6 +24,8 @@ from api.storage.file_json_jobs import (
 )
 from api.storage_factory import document_cache_caps_from_config, open_file_storage
 
+from server.process_host.bundled_paths import is_frozen
+
 PROBE_FLAG = "--console-package-probe"
 OUTPUT_FLAG = "--output"
 SCORES_SOLVE_TREE_FLAG = "--scores-solve-tree"
@@ -37,7 +37,7 @@ def run_packaged_runtime_probe(
     scores_solve_tree: Path | None = None,
     checkpoint: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
-    """Run Solve GIL overlap, tmp-tree file+JSON jobs, large-document jobs, import try.
+    """Run Solve GIL overlap, tmp-tree file+JSON jobs, and large-document jobs.
 
     ``storage_root`` must be a temporary directory, not the console data directory.
     Large-document jobs time ``json.loads`` / ``deep_copy_value`` / get / put of a
@@ -64,7 +64,7 @@ def run_packaged_runtime_probe(
     scores_solve = _scores_solve_json(scores_solve_tree)
     payload: dict[str, Any] = {
         "pythonProgressedDuringSolve": gil.python_progressed_during_solve,
-        "frozen": process_is_frozen(),
+        "frozen": is_frozen(),
         "sysExecutable": sys.executable,
         "fileJson": {
             "jobCount": file_json.job_count,
@@ -81,7 +81,6 @@ def run_packaged_runtime_probe(
             "largeDocument": None,
             "scoresSolve": None,
         },
-        "interpreterPoolImportError": _interpreter_pool_import_error(),
         "gil": _gil_probe_json(gil),
     }
     if checkpoint is not None:
@@ -156,7 +155,7 @@ def _scores_solve_json(scores_solve_tree: Path | None) -> dict[str, object] | No
 
 def _should_run_appkit_on() -> bool:
     """Frozen macOS process host only. ``uv`` stays off AppKit (issue 468)."""
-    return process_is_frozen() and sys.platform == "darwin"
+    return is_frozen() and sys.platform == "darwin"
 
 
 def _app_kit_on_measurements(
@@ -209,20 +208,4 @@ def _path_flag_from_argv(argv: list[str], flag: str) -> Path | None:
             if not value:
                 raise ValueError(f"{flag} requires a path")
             return Path(value)
-    return None
-
-
-def _interpreter_pool_import_error() -> str | None:
-    """Try ``InterpreterPoolExecutor`` + ``import api``; return the exception text."""
-
-    def import_api() -> None:
-        import importlib
-
-        importlib.import_module("api")
-
-    try:
-        with InterpreterPoolExecutor(max_workers=1, initializer=import_api) as pool:
-            pool.submit(bool).result(timeout=30)
-    except BaseException as exc:
-        return f"{type(exc).__name__}: {exc}"
     return None
