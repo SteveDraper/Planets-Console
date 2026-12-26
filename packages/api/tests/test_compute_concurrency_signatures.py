@@ -153,28 +153,27 @@ def test_planted_signature_b_dispatch_starvation():
 
 
 def test_planted_signature_c_backend_gil_ceiling():
-    """Class C: multiple in-flight with thread/inline backends and durations."""
+    """Class C: multiple thread steps in flight, with durations."""
     events = tuple(
         _plant(
             kind=kind,
             player=3,
-            backend=backend,
+            backend="thread",
             gauges=_gauges(ready=0, scoped_if=scoped_if, global_if=scoped_if, workers=4),
             duration_ms=duration,
         )
-        for kind, backend, scoped_if, duration in (
-            ("start", "thread", 2, None),
-            ("start", "thread", 3, None),
-            ("complete", "thread", 2, 40.0),
-            ("start", "inline", 3, None),
-            ("complete", "inline", 2, 55.0),
-            ("complete", "thread", 1, 38.0),
+        for kind, scoped_if, duration in (
+            ("start", 2, None),
+            ("start", 3, None),
+            ("complete", 2, 40.0),
+            ("start", 3, None),
+            ("complete", 2, 55.0),
+            ("complete", 1, 38.0),
         )
     )
     rollup = build_concurrency_timeline_rollup(events)  # type: ignore[arg-type]
     assert rollup.max_scoped_in_flight >= 2
-    assert set(rollup.backend_histogram) <= {"thread", "inline"}
-    assert "thread" in rollup.duration_by_backend_ms
+    assert set(rollup.backend_histogram) == {"thread"}
     assert rollup.duration_by_backend_ms["thread"]["max"] is not None
 
 

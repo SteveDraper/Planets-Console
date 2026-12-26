@@ -606,6 +606,8 @@ def retire_compute_worker_pool_for_tests(pool: ComputeWorkerPool) -> None:
     # Shut down outside the singleton lock: a step that is finishing may call
     # ``get_compute_worker_pool`` while its worker is joined.
     pool.shutdown()
+    if still_running := pool.worker_health().alive_workers:
+        logger.warning("%d compute pool workers outlived their join", still_running)
 
 
 def shutdown_compute_worker_pool_for_tests() -> None:
