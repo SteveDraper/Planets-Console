@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
 
@@ -1170,7 +1171,10 @@ def test_run_homeworld_refine_persist_round_trip(persistence) -> None:
     )
     assert "fleetPersistence" not in job_wire
     assert job_wire["computeServices"].fleet_persistence is services.fleet_persistence
+    assert job_wire["turn"] is turn_two
+    turn_before = deepcopy(turn_two)
     result = run_homeworld_refine(job_wire)
+    assert turn_two == turn_before
     assert result.outcome == "persist"
     assert persistence.get_evidence_aggregate(628580, 1, 2) is None
 

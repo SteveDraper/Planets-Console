@@ -234,7 +234,7 @@ One **TurnInfo LRU per process**, keyed by `(game_id, perspective, turn)` (`comp
 
 The orchestrator holds no turn cache. Orchestration-plane work reads turns through the bundle's `query_context.load_turn` unchanged; in production that loader goes through `reader.get_turn_info`, so there is one fill path and one error policy. After planning a root, `warm_planned_scope_turns` (`orchestrator_submission.py`) loads each concrete turn the planned scopes and their dependency scopes name through `ctx.load_turn`. Contexts that hold a memo (`cached_load`, `load_turn_for_ambient`) never touch the process cache.
 
-The fleet observation job does not carry a turn, and homeworld gets its turn on the job wire. The scores timing probe reads through a reader built with no cache. This is **not** a `StorageBackend` document cache -- storage stays `JSONValue` only. The file backend may keep a distinct bounded LRU of admitted breakpoint JSON (`packages/api/api/storage/document_lru.py`); that cache does not hold `TurnInfo` and does not admit turn RST.
+The fleet observation job does not carry a turn. The homeworld steps run inline on the turn their job-wire builder loaded, which they share with other readers and must not change. The scores timing probe reads through a reader built with no cache. This is **not** a `StorageBackend` document cache -- storage stays `JSONValue` only. The file backend may keep a distinct bounded LRU of admitted breakpoint JSON (`packages/api/api/storage/document_lru.py`); that cache does not hold `TurnInfo` and does not admit turn RST.
 
 ### Fleet persist correlation
 
