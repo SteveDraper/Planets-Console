@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, is_dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, get_type_hints
 
 from api.config import ApiConfig, HomeworldLocatorConfig
 from bff.config import BffConfig
@@ -107,6 +107,23 @@ def _apply_override(conf: Any, key: str, value: str | tuple[str, str]) -> None:
                 "structure (use key=@file to replace)"
             )
         OmegaConf.update(conf, key, _parse_literal(value), merge=False)
+
+
+def _unrecognized_config_keys(raw: dict[Any, Any], config_cls: type) -> list[str]:
+    """Return dotted paths of ``raw`` keys that are not fields of ``config_cls``.
+
+    Descends into fields that are themselves config dataclasses. An unrecognized
+    section is listed once, without its contents.
+    """
+    field_types = get_type_hints(config_cls)
+    unrecognized: list[str] = []
+    for key, value in raw.items():
+        if key not in field_types:
+            unrecognized.append(str(key))
+        elif is_dataclass(field_types[key]) and isinstance(value, dict):
+            nested = _unrecognized_config_keys(value, field_types[key])
+            unrecognized.extend(f"{key}.{path}" for path in nested)
+    return unrecognized
 
 
 def _require_api_bool(api_dict: dict[str, Any], key: str, default: bool) -> bool:
@@ -283,6 +300,13 @@ def load_config(
             # Leaf override: validate we're not setting a non-leaf
             # (OmegaConf allows it but spec says leaf only)
             _apply_override(conf, key, value)
+
+    # Unresolved, so an interpolation in an ignored section cannot stop startup.
+    # Paths only: the value under a misspelt key can be a secret.
+    unresolved = OmegaConf.to_container(conf, resolve=False)
+    unrecognized = _unrecognized_config_keys(unresolved, RootConfig)
+    if unrecognized:
+        _LOGGER.warning("Unrecognized config keys: %s", ", ".join(unrecognized))
 
     # Convert to RootConfig with typed sub-configs
     server_dict = OmegaConf.to_container(conf.server, resolve=True) or {}

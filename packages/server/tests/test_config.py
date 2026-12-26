@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 from omegaconf import OmegaConf
 from server.config import (
+    DEFAULT_CONFIG_FILENAME,
     _apply_override,
     _parse_literal,
     _parse_override_spec,
@@ -15,6 +17,7 @@ from server.config import (
 )
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
+REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
 # ---- _parse_override_spec ----
@@ -427,3 +430,66 @@ def test_load_config_homeworld_locator_sidebar_non_bool_raises(tmp_path):
     )
     with pytest.raises(TypeError, match="use_player_homeworld_sidebar"):
         load_config(default_config_path=cfg)
+
+
+# ---- unrecognized config keys ----
+def _load_config_warnings(
+    caplog: pytest.LogCaptureFixture,
+    config_path: Path,
+    override_specs: list[str] | None = None,
+) -> list[str]:
+    """Load ``config_path`` and return the warnings the loader logged."""
+    with caplog.at_level(logging.WARNING, logger="server.config"):
+        load_config(override_specs=override_specs, default_config_path=config_path)
+    return [record.getMessage() for record in caplog.records if record.name == "server.config"]
+
+
+def test_load_config_warns_once_naming_every_unrecognized_key(tmp_path, caplog):
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text(
+        "sever:\n"
+        "  port: 9000\n"
+        "api:\n"
+        "  include_dumy_data: true\n"
+        "  homeworld_locator:\n"
+        "    min_baseline_clan: 8000\n",
+        encoding="utf-8",
+    )
+    warnings = _load_config_warnings(caplog, cfg, ["bff.show_inital_game=628580"])
+    assert len(warnings) == 1
+    _, _, listed_paths = warnings[0].partition(": ")
+    assert listed_paths.split(", ") == [
+        "sever",
+        "api.include_dumy_data",
+        "api.homeworld_locator.min_baseline_clan",
+        "bff.show_inital_game",
+    ]
+
+
+def test_load_config_unrecognized_key_warning_omits_the_value(tmp_path, caplog):
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text("api:\n  credentials_obfuscation_secrte: hunter2\n", encoding="utf-8")
+    warnings = _load_config_warnings(caplog, cfg)
+    assert len(warnings) == 1
+    assert "api.credentials_obfuscation_secrte" in warnings[0]
+    assert "hunter2" not in caplog.text
+
+
+def test_load_config_unresolvable_interpolation_in_ignored_section_still_loads(tmp_path, caplog):
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text("notes:\n  path: ${missing.key}\n", encoding="utf-8")
+    warnings = _load_config_warnings(caplog, cfg)
+    assert len(warnings) == 1
+    assert "notes" in warnings[0]
+
+
+def test_load_config_null_nested_section_does_not_warn(tmp_path, caplog):
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text("api:\n  homeworld_locator: null\n", encoding="utf-8")
+    assert _load_config_warnings(caplog, cfg) == []
+
+
+def test_load_config_checked_in_config_has_no_unrecognized_keys(caplog):
+    checked_in_config = REPO_ROOT / DEFAULT_CONFIG_FILENAME
+    assert checked_in_config.is_file()
+    assert _load_config_warnings(caplog, checked_in_config) == []

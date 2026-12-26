@@ -84,6 +84,10 @@ bff:
   # show_initial_game: "628580"   # optional SPA auto-load of a stored game id (dev)
 ```
 
+### Unrecognized keys
+
+A key that is not a field of the config dataclasses is ignored and startup continues. The loader logs one warning that lists every such key by its dotted path, for example `Unrecognized config keys: sever, api.include_dumy_data`. It covers whole sections, nested keys, and `--config` overrides, and it never includes values, because a misspelt key can hold a secret. `serve` prints the warning to stderr; the packaged app writes it to `logs/process-host.log` in the console data directory.
+
 ## Command-line overrides
 
 The server accepts one or more **`--config`** (or **`-c`**) options. Each value is an override spec. Specs are applied in order after loading the base config (from `.config.yaml` or from a full replacement; see below). **`--packaged`** skips cwd `.config.yaml` discovery and loads via `load_packaged_config()` (optional console-data-directory `.config.yaml`, then packaged storage specs); extra `--config` specs still apply after those (later wins). `--config` alone is not packaged launch.
@@ -263,6 +267,7 @@ The config override system and CLI usage are covered by unit tests under `packag
 - **Literal parsing (`_parse_literal`):** Boolean (`true`/`false`/`yes`/`no`); integer and float; string (including paths).
 - **Override application (`_apply_override`):** Leaf literal updates a value; leaf override on a nested key raises `ValueError`; full-replace key `@` raises; substructure from file loads YAML and merges.
 - **Load config (`load_config`):** With `default_config_path` to a fixture YAML, returns `RootConfig` with expected `server`, `api`, and `bff` values; leaf overrides (`server.port=9000`, `api.storage_asset_path=...`) apply correctly; full replace (`@file`) uses the given file; substructure override (`bff=@file`) merges the file into that section; with no config file (and `_find_default_config` returning `None`), uses internal defaults; later overrides win when keys repeat; full-replace "last wins" when multiple `@file` specs are given.
+- **Unrecognized keys (`load_config`):** One warning names every unknown section, nested key and override by dotted path and never shows a value; an unresolvable interpolation in an ignored section does not stop startup; the checked-in `.config.yaml` produces no warning.
 - **Packaged load (`load_packaged_config`):** File backend at the console data directory; ignores cwd `.config.yaml` (including `include_dummy_data`); loads `{console data directory}/.config.yaml` when present (compute diagnostics / remap flags); packaged storage specs still pin `storage_root` after that file; extra override specs apply after packaged defaults; `ApiConfig().storage_root` remains `./.data`. Default `load_config` / `serve` still discover YAML.
 - **Console data directory (`test_console_data_directory.py`):** macOS expands `Path.home()`; Windows expands `LOCALAPPDATA`; unsupported OS and missing `LOCALAPPDATA` raise; the Path helper ignores cwd `.config.yaml` / `./.data`; packaged override specs set `api.storage_backend=file` and `api.storage_root`.
 - **Process host (`test_process_host_*.py`):** loopback URLs never use `localhost`; port scan skips an occupied preferred port; `GET /health` wait then `webbrowser.open` (no fixed sleep when health is already 200); per-user lock file; frozen `FRONTEND_DIST` from `sys._MEIPASS`; OS Quit sets uvicorn `should_exit`.
