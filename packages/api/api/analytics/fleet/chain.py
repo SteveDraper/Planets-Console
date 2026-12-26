@@ -291,32 +291,6 @@ def _chain_floor(
     return accelerated_ensure_floor(target_info.settings, target_turn)
 
 
-def _find_gap_start_turn(
-    persistence: FleetSnapshotPersistenceService,
-    game_id: int,
-    perspective: int,
-    target_turn: int,
-    load_turn: Callable[[int], TurnInfo | None],
-) -> int:
-    """Return the first turn in ``floor..target_turn`` lacking an ensure-final snapshot."""
-    chain_floor = _chain_floor(load_turn, target_turn)
-    for turn_number in range(chain_floor, target_turn + 1):
-        turn_info = load_turn(turn_number)
-        if turn_info is None:
-            continue
-        snapshot = persistence.get_snapshot(game_id, perspective, turn_number)
-        if not _is_fleet_snapshot_cache_hit(
-            persistence,
-            game_id,
-            perspective,
-            turn_number,
-            turn_info,
-            snapshot,
-        ):
-            return turn_number
-    return target_turn + 1
-
-
 def _find_player_gap_fill_anchor(
     persistence: FleetSnapshotPersistenceService,
     game_id: int,
@@ -325,32 +299,37 @@ def _find_player_gap_fill_anchor(
     target_turn: int,
     load_turn: Callable[[int], TurnInfo | None],
 ) -> tuple[int, int, PersistedFleetLedger | None]:
-    """Return gap start and last ensure-final prior from one forward walk.
+    """Return gap start, anchor turn, and the anchor ledger the gap is filled from.
 
-    Walks ``floor..target_turn``. Skips turns with no stored RST (they are not
-    anchors). For each stored turn, loads the ledger once. The first turn that
-    is not ensure-final is the gap start; the prior is the last ensure-final
-    ledger accepted before that gap.
+    Walks ``floor..target_turn`` forward on ledger metadata, skipping turns with
+    no stored RST (they are not anchors). The first turn that is not ensure-final
+    is the gap start, and the anchor is the last ensure-final turn before it.
+    Only the anchor's ledger is loaded. If it stopped being ensure-final since
+    the walk, the gap starts there and the turn before it is tried. The anchor
+    turn is 0 when there is none.
     """
     chain_floor = _chain_floor(load_turn, target_turn)
-    prior_turn = 0
-    prior_persisted: PersistedFleetLedger | None = None
+    gap_start = target_turn + 1
+    final_turns: list[int] = []
     for turn_number in range(chain_floor, target_turn + 1):
         if load_turn(turn_number) is None:
             continue
-        persisted = persistence.get_ledger(game_id, perspective, turn_number, player_id)
-        if persisted is not None and persistence.ledger_is_ensure_final(
+        if not persistence.has_final_ledger(game_id, perspective, turn_number, player_id):
+            gap_start = turn_number
+            break
+        final_turns.append(turn_number)
+    for turn_number in reversed(final_turns):
+        anchor = persistence.get_ledger(game_id, perspective, turn_number, player_id)
+        if anchor is not None and persistence.ledger_is_ensure_final(
             game_id,
             perspective,
             turn_number,
             player_id,
-            persisted,
+            anchor,
         ):
-            prior_turn = turn_number
-            prior_persisted = persisted
-            continue
-        return turn_number, prior_turn, prior_persisted
-    return target_turn + 1, prior_turn, prior_persisted
+            return gap_start, turn_number, anchor
+        gap_start = turn_number
+    return gap_start, 0, None
 
 
 def _snapshot_has_all_roster_players(snapshot: FleetTurnSnapshot, turn: TurnInfo) -> bool:

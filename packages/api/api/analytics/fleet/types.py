@@ -400,16 +400,26 @@ class FleetLedgerWriteIntent(Enum):
     REPLACE_NON_FINAL = "replace_non_final"
 
 
-@dataclass
-class PersistedFleetLedger:
-    """One player's fleet acquisition ledger at a turn, plus cache metadata."""
+@dataclass(kw_only=True)
+class PersistedLedgerMetadata:
+    """What a stored ledger file says about its ledger, apart from the ledger itself.
 
-    ledger: FleetAcquisitionLedger
+    Together with the player's evidence mark, it decides whether the ledger is
+    ensure-final.
+    """
+
     provenance: FleetMaterializationProvenance = field(
         default_factory=FleetMaterializationProvenance,
     )
     materialization_version: int = 0
     evidence_generation: int = 0
+
+
+@dataclass(kw_only=True)
+class PersistedFleetLedger(PersistedLedgerMetadata):
+    """One player's fleet acquisition ledger at a turn, plus its metadata."""
+
+    ledger: FleetAcquisitionLedger
 
 
 @dataclass(frozen=True)

@@ -244,7 +244,7 @@ def refresh_following_approximate_fleets(
     def target_stops_the_walk() -> bool:
         if is_pending_on_walk_hop(next_turn):
             return True
-        stored = persistence.get_ledger(game_id, perspective, next_turn, player_id)
+        stored = persistence.get_ledger_metadata(game_id, perspective, next_turn, player_id)
         if stored is None or stored.provenance.eliminated_at_turn:
             return True
         return persistence.ledger_is_ensure_final(

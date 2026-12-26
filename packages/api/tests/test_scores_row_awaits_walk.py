@@ -26,6 +26,7 @@ from api.services.inference_row_persistence_service import InferenceRowPersisten
 from api.storage.memory_asset import MemoryAssetBackend
 from api_test_support.export_chain_test_fixtures import enable_backfill_earlier_turns
 
+from tests.fleet_fixtures import refuse_whole_ledger_reads
 from tests.off_mode_catch_up_helpers import context_at_turn, player_ledger, write_evidence_mark
 from tests.scores_exports_helpers import inference_target_player_id
 
@@ -85,11 +86,14 @@ def _awaits(host, ctx, player_id: int) -> bool:
 
 
 @pytest.mark.parametrize("backfill_enabled", [False, True])
-def test_a_row_whose_prior_is_ensure_final_does_not_await_its_walk(row, backfill_enabled):
+def test_a_row_whose_prior_is_ensure_final_does_not_await_its_walk(
+    monkeypatch, row, backfill_enabled
+):
     host, ctx, player_id = row
     if backfill_enabled:
         enable_backfill_earlier_turns(ctx)
     put_ensure_final_prior(ctx, player_id, generation=MARK_GENERATION)
+    refuse_whole_ledger_reads(monkeypatch)
 
     assert _awaits(host, ctx, player_id) is False
 

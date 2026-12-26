@@ -20,11 +20,11 @@ from api.analytics.fleet.fleet_table_player_run import (
 from api.analytics.fleet.fleet_table_stream_registry import wake_fleet_table_stream_multiplex
 from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
 from api.analytics.fleet.injected_services import FleetComputeServices, resolve_fleet_services
-from api.analytics.fleet.persistence import (
+from api.analytics.fleet.ledger_write_notice import (
     FleetLedgerWriteNotice,
-    FleetSnapshotPersistenceService,
     register_fleet_ledger_write_listener,
 )
+from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.fleet.serialization import persisted_ledger_paint_from_result_wire
 from api.analytics.fleet.types import PersistedFleetLedger, PersistedLedgerPaint
 from api.compute.orchestrator import ComputeOrchestrator, ComputeRequest

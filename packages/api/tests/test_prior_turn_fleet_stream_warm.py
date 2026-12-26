@@ -194,7 +194,9 @@ def test_background_warm_submits_orchestrator_background_requests(
     prior_turn = HOST_TURN - 1
     fleet_persistence = ctx.export_services["fleet"].persistence
     for player_id in player_ids:
-        fleet_persistence.delete_ledger(ctx.game_id, ctx.perspective, prior_turn, player_id)
+        fleet_persistence.unlink_player_ledgers(
+            ctx.game_id, ctx.perspective, player_id, (prior_turn,)
+        )
 
     submitted: list[object] = []
 
@@ -307,7 +309,7 @@ def _seed_prior_turn_fleet_with_belief_sets(
         ),
     ]
     target_ledger = next(ledger for ledger in snapshot.players if ledger.player_id == player_id)
-    persistence.delete_ledger(ctx.game_id, ctx.perspective, prior_turn, player_id)
+    persistence.unlink_player_ledgers(ctx.game_id, ctx.perspective, player_id, (prior_turn,))
     persistence.put_ledger(
         ctx.game_id,
         ctx.perspective,
@@ -462,7 +464,7 @@ def test_background_warm_eventually_applies_fleet_overlay(
     prior_turn = HOST_TURN - 1
 
     fleet_persistence = ctx.export_services["fleet"].persistence
-    fleet_persistence.delete_ledger(ctx.game_id, ctx.perspective, prior_turn, player_id)
+    fleet_persistence.unlink_player_ledgers(ctx.game_id, ctx.perspective, player_id, (prior_turn,))
 
     pending = resolve_prior_turn_fleet_torp_overlay(
         turn=host_turn,
@@ -518,7 +520,7 @@ def test_stream_recompute_reschedules_after_fleet_overlay_lands(
 
     fleet_persistence = ctx.export_services["fleet"].persistence
     prior_turn = HOST_TURN - 1
-    fleet_persistence.delete_ledger(ctx.game_id, ctx.perspective, prior_turn, player_id)
+    fleet_persistence.unlink_player_ledgers(ctx.game_id, ctx.perspective, player_id, (prior_turn,))
 
     inference_persistence = persistence
     _wire_fleet_scores_invalidation(

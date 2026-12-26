@@ -1320,7 +1320,6 @@ def test_stale_materialization_version_is_deleted_on_read(persistence, load_turn
     generation_before = persistence.player_invalidation_generation(628580, 1, first_player_id)
 
     assert persistence.get_snapshot(628580, 1, 111) is None
-    assert persistence.has_snapshot(628580, 1, 111) is False
     for player_ledger in snapshot.players:
         assert persistence.player_invalidation_generation(628580, 1, player_ledger.player_id) == (
             generation_before + 1
@@ -1343,7 +1342,6 @@ def test_missing_materialization_version_is_deleted_on_read(persistence, load_tu
         )
 
     assert persistence.get_snapshot(628580, 1, 111) is None
-    assert persistence.has_snapshot(628580, 1, 111) is False
 
 
 def test_stale_chain_anchor_skipped_during_gap_fill(persistence, load_turn, memory_backend):

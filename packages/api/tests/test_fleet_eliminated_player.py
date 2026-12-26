@@ -365,6 +365,38 @@ def test_turn_before_elimination_keeps_prior_fleet_and_scores_gate(sample_turn, 
     assert raised.value.recovery.step_kind == "tier_solve"
 
 
+def test_finalization_checks_the_wire_ledger_player_without_decoding_records(
+    sample_turn, persistence
+):
+    player_id = first_player_id(sample_turn)
+    turn = _stamp_player(sample_turn, player_id, status=3, statusturn=24, turn_number=24)
+    ctx = export_chain_query_context(turn, persistence=persistence, stored_turns={24: turn})
+    scope = ComputeScope(
+        analytic_id=_FLEET,
+        game_id=GAME_ID,
+        perspective=perspective(turn),
+        turn=24,
+        player_id=player_id,
+    )
+
+    def finalization_wire(wire_player_id: int) -> dict[str, object]:
+        return {
+            "persistedLedgerWire": {
+                "ledger": {"playerId": wire_player_id, "records": "not decodable"},
+            },
+            "fleetPersistLeg": "finalization",
+            "playerInvalidationGeneration": 0,
+        }
+
+    with pytest.raises(ValueError, match="player does not match scope"):
+        FleetPersistencePolicy().persist(ctx, scope, finalization_wire(player_id + 1))
+    FleetPersistencePolicy().persist(ctx, scope, finalization_wire(player_id))
+
+    assert ctx.export_services[_FLEET].persistence.has_final_ledger(
+        GAME_ID, perspective(turn), 24, player_id
+    )
+
+
 @pytest.mark.parametrize(
     ("statusturn", "turn_number", "expected"),
     [(23, 23, False), (22, 23, False), (24, 23, True)],

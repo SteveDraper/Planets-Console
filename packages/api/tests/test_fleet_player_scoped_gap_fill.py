@@ -449,6 +449,47 @@ def test_per_player_gap_start_independent(persistence, load_turn):
     assert not persistence.has_ledger(628580, 1, 111, player_q)
 
 
+@pytest.mark.parametrize(
+    ("deleted_after_the_walk", "expected_gap_start", "expected_anchor_turn"),
+    [((), 111, 110), ((110,), 110, 109), ((109, 110), 109, 0)],
+    ids=["last final turn", "last final turn deleted", "every final turn deleted"],
+)
+def test_gap_fill_anchor_loads_only_ledgers_it_may_fill_from(
+    persistence,
+    load_turn,
+    monkeypatch,
+    deleted_after_the_walk,
+    expected_gap_start,
+    expected_anchor_turn,
+):
+    """The walk reads metadata. The anchor is checked again on the ledger that is loaded."""
+    from api.analytics.fleet.chain import _find_player_gap_fill_anchor
+
+    for turn_number in (109, 110):
+        seed_provenance_snapshot(persistence, load_turn, from_turn=turn_number)
+    player_id = roster_ids(load_turn(111))[0]
+    loaded_turns: list[int] = []
+    real_get_ledger = persistence.get_ledger
+
+    def get_ledger_after_a_delete(game_id, perspective, turn_number, player_id):
+        if not loaded_turns:
+            persistence.unlink_player_ledgers(
+                game_id, perspective, player_id, deleted_after_the_walk
+            )
+        loaded_turns.append(turn_number)
+        return real_get_ledger(game_id, perspective, turn_number, player_id)
+
+    monkeypatch.setattr(persistence, "get_ledger", get_ledger_after_a_delete)
+
+    gap_start, anchor_turn, anchor = _find_player_gap_fill_anchor(
+        persistence, 628580, 1, player_id, 111, load_turn
+    )
+
+    assert (gap_start, anchor_turn) == (expected_gap_start, expected_anchor_turn)
+    assert (anchor is None) is (expected_anchor_turn == 0)
+    assert loaded_turns == [110, 109][: len(deleted_after_the_walk) + 1]
+
+
 def test_compute_fleet_fan_out_materializes_all_players_explicitly(persistence, load_turn):
     """Skip-service materialize_fleet snapshot chain gap-fills every roster player."""
     from unittest.mock import patch
@@ -613,7 +654,7 @@ def test_a_gap_fill_put_with_an_epoch_taken_before_delete_player_ledgers_is_refu
     persistence, load_turn
 ):
     from api.analytics.fleet.chain import _FleetSnapshotInvalidated, _GapFillCoherence
-    from api.analytics.fleet.persistence import register_fleet_ledger_write_listener
+    from api.analytics.fleet.ledger_write_notice import register_fleet_ledger_write_listener
 
     (turn_111,) = require_turns(load_turn, 111)
     player_p = roster_ids(turn_111)[0]

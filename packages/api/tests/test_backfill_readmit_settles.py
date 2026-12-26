@@ -139,7 +139,7 @@ def test_a_foreign_run_is_replaced_and_its_waiting_fleet_dependent_completes(dag
     settle(dag, stream)
     _uninstall_the_row_by_a_failed_reschedule(dag, monkeypatch)
     _delete_stored_scores_row(dag)
-    dag.fleet.delete_ledger(GAME_ID, PERSPECTIVE, STREAM_TURN, dag.player_id)
+    dag.fleet.unlink_player_ledgers(GAME_ID, PERSPECTIVE, dag.player_id, (STREAM_TURN,))
     ensured: dict[str, list[str]] = {}
 
     def ensure_fleet() -> None:

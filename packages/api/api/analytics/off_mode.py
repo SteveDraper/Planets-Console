@@ -40,7 +40,7 @@ from enum import StrEnum
 from api.analytics.fleet.types import (
     STAMP_CURRENT_EVIDENCE_MARK,
     FleetEvidenceMark,
-    PersistedFleetLedger,
+    PersistedLedgerMetadata,
     StampCurrentEvidenceMark,
 )
 from api.concepts.accelerated_scoreboard import prior_chain_turn
@@ -147,7 +147,7 @@ def off_mode_prior_relation(
     turn_number: int,
     settings: GameSettings,
     load_prior_turn: Callable[[], TurnInfo | None],
-    prior_ledger: PersistedFleetLedger | None,
+    prior_ledger: PersistedLedgerMetadata | None,
     mark: FleetEvidenceMark,
 ) -> PriorFleetRelation:
     """Classify the fleet at ``turn_number - 1``.

@@ -21,18 +21,22 @@ from api.analytics.fleet.identity_change import (
 )
 from api.analytics.fleet.ledger_invariants import validate_fleet_ledger
 from api.analytics.fleet.ledger_persisted_event import FleetLedgerPersistedEvent
+from api.analytics.fleet.ledger_write_notice import fleet_ledger_write
 from api.analytics.fleet.serialization import (
+    PERSISTED_LEDGER_METADATA_FIELDS,
     is_current_fleet_materialization_version,
     persisted_fleet_ledger_from_json,
     persisted_fleet_ledger_to_json,
+    persisted_ledger_metadata_from_json,
 )
-from api.analytics.fleet.stored_documents import read_json_object
+from api.analytics.fleet.stored_documents import read_json_fields, read_json_object
 from api.analytics.fleet.types import (
     STAMP_CURRENT_EVIDENCE_MARK,
     FleetEvidenceMark,
     FleetLedgerWriteIntent,
     FleetTurnSnapshot,
     PersistedFleetLedger,
+    PersistedLedgerMetadata,
     PersistedLedgerPaint,
     StampCurrentEvidenceMark,
 )
@@ -121,73 +125,6 @@ class DeletedLedgers:
 
     turns: frozenset[int]
     deferred_notification: DeferredNotification | None = None
-
-
-@dataclass(frozen=True)
-class FleetLedgerWriteNotice:
-    """One player's ledger write attempt has started.
-
-    The listener returns the callable that runs when that attempt ends.
-    """
-
-    game_id: int
-    perspective: int
-    turn: int
-    player_id: int
-
-
-FleetLedgerWriteEnd = Callable[[], None]
-FleetLedgerWriteListener = Callable[[FleetLedgerWriteNotice], FleetLedgerWriteEnd]
-
-_ledger_write_listeners: list[FleetLedgerWriteListener] = []
-_ledger_write_listeners_lock = threading.Lock()
-
-
-def register_fleet_ledger_write_listener(
-    listener: FleetLedgerWriteListener,
-) -> Callable[[], None]:
-    """Subscribe to ledger write attempts. The returned callable unregisters.
-
-    An attempt calls ``listener`` with the player turn, then calls the callable
-    ``listener`` returned when the attempt ends.
-    """
-    with _ledger_write_listeners_lock:
-        _ledger_write_listeners.append(listener)
-
-    def unregister() -> None:
-        with _ledger_write_listeners_lock:
-            try:
-                _ledger_write_listeners.remove(listener)
-            except ValueError:
-                return
-
-    return unregister
-
-
-@contextmanager
-def _fleet_ledger_write(
-    game_id: int,
-    perspective: int,
-    turn: int,
-    player_id: int,
-) -> Iterator[None]:
-    """Bracket one ledger write attempt for the listeners registered now."""
-    with _ledger_write_listeners_lock:
-        listeners = tuple(_ledger_write_listeners)
-    notice = FleetLedgerWriteNotice(
-        game_id=game_id,
-        perspective=perspective,
-        turn=turn,
-        player_id=player_id,
-    )
-    ends: list[FleetLedgerWriteEnd] = []
-    try:
-        for listener in listeners:
-            ends.append(listener(notice))
-        yield
-    finally:
-        for end in reversed(ends):
-            end()
 
 
 class FleetSnapshotPersistenceService:
@@ -279,7 +216,13 @@ class FleetSnapshotPersistenceService:
 
         Deleting it bumps the player and turn invalidation epochs.
         """
-        return self._read_player_ledger(game_id, perspective, turn_number, player_id)
+        return self._usable_or_deleted(
+            self.peek_ledger(game_id, perspective, turn_number, player_id),
+            game_id,
+            perspective,
+            turn_number,
+            player_id,
+        )
 
     def peek_ledger(
         self,
@@ -302,6 +245,48 @@ class FleetSnapshotPersistenceService:
         if data is None:
             return None
         return persisted_fleet_ledger_from_json(data)
+
+    def get_ledger_metadata(
+        self,
+        game_id: int,
+        perspective: int,
+        turn_number: int,
+        player_id: int,
+    ) -> PersistedLedgerMetadata | None:
+        """``get_ledger`` for a caller that does not need the ledger itself."""
+        return self._usable_or_deleted(
+            self.peek_ledger_metadata(game_id, perspective, turn_number, player_id),
+            game_id,
+            perspective,
+            turn_number,
+            player_id,
+        )
+
+    def peek_ledger_metadata(
+        self,
+        game_id: int,
+        perspective: int,
+        turn_number: int,
+        player_id: int,
+    ) -> PersistedLedgerMetadata | None:
+        """``peek_ledger`` for a caller that does not need the ledger itself.
+
+        The ledger is neither copied nor decoded, so a corrupt one goes
+        unnoticed here and raises when it is read.
+
+        This service writes ledgers only under the generation lock, so the
+        fields read in one hold belong to one of its writes. A file without all
+        of them is read whole.
+        """
+        with self._generation_lock:
+            fields = read_json_fields(
+                self._storage,
+                self.ledger_key(game_id, perspective, turn_number, player_id),
+                PERSISTED_LEDGER_METADATA_FIELDS,
+            )
+        if fields is None:
+            return self.peek_ledger(game_id, perspective, turn_number, player_id)
+        return persisted_ledger_metadata_from_json(fields)
 
     def put_ledger(
         self,
@@ -348,9 +333,9 @@ class FleetSnapshotPersistenceService:
                 f"{persisted.ledger.player_id} does not match key player_id {player_id}",
             )
         validate_fleet_ledger(persisted.ledger)
-        with _fleet_ledger_write(game_id, perspective, turn_number, player_id):
+        with fleet_ledger_write(game_id, perspective, turn_number, player_id):
             with self._generation_lock:
-                prior = self._read_player_ledger(game_id, perspective, turn_number, player_id)
+                prior = self.get_ledger(game_id, perspective, turn_number, player_id)
                 if expected_player_epoch is not None:
                     if isinstance(expected_player_epoch, bool) or not isinstance(
                         expected_player_epoch, int
@@ -444,10 +429,10 @@ class FleetSnapshotPersistenceService:
     ) -> bool:
         """Return whether a usable fleet ledger is stored for this player scope.
 
-        Delegates to ``get_ledger``. A call may delete a stale-version file and
-        bump the in-memory invalidation epoch.
+        Like ``get_ledger``, a call may delete a stale-version file and bump the
+        in-memory invalidation epoch.
         """
-        return self.get_ledger(game_id, perspective, turn_number, player_id) is not None
+        return self.get_ledger_metadata(game_id, perspective, turn_number, player_id) is not None
 
     def ledger_is_ensure_final(
         self,
@@ -455,7 +440,7 @@ class FleetSnapshotPersistenceService:
         perspective: int,
         turn_number: int,
         player_id: int,
-        persisted: PersistedFleetLedger,
+        persisted: PersistedLedgerMetadata,
     ) -> bool:
         return fleet_ledger_is_ensure_final(
             persisted,
@@ -470,34 +455,20 @@ class FleetSnapshotPersistenceService:
         turn_number: int,
         player_id: int,
     ) -> bool:
-        persisted = self.get_ledger(game_id, perspective, turn_number, player_id)
-        if persisted is None:
+        """Return whether the stored ledger is ensure-final, without reading its records.
+
+        Like ``get_ledger``, a call may delete a stale-version file and bump the
+        in-memory invalidation epoch.
+        """
+        stored = self.get_ledger_metadata(game_id, perspective, turn_number, player_id)
+        if stored is None:
             return False
         return self.ledger_is_ensure_final(
             game_id,
             perspective,
             turn_number,
             player_id,
-            persisted,
-        )
-
-    def delete_ledger(
-        self,
-        game_id: int,
-        perspective: int,
-        turn_number: int,
-        player_id: int,
-    ) -> None:
-        removed = self._unlink_player_ledger(game_id, perspective, turn_number, player_id)
-        self._forget_ledger_turn(game_id, perspective, player_id, turn_number)
-        if not removed:
-            return
-        notify_fleet_age_identity_removed(
-            self._on_fleet_age_identity_changed,
-            game_id=game_id,
-            perspective=perspective,
-            turn=turn_number,
-            player_id=player_id,
+            stored,
         )
 
     def delete_player_ledgers(
@@ -599,15 +570,6 @@ class FleetSnapshotPersistenceService:
             materialization_version=FLEET_MATERIALIZATION_VERSION,
             players=players,
         )
-
-    def has_snapshot(
-        self,
-        game_id: int,
-        perspective: int,
-        turn_number: int,
-    ) -> bool:
-        """Return whether any usable fleet ledger is stored for this turn."""
-        return self.get_snapshot(game_id, perspective, turn_number) is not None
 
     def backfill_earlier_turns_enabled(self, game_id: int) -> bool:
         """Read Backfill earlier turns through the storage this service holds."""
@@ -832,17 +794,22 @@ class FleetSnapshotPersistenceService:
     ) -> None:
         self._on_fleet_age_identity_changed = callback
 
-    def _read_player_ledger(
+    def _usable_or_deleted[StoredT: PersistedLedgerMetadata](
         self,
+        stored: StoredT | None,
         game_id: int,
         perspective: int,
         turn_number: int,
         player_id: int,
-    ) -> PersistedFleetLedger | None:
-        persisted = self.peek_ledger(game_id, perspective, turn_number, player_id)
-        if persisted is None:
+    ) -> StoredT | None:
+        """``stored`` when its materialization version is current, else None.
+
+        The file of a stale version is deleted, which bumps the player and turn
+        invalidation epochs.
+        """
+        if stored is None:
             return None
-        if not is_current_fleet_materialization_version(persisted.materialization_version):
+        if not is_current_fleet_materialization_version(stored.materialization_version):
             self._unlink_player_ledger(game_id, perspective, turn_number, player_id)
             self._forget_ledger_turn(game_id, perspective, player_id, turn_number)
             self.bump_player_and_turn_invalidations(
@@ -853,7 +820,7 @@ class FleetSnapshotPersistenceService:
             )
             return None
         self._remember_ledger_turn(game_id, perspective, player_id, turn_number)
-        return persisted
+        return stored
 
     def _write_player_ledger(
         self,

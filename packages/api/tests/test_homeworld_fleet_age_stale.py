@@ -63,6 +63,7 @@ from api.storage.base import StorageBackend
 from api.storage.memory_asset import MemoryAssetBackend
 from api_test_support.export_chain_test_fixtures import turn_settings_from
 
+from tests.fleet_fixtures import delete_ledger_and_notify
 from tests.test_homeworld_evidence_refine import (
     _baseline_state,
     _candidate,
@@ -313,7 +314,7 @@ def test_identity_change_records_the_clock_and_skips_unchanged_saves() -> None:
 
     fleet.put_ledger(7, 1, 4, 1, _ledger(1, 42, 8, final=True))
     fleet.put_ledger(7, 1, 2, 1, _ledger(1, 9, 1, final=False))
-    fleet.delete_ledger(7, 1, 2, 1)
+    delete_ledger_and_notify(fleet, 7, 1, 2, 1)
     assert homeworld.get_fleet_age_change_clock(7, 1) == _clock(4, 4, 2, 2)
 
     reloaded = HomeworldLocatorPersistenceService(storage)
@@ -332,7 +333,7 @@ def test_identity_callback_runs_after_the_ledger_file_is_readable() -> None:
     fleet.on_fleet_age_identity_changed = on_changed
     fleet.put_ledger(7, 1, 4, 1, _ledger(1, 42, 7, final=False))
     fleet.put_ledger(7, 1, 4, 1, _ledger(1, 42, 8, final=False))
-    fleet.delete_ledger(7, 1, 4, 1)
+    delete_ledger_and_notify(fleet, 7, 1, 4, 1)
 
     assert seen == [(4, True), (4, True), (4, False)]
 
@@ -483,7 +484,7 @@ def test_ledger_delete_unsatisfies_its_chain_and_rerefine_keeps_a_later_aggregat
     kept = _stored(persistence, 5)
 
     wire_fleet_age_identity_changed(fleet.persistence, persistence)
-    fleet.persistence.delete_ledger(GAME_ID, PERSPECTIVE, 3, owner)
+    delete_ledger_and_notify(fleet.persistence, GAME_ID, PERSPECTIVE, 3, owner)
     assert _is_current(services, 2)
     assert _is_current(services, 3) is False
     assert _is_current(services, 5) is False

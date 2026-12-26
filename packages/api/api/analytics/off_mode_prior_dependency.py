@@ -77,12 +77,12 @@ def _off_mode_prior_dependency(
 ) -> tuple[EnsureDependency, ...]:
     """Same prior-fleet edge when ``scope.turn - 1`` still needs a hop.
 
-    Reads that prior ledger and the player's evidence mark, then applies
+    Reads that prior ledger's metadata and the player's evidence mark, then applies
     ``off_mode_prior_relation``. The prior host turn is loaded only when
     stored-ness can change that result. Returns no edges when the prior is
     not a hop.
     """
-    prior = services.persistence.get_ledger(
+    prior = services.persistence.get_ledger_metadata(
         scope.game_id,
         scope.perspective,
         scope.turn - 1,

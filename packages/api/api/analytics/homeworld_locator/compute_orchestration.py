@@ -26,7 +26,7 @@ from api.compute.scope import WILDCARD, ComputeScope, ScopeKeySpec, compute_scop
 from api.compute.wire import StepResult
 from api.concepts.homeworld_layout import is_homeworld_locator_available
 from api.errors import ValidationError
-from api.serialization.turn import turn_info_to_json
+from api.models.game import TurnInfo
 
 HOMEWORLD_BASELINE_STEP = "baseline"
 HOMEWORLD_REFINE_STEP = "refine"
@@ -43,6 +43,21 @@ HOMEWORLD_COMPUTE_PROFILE = AnalyticComputeProfile(
 # Inline-only job-wire keys (not JSON-serializable across pool boundaries).
 _COMPUTE_SERVICES_KEY = "computeServices"
 _QUERY_CONTEXT_KEY = "queryContext"
+_TURN_KEY = "turn"
+
+
+def _loaded_turn(job_wire: dict[str, Any], *, step_kind: str) -> TurnInfo:
+    """The turn the job-wire builder loaded.
+
+    Other readers share this object, so a step must not change it.
+    """
+    turn = job_wire.get(_TURN_KEY)
+    if not isinstance(turn, TurnInfo):
+        raise TypeError(
+            f"homeworld {step_kind} job wire requires {_TURN_KEY} (TurnInfo), "
+            f"got {type(turn).__name__}"
+        )
+    return turn
 
 
 def build_homeworld_baseline_job_wire(
@@ -53,7 +68,8 @@ def build_homeworld_baseline_job_wire(
 ) -> dict[str, Any]:
     """Assemble a job wire for baseline-only homeworld compute.
 
-    Attaches ``queryContext`` for the inline step (same process; not pool-safe).
+    Attaches the loaded turn and ``queryContext`` for the inline step (same
+    process; not pool-safe).
     Orchestrator dependency outputs are not an input.
     """
     if scope.turn == WILDCARD or not isinstance(scope.turn, int):
@@ -70,7 +86,7 @@ def build_homeworld_baseline_job_wire(
         "gameId": scope.game_id,
         "perspective": scope.perspective,
         "shellTurn": scope.turn,
-        "turnWire": turn_info_to_json(turn),
+        _TURN_KEY: turn,
         "analyticId": ANALYTIC_ID,
         _QUERY_CONTEXT_KEY: ctx,
     }
@@ -84,16 +100,7 @@ def run_homeworld_baseline(job_wire: dict[str, Any]) -> StepResult:
     baseline that is already current was only read, so the step continues into
     refine with no payload and writes nothing.
     """
-    from api.serialization.turn import turn_info_from_json
-
-    turn_wire = job_wire.get("turnWire")
-    if not isinstance(turn_wire, dict):
-        raise TypeError("homeworld baseline job wire requires turnWire object")
-    settings_defaults = turn_wire.get("settings")
-    if not isinstance(settings_defaults, dict):
-        raise TypeError("homeworld baseline turnWire.settings must be an object")
-    turn = turn_info_from_json(turn_wire, settings_defaults=settings_defaults)
-
+    turn = _loaded_turn(job_wire, step_kind=HOMEWORLD_BASELINE_STEP)
     if not is_homeworld_locator_available(turn.settings):
         return StepResult(outcome="complete", payload={"available": False})
 
@@ -126,6 +133,9 @@ def build_homeworld_refine_job_wire(
 ) -> dict[str, Any]:
     """Assemble a refine job wire from the query context.
 
+    Attaches the loaded turn and ``computeServices`` for the inline step (same
+    process; not pool-safe).
+
     Prior-turn evidence is loaded from persistence. Orchestrator dependency
     outputs are not an input.
     """
@@ -143,7 +153,7 @@ def build_homeworld_refine_job_wire(
         "gameId": scope.game_id,
         "perspective": scope.perspective,
         "shellTurn": scope.turn,
-        "turnWire": turn_info_to_json(turn),
+        _TURN_KEY: turn,
         "analyticId": ANALYTIC_ID,
         _COMPUTE_SERVICES_KEY: resolve_homeworld_services(ctx),
     }
@@ -156,16 +166,7 @@ def run_homeworld_refine(job_wire: dict[str, Any]) -> StepResult:
     Outcome is ``persist`` only when the step computed; an aggregate it only
     read completes without a write-back.
     """
-    from api.serialization.turn import turn_info_from_json
-
-    turn_wire = job_wire.get("turnWire")
-    if not isinstance(turn_wire, dict):
-        raise TypeError("homeworld refine job wire requires turnWire object")
-    settings_defaults = turn_wire.get("settings")
-    if not isinstance(settings_defaults, dict):
-        raise TypeError("homeworld refine turnWire.settings must be an object")
-    turn = turn_info_from_json(turn_wire, settings_defaults=settings_defaults)
-
+    turn = _loaded_turn(job_wire, step_kind=HOMEWORLD_REFINE_STEP)
     if not is_homeworld_locator_available(turn.settings):
         return StepResult(outcome="complete", payload={"available": False})
 

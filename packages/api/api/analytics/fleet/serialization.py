@@ -37,6 +37,7 @@ from api.analytics.fleet.types import (
     FleetShipRecordFields,
     FleetTurnSnapshot,
     PersistedFleetLedger,
+    PersistedLedgerMetadata,
     PersistedLedgerPaint,
 )
 from api.analytics.turn_roster import iter_turn_players
@@ -648,10 +649,15 @@ def fleet_acquisition_ledger_to_json(ledger: FleetAcquisitionLedger) -> dict[str
     return payload
 
 
-def fleet_acquisition_ledger_from_json(data: dict[str, Any]) -> FleetAcquisitionLedger:
+def _ledger_player_id_from_json(data: dict[str, Any]) -> int:
     player_id = data.get("playerId")
     if not isinstance(player_id, int) or isinstance(player_id, bool):
         raise ValidationError("fleet acquisition ledger playerId must be an int")
+    return player_id
+
+
+def fleet_acquisition_ledger_from_json(data: dict[str, Any]) -> FleetAcquisitionLedger:
+    player_id = _ledger_player_id_from_json(data)
 
     player_name = data.get("playerName", "")
     if not isinstance(player_name, str):
@@ -739,18 +745,42 @@ def fleet_materialization_provenance_to_json(
     }
 
 
-def persisted_fleet_ledger_from_json(data: dict[str, Any]) -> PersistedFleetLedger:
-    ledger_wire = data.get("ledger")
-    if not isinstance(ledger_wire, dict):
-        raise ValidationError("persisted fleet ledger ledger must be an object")
+# The stored fields ``persisted_ledger_metadata_from_json`` reads.
+PERSISTED_LEDGER_METADATA_FIELDS = ("materializationVersion", "provenance", "evidenceGeneration")
+
+
+def persisted_ledger_metadata_from_json(data: dict[str, Any]) -> PersistedLedgerMetadata:
+    """Decode a stored ledger's metadata. ``data`` need not carry the ledger."""
     provenance_wire = data.get("provenance", {})
     if not isinstance(provenance_wire, dict):
         raise ValidationError("persisted fleet ledger provenance must be an object")
-    return PersistedFleetLedger(
-        ledger=fleet_acquisition_ledger_from_json(ledger_wire),
+    return PersistedLedgerMetadata(
         provenance=fleet_materialization_provenance_from_json(provenance_wire),
         materialization_version=fleet_materialization_version_from_json(data),
         evidence_generation=fleet_evidence_generation_from_json(data),
+    )
+
+
+def _persisted_ledger_body(data: dict[str, Any]) -> dict[str, Any]:
+    ledger_wire = data.get("ledger")
+    if not isinstance(ledger_wire, dict):
+        raise ValidationError("persisted fleet ledger ledger must be an object")
+    return ledger_wire
+
+
+def persisted_ledger_player_id_from_json(data: dict[str, Any]) -> int:
+    """The player a persisted ledger belongs to, without decoding its records."""
+    return _ledger_player_id_from_json(_persisted_ledger_body(data))
+
+
+def persisted_fleet_ledger_from_json(data: dict[str, Any]) -> PersistedFleetLedger:
+    ledger = fleet_acquisition_ledger_from_json(_persisted_ledger_body(data))
+    metadata = persisted_ledger_metadata_from_json(data)
+    return PersistedFleetLedger(
+        ledger=ledger,
+        provenance=metadata.provenance,
+        materialization_version=metadata.materialization_version,
+        evidence_generation=metadata.evidence_generation,
     )
 
 

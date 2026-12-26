@@ -24,6 +24,7 @@ from api.services.stored_turn_info_reader import turn_store_key
 from api.storage.base import StorageBackend
 from api.storage.file import FileStorageBackend
 from api.storage.memory_asset import MemoryAssetBackend
+from api.storage.operations import list_segments
 from api.storage_factory import document_cache_caps_from_config
 from clear_analytic_persistence import (
     clear_analytic_persistence,
@@ -187,6 +188,37 @@ def test_clear_one_player_keeps_other_player_entries(storage: MemoryAssetBackend
     with pytest.raises(NotFoundError):
         storage.get("games/628580/analytics/scores/inference_hull_catalog_masks/8")
     assert storage.get("games/628580/analytics/scores/inference_hull_catalog_masks/9")
+
+
+@pytest.mark.parametrize("dry_run", [False, True], ids=["clear", "dry-run"])
+@pytest.mark.parametrize(
+    ("field_name", "stored_value"),
+    [
+        ("ledger", "not a ledger"),
+        ("provenance", "not provenance"),
+        ("materializationVersion", FLEET_MATERIALIZATION_VERSION - 1),
+    ],
+    ids=["corrupt ledger", "corrupt provenance", "stale version"],
+)
+def test_clear_one_player_covers_ledgers_the_fleet_analytic_cannot_use(
+    storage: MemoryAssetBackend, field_name: str, stored_value: object, dry_run: bool
+) -> None:
+    _put_fleet_ledger(storage, game_id=628580, perspective=11, turn=5, player_id=8)
+    ledger_key = FleetSnapshotPersistenceService.ledger_key(628580, 11, 5, 8)
+    storage.put(f"{ledger_key}/{field_name}", stored_value)
+
+    result = clear_analytic_persistence(
+        storage,
+        game_id=628580,
+        perspective=11,
+        player_id=8,
+        analytic_ids=frozenset({"fleet"}),
+        dry_run=dry_run,
+    )
+
+    assert ledger_key in result.deleted_player_entries
+    fleet_prefix = FleetSnapshotPersistenceService.ledger_prefix(628580, 11, 5)
+    assert ("8" in list_segments(storage, fleet_prefix)) is dry_run
 
 
 def test_clear_all_perspectives_one_player(storage: MemoryAssetBackend) -> None:

@@ -5,10 +5,8 @@ from __future__ import annotations
 import pytest
 from api.analytics.fleet.constants import FLEET_MATERIALIZATION_VERSION
 from api.analytics.fleet.ledger_invariants import validate_fleet_ledger
-from api.analytics.fleet.persistence import (
-    FleetSnapshotPersistenceService,
-    register_fleet_ledger_write_listener,
-)
+from api.analytics.fleet.ledger_write_notice import register_fleet_ledger_write_listener
+from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.fleet.serialization import (
     persisted_fleet_ledger_from_json,
     persisted_fleet_ledger_to_json,

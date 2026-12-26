@@ -9,6 +9,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import pytest
 from api.analytics.fleet.approximate_fleet import terminal_fleet_ledger
 from api.analytics.fleet.disposition import ExactSetPinEvidence, retirable_record, retire_record
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
@@ -262,3 +263,26 @@ def fleet_turn_context(
             opening_starter_evidence=lambda: opening_starter_evidence,
         ),
     )
+
+
+def refuse_whole_ledger_reads(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fail the test when it loads a stored ledger rather than its metadata."""
+
+    def refused_read(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("read the stored ledger's metadata, not the whole ledger")
+
+    for read in ("get_ledger", "peek_ledger"):
+        monkeypatch.setattr(FleetSnapshotPersistenceService, read, refused_read)
+
+
+def delete_ledger_and_notify(
+    persistence: FleetSnapshotPersistenceService,
+    game_id: int,
+    perspective: int,
+    turn: int,
+    player_id: int,
+) -> None:
+    """Delete one player's ledger, if stored, and send the fleet-age removal it defers."""
+    deleted = persistence.delete_player_ledgers(game_id, perspective, player_id, (turn,))
+    if deleted.deferred_notification is not None:
+        deleted.deferred_notification()

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
@@ -967,7 +968,10 @@ def test_run_homeworld_baseline_persist_round_trip(persistence, sample_turn) -> 
     assert job_wire.get("queryContext") is ctx
     assert "ensureTurn" not in job_wire
     assert "computeServices" not in job_wire
+    assert job_wire["turn"] is sample_turn
+    turn_before = deepcopy(sample_turn)
     result = run_homeworld_baseline(job_wire)
+    assert sample_turn == turn_before
 
     assert result.outcome == "persist"
     assert result.persist_then_continue is True

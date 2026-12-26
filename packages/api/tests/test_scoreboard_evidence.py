@@ -49,7 +49,7 @@ from api_test_support.export_chain_test_fixtures import (
 )
 from api_test_support.fleet_compute_services_helpers import fleet_compute_services_over_turns
 
-from tests.fleet_fixtures import final_fleet_ledger
+from tests.fleet_fixtures import final_fleet_ledger, refuse_whole_ledger_reads
 from tests.inference_observation_helpers import reported_row_observation
 from tests.scores_exports_helpers import ADMIT_EVERY_WRITE, GAME_ID, scores_export_context
 
@@ -731,7 +731,7 @@ def test_a_stale_version_prior_is_peeked_and_reads_as_incomplete(
     persistence,
     memory_backend,
 ) -> None:
-    """The paint reads the prior with ``peek_ledger``: no stale-version delete, no epoch bump."""
+    """The paint peeks at the prior's metadata: no stale-version delete, no epoch bump."""
     player_id = sample_turn.scores[0].ownerid
     turn = sample_turn.settings.turn
     prior_turn = prior_chain_turn(sample_turn.settings, turn)
@@ -757,10 +757,7 @@ def test_a_stale_version_prior_is_peeked_and_reads_as_incomplete(
         ),
     )
 
-    def no_side_effecting_read(*_args: object, **_kwargs: object) -> None:
-        raise AssertionError("a scoreboard paint must not call get_ledger")
-
-    monkeypatch.setattr(FleetSnapshotPersistenceService, "get_ledger", no_side_effecting_read)
+    refuse_whole_ledger_reads(monkeypatch)
     context = _query_context(
         sample_turn, fleet_persistence=fleet_persistence, persistence=persistence
     )

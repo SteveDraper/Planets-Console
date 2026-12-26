@@ -26,6 +26,7 @@ from api.analytics.fleet.types import (
     FleetShipRecordFields,
     FleetTurnSnapshot,
     PersistedFleetLedger,
+    PersistedLedgerMetadata,
 )
 from api.errors import DiscardedWorkRefused, NotFoundError
 from api.storage.breakpoint_backend import BreakpointDocumentBackend
@@ -143,6 +144,65 @@ def test_has_final_ledger_requires_both_provenance_flags(persistence, sample_led
     assert persistence.has_final_ledger(628580, 1, 111, 8) is True
 
 
+def test_presence_and_finality_checks_read_only_ledger_metadata(memory_backend, sample_ledger):
+    counts = FileIoCounts()
+    persistence = FleetSnapshotPersistenceService(CountingStorageBackend(memory_backend, counts))
+    final = PersistedFleetLedger(ledger=sample_ledger, provenance=_final_provenance())
+    persistence.put_ledger(628580, 1, 111, 8, final)
+    ledger_key = persistence.ledger_key(628580, 1, 111, 8)
+    counts.reset()
+
+    assert persistence.has_ledger(628580, 1, 111, 8) is True
+    assert persistence.has_final_ledger(628580, 1, 111, 8) is True
+    assert persistence.peek_ledger_metadata(628580, 1, 111, 8) == PersistedLedgerMetadata(
+        provenance=_final_provenance(),
+        materialization_version=FLEET_MATERIALIZATION_VERSION,
+    )
+
+    ledger_reads = [key for key in counts.get_keys if key.startswith(ledger_key)]
+    assert set(ledger_reads) == {
+        f"{ledger_key}/materializationVersion",
+        f"{ledger_key}/provenance",
+        f"{ledger_key}/evidenceGeneration",
+    }
+
+
+def test_finality_check_does_not_mix_fields_of_two_writes(memory_backend, sample_ledger):
+    """A write landing mid-check must not lend its generation to the older provenance."""
+
+    class WriteDuringCheck(CountingStorageBackend):
+        writer: threading.Thread | None = None
+
+        def get(self, key):
+            value = super().get(key)
+            if key.endswith("/provenance") and self.writer is None:
+                self.writer = threading.Thread(target=write_approximate)
+                self.writer.start()
+                # Long enough for an unguarded write to land before the next field read.
+                self.writer.join(timeout=0.3)
+            return value
+
+    storage = WriteDuringCheck(memory_backend, FileIoCounts())
+    persistence = FleetSnapshotPersistenceService(storage)
+    final = PersistedFleetLedger(ledger=sample_ledger, provenance=_final_provenance())
+    approximate = PersistedFleetLedger(ledger=sample_ledger)
+
+    def write_approximate() -> None:
+        persistence.put_ledger(628580, 1, 111, 8, approximate)
+
+    persistence.put_ledger(628580, 1, 111, 8, final)
+    persistence.invalidate_player_ledgers_from_turn(628580, 1, 111, 8, durable=True)
+
+    # Old: final at generation 0. New: approximate at generation 1. The mark is 1.
+    assert persistence.has_final_ledger(628580, 1, 111, 8) is False
+
+    assert storage.writer is not None
+    storage.writer.join(timeout=5)
+    stored = persistence.get_ledger(628580, 1, 111, 8)
+    assert stored is not None
+    assert stored.evidence_generation == 1
+
+
 def _legacy_players_document(sample_ledger: FleetAcquisitionLedger) -> dict:
     return legacy_fleet_players_document(
         FleetTurnSnapshot(
@@ -200,10 +260,14 @@ def test_upgrade_legacy_fleet_turn_document_maps_players_to_ledgers(sample_ledge
     }
 
 
+@pytest.mark.parametrize(
+    "reader", ["get_ledger", "get_ledger_metadata", "has_ledger", "has_final_ledger"]
+)
 def test_stale_per_ledger_materialization_version_is_deleted_on_read(
     persistence,
     memory_backend,
     sample_ledger,
+    reader,
 ):
     document = legacy_fleet_ledgers_document(
         FleetTurnSnapshot(
@@ -221,7 +285,8 @@ def test_stale_per_ledger_materialization_version_is_deleted_on_read(
     memory_backend.put(persistence.ledger_key(628580, 1, 111, 8), ledger_wire)
     generation_before = persistence.player_invalidation_generation(628580, 1, 8)
 
-    assert persistence.get_ledger(628580, 1, 111, 8) is None
+    assert not getattr(persistence, reader)(628580, 1, 111, 8)
+    assert persistence.peek_ledger(628580, 1, 111, 8) is None
     assert persistence.has_ledger(628580, 1, 111, 8) is False
     assert persistence.player_invalidation_generation(628580, 1, 8) == generation_before + 1
     assert persistence.turn_invalidation_generation(628580, 1, 8, 111) == 1
@@ -276,12 +341,12 @@ def test_list_ledger_player_ids_returns_sorted_ids(persistence, sample_ledger):
     assert persistence.list_ledger_player_ids(628580, 1, 111) == [3, 8]
 
 
-def test_delete_ledger_removes_one_player_entry(persistence, sample_ledger):
+def test_unlink_player_ledgers_removes_one_player_entry(persistence, sample_ledger):
     other_ledger = FleetAcquisitionLedger(player_id=3, player_name="other")
     persistence.put_ledger(628580, 1, 111, 8, PersistedFleetLedger(ledger=sample_ledger))
     persistence.put_ledger(628580, 1, 111, 3, PersistedFleetLedger(ledger=other_ledger))
 
-    persistence.delete_ledger(628580, 1, 111, 8)
+    persistence.unlink_player_ledgers(628580, 1, 8, (111,))
 
     assert persistence.get_ledger(628580, 1, 111, 8) is None
     assert persistence.get_ledger(628580, 1, 111, 3) is not None
@@ -316,21 +381,6 @@ def test_delete_does_not_parse_ledgers_and_notifies_for_each_removed_file(memory
     events.clear()
 
     with patch("api.analytics.fleet.persistence.persisted_fleet_ledger_from_json") as parse:
-        persistence.delete_ledger(628580, 1, 111, 3)
-        persistence.delete_ledger(628580, 1, 111, 8)
-        persistence.delete_ledger(628580, 1, 111, 8)
-        parse.assert_not_called()
-
-    assert counts.get_calls == 0
-    assert events == [(111, 3), (111, 8)]
-    assert persistence.get_ledger(628580, 1, 111, 3) is None
-    assert persistence.get_ledger(628580, 1, 111, 8) is None
-
-    persistence.put_ledger(628580, 1, 111, 8, empty_built_turns)
-    persistence.put_ledger(628580, 1, 111, 3, known)
-    counts.reset()
-    events.clear()
-    with patch("api.analytics.fleet.persistence.persisted_fleet_ledger_from_json") as parse:
         for player_id in (3, 8):
             deleted = persistence.delete_player_ledgers(628580, 1, player_id, (111,))
             assert deleted.deferred_notification is not None
@@ -340,13 +390,20 @@ def test_delete_does_not_parse_ledgers_and_notifies_for_each_removed_file(memory
     assert counts.get_calls == 0
     assert counts.delete_calls == 2
     assert events == [(111, 3), (111, 8)]
+    assert persistence.get_ledger(628580, 1, 111, 3) is None
+    assert persistence.get_ledger(628580, 1, 111, 8) is None
+    deleted_again = persistence.delete_player_ledgers(628580, 1, 8, (111,))
+    assert deleted_again.turns == frozenset()
+    assert deleted_again.deferred_notification is None
 
     persistence.on_fleet_age_identity_changed = None
     persistence.put_ledger(628580, 1, 111, 8, empty_built_turns)
     counts.reset()
     with patch("api.analytics.fleet.persistence.persisted_fleet_ledger_from_json") as parse:
-        persistence.delete_ledger(628580, 1, 111, 8)
+        deleted = persistence.delete_player_ledgers(628580, 1, 8, (111,))
         parse.assert_not_called()
+    assert deleted.turns == frozenset({111})
+    assert deleted.deferred_notification is None
     assert counts.get_calls == 0
     assert persistence.get_ledger(628580, 1, 111, 8) is None
 
@@ -359,8 +416,8 @@ def test_deleting_every_ledger_of_a_turn_leaves_no_snapshot(
     persistence.put_ledger(628580, 1, 111, 3, PersistedFleetLedger(ledger=other_ledger))
     prefix = persistence.ledger_prefix(628580, 1, 111)
 
-    persistence.delete_ledger(628580, 1, 111, 8)
-    persistence.delete_ledger(628580, 1, 111, 3)
+    persistence.unlink_player_ledgers(628580, 1, 8, (111,))
+    persistence.unlink_player_ledgers(628580, 1, 3, (111,))
 
     assert persistence.list_ledger_player_ids(628580, 1, 111) == []
     assert persistence.get_snapshot(628580, 1, 111) is None
@@ -383,12 +440,12 @@ def test_delete_last_ledger_prunes_empty_dirs_on_file_backend(tmp_path, sample_l
     assert (fleet_dir / "8.json").is_file()
     assert (fleet_dir / "3.json").is_file()
 
-    persistence.delete_ledger(628580, 1, 111, 8)
+    persistence.unlink_player_ledgers(628580, 1, 8, (111,))
     assert persistence.list_ledger_player_ids(628580, 1, 111) == [3]
     assert (fleet_dir / "3.json").is_file()
     assert not (fleet_dir / "8.json").exists()
 
-    persistence.delete_ledger(628580, 1, 111, 3)
+    persistence.unlink_player_ledgers(628580, 1, 3, (111,))
 
     assert persistence.list_ledger_player_ids(628580, 1, 111) == []
     assert persistence.get_snapshot(628580, 1, 111) is None
