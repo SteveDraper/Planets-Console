@@ -9,11 +9,11 @@ from __future__ import annotations
 
 from api.analytics.evidence_gap import EvidenceGapKind
 from api.analytics.fleet.serialization import is_current_fleet_materialization_version
-from api.analytics.fleet.types import FleetEvidenceMark, PersistedFleetLedger
+from api.analytics.fleet.types import FleetEvidenceMark, PersistedLedgerMetadata
 
 
 def fleet_ledger_evidence_gaps(
-    persisted: PersistedFleetLedger,
+    persisted: PersistedLedgerMetadata,
     *,
     turn_number: int,
     mark: FleetEvidenceMark,
@@ -46,7 +46,7 @@ def fleet_ledger_evidence_gaps(
 
 
 def fleet_ledger_is_ensure_final(
-    persisted: PersistedFleetLedger,
+    persisted: PersistedLedgerMetadata,
     *,
     turn_number: int,
     mark: FleetEvidenceMark,

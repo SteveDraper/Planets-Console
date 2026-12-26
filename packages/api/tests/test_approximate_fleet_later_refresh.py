@@ -18,6 +18,7 @@ from api.compute.submission_open import SubmissionOpen
 from api_test_support.export_chain_test_fixtures import PROCESS_SCOPE_NODE_VIEWS
 from api_test_support.fleet_compute_services_helpers import fleet_turn_reads_over
 
+from tests.fleet_fixtures import refuse_whole_ledger_reads
 from tests.test_approximate_fleet import (
     _bind,
     _known_ship_ids,
@@ -118,8 +119,8 @@ def test_refresh_does_no_work_when_saved_turn_meets_the_stop() -> None:
             self.calls.append("generation")
             return 0
 
-        def get_ledger(self, *_args: object, **_kwargs: object) -> None:
-            self.calls.append("get_ledger")
+        def get_ledger_metadata(self, *_args: object, **_kwargs: object) -> None:
+            self.calls.append("get_ledger_metadata")
             return None
 
         def ledger_is_ensure_final(self, *_args: object, **_kwargs: object) -> bool:
@@ -153,6 +154,31 @@ def test_refresh_does_no_work_when_saved_turn_meets_the_stop() -> None:
 
     assert_no_work(5, 5)
     assert_no_work(6, 5)
+
+
+def test_refresh_stops_at_an_ensure_final_target_without_loading_its_ledger(monkeypatch) -> None:
+    services, player_id, _turn5 = _bind_with_stale_later_files()
+    _put(
+        services, player_id, 5, _prior(player_id, [_record("closed-ship", ship_id=77)], final=True)
+    )
+    refuse_whole_ledger_reads(monkeypatch)
+
+    refresh_following_approximate_fleets(
+        persistence=services.persistence,
+        game_id=services.game_id,
+        perspective=services.perspective,
+        player_id=player_id,
+        saved_turn=4,
+        player_invalidation_generation=services.persistence.player_invalidation_generation(
+            services.game_id,
+            services.perspective,
+            player_id,
+        ),
+        turns=services,
+        inference_materialization=None,
+        stop_after_turn=None,
+        is_pending_on_walk_hop=_never_pending_on_walk_hop,
+    )
 
 
 class _NodeViews(ScopeNodeViews):

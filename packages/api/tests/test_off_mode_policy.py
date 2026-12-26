@@ -11,6 +11,7 @@ from api.analytics.fleet.types import (
     FleetAcquisitionLedger,
     FleetEvidenceMark,
     PersistedFleetLedger,
+    PersistedLedgerMetadata,
 )
 from api.analytics.off_mode import (
     MarkPersist,
@@ -634,17 +635,14 @@ class _BackfillCountingPersistence:
         self.mark_reads += 1
         return FleetEvidenceMark(evidence_generation=4, applies_from_turn=38)
 
-    def get_ledger(
+    def get_ledger_metadata(
         self,
         _game_id: int,
         _perspective: int,
         _turn: int,
-        player_id: int,
-    ) -> PersistedFleetLedger:
-        return PersistedFleetLedger(
-            ledger=FleetAcquisitionLedger(player_id=player_id),
-            evidence_generation=1,
-        )
+        _player_id: int,
+    ) -> PersistedLedgerMetadata:
+        return PersistedLedgerMetadata(evidence_generation=1)
 
 
 def test_observation_merge_uses_the_carried_backfill_and_does_not_read_the_record():

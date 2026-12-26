@@ -29,6 +29,7 @@ from api.analytics.homeworld_locator.persistence import HomeworldLocatorPersiste
 from api.analytics.turn_roster import iter_turn_players
 from api.storage.memory_asset import MemoryAssetBackend
 
+from tests.fleet_fixtures import delete_ledger_and_notify
 from tests.test_homeworld_evidence_refine import (
     _baseline_state,
     _candidate,
@@ -170,7 +171,7 @@ def test_unchanged_build_turn_identity_does_not_move_the_clock_or_ensure() -> No
         patch("api.analytics.fleet.compute_orchestration.wake_fleet_scope") as wake,
     ):
         persistence.put_ledger(9, 1, 3, 1, edited)
-        persistence.delete_ledger(9, 1, 4, 1)
+        delete_ledger_and_notify(persistence, 9, 1, 4, 1)
         ensure.assert_not_called()
         wake.assert_not_called()
     assert homeworld.get_fleet_age_change_clock(9, 1).generation == 1
@@ -186,7 +187,7 @@ def test_create_edit_and_delete_move_the_clock_without_starting_work() -> None:
     ):
         persistence.put_ledger(9, 1, 2, 1, _ledger(1, 42, 7, final=False))
         persistence.put_ledger(9, 1, 2, 1, _ledger(1, 42, 8, final=True))
-        persistence.delete_ledger(9, 1, 2, 1)
+        delete_ledger_and_notify(persistence, 9, 1, 2, 1)
         ensure.assert_not_called()
         wake.assert_not_called()
     clock = homeworld.get_fleet_age_change_clock(9, 1)

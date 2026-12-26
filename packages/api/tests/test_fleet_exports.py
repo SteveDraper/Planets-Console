@@ -531,10 +531,13 @@ def test_ensure_fleet_export_materializes_snapshot_when_missing(sample_turn, per
         ),
     )
 
-    assert not fleet_services.persistence.has_snapshot(
-        GAME_ID,
-        perspective(sample_turn),
-        turn_number,
+    assert (
+        fleet_services.persistence.get_snapshot(
+            GAME_ID,
+            perspective(sample_turn),
+            turn_number,
+        )
+        is None
     )
 
     EXPORT_CATALOG.ensure_export(ctx, scope)
@@ -608,8 +611,11 @@ def test_ensure_fleet_export_no_op_when_turn_not_stored(sample_turn, persistence
     )
 
     assert EXPORT_CATALOG.ensure_export(ctx, scope) is True
-    assert not fleet_services.persistence.has_snapshot(
-        GAME_ID,
-        perspective(sample_turn),
-        missing_turn,
+    assert (
+        fleet_services.persistence.get_snapshot(
+            GAME_ID,
+            perspective(sample_turn),
+            missing_turn,
+        )
+        is None
     )

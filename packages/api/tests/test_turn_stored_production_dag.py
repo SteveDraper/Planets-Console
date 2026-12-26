@@ -131,7 +131,7 @@ def test_the_stale_run_is_replaced_and_both_orders_converge(
     old_run_id = dag.bound_run_id()
     old_node = dag.orchestrator.nodes[dag.scope("scores", STREAM_TURN)]
     if order == "waiting on fleet":
-        dag.fleet.delete_ledger(GAME_ID, PERSPECTIVE, STREAM_TURN - 1, dag.player_id)
+        dag.fleet.unlink_player_ledgers(GAME_ID, PERSPECTIVE, dag.player_id, (STREAM_TURN - 1,))
     dag.game.store_turns([STREAM_TURN + 2])
     wakes, woke = _record_wakes(dag, monkeypatch)
     registered = _record_stream_run_registrations(monkeypatch, STREAM_TURN)
@@ -320,7 +320,7 @@ def test_fleet_work_the_wake_registers_is_not_refused(dag, monkeypatch):
     assert dag.fleet.has_final_ledger(GAME_ID, PERSPECTIVE, prior_turn, dag.player_id)
     # The re-admit must rebuild fleet@H-1, and the stored turn's invalidation
     # deletes a ledger of the player above it, which bumps the player's epoch.
-    dag.fleet.delete_ledger(GAME_ID, PERSPECTIVE, prior_turn, dag.player_id)
+    dag.fleet.unlink_player_ledgers(GAME_ID, PERSPECTIVE, dag.player_id, (prior_turn,))
     dag.fleet.put_ledger(
         GAME_ID,
         PERSPECTIVE,

@@ -25,7 +25,7 @@ from api.analytics.evidence_gap import EvidenceGapKind
 from api.analytics.export_context import AnalyticQueryContext
 from api.analytics.fleet.evidence import fleet_ledger_is_ensure_final
 from api.analytics.fleet.injected_services import lookup_fleet_compute_services
-from api.analytics.fleet.types import FleetEvidenceMark, PersistedFleetLedger
+from api.analytics.fleet.types import FleetEvidenceMark, PersistedLedgerMetadata
 from api.analytics.military_score_inference.inference_api_payload import (
     INFERENCE_ADMISSION_SKIP_STATUSES,
 )
@@ -80,7 +80,7 @@ def stamp_scoreboard_row_for_context(
 
 
 def prior_fleet_is_incomplete(
-    prior_ledger: PersistedFleetLedger | None,
+    prior_ledger: PersistedLedgerMetadata | None,
     *,
     prior_turn: int,
     mark: FleetEvidenceMark,
@@ -102,7 +102,7 @@ def scoreboard_row_evidence_gaps(
     turn_number: int,
     settings: GameSettings,
     mark: FleetEvidenceMark | None,
-    prior_ledger: PersistedFleetLedger | None,
+    prior_ledger: PersistedLedgerMetadata | None,
 ) -> frozenset[EvidenceGapKind]:
     """The evidence a stored scoreboard row at ``turn_number`` lacks.
 
@@ -144,8 +144,8 @@ def annotate_scoreboard_paint(
     are ``scoreboard_row_evidence_gaps`` of the stored generation (missing or
     non-int is 0), with ``is_skip`` read from the painted status.
 
-    The prior fleet is read with ``peek_ledger``, which has no side effect:
-    live completes are painted under the scores stream lock, usually on an
+    The prior fleet is read with ``peek_ledger_metadata``, which has no side
+    effect: live completes are painted under the scores stream lock, usually on an
     outcome listener. Live durable completes call this after persist has
     written the row, so the generation is the integer that write stored.
     """
@@ -165,7 +165,7 @@ def annotate_scoreboard_paint(
     prior_ledger = (
         None
         if fleet is None or prior_turn is None
-        else fleet.peek_ledger(game_id, perspective, prior_turn, player_id)
+        else fleet.peek_ledger_metadata(game_id, perspective, prior_turn, player_id)
     )
     gaps = scoreboard_row_evidence_gaps(
         generation,

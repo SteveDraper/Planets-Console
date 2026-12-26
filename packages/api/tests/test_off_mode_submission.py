@@ -17,7 +17,10 @@ from api.analytics.fleet.fleet_table_stream_registry import (
 from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
 from api.analytics.fleet.serialization import persisted_fleet_ledger_to_json
 from api.analytics.fleet.types import FleetEvidenceMark
-from api.analytics.off_mode_prior_dependency import off_mode_ensure_dependencies
+from api.analytics.off_mode_prior_dependency import (
+    OFF_MODE_PRIOR_FLEET,
+    off_mode_ensure_dependencies,
+)
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute.errors import ComputeScopeAbortedError
 from api.compute.orchestrator import ComputeOrchestrator, ComputeRequest
@@ -38,6 +41,7 @@ from api.storage.memory_asset import MemoryAssetBackend
 from api_test_support.export_chain_test_fixtures import SettingsOnlyTurnFacts, fixed_turn_settings
 
 from tests.fleet_exports_helpers import first_player_id
+from tests.fleet_fixtures import refuse_whole_ledger_reads
 from tests.off_mode_catch_up_helpers import (
     FLEET_SCORES_REGISTRY,
     context_at_turn,
@@ -50,6 +54,31 @@ from tests.off_mode_catch_up_helpers import (
 )
 
 _OPEN_TURN_ANALYTICS = frozenset({FLEET_ANALYTIC_ID, SCORES_ANALYTIC_ID})
+
+
+@pytest.mark.parametrize(
+    ("prior_generation", "expected"),
+    [(3, ()), (2, OFF_MODE_PRIOR_FLEET)],
+    ids=["on the mark", "behind the mark"],
+)
+def test_prior_fleet_edge_is_decided_from_the_prior_ledger_metadata(
+    monkeypatch, sample_turn, prior_generation, expected
+):
+    host, ctx = context_at_turn(sample_turn, 41)
+    player_id = first_player_id(host)
+    persistence = ctx.export_services[FLEET_ANALYTIC_ID].persistence
+    write_evidence_mark(
+        persistence, ctx.game_id, ctx.perspective, player_id, generation=3, applies_from=40
+    )
+    store_generation(
+        persistence, ctx.game_id, ctx.perspective, 40, player_id, prior_generation, ship_id=40
+    )
+    refuse_whole_ledger_reads(monkeypatch)
+
+    scope = ExportScope(
+        game_id=ctx.game_id, perspective=ctx.perspective, turn=41, player_id=player_id
+    )
+    assert off_mode_ensure_dependencies(ctx, scope, backfill_earlier_turns=False) == expected
 
 
 def test_open_at_40_stays_the_open_when_41_has_a_live_stream(sample_turn):

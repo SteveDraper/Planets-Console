@@ -86,7 +86,7 @@ def observation_merge_generation(
     backfill_enabled = False if carried_backfill is None else carried_backfill
     stored_generation: int | None = None
     if open_turn is not None:
-        stored = services.persistence.get_ledger(
+        stored = services.persistence.get_ledger_metadata(
             scope.game_id,
             scope.perspective,
             scope.turn,

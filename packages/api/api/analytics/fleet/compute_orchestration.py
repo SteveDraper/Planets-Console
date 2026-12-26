@@ -16,8 +16,8 @@ from api.analytics.fleet.off_mode_persist import (
 )
 from api.analytics.fleet.serialization import (
     PERSISTED_LEDGER_WIRE_FIELD,
-    persisted_fleet_ledger_from_json,
     persisted_ledger_paint_to_result_wire,
+    persisted_ledger_player_id_from_json,
 )
 from api.analytics.fleet.turn_context import FleetTurnContext
 from api.analytics.fleet.types import PersistedFleetLedger, PersistedLedgerPaint
@@ -415,13 +415,13 @@ class FleetPersistencePolicy:
         persisted_wire = result_wire.get(PERSISTED_LEDGER_WIRE_FIELD)
         if not isinstance(persisted_wire, dict):
             raise TypeError(f"fleet result wire missing {PERSISTED_LEDGER_WIRE_FIELD} object")
-        wire_ledger = persisted_fleet_ledger_from_json(persisted_wire)
+        wire_player_id = persisted_ledger_player_id_from_json(persisted_wire)
         services = resolve_fleet_services(ctx)
         if scope.player_id == WILDCARD or not isinstance(scope.player_id, int):
             raise ValueError("fleet persist requires concrete player_id")
         if scope.turn == WILDCARD or not isinstance(scope.turn, int):
             raise ValueError("fleet persist requires concrete turn")
-        if wire_ledger.ledger.player_id != scope.player_id:
+        if wire_player_id != scope.player_id:
             raise ValueError("fleet persist ledger player does not match scope")
         fields = parse_off_mode_wire(result_wire)
         refuse_stale_fleet_epoch(services, scope, fields)

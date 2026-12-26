@@ -153,8 +153,6 @@ def _load_prior_turn_fleet_snapshot(
             return None
 
     if scope.player_id is None:
-        if not persistence.has_snapshot(scope.game_id, scope.perspective, scope.turn):
-            return None
         return persistence.get_snapshot(scope.game_id, scope.perspective, scope.turn)
 
     if not persistence.has_final_ledger(

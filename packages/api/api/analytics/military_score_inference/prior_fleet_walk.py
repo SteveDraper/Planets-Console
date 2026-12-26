@@ -72,7 +72,7 @@ def row_awaits_its_walk(
         return False
     fleet = services.persistence
     return prior_fleet_is_incomplete(
-        fleet.get_ledger(game_id, perspective, prior.turn, player_id),
+        fleet.get_ledger_metadata(game_id, perspective, prior.turn, player_id),
         prior_turn=prior.turn,
         mark=fleet.evidence_mark(game_id, perspective, player_id),
     )
