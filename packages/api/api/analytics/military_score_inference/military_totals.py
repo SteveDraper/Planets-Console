@@ -7,6 +7,7 @@ for all of them.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 
@@ -150,16 +151,12 @@ class MilitaryTotals:
             raise ValueError("an empty set of military totals has no members")
 
     def _runs(self) -> Iterator[tuple[int, int]]:
-        """Start (from ``offset``) and length of each run of consecutive members."""
-        start = 0
-        remaining = self.bits
-        while remaining:
-            gap = _trailing_zeros(remaining)
-            remaining >>= gap
-            length = _trailing_zeros(remaining + 1)
-            remaining >>= length
-            yield start + gap, length
-            start += gap + length
+        """Start (from ``offset``) and length of each run of consecutive members.
+
+        Read from one string of flags: shifting past each run would copy the whole set.
+        """
+        for run in re.finditer("1+", f"{self.bits:b}"[::-1]):
+            yield run.start(), run.end() - run.start()
 
 
 def _trailing_zeros(bits: int) -> int:

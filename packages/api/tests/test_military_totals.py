@@ -84,6 +84,12 @@ def test_an_empty_set_absorbs_sums_and_has_no_bounds() -> None:
         _EMPTY.closest_to(0)
 
 
+def test_a_wide_set_lists_each_run_once() -> None:
+    runs = tuple((start, start + start % 3) for start in range(5, 60_000, 7))
+    members = [total for low, high in runs for total in range(low, high + 1)]
+    assert MilitaryTotals.of(members).intervals() == runs
+
+
 def test_equal_sets_compare_equal_however_they_were_made() -> None:
     assert MilitaryTotals.interval(4, 6) == MilitaryTotals.of((6, 4, 5))
     assert MilitaryTotals(offset=0, bits=0b1000) == MilitaryTotals.of((3,))
