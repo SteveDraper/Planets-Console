@@ -1,4 +1,5 @@
 import type { MapPlanetSnapshot } from '../api/bff'
+import type { PlayerNames } from '../lib/playerNames'
 
 export type PlanetDetailsLevel = 'none' | 'low' | 'medium' | 'debug'
 
@@ -154,14 +155,11 @@ export function buildPlanetTitleLine(
   return parts.join(' ')
 }
 
-export function formatOwnershipLine(planet: PlanetWire | undefined, ownerName: string | null | undefined): string {
+export function formatOwnershipLine(planet: PlanetWire | undefined, playerNames: PlayerNames): string {
   if (planet == null) return 'Ownership: —'
   const oid = typeof planet.ownerid === 'number' ? planet.ownerid : null
   if (oid === 0 || oid === null) return 'Ownership: Unowned'
-  if (ownerName != null && ownerName.trim() !== '') {
-    return `Ownership: ${ownerName}`
-  }
-  return `Ownership: player ${oid}`
+  return `Ownership: ${playerNames.short(oid)}`
 }
 
 /** `NativeType.NONE` is 0 on the wire; no natives -- omit race and clan counts. */

@@ -292,7 +292,7 @@ describe('TeamInformationMapTile', () => {
     expect(screen.queryByText('carol')).not.toBeInTheDocument()
   })
 
-  it('shows the numeric player id when the roster name is missing', async () => {
+  it('shows Player N when the roster is missing', async () => {
     const user = userEvent.setup()
     useShellStore.setState({
       gameInfoContext: gameInfoShellContextFixture({
@@ -312,8 +312,8 @@ describe('TeamInformationMapTile', () => {
       />
     )
     await user.click(screen.getByRole('button', { name: 'Expand Territory options' }))
-    expect(await screen.findByText('1')).toBeInTheDocument()
-    expect(screen.getByText('2')).toBeInTheDocument()
+    expect(await screen.findByText('Player 1')).toBeInTheDocument()
+    expect(screen.getByText('Player 2')).toBeInTheDocument()
   })
 
   it('clears a team hover while the player legend is shown, and clears on unmount', async () => {
@@ -487,8 +487,10 @@ describe('TeamInformationMapTile', () => {
         perspective: 1,
         gameTurn: 9,
         username: 'alice',
+        names: expect.anything(),
       })
     })
+    expect(vi.mocked(prepareTerritoryMovie).mock.calls[0]![0].names.short(1)).toBe('ada')
     expect(reserveTerritoryMovieWindow).toHaveBeenCalledTimes(1)
     expect(showTerritoryMovieDocument).toHaveBeenCalledWith(
       expect.anything(),

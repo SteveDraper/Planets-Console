@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { MapRegionOverlay } from '../../api/mapRegionOverlayTypes'
+import { perspectiveRow } from '../../lib/perspectiveRowTestFixtures'
+import { playerNamesFrom } from '../../lib/playerNames'
 import { formatHomeworldSectorHoverLine } from './formatHomeworldSectorHover'
 import { HOMEWORLD_SECTOR_KIND } from './homeworldSectorIndex'
 
@@ -31,22 +33,21 @@ function sector(overrides: Partial<MapRegionOverlay> = {}): MapRegionOverlay {
   }
 }
 
-describe('formatHomeworldSectorHoverLine', () => {
-  it('formats pinned player identity with candidate count', () => {
-    expect(
-      formatHomeworldSectorHoverLine(
-        sector({
-          isPinned: true,
-          playerLabel: 'koshling (The Lizard Alliance)',
-          candidateCount: 1,
-        })
-      )
-    ).toBe('player: koshling (The Lizard Alliance) · definite · 1 candidate homeworld')
-  })
+// Player ids differ from slots, so reading a slot as a player id gives a wrong name.
+const roster = [
+  perspectiveRow(1, 'koshling', { playerId: 3, raceAdjective: 'Lizard' }),
+  perspectiveRow(3, 'alice', { playerId: 5, raceAdjective: 'Fed' }),
+  perspectiveRow(5, 'bob', { playerId: 1, raceAdjective: 'Rebel' }),
+]
 
+function hoverLine(overlay: MapRegionOverlay): string | null {
+  return formatHomeworldSectorHoverLine(overlay, roster, playerNamesFrom(roster, null, null))
+}
+
+describe('formatHomeworldSectorHoverLine', () => {
   it('formats incomplete scan and plural candidates', () => {
     expect(
-      formatHomeworldSectorHoverLine(
+      hoverLine(
         sector({ status: 'incomplete', candidateCount: 2 })
       )
     ).toBe('incomplete scan · 2 candidate homeworlds')
@@ -54,28 +55,20 @@ describe('formatHomeworldSectorHoverLine', () => {
 
   it('formats error as no candidates', () => {
     expect(
-      formatHomeworldSectorHoverLine(sector({ status: 'error', candidateCount: 0 }))
+      hoverLine(sector({ status: 'error', candidateCount: 0 }))
     ).toBe('no candidates')
-  })
-
-  it('uses player known when pinned without label', () => {
-    expect(
-      formatHomeworldSectorHoverLine(
-        sector({ isPinned: true, candidateCount: 1, playerLabel: undefined })
-      )
-    ).toBe('player known · definite · 1 candidate homeworld')
   })
 
   it('formats unique ownership evidence owner', () => {
     expect(
-      formatHomeworldSectorHoverLine(
+      hoverLine(
         sector({
+          isPinned: true,
           candidateCount: 2,
           possibleOwners: [
             {
               ownerSlot: 3,
               provenanceKinds: ['ship_travel_envelope'],
-              playerLabel: 'alice (The Federation)',
               provenanceKindCounts: {
                 ship_travel_envelope: 2,
                 nearby_planet_ownership: 0,
@@ -85,7 +78,7 @@ describe('formatHomeworldSectorHoverLine', () => {
         })
       )
     ).toBe(
-      'homeworld owner: alice (The Federation) · ' +
+      'player: alice (Fed) · ' +
         'definite (ship observations: 2, planet observations: 0) · ' +
         '2 candidate homeworlds'
     )
@@ -93,7 +86,7 @@ describe('formatHomeworldSectorHoverLine', () => {
 
   it('formats ambiguous ownership evidence owners', () => {
     expect(
-      formatHomeworldSectorHoverLine(
+      hoverLine(
         sector({
           candidateCount: 3,
           possibleOwners: [
@@ -105,7 +98,6 @@ describe('formatHomeworldSectorHoverLine', () => {
             {
               ownerSlot: 5,
               provenanceKinds: ['preferred_candidate_ownership'],
-              playerLabel: 'bob (The Rebel Confederation)',
               provenanceKindCounts: { preferred_candidate_ownership: 1 },
             },
           ],
@@ -114,7 +106,7 @@ describe('formatHomeworldSectorHoverLine', () => {
     ).toBe(
       'ambiguous · homeworld owners: slot 2 · ' +
         'inferred (ship observations: 0, planet observations: 1), ' +
-        'bob (The Rebel Confederation) · ' +
+        'bob (Rebel) · ' +
         'inferred (ship observations: 0, planet observations: 1) · ' +
         '3 candidate homeworlds'
     )
@@ -122,7 +114,7 @@ describe('formatHomeworldSectorHoverLine', () => {
 
   it('ignores sector ownershipWinningStrength for ambiguous contenders', () => {
     expect(
-      formatHomeworldSectorHoverLine(
+      hoverLine(
         sector({
           candidateCount: 2,
           ownershipWinningStrength: 'strong',
@@ -135,7 +127,6 @@ describe('formatHomeworldSectorHoverLine', () => {
             {
               ownerSlot: 5,
               provenanceKinds: ['preferred_candidate_ownership'],
-              playerLabel: 'bob (The Rebel Confederation)',
               provenanceKindCounts: { preferred_candidate_ownership: 1 },
             },
           ],
@@ -144,7 +135,7 @@ describe('formatHomeworldSectorHoverLine', () => {
     ).toBe(
       'ambiguous · homeworld owners: slot 2 · ' +
         'inferred (ship observations: 0, planet observations: 1), ' +
-        'bob (The Rebel Confederation) · ' +
+        'bob (Rebel) · ' +
         'inferred (ship observations: 0, planet observations: 1) · ' +
         '2 candidate homeworlds'
     )
@@ -152,14 +143,13 @@ describe('formatHomeworldSectorHoverLine', () => {
 
   it('does not label ambiguous ship-envelope contenders definite without ownershipWinningStrength', () => {
     expect(
-      formatHomeworldSectorHoverLine(
+      hoverLine(
         sector({
           candidateCount: 2,
           possibleOwners: [
             {
-              ownerSlot: 2,
+              ownerSlot: 3,
               provenanceKinds: ['ship_travel_envelope'],
-              playerLabel: 'alice (The Federation)',
               provenanceKindCounts: {
                 ship_travel_envelope: 2,
                 nearby_planet_ownership: 0,
@@ -168,7 +158,6 @@ describe('formatHomeworldSectorHoverLine', () => {
             {
               ownerSlot: 5,
               provenanceKinds: ['ship_travel_envelope'],
-              playerLabel: 'bob (The Rebel Confederation)',
               provenanceKindCounts: {
                 ship_travel_envelope: 1,
                 nearby_planet_ownership: 0,
@@ -178,9 +167,9 @@ describe('formatHomeworldSectorHoverLine', () => {
         })
       )
     ).toBe(
-      'ambiguous · homeworld owners: alice (The Federation) · ' +
+      'ambiguous · homeworld owners: alice (Fed) · ' +
         'inferred (ship observations: 2, planet observations: 0), ' +
-        'bob (The Rebel Confederation) · ' +
+        'bob (Rebel) · ' +
         'inferred (ship observations: 1, planet observations: 0) · ' +
         '2 candidate homeworlds'
     )
@@ -188,39 +177,37 @@ describe('formatHomeworldSectorHoverLine', () => {
 
   it('applies ownershipWinningStrength for a unique owner', () => {
     expect(
-      formatHomeworldSectorHoverLine(
+      hoverLine(
         sector({
+          isPinned: true,
           candidateCount: 1,
           ownershipWinningStrength: 'strong',
           possibleOwners: [
             {
               ownerSlot: 3,
               provenanceKinds: ['preferred_candidate_ownership'],
-              playerLabel: 'alice (The Federation)',
               provenanceKindCounts: { preferred_candidate_ownership: 1 },
             },
           ],
         })
       )
     ).toBe(
-      'homeworld owner: alice (The Federation) · ' +
+      'player: alice (Fed) · ' +
         'definite (ship observations: 0, planet observations: 1) · ' +
         '1 candidate homeworld'
     )
   })
 
-  it('keeps pinned player identity and appends ownership inference counts', () => {
+  it('names a pinned sector from its single possible owner', () => {
     expect(
-      formatHomeworldSectorHoverLine(
+      hoverLine(
         sector({
           isPinned: true,
-          playerLabel: 'koshling (The Lizard Alliance)',
           candidateCount: 1,
           possibleOwners: [
             {
               ownerSlot: 1,
               provenanceKinds: ['ship_travel_envelope'],
-              playerLabel: 'koshling (The Lizard Alliance)',
               provenanceKindCounts: {
                 ship_travel_envelope: 2,
                 nearby_planet_ownership: 0,
@@ -230,58 +217,15 @@ describe('formatHomeworldSectorHoverLine', () => {
         })
       )
     ).toBe(
-      'player: koshling (The Lizard Alliance) · ' +
+      'player: koshling (Lizard) · ' +
         'definite (ship observations: 2, planet observations: 0) · ' +
         '1 candidate homeworld'
     )
   })
 
-  it('formats pinned ambiguous ownership without repeating determined player as owner prefix', () => {
-    expect(
-      formatHomeworldSectorHoverLine(
-        sector({
-          isPinned: true,
-          playerLabel: 'koshling (The Lizard Alliance)',
-          candidateCount: 2,
-          possibleOwners: [
-            {
-              ownerSlot: 2,
-              provenanceKinds: ['nearby_planet_ownership'],
-              provenanceKindCounts: { nearby_planet_ownership: 1 },
-            },
-            {
-              ownerSlot: 5,
-              provenanceKinds: ['preferred_candidate_ownership'],
-              playerLabel: 'bob (The Rebel Confederation)',
-              provenanceKindCounts: { preferred_candidate_ownership: 1 },
-            },
-          ],
-        })
-      )
-    ).toBe(
-      'player: koshling (The Lizard Alliance) · ambiguous · homeworld owners: slot 2 · ' +
-        'inferred (ship observations: 0, planet observations: 1), ' +
-        'bob (The Rebel Confederation) · ' +
-        'inferred (ship observations: 0, planet observations: 1) · ' +
-        '2 candidate homeworlds'
-    )
-  })
-
-  it('labels pinned sectors without ownership evidence as definite', () => {
-    expect(
-      formatHomeworldSectorHoverLine(
-        sector({
-          isPinned: true,
-          playerLabel: 'koshling (The Lizard Alliance)',
-          candidateCount: 1,
-        })
-      )
-    ).toBe('player: koshling (The Lizard Alliance) · definite · 1 candidate homeworld')
-  })
-
   it('returns null for non-homeworld kinds', () => {
     expect(
-      formatHomeworldSectorHoverLine(sector({ kind: 'visibility-ship-scan' }))
+      hoverLine(sector({ kind: 'visibility-ship-scan' }))
     ).toBeNull()
   })
 })

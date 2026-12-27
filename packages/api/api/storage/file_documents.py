@@ -12,9 +12,13 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from api.errors import NotFoundError
+from api.exceptions import NotFoundError
 from api.storage.base import JSONValue
 from api.storage.boundaries import document_relpath
+from api.storage.client_details import (
+    DATA_NOT_FOUND_CLIENT_DETAIL,
+    DATA_NOT_SAVED_CLIENT_DETAIL,
+)
 from api.storage.document_lru import DocumentCacheCaps, document_lru_for_root
 from api.storage.path_utils import deep_copy_value, validate_no_reserved_at_keys
 
@@ -68,7 +72,10 @@ class FileDocumentStore:
         try:
             file_path.unlink()
         except FileNotFoundError:
-            raise NotFoundError(f"Document not found: {breakpoint_path!r}") from None
+            raise NotFoundError(
+                f"Document not found: {breakpoint_path!r}",
+                client_detail=DATA_NOT_FOUND_CLIENT_DETAIL,
+            ) from None
         self._document_lru.drop_document(breakpoint_path)
         self._prune_empty_dirs(file_path.parent)
 
@@ -87,7 +94,10 @@ class FileDocumentStore:
         except FileNotFoundError:
             # Concurrent delete/prune can unlink between a peer's write and this
             # open (same race as ``_ensure_dir`` after a persistence clear).
-            raise NotFoundError(f"Document not found: {breakpoint_path!r}") from None
+            raise NotFoundError(
+                f"Document not found: {breakpoint_path!r}",
+                client_detail=DATA_NOT_FOUND_CLIENT_DETAIL,
+            ) from None
         loaded = json.loads(raw)
         self._document_lru.fill_document(
             breakpoint_path,
@@ -168,7 +178,9 @@ class FileDocumentStore:
             except FileNotFoundError:
                 continue
         relative_path = file_path.relative_to(self._root).as_posix()
-        raise NotFoundError(f"Document not found: {relative_path!r}")
+        raise NotFoundError(
+            f"Document not found: {relative_path!r}", client_detail=DATA_NOT_SAVED_CLIENT_DETAIL
+        )
 
     def _prune_empty_dirs(self, start: Path) -> None:
         current = start
@@ -196,11 +208,15 @@ class FileDocumentStore:
             return list(cached)
         dir_path = self._root if prefix == "" else self._root / prefix
         if not dir_path.is_dir():
-            raise NotFoundError(f"Path does not exist: {prefix!r}")
+            raise NotFoundError(
+                f"Path does not exist: {prefix!r}", client_detail=DATA_NOT_FOUND_CLIENT_DETAIL
+            )
         try:
             entries = tuple(dir_path.iterdir())
         except FileNotFoundError:
-            raise NotFoundError(f"Path does not exist: {prefix!r}") from None
+            raise NotFoundError(
+                f"Path does not exist: {prefix!r}", client_detail=DATA_NOT_FOUND_CLIENT_DETAIL
+            ) from None
         names: list[str] = []
         for entry in entries:
             if entry.name.startswith("."):

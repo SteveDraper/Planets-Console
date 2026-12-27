@@ -12,8 +12,9 @@ vi.mock('../api/bff', async (importOriginal) => {
     ...actual,
     fetchAnalyticTable: vi.fn().mockResolvedValue({
       analyticId: 'scores',
-      columns: ['Race / Player'],
-      rows: [['The Birds (1)']],
+      columns: ['Planets'],
+      rows: [['12']],
+      rowPlayerIds: [1],
       buildInferenceAvailable: true,
     }),
   }

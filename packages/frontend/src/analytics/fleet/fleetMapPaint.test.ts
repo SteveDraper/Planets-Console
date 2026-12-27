@@ -114,10 +114,7 @@ function project(statesById: ReadonlyMap<number, FleetPlayerStreamState>): {
     [...statesById].map(([playerId, state]) => [playerId, sliceOf(state)] as const)
   )
   const painted = fleetMapPaintSlices(playersById)
-  const visible = [...playersById.keys()].map((playerId) => ({
-    playerId,
-    name: 'fallback',
-  }))
+  const visible = [...playersById.keys()].map((playerId) => ({ playerId }))
   const ships = collectFleetLocationRingShips(
     painted,
     visible,
@@ -151,7 +148,6 @@ describe('fleet map paint', () => {
       evidenceGaps: [],
       ledger: {
         playerId: 3,
-        playerName: 'Cara',
         records: [ledgerSeen, ledgerEarlierTurn, ledgerInactive],
       },
     },
@@ -163,7 +159,6 @@ describe('fleet map paint', () => {
       paint: 'sightings',
       ledger: {
         playerId: 5,
-        playerName: 'Bob',
         records: [sightingSeen],
       },
     },
@@ -191,7 +186,6 @@ describe('fleet map paint', () => {
       { playerId: 3, share: 0.5 },
       { playerId: 5, share: 0.5 },
     ])
-    expect(stack.arcs.map((arc) => arc.playerName)).toEqual(['Cara', 'Bob'])
     expect(
       trails.map((trail) => ({
         recordId: trail.recordId,
@@ -221,7 +215,6 @@ describe('fleet map paint', () => {
         replacesTurnLoad: false,
         ledger: {
           playerId: 5,
-          playerName: 'Prior',
           records: [
             ship({
               recordId: 'inferred-prior',
@@ -267,7 +260,6 @@ describe('fleet map paint', () => {
           evidenceGaps: [],
           ledger: {
             playerId: 3,
-            playerName: 'Cara',
             records: [ledgerEarlierTurn, ledgerInactive, savedSeenA, savedSeenB],
           },
         },
@@ -315,7 +307,6 @@ describe('fleet map paint', () => {
         evidenceGaps: [],
         ledger: {
           playerId: 4,
-          playerName: 'Dee',
           records: [ledgerSeen],
         },
       },

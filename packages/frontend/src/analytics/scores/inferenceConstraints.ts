@@ -3,7 +3,6 @@ import { isRecord } from './scoresWireParsers'
 export type InferenceConstraintsSection = {
   turn?: number
   hostTurn?: number
-  playerId?: number
   scoreboardDeltaSource?: string
   militaryDelta2x?: number
   warshipDelta?: number
@@ -46,8 +45,6 @@ export function readInferenceConstraints(
   return {
     turn: typeof constraints.turn === 'number' ? constraints.turn : undefined,
     hostTurn: typeof constraints.hostTurn === 'number' ? constraints.hostTurn : undefined,
-    playerId:
-      typeof constraints.playerId === 'number' ? constraints.playerId : undefined,
     scoreboardDeltaSource:
       typeof constraints.scoreboardDeltaSource === 'string'
         ? constraints.scoreboardDeltaSource

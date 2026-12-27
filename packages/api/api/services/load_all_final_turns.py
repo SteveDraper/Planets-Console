@@ -48,7 +48,7 @@ def _yield_final_turn_for_perspective(
             message=(
                 "Final turn already stored (spectator perspective)"
                 if perspective == 0
-                else f"Final turn already stored (perspective {perspective})"
+                else "Final turn already stored"
             ),
         )
         return
@@ -61,7 +61,7 @@ def _yield_final_turn_for_perspective(
         message=(
             "Loading final turn for spectator perspective"
             if perspective == 0
-            else f"Loading final turn for perspective {perspective}"
+            else "Loading final turn"
         ),
     )
     try:

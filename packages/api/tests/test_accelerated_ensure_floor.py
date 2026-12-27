@@ -359,7 +359,6 @@ def test_leaf_materialize_rejects_multi_turn_gap_at_accelerated_floor(sample_tur
             turn4,
             turns=fleet_turn_reads_over(stored.get),
             inference_materialization=None,
-            query_context=None,
             scope_views=PROCESS_SCOPE_NODE_VIEWS,
         )
 

@@ -1,26 +1,32 @@
 import { describe, it, expect } from 'vitest'
 import { formatStoredGameRowLabel, formatViewpointRowLabel } from './displayFormatters'
+import { perspectiveRow } from './perspectiveRowTestFixtures'
 
 describe('formatViewpointRowLabel', () => {
-  it('shows player name only in player_names_only mode', () => {
-    expect(formatViewpointRowLabel('player_names_only', 'alice', 'The Feds')).toBe('alice')
+  const alice = perspectiveRow(1, 'alice', {
+    raceName: 'The Solar Federation',
+    raceAdjective: 'Fed',
   })
 
-  it('keeps spectator label in all display modes', () => {
-    expect(formatViewpointRowLabel('race_names_only', '<Spectator>', null)).toBe('<Spectator>')
+  it('shows the short name in player_names_only mode', () => {
+    expect(formatViewpointRowLabel('player_names_only', alice)).toBe('alice')
   })
 
-  it('shows race name or a placeholder when race is unknown in race_names_only mode', () => {
-    expect(formatViewpointRowLabel('race_names_only', 'alice', 'The Feds')).toBe('The Feds')
-    expect(formatViewpointRowLabel('race_names_only', 'alice', null)).toBe('—')
+  it('shows the full race name, or a placeholder without one, in race_names_only mode', () => {
+    expect(formatViewpointRowLabel('race_names_only', alice)).toBe('The Solar Federation')
+    expect(formatViewpointRowLabel('race_names_only', perspectiveRow(1, 'alice'))).toBe('—')
   })
 
-  it('combines when both requested and race is known', () => {
-    expect(formatViewpointRowLabel('player_and_race_names', 'alice', 'The Feds')).toBe(
-      'The Feds (alice)'
-    )
-    expect(formatViewpointRowLabel('player_and_race_names', 'alice', null)).toBe('alice')
+  it('shows the full name in player_and_race_names mode', () => {
+    expect(formatViewpointRowLabel('player_and_race_names', alice)).toBe('alice (Fed)')
   })
+
+  it.each(['player_names_only', 'race_names_only', 'player_and_race_names'] as const)(
+    'labels a null player as the spectator in %s mode',
+    (mode) => {
+      expect(formatViewpointRowLabel(mode, null)).toBe('<Spectator>')
+    }
+  )
 })
 
 describe('formatStoredGameRowLabel', () => {

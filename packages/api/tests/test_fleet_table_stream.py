@@ -10,8 +10,8 @@ from pathlib import Path
 import pytest
 from api.analytics.fleet.chain import ensure_fleet_baseline_for_player
 from api.analytics.fleet.fleet_table_player_run import (
+    FleetLedgerWireProgressTracker,
     _initial_wire_before_ledger,
-    wire_ledger_progress_events,
 )
 from api.analytics.fleet.fleet_table_stream_rows import (
     ScheduledFleetPlayer,
@@ -25,8 +25,20 @@ from api.analytics.fleet.fleet_table_stream_scheduler import (
 )
 from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
-from api.analytics.fleet.table_wire import fleet_acquisition_ledger_to_table_wire
-from api.analytics.fleet.types import FleetMaterializationProvenance, PersistedFleetLedger
+from api.analytics.fleet.table_wire import (
+    fleet_acquisition_ledger_to_table_wire,
+    fleet_ship_record_to_table_wire,
+)
+from api.analytics.fleet.types import (
+    FleetAcquisitionLedger,
+    FleetFieldConstraint,
+    FleetFieldKnown,
+    FleetFieldUnknown,
+    FleetMaterializationProvenance,
+    FleetShipRecord,
+    FleetShipRecordFields,
+    PersistedFleetLedger,
+)
 from api.analytics.turn_roster import iter_turn_players
 from api.compute.errors import ComputeScopeAbortedError
 from api.serialization.turn import turn_info_from_json
@@ -381,71 +393,55 @@ def test_cached_final_ledger_replays_terminal_events_without_scheduling(
     assert scheduler._runs == {}
 
 
-def test_wire_ledger_progress_events_use_host_turn_roster_names(sample_turn):
-    from dataclasses import replace
-
-    turn_111 = replace(
-        sample_turn,
-        settings=replace(sample_turn.settings, turn=111),
-        game=replace(sample_turn.game, turn=111),
-    )
-    player_id = turn_111.scores[0].ownerid
-    baseline = ensure_fleet_baseline_for_player(628580, 1, sample_turn, player_id)
-    persisted = PersistedFleetLedger(
-        ledger=baseline,
-        provenance=FleetMaterializationProvenance(
-            turn_evidence_at_n=False,
-            prior_ledger_at_n_minus_1=True,
+def _persisted_with_ship(player_id: int, ship_id: FleetFieldConstraint) -> PersistedFleetLedger:
+    return PersistedFleetLedger(
+        ledger=FleetAcquisitionLedger(
+            player_id=player_id,
+            records=[
+                FleetShipRecord(record_id="ship", fields=FleetShipRecordFields(ship_id=ship_id))
+            ],
         ),
     )
 
-    events = wire_ledger_progress_events(
-        before=None,
-        persisted=persisted,
-        host_turn=turn_111,
-        host_turn_evidence_gaps=frozenset(),
-    )
 
-    ledger_event = next(event for event in events if event["type"] == "ledger_updated")
-    expected_name = next(
-        player.username for player in iter_turn_players(turn_111) if player.id == player_id
-    )
-    assert ledger_event["ledger"]["playerName"] == expected_name
+def test_initial_wire_before_ledger_is_the_host_turns_else_the_nearest_earlier(
+    sample_turn, persistence
+):
+    host_turn_number = sample_turn.settings.turn
+    player_id = sample_turn.scores[0].ownerid
+    earlier = _persisted_with_ship(player_id, FleetFieldUnknown())
+    host = _persisted_with_ship(player_id, FleetFieldKnown(4242))
+    persistence.put_ledger(628580, 1, host_turn_number - 2, player_id, earlier)
+
+    def wire_before(before_persisted: PersistedFleetLedger | None):
+        return _initial_wire_before_ledger(
+            persistence=persistence,
+            game_id=628580,
+            perspective=1,
+            player_id=player_id,
+            host_turn=sample_turn,
+            before_persisted=before_persisted,
+        )
+
+    assert wire_before(host) == host.ledger
+    assert wire_before(None) == earlier.ledger
 
 
-def test_initial_wire_before_ledger_shapes_cached_host_turn(sample_turn, persistence):
-    from dataclasses import replace
+def test_a_leg_reports_a_record_refined_since_the_leg_before_it(sample_turn):
+    player_id = sample_turn.scores[0].ownerid
+    tracker = FleetLedgerWireProgressTracker(host_turn=sample_turn)
+    unidentified = _persisted_with_ship(player_id, FleetFieldUnknown())
+    identified = _persisted_with_ship(player_id, FleetFieldKnown(4242))
 
-    turn_111 = replace(
-        sample_turn,
-        settings=replace(sample_turn.settings, turn=111),
-        game=replace(sample_turn.game, turn=111),
-    )
-    player_id = turn_111.scores[0].ownerid
-    baseline = ensure_fleet_baseline_for_player(628580, 1, sample_turn, player_id)
-    stale_ledger = replace(baseline, player_name="stale-name")
-    before_persisted = PersistedFleetLedger(
-        ledger=stale_ledger,
-        provenance=FleetMaterializationProvenance(
-            turn_evidence_at_n=True,
-            prior_ledger_at_n_minus_1=True,
-        ),
-    )
+    def refined_records(persisted: PersistedFleetLedger) -> list[object]:
+        events = tracker.leg_progress_events(persisted, host_turn_evidence_gaps=None)
+        return [event["record"] for event in events if event["type"] == "record_refined"]
 
-    result = _initial_wire_before_ledger(
-        persistence=persistence,
-        game_id=628580,
-        perspective=1,
-        player_id=player_id,
-        host_turn=turn_111,
-        before_persisted=before_persisted,
-    )
-
-    expected_name = next(
-        player.username for player in iter_turn_players(turn_111) if player.id == player_id
-    )
-    assert result is not None
-    assert result.player_name == expected_name
+    assert refined_records(unidentified) == []
+    assert refined_records(identified) == [
+        fleet_ship_record_to_table_wire(identified.ledger.records[0], turn=sample_turn)
+    ]
+    assert refined_records(identified) == []
 
 
 def test_multi_player_stream_emits_tagged_terminal_events(
@@ -692,11 +688,7 @@ def test_orchestrator_empty_complete_reloads_final_ledger_from_persistence(
     """Satisfaction short-circuit ``{}`` must not emit fleet materialization error."""
     from api.analytics.fleet.chain import ensure_fleet_baseline_for_player
     from api.analytics.fleet.constants import ANALYTIC_ID
-    from api.analytics.fleet.fleet_table_player_run import (
-        FleetLedgerWireProgressTracker,
-        FleetPlayerStreamSession,
-        _initial_wire_before_ledger,
-    )
+    from api.analytics.fleet.fleet_table_player_run import FleetPlayerStreamSession
     from api.analytics.fleet.types import FleetMaterializationProvenance, PersistedFleetLedger
     from api.compute.orchestrator_observers import ScopeLifecycleSnapshot
     from api.compute.scope import ComputeScope

@@ -4,7 +4,7 @@ import type { FleetTorpInputStatus } from '../api/inferenceStreamEventSchema'
 
 export type ScoresPlayerInferenceDiagnostics = {
   playerId: number
-  racePlayer: string
+  playerLabel: string
   status: string
   summary: string
   turn: number

@@ -17,7 +17,7 @@ vi.mock('../api/bff', async (importOriginal) => {
   }
 })
 
-import { fetchStoredGameInfo, fetchStoredTurnPerspectives } from '../api/bff'
+import { BffHttpError, fetchStoredGameInfo, fetchStoredTurnPerspectives } from '../api/bff'
 
 const sampleGameInfo = gameInfoFixture({
   game: gameFixture({ id: 628580, turn: 111, name: 'Test Sector' }),
@@ -52,7 +52,7 @@ describe('loadGameFromStorage', () => {
 
   it('throws login required when game info is missing from storage', async () => {
     vi.mocked(fetchStoredGameInfo).mockRejectedValue(
-      new Error("Document not found: 'games/628580/info'")
+      new BffHttpError(404, 'Stored data was not found.', 'GET /bff/games/628580/info')
     )
 
     await expect(loadGameFromStorage('628580')).rejects.toThrow(
@@ -61,7 +61,7 @@ describe('loadGameFromStorage', () => {
   })
 
   it('rethrows operational failures from fetchStoredGameInfo', async () => {
-    const serverError = new Error('Internal Server Error (GET /bff/games/628580/info)')
+    const serverError = new BffHttpError(500, 'Internal Server Error', 'GET /bff/games/628580/info')
     vi.mocked(fetchStoredGameInfo).mockRejectedValue(serverError)
 
     await expect(loadGameFromStorage('628580')).rejects.toThrow(serverError.message)

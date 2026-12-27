@@ -5,6 +5,7 @@ import type {
   ScoresInferenceRowDetail,
   ScoresTableWithInferenceData,
 } from '../../api/bff'
+import type { PlayerNames } from '../../lib/playerNames'
 import { GlobalInferencePauseControl } from './GlobalInferencePauseControl'
 import { InferenceRecomputeControl } from './InferenceRecomputeControl'
 import { HullCatalogMaskDialog } from './HullCatalogMaskDialog'
@@ -39,6 +40,7 @@ import type { UseGlobalInferencePauseResult } from './useGlobalInferencePause'
 type ScoresTableViewProps = {
   data: ScoresTableWithInferenceData
   analyticScope: AnalyticShellScope
+  playerNames: PlayerNames
   globalInferencePause?: UseGlobalInferencePauseResult
   /** The game's Backfill earlier turns setting, for the freshness hover. */
   isBackfillOn: boolean
@@ -46,16 +48,18 @@ type ScoresTableViewProps = {
 
 function InferenceStatusCell({
   detail,
+  playerNames,
   isBackfillOn,
   onOpenDetail,
   onOpenHullCatalog,
 }: {
   detail: ScoresInferenceRowDetail
+  playerNames: PlayerNames
   isBackfillOn: boolean
   onOpenDetail: () => void
   onOpenHullCatalog: () => void
 }) {
-  const label = inferenceAccessibleLabel(detail)
+  const label = inferenceAccessibleLabel(detail, playerNames)
   const playerId = detail.playerId
   const showHullCatalog = typeof playerId === 'number'
   const fleetTorpStatus = readFleetTorpInputStatusFromDetail(detail)
@@ -212,6 +216,7 @@ function InferenceStatusCell({
 export function ScoresTableView({
   data,
   analyticScope,
+  playerNames,
   globalInferencePause,
   isBackfillOn,
 }: ScoresTableViewProps) {
@@ -222,13 +227,13 @@ export function ScoresTableView({
     selectedRowIndex != null && inferenceByRow != null
       ? inferenceByRow[selectedRowIndex]
       : null
-  const selectedRacePlayer =
+  const selectedPlayerLabel =
     selectedRowIndex != null ? data.rows[selectedRowIndex]?.[0] ?? '' : ''
   const hullCatalogDetail =
     hullCatalogRowIndex != null && inferenceByRow != null
       ? inferenceByRow[hullCatalogRowIndex]
       : null
-  const hullCatalogRacePlayer =
+  const hullCatalogPlayerLabel =
     hullCatalogRowIndex != null ? data.rows[hullCatalogRowIndex]?.[0] ?? '' : ''
   const hullCatalogPlayerId = hullCatalogDetail?.playerId
 
@@ -280,6 +285,7 @@ export function ScoresTableView({
                       <td key={column} className="px-3 py-2 text-gray-400">
                         <InferenceStatusCell
                           detail={inferenceByRow[rowIndex]}
+                          playerNames={playerNames}
                           isBackfillOn={isBackfillOn}
                           onOpenDetail={() => setSelectedRowIndex(rowIndex)}
                           onOpenHullCatalog={() => setHullCatalogRowIndex(rowIndex)}
@@ -301,8 +307,9 @@ export function ScoresTableView({
       <InferenceDetailModal
         isOpen={selectedRowIndex != null}
         onClose={() => setSelectedRowIndex(null)}
-        racePlayer={selectedRacePlayer}
+        playerLabel={selectedPlayerLabel}
         detail={selectedDetail}
+        playerNames={playerNames}
       />
       {typeof hullCatalogPlayerId === 'number' ? (
         <HullCatalogMaskDialog
@@ -310,7 +317,7 @@ export function ScoresTableView({
           onClose={() => setHullCatalogRowIndex(null)}
           scope={analyticScope}
           playerId={hullCatalogPlayerId}
-          racePlayer={hullCatalogRacePlayer}
+          playerLabel={hullCatalogPlayerLabel}
         />
       ) : null}
     </>

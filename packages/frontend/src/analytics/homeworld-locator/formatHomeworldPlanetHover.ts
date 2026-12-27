@@ -8,6 +8,7 @@ import type {
   OwnershipWinningStrength,
 } from '../../api/mapRegionOverlayTypes'
 import type { PerspectiveRow } from '../../lib/gameInfoShell'
+import type { PlayerNames } from '../../lib/playerNames'
 import {
   formatHomeworldCandidateConfidenceLabel,
   formatHomeworldCandidateOwnerSlotLabel,
@@ -29,7 +30,8 @@ export type FormatHomeworldPlanetHoverOptions = {
 /** Single-line tooltip summarizing candidate location/status evidence. */
 export function formatHomeworldPlanetHover(
   row: HomeworldCandidateRecord,
-  roster: readonly PerspectiveRow[] = [],
+  roster: readonly PerspectiveRow[],
+  playerNames: PlayerNames,
   options: FormatHomeworldPlanetHoverOptions = {}
 ): string {
   const parts: string[] = [`planet ${row.planetId}`]
@@ -39,7 +41,7 @@ export function formatHomeworldPlanetHover(
   )
 
   parts.push(
-    `owner: ${formatHomeworldCandidateOwnerSlotLabel(row.perspective, roster, { casing: 'lower' })}`
+    `owner: ${formatHomeworldCandidateOwnerSlotLabel(row.perspective, roster, playerNames, { casing: 'lower' })}`
   )
 
   const ownershipEvidence = resolveOwnershipEvidenceForCandidate(

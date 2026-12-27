@@ -75,7 +75,6 @@ def fleet_acquisition_ledger_to_table_wire(
     catalog = turn_component_indexes(turn)
     shaped: dict[str, object] = {
         "playerId": ledger.player_id,
-        "playerName": ledger.player_name,
         "records": [
             fleet_ship_record_to_table_wire(
                 record,

@@ -1,22 +1,22 @@
 import type { PlayerListLabelMode, SectorListLabelMode } from '../stores/displayPreferences'
-import { isSpectatorViewpointName } from './gameInfoShell'
+import { SPECTATOR_VIEWPOINT_NAME, type PlayerIdentity } from './gameInfoShell'
+import { formatPlayerName } from './playerNames'
 
+/** Label of one player in a player list; a null player is the spectator. */
 export function formatViewpointRowLabel(
   mode: PlayerListLabelMode,
-  playerName: string,
-  raceName: string | null
+  player: PlayerIdentity | null
 ): string {
-  if (isSpectatorViewpointName(playerName)) {
-    return playerName
+  if (player == null) {
+    return SPECTATOR_VIEWPOINT_NAME
   }
-  const race = raceName?.trim() ?? ''
   switch (mode) {
     case 'player_names_only':
-      return playerName
+      return formatPlayerName(player, 'short')
     case 'race_names_only':
-      return race || '—'
+      return player.raceName ?? '—'
     case 'player_and_race_names':
-      return race ? `${race} (${playerName})` : playerName
+      return formatPlayerName(player, 'full')
     default: {
       const _exhaustive: never = mode
       return _exhaustive

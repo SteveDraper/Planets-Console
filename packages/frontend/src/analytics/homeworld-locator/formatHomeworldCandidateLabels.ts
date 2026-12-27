@@ -3,9 +3,9 @@
  * Table UI uses Title Case; planet hover uses lowercase.
  */
 
-import type { PerspectiveRow } from '../../lib/gameInfoShell'
+import { playerIdForPerspectiveOrdinal, type PerspectiveRow } from '../../lib/gameInfoShell'
+import type { PlayerNames } from '../../lib/playerNames'
 import { CONFIDENCE_DEFINITE } from './constants'
-import { formatHomeworldOwnershipPickLabel } from './ownershipPickLabel'
 import type { HomeworldCandidateRecord } from './wireSchema'
 
 export type HomeworldCandidateLabelCasing = 'title' | 'lower'
@@ -69,10 +69,14 @@ export type FormatHomeworldCandidateOwnerSlotLabelOptions = {
   casing?: HomeworldCandidateLabelCasing
 }
 
-/** Owner column / hover owner slot label for a homeworld candidate. */
+/**
+ * Owner label for a homeworld candidate or sector, from the owner's perspective slot.
+ * ``Slot N`` stands in only for a slot outside the roster.
+ */
 export function formatHomeworldCandidateOwnerSlotLabel(
   perspective: number | null,
   roster: readonly PerspectiveRow[],
+  playerNames: PlayerNames,
   options: FormatHomeworldCandidateOwnerSlotLabelOptions = {}
 ): string {
   const casing = options.casing ?? 'title'
@@ -81,9 +85,9 @@ export function formatHomeworldCandidateOwnerSlotLabel(
     return casing === 'title' ? 'Orphan' : 'orphan'
   }
 
-  const player = roster.find((row) => row.ordinal === perspective)
-  if (player != null) {
-    return formatHomeworldOwnershipPickLabel(player.name, player.raceName)
+  const playerId = playerIdForPerspectiveOrdinal(roster, perspective)
+  if (playerId != null) {
+    return playerNames.full(playerId)
   }
 
   const slotWord = casing === 'title' ? 'Slot' : 'slot'

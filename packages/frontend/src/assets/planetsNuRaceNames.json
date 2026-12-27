@@ -1,52 +1,64 @@
 {
   "races": [
     {
-      "id": 0,
-      "name": "Unknown"
-    },
-    {
       "id": 1,
-      "name": "The Solar Federation"
+      "name": "The Solar Federation",
+      "adjective": "Fed"
     },
     {
       "id": 2,
-      "name": "The Lizard Alliance"
+      "name": "The Lizard Alliance",
+      "adjective": "Lizard"
     },
     {
       "id": 3,
-      "name": "The Bird Men"
+      "name": "The Empire of the Birds",
+      "adjective": "Bird Man"
     },
     {
       "id": 4,
-      "name": "The Fascist Empire"
+      "name": "The Hordes of Fury",
+      "adjective": "Fury"
     },
     {
       "id": 5,
-      "name": "The Privateers"
+      "name": "The Privateer Bands",
+      "adjective": "Privateer"
     },
     {
       "id": 6,
-      "name": "The Cyborg"
+      "name": "The Cyborg",
+      "adjective": "Cyborg"
     },
     {
       "id": 7,
-      "name": "The Crystal Confederation"
+      "name": "The Crystal Confederation",
+      "adjective": "Crystalline"
     },
     {
       "id": 8,
-      "name": "The Evil Empire"
+      "name": "The Evil Empire",
+      "adjective": "Empire"
     },
     {
       "id": 9,
-      "name": "The Robotic Imperium"
+      "name": "The Robotic Imperium",
+      "adjective": "Robotic"
     },
     {
       "id": 10,
-      "name": "The Rebels"
+      "name": "The Rebel Confederation",
+      "adjective": "Rebel"
     },
     {
       "id": 11,
-      "name": "The Colonies of Man"
+      "name": "The Missing Colonies of Man",
+      "adjective": "Colonial"
+    },
+    {
+      "id": 12,
+      "name": "The Horwasp Plague",
+      "adjective": "Horwasp"
     }
   ]
 }

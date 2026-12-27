@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { scoresTableResponse } from './scoresInferenceStreamTestFixtures'
 import { ScoresTableTile } from './ScoresTableTile'
 import { useScoresTablePreferencesStore } from '../../stores/scoresTablePreferences'
 
@@ -12,8 +13,9 @@ vi.mock('../../api/bff', async (importOriginal) => {
     ...actual,
     fetchAnalyticTable: vi.fn().mockResolvedValue({
       analyticId: 'scores',
-      columns: ['Race / Player'],
-      rows: [['The Birds (1)']],
+      columns: ['Planets'],
+      rows: [['12']],
+      rowPlayerIds: [1],
       buildInferenceAvailable: true,
     }),
   }
@@ -42,12 +44,7 @@ async function expandScoresOptions() {
 describe('ScoresTableTile', () => {
   beforeEach(async () => {
     const { fetchAnalyticTable } = await import('../../api/bff')
-    vi.mocked(fetchAnalyticTable).mockResolvedValue({
-      analyticId: 'scores',
-      columns: ['Race / Player'],
-      rows: [['The Birds (1)']],
-      buildInferenceAvailable: true,
-    })
+    vi.mocked(fetchAnalyticTable).mockResolvedValue(scoresTableResponse({ buildInferenceAvailable: true }))
     useScoresTablePreferencesStore.setState({
       scoresTableParams: { includeBuildInference: false },
     })
@@ -96,12 +93,7 @@ describe('ScoresTableTile', () => {
 
   it('grey-disables include build inference when availability is off', async () => {
     const { fetchAnalyticTable } = await import('../../api/bff')
-    vi.mocked(fetchAnalyticTable).mockResolvedValue({
-      analyticId: 'scores',
-      columns: ['Race / Player'],
-      rows: [['The Birds (1)']],
-      buildInferenceAvailable: false,
-    })
+    vi.mocked(fetchAnalyticTable).mockResolvedValue(scoresTableResponse({ buildInferenceAvailable: false }))
     useScoresTablePreferencesStore.setState({
       scoresTableParams: { includeBuildInference: true },
     })

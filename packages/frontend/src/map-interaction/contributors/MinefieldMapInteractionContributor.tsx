@@ -4,7 +4,7 @@
 
 import { useMemo } from 'react'
 import type { CombinedMapData } from '../../api/bff'
-import type { PerspectiveRow } from '../../lib/gameInfoShell'
+import type { PlayerNames } from '../../lib/playerNames'
 import {
   formatMinefieldHoverLines,
   knownMinefieldsAtPoint,
@@ -18,12 +18,12 @@ import { useMapInteractionContributor } from '../useMapInteractionContributor'
 
 export function MinefieldMapInteractionContributor({
   minefields,
-  roster,
+  playerNames,
   shellTurn,
   enabled,
 }: {
   minefields: CombinedMapData['minefields']
-  roster: readonly PerspectiveRow[]
+  playerNames: PlayerNames
   shellTurn: number
   enabled: boolean
 }) {
@@ -61,15 +61,15 @@ export function MinefieldMapInteractionContributor({
           blocks: [
             {
               type: 'lines',
-              lines: formatMinefieldHoverLines(hits, roster, shellTurn),
+              lines: formatMinefieldHoverLines(hits, playerNames, shellTurn),
             },
           ],
         }
       },
     }
-  }, [enabled, minefields, enabledTypes, roster, shellTurn])
+  }, [enabled, minefields, enabledTypes, playerNames, shellTurn])
 
-  useMapInteractionContributor(contributor, [minefields, enabledTypes, roster, shellTurn])
+  useMapInteractionContributor(contributor, [minefields, enabledTypes, playerNames, shellTurn])
 
   return null
 }

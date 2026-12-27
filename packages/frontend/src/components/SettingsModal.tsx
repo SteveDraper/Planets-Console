@@ -7,6 +7,7 @@ import {
   isDiplomacyColorThreshold,
 } from '../lib/diplomacyTier'
 import { formatViewpointRowLabel } from '../lib/displayFormatters'
+import { playerIdentity } from '../lib/gameInfoShell'
 import {
   defaultColorForPlayerId,
   isPlayerColorMode,
@@ -199,8 +200,7 @@ function PlayerColorsSection() {
             const effective = override ?? defaultColorForPlayerId(row.playerId)
             const label = formatViewpointRowLabel(
               playerListLabelMode,
-              row.name,
-              row.raceName
+              playerIdentity(row, null, null)
             )
             return (
               <li

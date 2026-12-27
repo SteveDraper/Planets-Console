@@ -77,9 +77,10 @@ Defaults: id only in the title; **Detail level** = **None**.
 Combined map nodes (after prefixing by analytic id in `MainArea.combineMapData`) may include:
 
 - **`planet`**: optional JSON object from the BFF (turn snapshot fields for that body).
-- **`ownerName`**: optional resolved display name for `ownerid` when the BFF provides it.
 
-The BFF normalizes each node so `planet` / `ownerName` are not dropped by reference sharing (`normalizeMapDataResponse` in `bff.ts`). TanStack Query uses a stable key and `structuralSharing: false` for map queries so merged `planet` payloads stay visible.
+The SPA resolves `planet.ownerid` to a name with `PlayerNames.short` (`lib/playerNames.ts`); the wire carries no owner name.
+
+The BFF client normalizes each node so `planet` is not dropped by reference sharing (`normalizeMapDataResponse` in `bff.ts`). TanStack Query uses a stable key and `structuralSharing: false` for map queries so merged `planet` payloads stay visible.
 
 ---
 

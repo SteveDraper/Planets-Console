@@ -419,7 +419,7 @@ def _trade_actions(
                     action_id=_trade_action_id(
                         outgoing_class, match.counterparty_player_id, kind, min_2x, max_2x
                     ),
-                    label=_trade_label(outgoing_class, match.counterparty_player_id),
+                    label=f"Trade {outgoing_class}",
                     kind=kind,
                     min_2x=min_2x,
                     max_2x=max_2x,
@@ -453,7 +453,7 @@ def _same_class_swap_action(
             f"{TRADE_ACTION_PREFIX}warship:with:{match.counterparty_player_id}:"
             f"swap:{observation.military_delta_2x}"
         ),
-        label=f"Possible warship swap with player {match.counterparty_player_id}",
+        label="Possible warship swap",
         score_delta_2x=observation.military_delta_2x,
         counterparty_player_id=match.counterparty_player_id,
         prior_warship_usage=1,
@@ -575,7 +575,7 @@ def _acquired_actions(
                         f"{ACQUIRED_SHIP_ACTION_PREFIX}{ship_class}:from:"
                         f"{match.counterparty_player_id}"
                     ),
-                    label=f"Acquired {ship_class} from player {match.counterparty_player_id}",
+                    label=f"Acquired {ship_class}",
                     score_delta_2x=point,
                     warship_delta=1 if is_warship else 0,
                     freighter_delta=0 if is_warship else 1,
@@ -614,7 +614,3 @@ def _departure_label(ship_class: FleetShipClass, kind: str, min_2x: int, max_2x:
     if kind == "point":
         return f"Ship departure ({ship_class})"
     return f"Ship departure ({ship_class}, envelope {min_2x}-{max_2x})"
-
-
-def _trade_label(ship_class: FleetShipClass, player_id: int) -> str:
-    return f"Trade {ship_class} with player {player_id}"

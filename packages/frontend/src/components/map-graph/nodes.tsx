@@ -9,7 +9,6 @@ export type MapNodeData = {
   x: number
   y: number
   planet?: MapPlanetSnapshot
-  ownerName?: string | null
 }
 
 /** Invisible handle at node center so edges connect to dot center. */

@@ -60,7 +60,7 @@ from api.analytics.scores.export_wire import wire_complete_event_from_terminal_a
 from api.analytics.scores.prior_fleet_resolution import resolve_prior_fleet_for_scores
 from api.analytics.scores.scheduler_ladder_view import CurrentLadder, StaleLadder
 from api.analytics.scores_assets import ANALYTIC_ID
-from api.errors import ConflictError, ValidationError
+from api.exceptions import ConflictError, ValidationError
 from api.models.game import TurnInfo
 from api.models.player import Score
 from api.serialization.inference_row_persistence import (
@@ -208,7 +208,8 @@ def _scores_resolved(
     if over_cap is RevisionUnsettled.RAISE:
         raise ConflictError(
             f"scores export for player {player_id} at turn {scope.turn}: the hull mask "
-            "revision kept moving while the export was resolved; retry"
+            "revision kept moving while the export was resolved; retry",
+            client_detail="The hull settings kept changing while scores were read. Try again.",
         )
     return resolved
 

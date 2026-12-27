@@ -16,7 +16,7 @@ from api.analytics.homeworld_locator.sector_overlays import (
 )
 from api.analytics.homeworld_locator.types import HomeworldLocatorGameState
 from api.concepts.warp_well import planet_is_planetoid
-from api.errors import NotFoundError, ValidationError
+from api.exceptions import NotFoundError, ValidationError, turn_not_stored_client_detail
 from api.models.game import TurnInfo
 from api.transport.homeworld_assertions import (
     HomeworldAssertionAction,
@@ -174,7 +174,8 @@ class HomeworldAssertionService:
         if turn is None:
             raise NotFoundError(
                 f"turn {turn_number} is not stored for game {self._game_id} "
-                f"perspective {self._perspective}"
+                f"perspective {self._perspective}",
+                client_detail=turn_not_stored_client_detail(turn_number),
             )
         return turn
 

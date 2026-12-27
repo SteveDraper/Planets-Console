@@ -28,7 +28,7 @@ export function useFleetLocationRingEmphasis(
 ): FleetLocationRingEmphasisPaint {
   const hover = useFleetLocationRingEmphasisStore((state) => state.hover)
   const viewMode = useShellStore((state) => state.viewMode)
-  const { players, isPlayerVisible } = useOrderedFleetPlayers()
+  const { isPlayerVisible } = useOrderedFleetPlayers()
   const emphasisActive = fleetEnabled && viewMode === 'map' && hover != null
 
   const emphasisedPlayerIds = useMemo(() => {
@@ -56,15 +56,14 @@ export function useFleetLocationRingEmphasis(
     if (hiddenPlayerId == null || admitted == null) {
       return []
     }
-    const player = players.find((candidate) => candidate.playerId === hiddenPlayerId)
     const ships = collectFleetLocationRingShips(
       fleetMapPaintSlices(new Map([[hiddenPlayerId, admitted]])),
-      [{ playerId: hiddenPlayerId, name: player?.name ?? '' }],
+      [{ playerId: hiddenPlayerId }],
       componentCatalog,
       analyticScope.turn
     )
     return fleetLocationRingPaintLayers([], ships).temporaryStacks
-  }, [admitted, analyticScope.turn, componentCatalog, hiddenPlayerId, players])
+  }, [admitted, analyticScope.turn, componentCatalog, hiddenPlayerId])
 
   return { emphasisedPlayerIds, temporaryStacks }
 }

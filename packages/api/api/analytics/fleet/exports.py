@@ -57,7 +57,6 @@ def _fleet_snapshot_for_scope(
             turns=services,
             scope_views=services.scope_views,
             inference_materialization=services.inference_materialization,
-            query_context=ctx,
         )
         return FleetTurnSnapshot(
             analytic_id=ANALYTIC_ID,
@@ -74,7 +73,6 @@ def _fleet_snapshot_for_scope(
         turns=services,
         scope_views=services.scope_views,
         inference_materialization=services.inference_materialization,
-        query_context=ctx,
     )
 
 

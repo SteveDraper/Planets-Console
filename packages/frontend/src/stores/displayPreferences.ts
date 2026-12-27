@@ -4,6 +4,7 @@ import { createLocalStorageOrMemoryStateStorage } from '../lib/browserPersistSto
 
 const displayPreferencesPersistStorage = createLocalStorageOrMemoryStateStorage()
 
+/** How player lists (header viewpoint, settings) label players. Messages do not follow it. */
 export type PlayerListLabelMode =
   | 'player_names_only'
   | 'race_names_only'

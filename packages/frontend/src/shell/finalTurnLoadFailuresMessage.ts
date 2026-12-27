@@ -1,17 +1,21 @@
 import {
-  viewpointNameForStoredPerspective,
+  playerIdForPerspectiveOrdinal,
+  PSEUDO_VIEWPOINT_PERSPECTIVE,
+  SPECTATOR_VIEWPOINT_NAME,
   type PerspectiveRow,
 } from '../lib/gameInfoShell'
+import { playerNamesFrom, type PlayerNames } from '../lib/playerNames'
 
 function formatPerspectiveFailureLabel(
   ordinal: number,
-  perspectives: PerspectiveRow[]
+  perspectives: PerspectiveRow[],
+  playerNames: PlayerNames
 ): string {
-  const name = viewpointNameForStoredPerspective(ordinal, perspectives)
-  if (name != null) {
-    return `${name} (perspective ${ordinal})`
+  if (ordinal === PSEUDO_VIEWPOINT_PERSPECTIVE) {
+    return SPECTATOR_VIEWPOINT_NAME
   }
-  return `perspective ${ordinal}`
+  const playerId = playerIdForPerspectiveOrdinal(perspectives, ordinal)
+  return playerId == null ? `perspective ${ordinal}` : playerNames.full(playerId)
 }
 
 function joinLabels(labels: string[]): string {
@@ -29,8 +33,9 @@ export function formatFinalTurnLoadFailuresMessage(
   failures: number[],
   perspectives: PerspectiveRow[]
 ): string {
+  const playerNames = playerNamesFrom(perspectives, null, null)
   const labels = failures.map((ordinal) =>
-    formatPerspectiveFailureLabel(ordinal, perspectives)
+    formatPerspectiveFailureLabel(ordinal, perspectives, playerNames)
   )
   const joined = joinLabels(labels)
   return (

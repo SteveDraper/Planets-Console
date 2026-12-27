@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import type { ComponentProps } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen } from '@testing-library/react'
@@ -15,16 +15,6 @@ import {
 } from '../../stores/playerColors'
 import { defaultColorForPlayerId, resetPlayerColorResolutionPort } from '../../lib/playerColor'
 import { useShellStore } from '../../stores/shell'
-
-vi.mock('../../api/bff', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../api/bff')>()
-  return {
-    ...actual,
-    fetchAnalyticTable: vi.fn(),
-  }
-})
-
-import { fetchAnalyticTable } from '../../api/bff'
 
 const sampleScope = {
   gameId: '628580',
@@ -73,12 +63,6 @@ describe('FleetAnalyticTile', () => {
       storageAvailablePerspectives: null,
     })
     seedShellViewpoint(1)
-    vi.mocked(fetchAnalyticTable).mockResolvedValue({
-      analyticId: 'scores',
-      columns: ['Race (player)'],
-      rows: [],
-      rowPlayerIds: [],
-    })
   })
 
   it('hides player checkboxes until expanded', () => {

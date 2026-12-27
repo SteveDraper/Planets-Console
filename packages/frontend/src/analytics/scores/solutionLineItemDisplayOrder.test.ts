@@ -20,40 +20,25 @@ function line(actionId: string, label = actionId): MilitaryScoreLineItem {
 describe('formatSolutionLineItemLabel', () => {
   it('appends aggregate counts in brackets', () => {
     expect(
-      formatSolutionLineItemLabel({
-        ...line('planet_defense_posts_added_total', 'Planet defense posts added'),
-        count: 2,
-      })
+      formatSolutionLineItemLabel({ ...line('planet_defense_posts_added_total'), count: 2 }, 'Planet defense posts added')
     ).toBe('Planet defense posts added (2)')
     expect(
-      formatSolutionLineItemLabel({
-        ...line('ship_torps_loaded_8', 'Ship torpedoes loaded (Mark 8 Photon)'),
-        count: 23,
-      })
+      formatSolutionLineItemLabel({ ...line('ship_torps_loaded_8'), count: 23 }, 'Ship torpedoes loaded (Mark 8 Photon)')
     ).toBe('Ship torpedoes loaded (Mark 8 Photon) (23)')
   })
 
   it('leaves single-copy ship build labels unchanged', () => {
     expect(
-      formatSolutionLineItemLabel({
-        ...line('combo_13_9_3_6_8_6', 'Build Missouri: 2x Transwarp Drive'),
-        count: 1,
-      })
+      formatSolutionLineItemLabel({ ...line('combo_13_9_3_6_8_6'), count: 1 }, 'Build Missouri: 2x Transwarp Drive')
     ).toBe('Build Missouri: 2x Transwarp Drive')
   })
 
   it('prefixes multi-copy ship builds with count', () => {
     expect(
-      formatSolutionLineItemLabel({
-        ...line('combo_freighter', 'Freighter'),
-        count: 2,
-      })
+      formatSolutionLineItemLabel({ ...line('combo_freighter'), count: 2 }, 'Freighter')
     ).toBe('2x Freighter')
     expect(
-      formatSolutionLineItemLabel({
-        ...line('combo_13_9_3_6_8_6', 'Build Missouri: 2x Transwarp Drive'),
-        count: 2,
-      })
+      formatSolutionLineItemLabel({ ...line('combo_13_9_3_6_8_6'), count: 2 }, 'Build Missouri: 2x Transwarp Drive')
     ).toBe('2x Build Missouri: 2x Transwarp Drive')
   })
 })

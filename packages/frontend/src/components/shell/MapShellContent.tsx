@@ -15,7 +15,7 @@ export type MapShellContentProps = {
   mapShellView: MapShellView
   /** Shell-derived scope already owned by MapMainArea; forwarded to map feature menus. */
   analyticScope: AnalyticShellScope
-  /** Game roster for homeworld ownership menu labels; owned at the shell boundary. */
+  /** Game roster for homeworld owner labels in menus and hovers; owned at the shell boundary. */
   roster: readonly PerspectiveRow[]
   /**
    * Homeworld map query ``isSuccess`` from shell map queries; gates region materialize.

@@ -7,15 +7,13 @@ import logging
 from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING, TypeAlias
 
-from api.errors import PlanetsConsoleError
+from api.exceptions import INTERNAL_ERROR_DETAIL, client_error_detail, log_withheld_error
 from api.serialization.evidence_gaps import evidence_gaps_to_wire
 
 if TYPE_CHECKING:
     from api.analytics.evidence_gap import EvidenceGapKind
 
 logger = logging.getLogger(__name__)
-
-_FLEET_TABLE_STREAM_UNEXPECTED_ERROR_DETAIL = "Internal server error"
 
 
 def fleet_ledger_updated_event(
@@ -106,13 +104,6 @@ def iter_fleet_table_ndjson_lines(iterator: Iterator[FleetTableStreamItem]) -> I
         yield json.dumps(item) + "\n"
 
 
-def fleet_table_stream_error_detail(exc: BaseException) -> str:
-    """A fleet stream failure's client detail: a package error's message, else a generic one."""
-    if isinstance(exc, PlanetsConsoleError):
-        return str(exc) or _FLEET_TABLE_STREAM_UNEXPECTED_ERROR_DETAIL
-    return _FLEET_TABLE_STREAM_UNEXPECTED_ERROR_DETAIL
-
-
 def stream_fleet_table_ndjson(
     stream_iterator: Callable[[], Iterator[FleetTableStreamItem]],
 ) -> Iterator[str]:
@@ -120,6 +111,6 @@ def stream_fleet_table_ndjson(
     try:
         yield from iter_fleet_table_ndjson_lines(stream_iterator())
     except Exception as exc:
-        if not isinstance(exc, PlanetsConsoleError):
-            logger.exception("Fleet table NDJSON stream failed")
-        yield json.dumps(fleet_error_event(fleet_table_stream_error_detail(exc))) + "\n"
+        detail = client_error_detail(exc, INTERNAL_ERROR_DETAIL)
+        log_withheld_error(logger, exc, detail, context="Fleet table NDJSON stream failed")
+        yield json.dumps(fleet_error_event(detail)) + "\n"

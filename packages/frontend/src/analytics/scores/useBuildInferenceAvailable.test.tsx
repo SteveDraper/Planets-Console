@@ -2,9 +2,11 @@ import { renderHook, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AnalyticShellScope, TableDataResponse } from '../../api/bff'
+import type { AnalyticShellScope } from '../../api/bff'
 import { fetchAnalyticTable } from '../../api/bff'
 import { scoresAnalyticTableQueryKey } from './api'
+import { scoresTableResponse } from './scoresInferenceStreamTestFixtures'
+import type { ScoresTableData } from './scoresTableData'
 import { useBuildInferenceAvailable } from './useBuildInferenceAvailable'
 
 vi.mock('../../api/bff', async (importOriginal) => {
@@ -25,13 +27,8 @@ const scoresTableParams = { includeBuildInference: true } as const
 
 function scoresTablePayload(
   buildInferenceAvailable?: boolean
-): TableDataResponse {
-  return {
-    analyticId: 'scores',
-    columns: ['Race / Player'],
-    rows: [['The Birds (1)']],
-    ...(buildInferenceAvailable === undefined ? {} : { buildInferenceAvailable }),
-  }
+): ScoresTableData {
+  return scoresTableResponse(buildInferenceAvailable === undefined ? {} : { buildInferenceAvailable })
 }
 
 function createWrapper(client: QueryClient) {

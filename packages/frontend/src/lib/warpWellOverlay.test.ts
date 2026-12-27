@@ -47,7 +47,6 @@ describe('warp well overlay regression', () => {
           x: 10,
           y: 20,
           planet: { id: 1, debrisdisk: 0 },
-          ownerName: 'player',
           normalWellCells: cells,
         },
       ],

@@ -8,11 +8,9 @@ from collections.abc import Callable, Iterator
 from typing import TypeAlias
 
 from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
-from api.errors import PlanetsConsoleError
+from api.exceptions import INTERNAL_ERROR_DETAIL, client_error_detail, log_withheld_error
 
 logger = logging.getLogger(__name__)
-
-_INFERENCE_STREAM_UNEXPECTED_ERROR_DETAIL = "Internal server error"
 
 
 def inference_solution_event(
@@ -163,13 +161,6 @@ def iter_inference_ndjson_lines(iterator: Iterator[InferenceStreamItem]) -> Iter
         yield json.dumps(item) + "\n"
 
 
-def inference_stream_error_detail(exc: BaseException) -> str:
-    """A scores stream failure's client detail: a package error's message, else a generic one."""
-    if isinstance(exc, PlanetsConsoleError):
-        return str(exc) or _INFERENCE_STREAM_UNEXPECTED_ERROR_DETAIL
-    return _INFERENCE_STREAM_UNEXPECTED_ERROR_DETAIL
-
-
 def stream_inference_ndjson(
     stream_iterator: Callable[[], Iterator[InferenceStreamItem]],
 ) -> Iterator[str]:
@@ -177,6 +168,6 @@ def stream_inference_ndjson(
     try:
         yield from iter_inference_ndjson_lines(stream_iterator())
     except Exception as exc:
-        if not isinstance(exc, PlanetsConsoleError):
-            logger.exception("Inference NDJSON stream failed")
-        yield json.dumps(inference_error_event(inference_stream_error_detail(exc))) + "\n"
+        detail = client_error_detail(exc, INTERNAL_ERROR_DETAIL)
+        log_withheld_error(logger, exc, detail, context="Inference NDJSON stream failed")
+        yield json.dumps(inference_error_event(detail)) + "\n"

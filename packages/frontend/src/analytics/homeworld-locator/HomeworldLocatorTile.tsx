@@ -2,6 +2,7 @@ import type { AnalyticShellScope } from '../../api/bff'
 import type { PerspectiveRow } from '../../lib/gameInfoShell'
 import { AnalyticSidebarTile, analyticDetailCheckboxClassName } from '../AnalyticSidebarTile'
 import { DisplayModeControl } from '../DisplayModeControl'
+import { usePlayerNames } from '../../shell/usePlayerNames'
 import { useShellStore } from '../../stores/shell'
 import { homeworldInactiveHint } from './constants'
 import { selectHomeworldCandidateForMapAttention } from './homeworldCandidateAttention'
@@ -76,6 +77,7 @@ export function HomeworldLocatorTile({
 
   const perspectives = useShellStore((s) => s.gameInfoContext?.perspectives)
   const roster = perspectives ?? EMPTY_ROSTER
+  const playerNames = usePlayerNames(analyticScope)
 
   const { overlays, homeworldMapOverlaysQuerySucceeded, overlaysError } =
     useHomeworldLocatorMapOverlays({
@@ -134,6 +136,7 @@ export function HomeworldLocatorTile({
         analyticScope={analyticScope}
         fetchEnabled={fetchEnabled}
         roster={roster}
+        playerNames={playerNames}
         onSelectPlanet={selectHomeworldCandidateForMapAttention}
         selectedSectorIndexes={selectedSectorIndexSet}
         onToggleSectorIndex={toggleSectorIndex}

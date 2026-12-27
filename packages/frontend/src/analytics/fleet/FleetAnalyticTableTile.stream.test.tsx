@@ -21,13 +21,12 @@ vi.mock('../../api/bff', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/bff')>()
   return {
     ...actual,
-    fetchAnalyticTable: vi.fn(),
     fetchFleetComponentCatalog: vi.fn(),
     fetchFleetTableStream: vi.fn(),
   }
 })
 
-import { fetchAnalyticTable, fetchFleetComponentCatalog } from '../../api/bff'
+import { fetchFleetComponentCatalog } from '../../api/bff'
 
 const scope: AnalyticShellScope = {
   gameId: '628580',
@@ -114,12 +113,6 @@ describe('FleetAnalyticTableTile stream integration', () => {
       beams: {},
       torpedoes: {},
     })
-    vi.mocked(fetchAnalyticTable).mockResolvedValue({
-      analyticId: 'scores',
-      columns: ['Race (player)'],
-      rows: [],
-      rowPlayerIds: [],
-    })
   })
 
   it('shows all tiles in pending state before any stream event', async () => {
@@ -151,7 +144,6 @@ describe('FleetAnalyticTableTile stream integration', () => {
           evidenceGaps: [],
           ledger: {
             playerId: 9,
-            playerName: 'Bob',
             records: [refinedRecord],
           },
         })
@@ -190,7 +182,6 @@ describe('FleetAnalyticTableTile stream integration', () => {
           evidenceGaps: [],
           ledger: {
             playerId: 8,
-            playerName: 'Alice',
             records: [placeholderRecord],
           },
         })

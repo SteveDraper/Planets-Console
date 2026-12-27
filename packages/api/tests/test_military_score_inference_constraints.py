@@ -87,14 +87,14 @@ def _build_warship_action(*, priority_point_delta: int = 0) -> CandidateAction:
 def _acquired_class_actions() -> tuple[CandidateAction, CandidateAction]:
     warship = CandidateAction(
         id="acquired:warship:from:3",
-        label="Acquired warship from player 3",
+        label="Acquired warship",
         score_delta_2x=40,
         warship_delta=1,
         upper_bound=1,
     )
     freighter = CandidateAction(
         id="acquired:freighter:from:3",
-        label="Acquired freighter from player 3",
+        label="Acquired freighter",
         score_delta_2x=0,
         freighter_delta=1,
         upper_bound=1,
@@ -456,7 +456,7 @@ def test_acquired_cap_n_limits_acquired_count():
     observation = _observation(military_delta_2x=80, warship_delta=2)
     warship = CandidateAction(
         id="acquired:warship:from:3",
-        label="Acquired warship from player 3",
+        label="Acquired warship",
         score_delta_2x=40,
         warship_delta=1,
         upper_bound=2,

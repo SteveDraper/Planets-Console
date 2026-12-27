@@ -22,6 +22,7 @@ from api.analytics.military_score_inference.stream_terminal_policy import (
 )
 from api.compute.orchestrator_observers import ScopeLifecycleSnapshot
 from api.compute.scope import ComputeScope
+from api.exceptions import client_error_detail
 from api.streaming.table_stream import stream_drain
 from api.streaming.table_stream.row_stream_resolution import (
     RowStreamDelivery,
@@ -43,6 +44,11 @@ if TYPE_CHECKING:
     from api.analytics.military_score_inference.inference_table_stream_controller import (
         InferenceTableStreamController,
     )
+
+
+def row_failed_for_outcome(snapshot: ScopeLifecycleSnapshot) -> RowFailed:
+    """The terminal a stream row shows for a failed scores node."""
+    return RowFailed(detail=client_error_detail(snapshot.error, "Inference tier solve failed"))
 
 
 class InferenceStreamResolutionMixin:
@@ -129,12 +135,9 @@ class InferenceStreamResolutionMixin:
         }:
             return False
         if snapshot is not None and snapshot.state == "failed":
-            detail = (
-                str(snapshot.error) if snapshot.error is not None else "Inference tier solve failed"
-            )
             delivered = self._emit_domain_terminal(
                 session,
-                RowFailed(detail=detail),
+                row_failed_for_outcome(snapshot),
                 RowStreamResolutionTrigger.DURABLE_FAILURE,
                 finalize=True,
             )

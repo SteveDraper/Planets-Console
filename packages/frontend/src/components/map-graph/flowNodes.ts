@@ -31,7 +31,6 @@ export function toFlowNodes(nodes: CombinedMapData['nodes']): Node<MapNodeData>[
         x: px,
         y: py,
         planet: node.planet,
-        ownerName: node.ownerName,
       },
     }
   })

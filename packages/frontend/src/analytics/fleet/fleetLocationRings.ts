@@ -25,7 +25,6 @@ export const FLEET_LOCATION_RING_DEFAULT_STRENGTH_SCALE = 10_000
 export type FleetLocationRingShip = {
   recordId: string
   playerId: number
-  playerName: string
   shipIdLabel: string
   hullId: number | null
   hullLabel: string
@@ -39,7 +38,6 @@ export type FleetLocationRingShip = {
 
 export type FleetLocationRingPlayerArc = {
   playerId: number
-  playerName: string
   shipCount: number
   /** Fraction of stack ship count in [0, 1]. */
   share: number
@@ -158,18 +156,12 @@ export function collectFleetLocationRingShips(
   displayTurn: number
 ): FleetLocationRingShip[] {
   const ships: FleetLocationRingShip[] = []
-  for (const { playerId, playerName, record } of visibleActiveOnTurnFleetRecords(
+  for (const { playerId, record } of visibleActiveOnTurnFleetRecords(
     streamPlayersById,
     visiblePlayers,
     displayTurn
   )) {
-    const ship = fleetLocationRingShipFromRecord(
-      record,
-      playerId,
-      playerName,
-      componentCatalog,
-      displayTurn
-    )
+    const ship = fleetLocationRingShipFromRecord(record, playerId, componentCatalog, displayTurn)
     if (ship != null) {
       ships.push(ship)
     }
@@ -180,7 +172,6 @@ export function collectFleetLocationRingShips(
 export function fleetLocationRingShipFromRecord(
   record: FleetTableRecord,
   playerId: number,
-  playerName: string,
   componentCatalog: FleetComponentCatalog,
   displayTurn: number
 ): FleetLocationRingShip | null {
@@ -192,7 +183,6 @@ export function fleetLocationRingShipFromRecord(
   return {
     recordId: record.recordId,
     playerId,
-    playerName,
     shipIdLabel: formatFleetRecordField(record, 'shipId'),
     hullId: hull.hullId,
     hullLabel: hull.label,
@@ -270,10 +260,8 @@ function buildPlayerArcs(
   const playerIds = [...byPlayer.keys()].sort((a, b) => a - b)
   return playerIds.map((playerId) => {
     const ships = byPlayer.get(playerId)!
-    const playerName = ships[0]!.playerName
     return {
       playerId,
-      playerName,
       shipCount: ships.length,
       share: ships.length / total,
       ships,

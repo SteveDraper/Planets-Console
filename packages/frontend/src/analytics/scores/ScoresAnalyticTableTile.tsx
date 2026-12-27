@@ -8,6 +8,7 @@ import type {
 } from '../../api/bff'
 import { useBackfillEarlierTurnsSetting } from '../../components/useBackfillEarlierTurnsSetting'
 import { usePersistStoreHydrated } from '../../lib/usePersistStoreHydrated'
+import { usePlayerNames } from '../../shell/usePlayerNames'
 import { useAnalyticDiagnosticsStore } from '../../stores/analyticDiagnostics'
 import { useScoresTablePreferencesStore } from '../../stores/scoresTablePreferences'
 import { AnalyticTableGrid } from '../AnalyticTableGrid'
@@ -15,6 +16,7 @@ import type { ShellAnalyticTableViewProps } from '../shellAnalyticRegistry'
 import { scoresDiagnosticsFromTable } from './diagnosticsFromTable'
 import { ScoresTableView } from './ScoresTableView'
 import { scoresAnalyticTableQueryOptions } from './scoresAnalyticTableQueryOptions'
+import { withPlayerColumn } from './scoresTableData'
 import { useScoresShellStreamSession } from './scoresShellSession'
 
 function buildScoresTableWithInference(
@@ -39,10 +41,12 @@ function ScoresAnalyticTableBody({
 }) {
   const scoresTableParams = useScoresTablePreferencesStore((s) => s.scoresTableParams)
   const setScoresDiagnostics = useAnalyticDiagnosticsStore((state) => state.setScoresDiagnostics)
-  const { data, isPending, error } = useQuery({
+  const { data: scoresTable, isPending, error } = useQuery({
     ...scoresAnalyticTableQueryOptions(analyticScope, scoresTableParams),
     enabled: fetchEnabled,
   })
+  const playerNames = usePlayerNames(analyticScope)
+  const data = scoresTable != null ? withPlayerColumn(scoresTable, playerNames) : undefined
   const { inferenceByRow, globalInferencePause } = useScoresShellStreamSession()
   const { isOn: isBackfillOn } = useBackfillEarlierTurnsSetting(analyticScope.gameId)
   const scoresTableWithInference =
@@ -52,17 +56,20 @@ function ScoresAnalyticTableBody({
 
   useEffect(() => {
     if (scoresTableWithInference != null) {
-      setScoresDiagnostics(scoresDiagnosticsFromTable(scoresTableWithInference, analyticScope))
+      setScoresDiagnostics(
+        scoresDiagnosticsFromTable(scoresTableWithInference, analyticScope, playerNames)
+      )
       return
     }
     setScoresDiagnostics(null)
-  }, [analyticScope, scoresTableWithInference, setScoresDiagnostics])
+  }, [analyticScope, playerNames, scoresTableWithInference, setScoresDiagnostics])
 
   if (scoresTableWithInference != null) {
     return (
       <ScoresTableView
         data={scoresTableWithInference}
         analyticScope={analyticScope}
+        playerNames={playerNames}
         globalInferencePause={globalInferencePause}
         isBackfillOn={isBackfillOn}
       />

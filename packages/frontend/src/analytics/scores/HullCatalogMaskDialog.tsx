@@ -15,7 +15,7 @@ type HullCatalogMaskDialogProps = {
   onClose: () => void
   scope: AnalyticShellScope
   playerId: number
-  racePlayer: string
+  playerLabel: string
 }
 
 function enabledHullIdsFromCatalog(
@@ -29,7 +29,7 @@ export function HullCatalogMaskDialog({
   onClose,
   scope,
   playerId,
-  racePlayer,
+  playerLabel,
 }: HullCatalogMaskDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null)
   const openerRef = useRef<HTMLElement | null>(null)
@@ -162,7 +162,7 @@ export function HullCatalogMaskDialog({
             Buildable hull catalog
           </h2>
           <p className="mt-1 text-xs text-slate-400">
-            {racePlayer} · {campaignLabel}
+            {playerLabel} · {campaignLabel}
             {payload?.raceName != null ? ` · ${payload.raceName}` : ''}
           </p>
         </div>

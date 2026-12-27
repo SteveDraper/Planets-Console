@@ -150,7 +150,6 @@
         "players": [
           {
             "playerId": 8,
-            "playerName": "koshling",
             "records": [
               {
                 "recordId": "rec-active",
@@ -270,7 +269,6 @@
           },
           {
             "playerId": 3,
-            "playerName": "player-3",
             "records": []
           }
         ]
@@ -324,7 +322,6 @@
         "players": [
           {
             "playerId": 5,
-            "playerName": "peaceful",
             "records": [
               {
                 "recordId": "rec-plain",
@@ -419,7 +416,6 @@
         "players": [
           {
             "playerId": 12,
-            "playerName": "scout",
             "records": [
               {
                 "recordId": "rec-no-last-seen",
@@ -566,7 +562,6 @@
         "players": [
           {
             "playerId": 1,
-            "playerName": "minimal",
             "records": [
               {
                 "recordId": "rec-minimal",

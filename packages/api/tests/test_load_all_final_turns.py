@@ -98,8 +98,8 @@ def test_iter_final_turn_load_progress_skips_already_stored() -> None:
 
     assert len(progress) == 2
     assert all(item.phase == "final_turn" for item in progress)
-    assert progress[0].message == "Final turn already stored (perspective 1)"
-    assert progress[1].message == "Final turn already stored (perspective 2)"
+    assert progress[0].message == "Final turn already stored"
+    assert progress[1].message == "Final turn already stored"
     assert result.turns_skipped == 2
     assert result.turns_written == 0
     assert result.failures == []
@@ -127,8 +127,8 @@ def test_iter_final_turn_load_progress_loads_missing_final_turns() -> None:
     )
 
     assert len(progress) == 2
-    assert progress[0].message == "Loading final turn for perspective 1"
-    assert progress[1].message == "Loading final turn for perspective 2"
+    assert progress[0].message == "Loading final turn"
+    assert progress[1].message == "Loading final turn"
     assert result.turns_written == 2
     assert result.perspectives_touched == {1, 2}
     assert result.failures == []
@@ -242,7 +242,7 @@ def test_iter_final_turn_load_progress_loads_spectator_when_requested() -> None:
     )
 
     assert progress[0].message == "Loading final turn for spectator perspective"
-    assert progress[1].message == "Loading final turn for perspective 1"
+    assert progress[1].message == "Loading final turn"
     assert result.perspectives_touched == {0, 1}
     assert get_storage().get("games/628580/0/turns/2") is not None
 

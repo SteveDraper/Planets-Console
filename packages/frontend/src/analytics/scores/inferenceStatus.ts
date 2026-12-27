@@ -1,9 +1,11 @@
 import type { ScoresInferenceRowDetail } from '../../api/bff'
+import type { PlayerNames } from '../../lib/playerNames'
 import {
   fleetTorpInputAccessibleLabel,
   fleetTorpInputAppendsToInferenceAccessibleLabel,
   readFleetTorpInputStatusFromDetail,
 } from './fleetTorpInputStatus'
+import { inferenceRowSummary } from './inferenceRowSummary'
 import {
   isCompleteShipFirstResidualList,
   shipFirstResidualAccessibleLabel,
@@ -12,12 +14,16 @@ import { uncharacterizedRosterAccessibleLabel } from './uncharacterizedRosterChr
 
 export type InferenceDisplayStatus = ScoresInferenceRowDetail['displayStatus']
 
-function baseInferenceAccessibleLabel(detail: ScoresInferenceRowDetail): string {
+function baseInferenceAccessibleLabel(
+  detail: ScoresInferenceRowDetail,
+  playerNames: PlayerNames
+): string {
   if (detail.displayStatus === 'success') {
+    const summary = inferenceRowSummary(detail, playerNames)
     if (!detail.isComplete && detail.solutionCount > 0) {
-      return `${detail.summary || 'Held explanations'}; search continuing`
+      return `${summary || 'Held explanations'}; search continuing`
     }
-    return detail.summary || 'Feasible build explanation found'
+    return summary || 'Feasible build explanation found'
   }
   if (detail.displayStatus === 'pending') {
     return detail.summary || 'Build inference in progress'
@@ -57,8 +63,11 @@ function combineInferenceAccessibleLabel(
   return `${inferenceLabel}. ${fleetTorpInputAccessibleLabel(fleetStatus)}`
 }
 
-export function inferenceAccessibleLabel(detail: ScoresInferenceRowDetail): string {
-  return combineInferenceAccessibleLabel(baseInferenceAccessibleLabel(detail), detail)
+export function inferenceAccessibleLabel(
+  detail: ScoresInferenceRowDetail,
+  playerNames: PlayerNames
+): string {
+  return combineInferenceAccessibleLabel(baseInferenceAccessibleLabel(detail, playerNames), detail)
 }
 
 export function canOpenInferenceDetail(detail: ScoresInferenceRowDetail): boolean {

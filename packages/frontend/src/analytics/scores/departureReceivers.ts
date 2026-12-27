@@ -1,7 +1,8 @@
 import type { DepartureReceiver } from '../../api/inferenceStreamEventSchema'
+import type { PlayerNames } from '../../lib/playerNames'
 
-function receiverLabel(receiver: DepartureReceiver): string {
-  const label = `player ${receiver.playerId} (≤${receiver.maxCount})`
+function receiverLabel(receiver: DepartureReceiver, playerNames: PlayerNames): string {
+  const label = `${playerNames.short(receiver.playerId)} (≤${receiver.maxCount})`
   return receiver.sharedTotal == null
     ? label
     : `${label} (≤${receiver.sharedTotal} across both classes)`
@@ -15,10 +16,11 @@ function receiverLabel(receiver: DepartureReceiver): string {
  */
 export function departureOutcomeSuffix(
   shipClass: DepartureReceiver['shipClass'] | null,
-  receivers: DepartureReceiver[] | undefined
+  receivers: DepartureReceiver[] | undefined,
+  playerNames: PlayerNames
 ): string {
   const labels = (receivers ?? [])
     .filter((receiver) => receiver.shipClass === shipClass)
-    .map(receiverLabel)
+    .map((receiver) => receiverLabel(receiver, playerNames))
   return labels.length > 0 ? `: lost, or to ${labels.join(' / ')}` : ''
 }

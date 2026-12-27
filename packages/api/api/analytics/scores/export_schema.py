@@ -57,6 +57,13 @@ _ACTION_ITEM_SCHEMA: dict[str, Any] = {
             ),
             "items": _DONOR_RECORD_ITEM_SCHEMA,
         },
+        "counterpartyPlayerId": {
+            "type": "integer",
+            "description": (
+                "Other scoreboard-row owner when public pairing pins one counterparty "
+                "(trade or acquired ship). Omitted for other actions."
+            ),
+        },
     },
 }
 
@@ -133,13 +140,6 @@ _ARITHMETIC_LINE_ITEM_SCHEMA: dict[str, Any] = {
         "count": {
             "type": "integer",
             "description": "Units of the action or combo included in this solution.",
-        },
-        "counterpartyPlayerId": {
-            "type": "integer",
-            "description": (
-                "Other scoreboard-row owner when public pairing pins one counterparty "
-                "(trade or acquired ship)."
-            ),
         },
         "scoreDelta2xPerUnit": {
             "type": "integer",

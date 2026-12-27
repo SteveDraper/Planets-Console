@@ -21,7 +21,7 @@ import { gameInfoShellContextFixture } from '../lib/gameInfoShellContextTestFixt
 import { perspectiveRow } from '../lib/perspectiveRowTestFixtures'
 
 const perspectives = [
-  perspectiveRow(1, 'Alice', { raceName: 'Feds' }),
+  perspectiveRow(1, 'Alice', { raceName: 'Feds', raceAdjective: 'Fed' }),
   perspectiveRow(2, 'Bob', { raceName: 'Lizards' }),
   perspectiveRow(3, 'Carol'),
 ]
@@ -245,9 +245,21 @@ describe('deriveShellViewpoints', () => {
   it('enables all player slots in the eligible set', () => {
     const rows = deriveShellViewpoints(baseInputs())
     expect(rows).toEqual([
-      { ordinal: 1, displayName: 'Alice', raceName: 'Feds', disabled: false },
-      { ordinal: 2, displayName: 'Bob', raceName: 'Lizards', disabled: false },
-      { ordinal: 3, displayName: 'Carol', raceName: null, disabled: false },
+      {
+        ordinal: 1,
+        player: { playerId: 1, username: 'Alice', raceName: 'Feds', raceAdjective: 'Fed' },
+        disabled: false,
+      },
+      {
+        ordinal: 2,
+        player: { playerId: 2, username: 'Bob', raceName: 'Lizards', raceAdjective: null },
+        disabled: false,
+      },
+      {
+        ordinal: 3,
+        player: { playerId: 3, username: 'Carol', raceName: null, raceAdjective: null },
+        disabled: false,
+      },
     ])
     expect(rows.some((r) => r.ordinal === 0)).toBe(false)
   })
@@ -274,8 +286,7 @@ describe('deriveShellViewpoints', () => {
     )
     expect(rows[0]).toEqual({
       ordinal: 0,
-      displayName: '<Spectator>',
-      raceName: null,
+      player: null,
       disabled: false,
     })
     expect(rows.find((r) => r.ordinal === 1)?.disabled).toBe(true)
@@ -350,8 +361,7 @@ describe('deriveShellViewpoints', () => {
     )
     expect(rows[0]).toEqual({
       ordinal: 0,
-      displayName: '<Spectator>',
-      raceName: null,
+      player: null,
       disabled: false,
     })
     expect(rows.every((r) => r.ordinal === 0 || r.disabled)).toBe(true)
@@ -373,7 +383,7 @@ describe('deriveShellViewpoints', () => {
         turnUsernamesByPlayerId: new Map([[1, 'dougp314']]),
       })
     )
-    expect(rows[0]?.displayName).toBe('dougp314')
+    expect(rows[0]?.player?.username).toBe('dougp314')
   })
 })
 

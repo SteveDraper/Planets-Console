@@ -1,5 +1,6 @@
 import type { ScoresInferenceRowDetail } from '../../api/bff'
 import type { DepartureReceiver, LatticeSignature } from '../../api/inferenceStreamEventSchema'
+import type { PlayerNames } from '../../lib/playerNames'
 import { departureOutcomeSuffix } from './departureReceivers'
 import {
   formatLatticeBuildLabel,
@@ -14,9 +15,11 @@ import {
 function LatticeSignatureSection({
   signature,
   receivers,
+  playerNames,
 }: {
   signature: LatticeSignature
   receivers: DepartureReceiver[] | undefined
+  playerNames: PlayerNames
 }) {
   return (
     <section className="rounded border border-[#52575d]/70 bg-[#2a2d30] p-3">
@@ -27,7 +30,7 @@ function LatticeSignatureSection({
         <li>{formatLatticeBuildLabel(signature.build)}</li>
         <li>
           {formatPlaceholderDepartureLabel(signature.departure)}
-          {departureOutcomeSuffix(signature.departure.shipClass, receivers)}
+          {departureOutcomeSuffix(signature.departure.shipClass, receivers, playerNames)}
         </li>
       </ul>
     </section>
@@ -36,8 +39,10 @@ function LatticeSignatureSection({
 
 export function UncharacterizedRosterDetail({
   detail,
+  playerNames,
 }: {
   detail: ScoresInferenceRowDetail
+  playerNames: PlayerNames
 }) {
   const leftover = leftoverFromInferenceDetail(detail)
   const departures = placeholderDeparturesFromDetail(detail)
@@ -55,7 +60,11 @@ export function UncharacterizedRosterDetail({
             {departures.map((departure, index) => (
               <li key={`departure-${departure.shipClass}-${index}`}>
                 {formatPlaceholderDepartureLabel(departure)}
-                {departureOutcomeSuffix(departure.shipClass, detail.departureReceivers)}
+                {departureOutcomeSuffix(
+                  departure.shipClass,
+                  detail.departureReceivers,
+                  playerNames
+                )}
               </li>
             ))}
           </ul>
@@ -69,6 +78,7 @@ export function UncharacterizedRosterDetail({
               key={`lattice-${signature.shipClass}-${index}`}
               signature={signature}
               receivers={detail.departureReceivers}
+              playerNames={playerNames}
             />
           ))}
         </div>

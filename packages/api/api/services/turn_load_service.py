@@ -4,7 +4,7 @@ from collections.abc import Callable
 
 from api.concepts.accelerated_start_turns import turnless_latest_turn
 from api.concepts.ship_id_holds import OpeningStarterEvidence, ShipIdCensus
-from api.errors import (
+from api.exceptions import (
     LoginCredentialsRequiredError,
     NotFoundError,
     PreHostTurnRejectedError,
@@ -104,7 +104,8 @@ class TurnLoadService:
         if self._stored_turns.is_superseded_document(game_id, turn_number, turn):
             raise PreHostTurnRejectedError(
                 f"Turn {turn_number} of game {game_id} perspective {perspective} is the "
-                "pre-host turn, superseded by the host-processed turn."
+                "pre-host turn, superseded by the host-processed turn.",
+                client_detail=f"Turn {turn_number} is a pre-host turn and cannot be used.",
             )
         self._storage.put(turn_store_key(game_id, perspective, turn_number), rst)
         self._stored_turns.record_turn_write(game_id, perspective, turn_number)
@@ -165,7 +166,8 @@ class TurnLoadService:
                 return planet
         raise NotFoundError(
             f"No planet id {planet_id} in turn {turn_number} "
-            f"(game {game_id}, perspective {perspective})."
+            f"(game {game_id}, perspective {perspective}).",
+            client_detail=f"No planet id {planet_id} in turn {turn_number}.",
         )
 
     @staticmethod

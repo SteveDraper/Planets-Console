@@ -1,11 +1,10 @@
 import type { AnalyticShellScope, TurnEnsureResponse } from '../api/bff'
 import type { GameInfoShellContext } from '../stores/shell'
 import {
-  perspectiveDisplayName,
+  playerIdentity,
   PSEUDO_VIEWPOINT_PERSPECTIVE,
-  SPECTATOR_VIEWPOINT_NAME,
   viewpointOrdinalForLogin,
-  type PerspectiveRow,
+  type PlayerIdentity,
 } from '../lib/gameInfoShell'
 import { turnContentFingerprint } from '../lib/turnContentFingerprint'
 import { turnUsernamesByPlayerIdFromPayload } from '../lib/turnPlayerUsernames'
@@ -13,8 +12,8 @@ import { turnRelationsFromPayload, type TurnRelationEdge } from '../lib/turnRela
 
 export type ShellViewpointRow = {
   ordinal: number
-  displayName: string
-  raceName: string | null
+  /** Null for the spectator. */
+  player: PlayerIdentity | null
   disabled: boolean
 }
 
@@ -181,65 +180,27 @@ export function deriveShellDefaultViewpointOrdinal(
   return playerSlots[0] ?? null
 }
 
-function shellDisplayName(
-  row: PerspectiveRow,
-  inputs: ShellContextInputs
-): string {
-  return perspectiveDisplayName(
-    row,
-    inputs.viewedDataTurn,
-    inputs.turnUsernamesByPlayerId
-  )
-}
-
-function viewpointsFromEligibleSet(
-  perspectives: PerspectiveRow[],
-  inputs: ShellContextInputs,
-  eligiblePerspectives: number[]
-): ShellViewpointRow[] {
-  const allowed = new Set(eligiblePerspectives)
-  const rows: ShellViewpointRow[] = []
-  if (allowed.has(PSEUDO_VIEWPOINT_PERSPECTIVE)) {
-    rows.push({
-      ordinal: PSEUDO_VIEWPOINT_PERSPECTIVE,
-      displayName: SPECTATOR_VIEWPOINT_NAME,
-      raceName: null,
-      disabled: false,
-    })
-  }
-  rows.push(
-    ...perspectives.map((row) => ({
-      ordinal: row.ordinal,
-      displayName: shellDisplayName(row, inputs),
-      raceName: row.raceName,
-      disabled: !allowed.has(row.ordinal),
-    }))
-  )
-  return rows
-}
-
+/** Viewpoint rows in game order. Slots outside the allowed set, or all until it loads, are disabled. */
 export function deriveShellViewpoints(inputs: ShellContextInputs): ShellViewpointRow[] {
   const perspectives = inputs.gameInfoContext?.perspectives ?? []
   if (perspectives.length === 0) {
     return []
   }
   const loginTrimmed = inputs.loginName?.trim() ?? ''
-  const storageSlots =
+  const allowed = new Set(
     inputs.storageOnlyLoad && loginTrimmed === ''
-      ? new Set(inputs.storageAvailablePerspectives ?? [])
-      : null
-  if (storageSlots != null) {
-    return viewpointsFromEligibleSet(perspectives, inputs, [...storageSlots])
-  }
-  if (inputs.eligiblePerspectives != null) {
-    return viewpointsFromEligibleSet(perspectives, inputs, inputs.eligiblePerspectives)
-  }
-  return perspectives.map((row) => ({
+      ? inputs.storageAvailablePerspectives
+      : inputs.eligiblePerspectives
+  )
+  const rows: ShellViewpointRow[] = perspectives.map((row) => ({
     ordinal: row.ordinal,
-    displayName: shellDisplayName(row, inputs),
-    raceName: row.raceName,
-    disabled: true,
+    player: playerIdentity(row, inputs.viewedDataTurn, inputs.turnUsernamesByPlayerId),
+    disabled: !allowed.has(row.ordinal),
   }))
+  if (allowed.has(PSEUDO_VIEWPOINT_PERSPECTIVE)) {
+    rows.unshift({ ordinal: PSEUDO_VIEWPOINT_PERSPECTIVE, player: null, disabled: false })
+  }
+  return rows
 }
 
 export function deriveSelectedViewpointOrdinal(inputs: ViewpointResolutionInputs): number | null {

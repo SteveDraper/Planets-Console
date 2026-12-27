@@ -111,7 +111,6 @@ describe('useFleetTableStream', () => {
           evidenceGaps: [],
           ledger: {
             playerId: 8,
-            playerName: 'Alice',
             records: [firstLegRecord],
           },
         })
@@ -132,7 +131,6 @@ describe('useFleetTableStream', () => {
               evidenceGaps: [],
               ledger: {
                 playerId: 8,
-                playerName: 'Alice',
                 records: [firstLegRecord, secondLegRecord],
               },
             })
@@ -180,7 +178,6 @@ describe('useFleetTableStream', () => {
           evidenceGaps: [],
           ledger: {
             playerId: 8,
-            playerName: 'Alice',
             records: [refinedRecord],
           },
         })

@@ -15,7 +15,6 @@ function ship(
     Pick<FleetLocationRingShip, 'recordId' | 'playerId' | 'x' | 'y'>
 ): FleetLocationRingShip {
   return {
-    playerName: `Player ${partial.playerId}`,
     shipIdLabel: partial.recordId,
     hullId: 1,
     hullLabel: 'Hull',

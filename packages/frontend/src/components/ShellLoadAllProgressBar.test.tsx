@@ -10,7 +10,7 @@ function progress(overrides: Partial<LoadAllProgressUpdate> = {}): LoadAllProgre
     perspective_total: 5,
     turn: 10,
     turn_total: 20,
-    message: 'Perspective 2, turn 10',
+    message: 'Turn 10',
     ...overrides,
   }
 }
@@ -35,7 +35,7 @@ describe('ShellLoadAllProgressBar', () => {
     expect(screen.getByText('Turns')).toBeInTheDocument()
     expect(screen.getByText('2 / 5')).toBeInTheDocument()
     expect(screen.getByText('10 / 20')).toBeInTheDocument()
-    expect(screen.getByText(phaseMessage('Perspective 2, turn 10.'))).toBeInTheDocument()
+    expect(screen.getByText(phaseMessage('Turn 10.'))).toBeInTheDocument()
     expect(screen.getByRole('progressbar', { name: 'Perspective progress' })).toHaveAttribute(
       'aria-valuenow',
       '40'
@@ -64,15 +64,15 @@ describe('ShellLoadAllProgressBar', () => {
 
   it('cycles animated ellipsis on the phase message', () => {
     render(<ShellLoadAllProgressBar progress={progress()} />)
-    expect(screen.getByText(phaseMessage('Perspective 2, turn 10.'))).toBeInTheDocument()
+    expect(screen.getByText(phaseMessage('Turn 10.'))).toBeInTheDocument()
     act(() => {
       vi.advanceTimersByTime(400)
     })
-    expect(screen.getByText(phaseMessage('Perspective 2, turn 10..'))).toBeInTheDocument()
+    expect(screen.getByText(phaseMessage('Turn 10..'))).toBeInTheDocument()
     act(() => {
       vi.advanceTimersByTime(400)
     })
-    expect(screen.getByText(phaseMessage('Perspective 2, turn 10...'))).toBeInTheDocument()
+    expect(screen.getByText(phaseMessage('Turn 10...'))).toBeInTheDocument()
   })
 
   it('hides turns progress bar during final_turn phase', () => {
@@ -84,7 +84,7 @@ describe('ShellLoadAllProgressBar', () => {
           perspective_total: 11,
           turn: 1,
           turn_total: 1,
-          message: 'Loading final turn for perspective 3',
+          message: 'Loading final turn',
         })}
       />
     )
