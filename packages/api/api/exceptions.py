@@ -204,6 +204,8 @@ class InferenceSearchInvariantError(CoreAPIError):
     not bad caller input. The tier step fails and nothing from it is persisted.
     """
 
+    client_detail = SCORES_FAILURE_CLIENT_DETAIL
+
 
 class FleetMaterializationTimeoutError(CoreAPIError):
     """Coordinated fleet gap-fill did not complete within the waiter timeout."""

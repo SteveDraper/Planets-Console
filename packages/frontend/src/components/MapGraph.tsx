@@ -111,7 +111,7 @@ type MapGraphProps = {
   displayMapFrameIsLive?: boolean
   /** Shell-owned scope; required for homeworld map context menu asserts. */
   analyticScope: AnalyticShellScope
-  /** Shell-owned roster for homeworld ownership menu labels. */
+  /** Shell-owned roster for homeworld owner labels in menus and hovers. */
   roster: readonly PerspectiveRow[]
   /** Turns beyond latest stored game turn for ion storm overlay extrapolation. */
   futureTurnOffset?: number

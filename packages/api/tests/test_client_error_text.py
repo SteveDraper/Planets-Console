@@ -50,6 +50,7 @@ from api.exceptions import (
     CoreAPIError,
     DiscardedWorkRefused,
     FleetScoresEvidenceOpenError,
+    InferenceSearchInvariantError,
     NotFoundError,
     PlanetsConsoleError,
     ValidationError,
@@ -483,6 +484,15 @@ LISTED_ERRORS: dict[str, tuple[Trigger, type[PlanetsConsoleError]]] = {
         CoreAPIError,
     ),
     "scores revision unsettled": (_scores_revision_unsettled, ConflictError),
+    "arrival fits no military value": (
+        _raises(
+            InferenceSearchInvariantError(
+                f"No military value of acquired:warship:from:{PLAYER_ID} puts the solution "
+                "in the solve window."
+            )
+        ),
+        CoreAPIError,
+    ),
     "scores epoch moved": (_scores_epoch_moved, DiscardedWorkRefused),
     "scores no prior turn": (_no_prior_turn_row_plan, CoreAPIError),
     "first reliable row unknown": (_first_reliable_row_unknown, CoreAPIError),
