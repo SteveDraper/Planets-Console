@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import replace
@@ -58,11 +58,18 @@ class FleetEvidenceMarkStore:
 
     def get(self, game_id: int, perspective: int, player_id: int) -> FleetEvidenceMark:
         """The stored mark, or the mark assumed in this context while none is stored."""
-        key = (game_id, perspective, player_id)
-        stored = self._stored(key)
+        stored = self.stored(game_id, perspective, player_id)
         if not stored.is_absent:
             return stored
-        return _assumed_evidence_marks.get().get(key, stored)
+        return _assumed_evidence_marks.get().get((game_id, perspective, player_id), stored)
+
+    def stored(self, game_id: int, perspective: int, player_id: int) -> FleetEvidenceMark:
+        """The stored mark, ignoring any mark assumed in this context. Fills the cache."""
+        key = (game_id, perspective, player_id)
+        with self._lock:
+            mark = self._cached_or_read(key)
+            self._cache[key] = mark
+            return mark
 
     @contextmanager
     def assuming(
@@ -75,7 +82,7 @@ class FleetEvidenceMarkStore:
         """Read ``mark`` for this player in the calling context while no mark is stored.
 
         Nothing is written. Other threads, and a mark that is stored, are
-        unaffected. ``update`` always sees the stored mark.
+        unaffected. ``stored`` and ``replace_if_unchanged`` ignore it.
         """
         assumed = dict(_assumed_evidence_marks.get())
         assumed[(game_id, perspective, player_id)] = mark
@@ -85,25 +92,24 @@ class FleetEvidenceMarkStore:
         finally:
             _assumed_evidence_marks.reset(token)
 
-    def update(
+    def replace_if_unchanged(
         self,
         game_id: int,
         perspective: int,
         player_id: int,
-        update: Callable[[FleetEvidenceMark], FleetEvidenceMark],
-    ) -> FleetEvidenceMark:
-        """Replace one player's evidence mark under the generation lock.
+        *,
+        expected: FleetEvidenceMark,
+        updated: FleetEvidenceMark,
+    ) -> bool:
+        """Store ``updated`` if the stored mark is still ``expected``; return whether it did.
 
-        ``update`` sees the mark currently stored and returns the mark to
-        keep. An equal result is not written again.
+        The compare and the write are one hold of the generation lock.
         """
-        key = (game_id, perspective, player_id)
         with self._lock:
-            current = self._stored(key)
-            updated = update(current)
-            if updated != current:
-                self._replace(key, current, updated)
-            return updated
+            if self.stored(game_id, perspective, player_id) != expected:
+                return False
+            self._replace((game_id, perspective, player_id), expected, updated)
+            return True
 
     def bump_durable(
         self,
@@ -164,18 +170,6 @@ class FleetEvidenceMarkStore:
             if self.delete(game_id, perspective, player_id):
                 deleted.append(key)
         return deleted
-
-    def _stored(self, key: _EvidenceMarkKey) -> FleetEvidenceMark:
-        with self._lock:
-            cached = self._cache.get(key)
-            if cached is not None:
-                return cached
-            loaded = self._read(key)
-            raced = self._cache.get(key)
-            if raced is not None:
-                return raced
-            self._cache[key] = loaded
-            return loaded
 
     def _cached_or_read(self, key: _EvidenceMarkKey) -> FleetEvidenceMark:
         """The cached mark, else the stored document, without filling the cache."""

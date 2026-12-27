@@ -82,7 +82,11 @@ def write_evidence_mark(
         evidence_generation=generation,
         applies_from_turn=applies_from,
     )
-    persistence.update_evidence_mark(game_id, perspective, player_id, lambda _: mark)
+    place = (game_id, perspective, player_id)
+    is_stored = persistence.replace_evidence_mark_if_unchanged(
+        *place, expected=persistence.stored_evidence_mark(*place), updated=mark
+    )
+    assert is_stored, "another thread moved the mark during this write"
 
 
 def context_at_turn(

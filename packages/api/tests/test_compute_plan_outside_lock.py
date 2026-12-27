@@ -639,6 +639,66 @@ def test_a_batch_whose_second_attempt_raises_still_runs_the_roots_it_registered(
     assert second not in roots.orchestrator.nodes
 
 
+def test_a_root_ensure_forced_stays_forced_when_its_plan_is_made_again(monkeypatch, watched_roots):
+    """Neither attempt reads the root's policy: ``ensure_scopes`` already found it unsatisfied."""
+    roots = watched_roots
+    first, _second, _third = roots.scopes
+    read_satisfaction = roots.policy.is_satisfied
+    satisfaction_reads: list[ComputeScope] = []
+    reads_at_plan: list[list[ComputeScope]] = []
+
+    def recording_read(ctx, scope) -> bool:
+        satisfaction_reads.append(scope)
+        return read_satisfaction(ctx, scope)
+
+    def record_reads_then_lose_evidence() -> None:
+        reads_at_plan.append(list(satisfaction_reads))
+        roots.policy.lose_evidence_of(first)
+
+    monkeypatch.setattr(roots.policy, "is_satisfied", recording_read)
+    run_after_plans(
+        monkeypatch,
+        record_reads_then_lose_evidence,
+        lambda: reads_at_plan.append(list(satisfaction_reads)),
+    )
+
+    roots.orchestrator.ensure_scopes(roots.requests[:1])
+
+    # The one read is the choice ``ensure_scopes`` makes before it plans.
+    assert reads_at_plan == [[first], [first]]
+    assert roots.orchestrator.metrics.stale_plans == 1
+
+
+def test_a_batch_drains_once_after_its_last_attempt(monkeypatch, watched_roots):
+    """The roots accepted at the first attempt wait for the stale one's second plan."""
+    roots = watched_roots
+    _first, second, _third = roots.scopes
+    observers = roots.orchestrator.observers
+    drain = observers.drain_post_lock_callbacks
+    is_draining = False
+    plan_counts_at_drain: list[int] = []
+
+    def recording_drain() -> None:
+        nonlocal is_draining
+        if is_draining:
+            # A dispatch pass drains as it ends; inside a drain that call does nothing.
+            return
+        is_draining = True
+        plan_counts_at_drain.append(len(plans))
+        drain()
+        is_draining = False
+
+    monkeypatch.setattr(observers, "drain_post_lock_callbacks", recording_drain)
+    plans = run_after_plans(
+        monkeypatch, no_change, no_change, lambda: roots.policy.lose_evidence_of(second)
+    )
+
+    roots.orchestrator.ensure_scopes(roots.requests)
+
+    assert plan_counts_at_drain == [4]
+    assert set(roots.ran_scopes) == set(roots.scopes)
+
+
 def test_evidence_lost_while_the_root_plan_opens_makes_the_plan_stale(watched_roots):
     """The watch starts before the root plan opens, so no loss falls between the two."""
     roots = watched_roots

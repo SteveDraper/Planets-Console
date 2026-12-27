@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass, fields, replace
 from enum import Enum
@@ -124,8 +124,9 @@ class RootSubmission:
     """One root to register, and the choices its caller made for it.
 
     ``reuse`` is what registering does with a terminal node already at the root
-    scope. ``is_forced`` is set by a caller that already found the scope
-    unsatisfied: its walk is forced without reading satisfaction again.
+    scope. ``is_forced`` says the scope is already known to need work, so its walk
+    is forced without reading the root's policy: its caller found it unsatisfied,
+    or an earlier attempt's opening-turn fetch deleted its saved result.
     ``permits_fetch`` is set by a caller that waits on the root, so its thread
     may fetch the Planets.nu turns the root's chain fill is missing.
     """
@@ -270,13 +271,11 @@ class OrchestratorSubmissionMixin:
         """Plan and register every root of ``submissions``; return their handles in order.
 
         The caller has already rejected a submission inside an open root plan.
-        Each attempt plans every pending root in turn, outside the lock
-        (:meth:`_plan_root`), then registers or joins them in one lock hold
-        (:meth:`_submit_locked`), and then closes their root plans. A root whose
-        plan was out of date there stays pending, and the whole attempt is
-        repeated for it: a mark that covers earlier turns can need turns the
-        first fill never looked for. There is no attempt limit, because a root
-        returns to pending only when evidence it uses was lost or its mark moved.
+        A root whose plan was out of date stays pending, and the whole attempt
+        (:meth:`_attempt_roots`) is repeated for it: a mark that covers earlier
+        turns can need turns the first fill never looked for. There is no attempt
+        limit, because a root stays pending only when evidence it uses was lost
+        or its mark moved.
 
         One root-plan block covers every attempt. Each accepted root schedules
         its own dispatch pass, drained once after that block, even when a root
@@ -287,27 +286,41 @@ class OrchestratorSubmissionMixin:
         try:
             with self._observers.root_plan_block():
                 while pending:
-                    with ExitStack() as root_plans:
-                        attempts = {
-                            index: self._plan_root(submission, root_plans)
-                            for index, submission in pending.items()
-                        }
-                        with self._condition:
-                            for index, (planned_root, root_plan) in attempts.items():
-                                submission = pending.pop(index)
-                                match self._submit_locked(
-                                    planned_root, root_plan, submission.reuse
-                                ):
-                                    case ComputeHandle() as handle:
-                                        handles[index] = handle
-                                    case StaleRoot():
-                                        self._metrics.stale_plans += 1
-                                        pending[index] = replace(
-                                            submission, is_forced=planned_root.must_stay_forced
-                                        )
+                    attempt_handles, pending = self._attempt_roots(pending)
+                    handles.update(attempt_handles)
         finally:
             self._observers.drain_post_lock_callbacks()
         return tuple(handles[index] for index in range(len(submissions)))
+
+    def _attempt_roots(
+        self: ComputeOrchestrator,
+        pending: Mapping[int, RootSubmission],
+    ) -> tuple[dict[int, ComputeHandle], dict[int, RootSubmission]]:
+        """Plan every pending root once, then register or join each whose plan is current.
+
+        Plans the roots in turn, outside the lock (:meth:`_plan_root`), then
+        registers or joins them in one lock hold (:meth:`_submit_locked`), and
+        then closes their root plans. Returns, under the keys of ``pending``, the
+        handles, and the submissions to repeat because their plan was out of date.
+        """
+        handles: dict[int, ComputeHandle] = {}
+        to_repeat: dict[int, RootSubmission] = {}
+        with ExitStack() as root_plans:
+            attempts = [
+                (index, submission, *self._plan_root(submission, root_plans))
+                for index, submission in pending.items()
+            ]
+            with self._condition:
+                for index, submission, planned_root, root_plan in attempts:
+                    match self._submit_locked(planned_root, root_plan, submission.reuse):
+                        case ComputeHandle() as handle:
+                            handles[index] = handle
+                        case StaleRoot():
+                            self._metrics.stale_plans += 1
+                            to_repeat[index] = replace(
+                                submission, is_forced=planned_root.must_stay_forced
+                            )
+        return handles, to_repeat
 
     def wake_if_parked(
         self: ComputeOrchestrator,

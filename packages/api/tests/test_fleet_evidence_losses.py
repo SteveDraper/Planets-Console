@@ -11,6 +11,7 @@ from api.analytics.fleet.serialization import persisted_fleet_ledger_to_json
 from api.analytics.fleet.types import FleetEvidenceMark
 
 from tests.fleet_fixtures import final_fleet_ledger
+from tests.off_mode_catch_up_helpers import write_evidence_mark
 from tests.storage_failure_helpers import FailingDeleteBackend
 
 GAME_ID = 628580
@@ -36,7 +37,14 @@ def _losses(fleet: FleetSnapshotPersistenceService, player_id: int = PLAYER_ID) 
 
 
 def _store_mark(fleet: FleetSnapshotPersistenceService, mark: FleetEvidenceMark) -> None:
-    fleet.update_evidence_mark(GAME_ID, PERSPECTIVE, PLAYER_ID, lambda _current: mark)
+    write_evidence_mark(
+        fleet,
+        GAME_ID,
+        PERSPECTIVE,
+        PLAYER_ID,
+        generation=mark.evidence_generation,
+        applies_from=mark.applies_from_turn,
+    )
 
 
 def _put_final_ledgers(fleet: FleetSnapshotPersistenceService, *turns: int) -> None:
@@ -113,6 +121,24 @@ def test_a_forward_move_and_an_unchanged_mark_are_not_losses(fleet):
 
     assert fleet.evidence_mark(GAME_ID, PERSPECTIVE, PLAYER_ID) == FleetEvidenceMark(1, 5)
     assert _losses(fleet) == losses_after_first_mark
+
+
+def test_a_mark_replace_that_finds_another_mark_changes_nothing(fleet):
+    stored = FleetEvidenceMark(2, 5)
+    _store_mark(fleet, stored)
+    losses_before = _losses(fleet)
+
+    is_replaced = fleet.replace_evidence_mark_if_unchanged(
+        GAME_ID,
+        PERSPECTIVE,
+        PLAYER_ID,
+        expected=FleetEvidenceMark(2, 4),
+        updated=FleetEvidenceMark(3, 3),
+    )
+
+    assert not is_replaced
+    assert fleet.stored_evidence_mark(GAME_ID, PERSPECTIVE, PLAYER_ID) == stored
+    assert _losses(fleet) == losses_before
 
 
 def test_a_mark_that_fails_to_store_is_not_a_loss(fleet, backend, monkeypatch):

@@ -286,11 +286,16 @@ def test_assumed_mark_reads_only_in_this_context_and_only_while_absent(sample_tu
         other = threading.Thread(target=read_elsewhere)
         other.start()
         other.join()
-        persistence.update_evidence_mark(
+        assert (
+            persistence.stored_evidence_mark(ctx.game_id, ctx.perspective, player_id)
+            == FleetEvidenceMark()
+        )
+        assert persistence.replace_evidence_mark_if_unchanged(
             ctx.game_id,
             ctx.perspective,
             player_id,
-            lambda current: stored if current == FleetEvidenceMark() else current,
+            expected=FleetEvidenceMark(),
+            updated=stored,
         )
         assert persistence.evidence_mark(ctx.game_id, ctx.perspective, player_id) == stored
 

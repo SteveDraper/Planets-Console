@@ -604,15 +604,28 @@ class FleetSnapshotPersistenceService:
         """Read ``mark`` for this player in the calling context while no mark is stored."""
         return self._evidence_mark_store.assuming(game_id, perspective, player_id, mark)
 
-    def update_evidence_mark(
+    def stored_evidence_mark(
         self,
         game_id: int,
         perspective: int,
         player_id: int,
-        update: Callable[[FleetEvidenceMark], FleetEvidenceMark],
     ) -> FleetEvidenceMark:
-        """Replace one player's evidence mark under the generation lock."""
-        return self._evidence_mark_store.update(game_id, perspective, player_id, update)
+        """The stored mark, ignoring any mark assumed in this context."""
+        return self._evidence_mark_store.stored(game_id, perspective, player_id)
+
+    def replace_evidence_mark_if_unchanged(
+        self,
+        game_id: int,
+        perspective: int,
+        player_id: int,
+        *,
+        expected: FleetEvidenceMark,
+        updated: FleetEvidenceMark,
+    ) -> bool:
+        """Store ``updated`` if the stored mark is still ``expected``; return whether it did."""
+        return self._evidence_mark_store.replace_if_unchanged(
+            game_id, perspective, player_id, expected=expected, updated=updated
+        )
 
     def player_invalidation_generation(
         self,

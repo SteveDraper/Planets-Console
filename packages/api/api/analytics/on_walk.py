@@ -66,22 +66,14 @@ class _OnWalkShell:
         planned_mark = self._mark_left_by(earliest_turn)
         if planned_mark == self.mark_at_open:
             return PlanAcceptance.ACCEPTED
-        acceptance = PlanAcceptance.STALE
-
-        def store_if_unmoved(current: FleetEvidenceMark) -> FleetEvidenceMark:
-            nonlocal acceptance
-            if current != self.mark_at_open:
-                return current
-            acceptance = PlanAcceptance.ACCEPTED
-            return planned_mark
-
-        self.services.persistence.update_evidence_mark(
+        is_stored = self.services.persistence.replace_evidence_mark_if_unchanged(
             self.game_id,
             self.perspective,
             self.player_id,
-            store_if_unmoved,
+            expected=self.mark_at_open,
+            updated=planned_mark,
         )
-        return acceptance
+        return PlanAcceptance.ACCEPTED if is_stored else PlanAcceptance.STALE
 
     def _mark_left_by(self, earliest_turn: int) -> FleetEvidenceMark:
         """The mark a plan whose earliest turn is ``earliest_turn`` leaves behind.
@@ -147,20 +139,8 @@ def _on_walk_shell(
         baseline_mark=FleetEvidenceMark.first_at(
             accelerated_ensure_floor(shell.settings, open_turn)
         ),
-        mark_at_open=_stored_evidence_mark(
-            services, scope.game_id, scope.perspective, scope.player_id
+        # Another root plan of this player may be open in the batch, assuming a mark.
+        mark_at_open=services.persistence.stored_evidence_mark(
+            scope.game_id, scope.perspective, scope.player_id
         ),
-    )
-
-
-def _stored_evidence_mark(
-    services: FleetComputeServices, game_id: int, perspective: int, player_id: int
-) -> FleetEvidenceMark:
-    """The player's stored mark, read past any mark assumed in this context.
-
-    Another root plan of the same player may be open in the batch, assuming one.
-    An update always sees the stored mark, and one that keeps it writes nothing.
-    """
-    return services.persistence.update_evidence_mark(
-        game_id, perspective, player_id, lambda stored: stored
     )
