@@ -639,14 +639,22 @@ def test_probe_asks_effort_budget_for_deterministic_clip(monkeypatch) -> None:
 
     helds, turn, observation, catalog = _beam_degrade_fixture()
     recorded: list[object] = []
+    thread_counts: list[int] = []
     original = probe_mod._solve_degrade_for_aggregate
+    original_solve = probe_mod.cp_model.CpSolver.solve
 
     def _spy(*args, **kwargs):
         clip = kwargs["solve_clip"]
         recorded.append(clip)
         return original(*args, **kwargs)
 
+    def _solve_and_record_thread_count(solver, model):
+        thread_counts.append(solver.parameters.num_workers)
+        return original_solve(solver, model)
+
+    monkeypatch.setenv("MILITARY_SCORE_INFERENCE_NUM_SEARCH_WORKERS", "4")
     monkeypatch.setattr(probe_mod, "_solve_degrade_for_aggregate", _spy)
+    monkeypatch.setattr(probe_mod.cp_model.CpSolver, "solve", _solve_and_record_thread_count)
     run = TierStepRun.for_effort(
         PolicyLadderState(policy_steps=()),
         cancel_token=None,
@@ -669,6 +677,7 @@ def test_probe_asks_effort_budget_for_deterministic_clip(monkeypatch) -> None:
     assert isinstance(clip, EffortSolveClip)
     assert clip.max_deterministic_time == PROBE_SOLVE_MAX_SECONDS
     assert clip.hang_fuse_remaining == 50.0
+    assert thread_counts == [1]
     assert len(rewrites) <= 1
 
 
