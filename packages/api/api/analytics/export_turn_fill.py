@@ -3,14 +3,13 @@
 Self-chained analytics (``EnsureDependency`` on themselves at ``turn_delta=-1``)
 need contiguous stored turns from the ensure floor through the shell turn. This
 helper is the shared fill policy when the dependency walk reports a hole.
-``force_root`` must match the subsequent ``plan_compute_dag`` walk, so a root
-whose walk is forced (it names an entry step, or its persistence policy is not
-satisfied) still fills prior-turn holes when the cheap walk would treat it as
-satisfied. The orchestrator chooses that value once per prepare and hands the
-same one to the fill and the plan. Orchestrator ``submit`` / ``ensure_scopes`` call
+Orchestrator ``submit`` / ``ensure_scopes`` call
 :func:`prepare_dependency_chain_turns` **before** acquiring the orchestrator
-lock so loadturn I/O never runs under that lock. ``plan_compute_dag`` only
-walks already-stored turns.
+lock so loadturn I/O never runs under that lock. It returns the complete walk,
+and the orchestrator plans from that walk (``plan_compute_dag``). A root whose
+walk is forced (it names an entry step, or its persistence policy is not
+satisfied) still fills prior-turn holes when the cheap walk would treat it as
+satisfied; the orchestrator chooses ``force_root`` once per prepare.
 
 Apart from the chain, a submit whose root reaches a catalog that sets
 ``requires_opening_turn`` makes one best-effort fetch of turn 1 of an accelerated
@@ -27,9 +26,11 @@ from typing import Literal, Protocol
 
 from api.analytics.export_context import AnalyticQueryContext, EnsureTurn, TurnFetchOutcome
 from api.analytics.export_dependency_walk import (
+    DependencyWalkResult,
     ensure_dependency_turn_floor,
     export_catalog_closure,
     settings_for_ensure_scope,
+    walk_dependency_tree,
 )
 from api.analytics.export_types import ExportScope, UnavailableReason
 from api.concepts.accelerated_scoreboard import first_reliable_accelerated_scoreboard_turn
@@ -210,15 +211,16 @@ def prepare_dependency_chain_turns(
     force_root: bool = False,
     backfill_earlier_turns: bool,
     before_fetch: Callable[[], None],
-) -> None:
-    """Fill missing turns on the ensure chain, or raise ``DependencyChainFillError``.
+) -> DependencyWalkResult:
+    """Walk ``scope``'s dependencies, filling missing turns, and return the complete walk.
 
-    No-op when the dependency walk can already complete. Pass ``force_root`` to
-    match ``plan_compute_dag`` so a walk-satisfied root still inspects ``-1`` edges
-    (entry ``step_kind``, or a root its persistence policy finds unsatisfied).
-    Login-backed ``ctx.ensure_turn`` fetches holes from Planets.nu into storage.
-    Callers that plan a compute DAG must invoke this **before**
-    ``plan_compute_dag`` and **outside** the orchestrator lock.
+    Fetches nothing when the first walk completes. When it stops at a turn that
+    is not stored, login-backed ``ctx.ensure_turn`` fetches the chain's holes
+    from Planets.nu into storage and the walk runs once more. Raises
+    ``DependencyChainFillError`` when a turn is still missing, so the returned
+    walk is never partial. Pass ``force_root`` so a walk-satisfied root still
+    inspects its ``-1`` edges (entry ``step_kind``, or a root its persistence
+    policy finds unsatisfied). Call it **outside** the orchestrator lock.
 
     This is the only place compute decides whether a submit must fetch: nothing
     checks ahead of it. ``before_fetch`` runs once before the first fetch
@@ -227,15 +229,19 @@ def prepare_dependency_chain_turns(
     may not raises ``ChainFillDeferredError`` having fetched and stored
     nothing.
     """
-    unavailable = ctx.dependency_walk_unavailable(
-        analytic_id,
-        scope,
-        force_root=force_root,
-        backfill_earlier_turns=backfill_earlier_turns,
-    )
-    if unavailable is None:
-        return
-    if unavailable == "turn_not_stored":
+
+    def walk_dependencies() -> DependencyWalkResult:
+        return walk_dependency_tree(
+            ctx,
+            analytic_id,
+            scope,
+            visiting=set(),
+            force_root=force_root,
+            backfill_earlier_turns=backfill_earlier_turns,
+        )
+
+    walk = walk_dependencies()
+    if walk.turn_unavailable == "turn_not_stored":
         fill = fill_missing_dependency_chain_turns(
             ctx,
             scope,
@@ -244,15 +250,10 @@ def prepare_dependency_chain_turns(
         )
         if fill.still_missing is not None:
             raise _fill_error(fill)
-        unavailable = ctx.dependency_walk_unavailable(
-            analytic_id,
-            scope,
-            force_root=force_root,
-            backfill_earlier_turns=backfill_earlier_turns,
-        )
-        if unavailable is None:
-            return
-    raise _walk_unavailable_error(ctx, scope, unavailable)
+        walk = walk_dependencies()
+    if walk.turn_unavailable is not None:
+        raise _walk_unavailable_error(ctx, scope, walk.turn_unavailable)
+    return walk
 
 
 class OpeningTurnFetchLane(Protocol):

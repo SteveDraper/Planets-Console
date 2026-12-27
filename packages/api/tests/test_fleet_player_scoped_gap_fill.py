@@ -18,7 +18,6 @@ from api.analytics.fleet.fleet_table_stream_scheduler import (
 )
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.fleet.types import (
-    FleetEvidenceMark,
     FleetMaterializationProvenance,
     PersistedFleetLedger,
 )
@@ -44,6 +43,7 @@ from tests.fleet_player_scoped_gap_fill_helpers import (
     seed_provenance_snapshot,
     two_players_from_turn,
 )
+from tests.off_mode_catch_up_helpers import write_evidence_mark
 from tests.scores_exports_helpers import scores_export_context
 from tests.test_fleet_persistence import (
     _inference_materialization_for_fleet,
@@ -571,12 +571,7 @@ def test_gap_fill_stream_emits_incremental_ledger_updates_before_complete(
 
     # Turn 110 is already ensure-final on the generation-1 mark, so the on-walk
     # stops there and gap-fill is only 111..112.
-    persistence.update_evidence_mark(
-        628580,
-        1,
-        player_id,
-        lambda _current: FleetEvidenceMark(evidence_generation=1, applies_from_turn=1),
-    )
+    write_evidence_mark(persistence, 628580, 1, player_id, generation=1, applies_from=1)
     persistence.put_ledger(
         628580,
         1,

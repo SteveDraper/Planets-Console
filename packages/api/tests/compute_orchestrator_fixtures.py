@@ -36,9 +36,10 @@ from api.compute import (
     normalize_export_scope_to_compute_scope,
 )
 from api.compute.errors import ComputeScopeAbortedError
-from api.compute.root_plan import RootPlan, open_ignored_root_plan
+from api.compute.root_plan import PlanAcceptance, RootPlan, open_ignored_root_plan
 from api.compute.submission_open import SubmissionOpen
 from api.compute.wire import BuildStepJobWireFn, RunStepFn
+from api.evidence_losses import EMPTY_EVIDENCE_WATCH, EvidenceLosses, EvidenceWatch
 
 from tests.compute_pool_test_helpers import complete_running_pool_step
 from tests.fixtures.export_framework.diamond_exports import SHARED_ID
@@ -133,6 +134,9 @@ class StubPersistencePolicy:
     def invalidation_generation(self, _ctx, _scope) -> int:
         return 0
 
+    def watch_evidence(self, _ctx, _root_scope) -> EvidenceWatch:
+        return EMPTY_EVIDENCE_WATCH
+
 
 class SatisfiedAtPolicy(StubPersistencePolicy):
     """A persistence policy satisfied for the scopes in ``satisfied_scopes`` only.
@@ -150,6 +154,28 @@ class SatisfiedAtPolicy(StubPersistencePolicy):
 
     def satisfied_result_wire(self, _ctx, scope) -> object:
         return self.satisfied_wire if scope in self.satisfied_scopes else None
+
+
+class LossWatchingPolicy(SatisfiedAtPolicy):
+    """A ``SatisfiedAtPolicy`` whose roots each rest on their own evidence.
+
+    ``lose_evidence_of`` records a loss for one root scope, as the service that
+    deleted its saved evidence would. Satisfaction does not change with it.
+    """
+
+    def __init__(self, *satisfied_scopes: ComputeScope) -> None:
+        super().__init__(*satisfied_scopes)
+        self._losses = EvidenceLosses()
+
+    def watch_evidence(self, _ctx, root_scope) -> EvidenceWatch:
+        return self._losses.watch(self._evidence_key(root_scope))
+
+    def lose_evidence_of(self, scope: ComputeScope) -> None:
+        self._losses.record(self._evidence_key(scope))
+
+    @staticmethod
+    def _evidence_key(scope: ComputeScope) -> tuple[int, ...]:
+        return (scope.game_id, scope.perspective, scope.turn, scope.player_id)
 
 
 def submit_while_dispatch_held(
@@ -195,6 +221,9 @@ class RecordingPersistencePolicy:
 
     def invalidation_generation(self, _ctx, _scope) -> int:
         return self.generation
+
+    def watch_evidence(self, _ctx, _root_scope) -> EvidenceWatch:
+        return EMPTY_EVIDENCE_WATCH
 
 
 def catalog_entry(analytic_id: str) -> TurnAnalyticCatalogEntry:
@@ -376,9 +405,10 @@ class _ActingRootPlan:
     def submission_open(self) -> SubmissionOpen:
         return self.inner.submission_open
 
-    def accept_plan(self, planned: tuple[PlannedComputeNode, ...]) -> None:
-        self.inner.accept_plan(planned)
+    def accept_plan(self, planned: tuple[PlannedComputeNode, ...]) -> PlanAcceptance:
+        acceptance = self.inner.accept_plan(planned)
         self.on_accept_plan()
+        return acceptance
 
 
 class ArmableRootPlanHook:

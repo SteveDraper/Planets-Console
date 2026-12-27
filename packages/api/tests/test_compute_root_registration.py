@@ -24,6 +24,7 @@ from api.compute import (
     build_compute_registry,
 )
 from api.compute.errors import ComputeScopeAbortedError
+from api.compute.root_plan import PlanAcceptance
 from api.compute.submission_open import SubmissionOpen
 
 from tests.compute_orchestrator_fixtures import (
@@ -290,8 +291,9 @@ class _RecordingRootPlan:
     submission_open: SubmissionOpen
     accepted: list = field(default_factory=list)
 
-    def accept_plan(self, planned) -> None:
+    def accept_plan(self, planned) -> PlanAcceptance:
         self.accepted.append(planned)
+        return PlanAcceptance.ACCEPTED
 
 
 def _submit_root(orchestrator, request):
@@ -323,9 +325,9 @@ def test_a_walk_satisfied_root_its_policy_fails_is_planned_with_its_edges_and_ru
 
     fill_forces: list[bool] = []
 
-    def recording_fill(*args, **kwargs) -> None:
+    def recording_fill(*args, **kwargs):
         fill_forces.append(kwargs["force_root"])
-        prepare_dependency_chain_turns(*args, **kwargs)
+        return prepare_dependency_chain_turns(*args, **kwargs)
 
     monkeypatch.setattr(
         "api.compute.orchestrator_submission.prepare_dependency_chain_turns", recording_fill

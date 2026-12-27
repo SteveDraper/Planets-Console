@@ -46,6 +46,7 @@ from tests.on_walk_helpers import fleet_persistence
 from tests.on_walk_live_helpers import LiveStream, attach_stream
 from tests.scores_exports_helpers import cached_inference_row
 from tests.scores_ladder_helpers import durable_row_complete
+from tests.storage_failure_helpers import FailingDeleteBackend
 
 GAME_ID = 628580
 PERSPECTIVE = 1
@@ -56,19 +57,6 @@ FIRST_RELIABLE_TURN = 5
 BACKFILL_TURNS = frozenset({2, 3, 4})
 
 pytestmark = pytest.mark.usefixtures("no_live_streams")
-
-
-class _FailingDeleteBackend(MemoryAssetBackend):
-    """Memory backend whose delete of one key raises."""
-
-    def __init__(self) -> None:
-        super().__init__(initial={})
-        self.failing_key: str | None = None
-
-    def delete(self, key: str) -> None:
-        if key == self.failing_key:
-            raise OSError("disk failure")
-        super().delete(key)
 
 
 class _AdmittingGuard:
@@ -90,7 +78,7 @@ def accelerated(sample_turn) -> GameSettings:
 class _Cascade:
     """Rows, fleet ledgers and the invalidation service over one game's storage."""
 
-    backend: _FailingDeleteBackend
+    backend: FailingDeleteBackend
     rows: InferenceRowPersistenceService
     fleet: FleetSnapshotPersistenceService
     invalidation: InferenceInvalidationService
@@ -131,7 +119,7 @@ class _Cascade:
 
 @pytest.fixture
 def cascade(accelerated) -> _Cascade:
-    backend = _FailingDeleteBackend()
+    backend = FailingDeleteBackend()
     rows = InferenceRowPersistenceService(backend)
     fleet = FleetSnapshotPersistenceService(MemoryAssetBackend(initial={}))
     invalidation = InferenceInvalidationService(

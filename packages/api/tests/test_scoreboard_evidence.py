@@ -51,6 +51,7 @@ from api_test_support.fleet_compute_services_helpers import fleet_compute_servic
 
 from tests.fleet_fixtures import final_fleet_ledger, refuse_whole_ledger_reads
 from tests.inference_observation_helpers import reported_row_observation
+from tests.off_mode_catch_up_helpers import write_evidence_mark
 from tests.scores_exports_helpers import ADMIT_EVERY_WRITE, GAME_ID, scores_export_context
 
 _API_ROOT = Path(__file__).resolve().parents[1] / "api"
@@ -650,11 +651,13 @@ def test_a_row_that_bumps_the_mark_reads_its_own_bump(
     fleet_persistence.put_ledger(
         GAME_ID, 1, turn - 1, player_id, final_fleet_ledger(player_id), evidence_generation=3
     )
-    fleet_persistence.update_evidence_mark(
+    write_evidence_mark(
+        fleet_persistence,
         GAME_ID,
         1,
         player_id,
-        lambda _stored: FleetEvidenceMark(3, turn + applies_from_offset),
+        generation=3,
+        applies_from=turn + applies_from_offset,
     )
     InferenceInvalidationService(
         persistence,

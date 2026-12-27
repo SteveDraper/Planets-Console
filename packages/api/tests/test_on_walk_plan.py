@@ -7,7 +7,6 @@ from dataclasses import replace
 
 import pytest
 from api.analytics.fleet.constants import ANALYTIC_ID as FLEET_ANALYTIC_ID
-from api.analytics.fleet.constants import FLEET_MATERIALIZATION_VERSION
 from api.analytics.fleet.types import FleetEvidenceMark, FleetMaterializationProvenance
 from api.analytics.on_walk import _OnWalkShell
 from api.analytics.scores.exports import is_scores_export_ensure_satisfied
@@ -19,7 +18,6 @@ from api.compute.scope import compute_scope_to_export_scope
 from api.concepts.accelerated_scoreboard import accelerated_ensure_floor
 from api.errors import ValidationError
 from api.models.enums import PlayerStatus
-from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.memory_asset import MemoryAssetBackend
 from api_test_support.export_chain_test_fixtures import (
@@ -27,6 +25,7 @@ from api_test_support.export_chain_test_fixtures import (
     export_chain_query_context,
 )
 
+from tests.compute_dag_test_helpers import run_after_plans
 from tests.fleet_exports_helpers import host_turn_at
 from tests.off_mode_catch_up_helpers import (
     FLEET_SCORES_REGISTRY,
@@ -39,30 +38,15 @@ from tests.off_mode_catch_up_helpers import (
 from tests.on_walk_helpers import (
     accept_shell,
     fleet_persistence,
+    held_pool_orchestrator,
+    player_node_keys,
     shell_scope,
+    store_final_ledger,
+    store_scoreboard_row,
     submit_shell,
 )
-from tests.scores_exports_helpers import first_player_id, put_persisted_row
+from tests.scores_exports_helpers import first_player_id
 from tests.test_fleet_eliminated_player import _stamp_player
-
-
-def _store_final(persistence, ctx, turn: int, player_id: int, generation: int) -> None:
-    base = player_ledger(player_id, ship_id=turn)
-    persistence.put_ledger(
-        ctx.game_id,
-        ctx.perspective,
-        turn,
-        player_id,
-        replace(
-            base,
-            provenance=FleetMaterializationProvenance(
-                turn_evidence_at_n=True,
-                prior_ledger_at_n_minus_1=True,
-            ),
-            materialization_version=FLEET_MATERIALIZATION_VERSION,
-        ),
-        evidence_generation=generation,
-    )
 
 
 def test_on_walk_plan_refreshes_until_an_ensure_final_fleet(sample_turn):
@@ -84,7 +68,7 @@ def test_on_walk_plan_refreshes_until_an_ensure_final_fleet(sample_turn):
         applies_from=8,
     )
     for turn in (1, 2, 3):
-        _store_final(persistence, ctx, turn, player_id, 4)
+        store_final_ledger(persistence, ctx, turn, player_id, 4)
     store_generation(
         persistence,
         ctx.game_id,
@@ -94,7 +78,7 @@ def test_on_walk_plan_refreshes_until_an_ensure_final_fleet(sample_turn):
         1,
         ship_id=7,
     )
-    _store_final(persistence, ctx, 8, player_id, 1)
+    store_final_ledger(persistence, ctx, 8, player_id, 1)
 
     planned = planned_scope_keys(ctx, FLEET_ANALYTIC_ID, 10, player_id)
 
@@ -121,25 +105,6 @@ def test_scoreboard_on_walk_includes_the_prior_fleet(sample_turn):
     assert (SCORES_ANALYTIC_ID, 11) not in planned
 
 
-def _store_scoreboard(ctx, host, player_id: int, turn: int) -> None:
-    scores = ctx.export_services[SCORES_ANALYTIC_ID]
-    put_persisted_row(
-        scores.persistence,
-        host,
-        player_id,
-        PersistedInferenceRow(
-            status="exact",
-            summary="stored",
-            solution_count=0,
-            is_complete=True,
-            solutions=[],
-        ),
-        game_id=ctx.game_id,
-        host_turn=turn,
-        perspective_id=ctx.perspective,
-    )
-
-
 def _count_registered_plans(monkeypatch) -> dict[str, int]:
     calls = {"n": 0}
     real = plan_compute_dag
@@ -150,14 +115,6 @@ def _count_registered_plans(monkeypatch) -> dict[str, int]:
 
     monkeypatch.setattr("api.compute.orchestrator_submission.plan_compute_dag", counting)
     return calls
-
-
-def _player_node_keys(orchestrator: ComputeOrchestrator, player_id: int) -> set[tuple[str, int]]:
-    return {
-        (scope.analytic_id, scope.turn)
-        for scope in orchestrator.nodes
-        if scope.player_id == player_id and isinstance(scope.turn, int)
-    }
 
 
 def _scoreboard_context(sample_turn, turn_number: int):
@@ -190,7 +147,7 @@ def test_stored_scoreboard_submit_walks_prior_fleet(sample_turn, monkeypatch):
         applies_from=8,
     )
     for turn in (1, 2, 3):
-        _store_final(persistence, ctx, turn, player_id, 4)
+        store_final_ledger(persistence, ctx, turn, player_id, 4)
     store_generation(
         persistence,
         ctx.game_id,
@@ -200,8 +157,8 @@ def test_stored_scoreboard_submit_walks_prior_fleet(sample_turn, monkeypatch):
         1,
         ship_id=7,
     )
-    _store_final(persistence, ctx, 8, player_id, 1)
-    _store_scoreboard(ctx, host, player_id, 10)
+    store_final_ledger(persistence, ctx, 8, player_id, 1)
+    store_scoreboard_row(ctx, host, player_id, 10)
     scope = shell_scope(ctx, SCORES_ANALYTIC_ID, 10, player_id)
     assert is_scores_export_ensure_satisfied(ctx, compute_scope_to_export_scope(scope))
 
@@ -209,7 +166,7 @@ def test_stored_scoreboard_submit_walks_prior_fleet(sample_turn, monkeypatch):
     orchestrator = submit_shell(ctx, SCORES_ANALYTIC_ID, 10, player_id)
 
     assert plans["n"] == 1
-    planned = _player_node_keys(orchestrator, player_id)
+    planned = player_node_keys(orchestrator, player_id)
     assert (SCORES_ANALYTIC_ID, 10) in planned
     assert orchestrator.nodes[scope].state == "waiting_deps"
     assert (FLEET_ANALYTIC_ID, 4) in planned
@@ -238,9 +195,9 @@ def test_absent_mark_generation_zero_ledger_stays_on_the_walk(sample_turn, monke
     enable_backfill_earlier_turns(ctx)
     player_id = first_player_id(host)
     persistence = fleet_persistence(ctx)
-    _store_final(persistence, ctx, 9, player_id, 0)
+    store_final_ledger(persistence, ctx, 9, player_id, 0)
     assert persistence.has_final_ledger(ctx.game_id, ctx.perspective, 9, player_id)
-    _store_scoreboard(ctx, host, player_id, 10)
+    store_scoreboard_row(ctx, host, player_id, 10)
     scope = shell_scope(ctx, SCORES_ANALYTIC_ID, 10, player_id)
     assert is_scores_export_ensure_satisfied(ctx, compute_scope_to_export_scope(scope))
     baseline = accelerated_ensure_floor(host.settings, 10)
@@ -249,7 +206,7 @@ def test_absent_mark_generation_zero_ledger_stays_on_the_walk(sample_turn, monke
     orchestrator = submit_shell(ctx, SCORES_ANALYTIC_ID, 10, player_id)
 
     assert plans["n"] == 1
-    assert (FLEET_ANALYTIC_ID, 9) in _player_node_keys(orchestrator, player_id)
+    assert (FLEET_ANALYTIC_ID, 9) in player_node_keys(orchestrator, player_id)
     assert persistence.evidence_mark(ctx.game_id, ctx.perspective, player_id) == FleetEvidenceMark(
         evidence_generation=1,
         applies_from_turn=baseline,
@@ -263,8 +220,8 @@ def test_empty_on_walk_leaves_the_mark_absent(sample_turn, monkeypatch):
     enable_backfill_earlier_turns(ctx)
     player_id = first_player_id(host)
     persistence = fleet_persistence(ctx)
-    _store_final(persistence, ctx, 9, player_id, 1)
-    _store_scoreboard(ctx, host, player_id, 10)
+    store_final_ledger(persistence, ctx, 9, player_id, 1)
+    store_scoreboard_row(ctx, host, player_id, 10)
     scope = shell_scope(ctx, SCORES_ANALYTIC_ID, 10, player_id)
     assert is_scores_export_ensure_satisfied(ctx, compute_scope_to_export_scope(scope))
 
@@ -273,7 +230,7 @@ def test_empty_on_walk_leaves_the_mark_absent(sample_turn, monkeypatch):
 
     assert plans["n"] == 1
     assert persistence.evidence_mark(ctx.game_id, ctx.perspective, player_id) == FleetEvidenceMark()
-    assert (FLEET_ANALYTIC_ID, 9) not in _player_node_keys(orchestrator, player_id)
+    assert (FLEET_ANALYTIC_ID, 9) not in player_node_keys(orchestrator, player_id)
     shell = orchestrator.nodes[scope]
     assert shell.state == "complete"
     assert shell.dependency_scopes == ()
@@ -295,8 +252,8 @@ def test_existing_baseline_mark_survives_an_empty_plan(sample_turn, monkeypatch)
         generation=1,
         applies_from=baseline,
     )
-    _store_final(persistence, ctx, 9, player_id, 1)
-    _store_scoreboard(ctx, host, player_id, 10)
+    store_final_ledger(persistence, ctx, 9, player_id, 1)
+    store_scoreboard_row(ctx, host, player_id, 10)
     scope = shell_scope(ctx, SCORES_ANALYTIC_ID, 10, player_id)
     assert is_scores_export_ensure_satisfied(ctx, compute_scope_to_export_scope(scope))
 
@@ -305,7 +262,7 @@ def test_existing_baseline_mark_survives_an_empty_plan(sample_turn, monkeypatch)
 
     assert plans["n"] == 1
     assert persistence.evidence_mark(ctx.game_id, ctx.perspective, player_id) == kept
-    assert (FLEET_ANALYTIC_ID, 9) not in _player_node_keys(orchestrator, player_id)
+    assert (FLEET_ANALYTIC_ID, 9) not in player_node_keys(orchestrator, player_id)
     shell = orchestrator.nodes[scope]
     assert shell.state == "complete"
     assert shell.dependency_scopes == ()
@@ -329,11 +286,16 @@ def test_assumed_mark_reads_only_in_this_context_and_only_while_absent(sample_tu
         other = threading.Thread(target=read_elsewhere)
         other.start()
         other.join()
-        persistence.update_evidence_mark(
+        assert (
+            persistence.stored_evidence_mark(ctx.game_id, ctx.perspective, player_id)
+            == FleetEvidenceMark()
+        )
+        assert persistence.replace_evidence_mark_if_unchanged(
             ctx.game_id,
             ctx.perspective,
             player_id,
-            lambda current: stored if current == FleetEvidenceMark() else current,
+            expected=FleetEvidenceMark(),
+            updated=stored,
         )
         assert persistence.evidence_mark(ctx.game_id, ctx.perspective, player_id) == stored
 
@@ -469,7 +431,7 @@ def test_no_walk_node_is_dispatched_before_the_mark_is_established(
         competitor = threading.Thread(target=compete)
         competitor.start()
         competitor.join()
-        real_accept_plan(shell, planned)
+        return real_accept_plan(shell, planned)
 
     monkeypatch.setattr(_OnWalkShell, "accept_plan", accept_plan_with_competitor)
 
@@ -502,7 +464,7 @@ def test_existing_mark_moves_applies_from_backward_only(sample_turn):
         applies_from=8,
     )
     for turn in (1, 2, 3):
-        _store_final(persistence, ctx, turn, player_id, 4)
+        store_final_ledger(persistence, ctx, turn, player_id, 4)
 
     accept_shell(ctx, FLEET_ANALYTIC_ID, 10, player_id)
     assert persistence.evidence_mark(ctx.game_id, ctx.perspective, player_id) == FleetEvidenceMark(
@@ -548,7 +510,7 @@ def test_a_widened_mark_is_stored_before_registration_and_read_by_every_dispatch
         applies_from=8,
     )
     for turn in (1, 2, 3):
-        _store_final(persistence, ctx, turn, player_id, 4)
+        store_final_ledger(persistence, ctx, turn, player_id, 4)
     widened = FleetEvidenceMark(evidence_generation=4, applies_from_turn=4)
 
     def stored_mark() -> FleetEvidenceMark:
@@ -581,8 +543,188 @@ def test_a_widened_mark_is_stored_before_registration_and_read_by_every_dispatch
     other_pass.start()
     other_pass.join()
 
-    assert (FLEET_ANALYTIC_ID, 4) in _player_node_keys(orchestrator, player_id)
+    assert (FLEET_ANALYTIC_ID, 4) in player_node_keys(orchestrator, player_id)
     assert marks_at_first_enqueue == [widened]
     # One gate read per pass: the submitter's, then the other thread's.
     assert marks_at_gate == [widened, widened]
     assert marks_at_pool_submit == [widened]
+
+
+# --- the mark moves between the plan and its registration ---
+
+
+def _stored_mark(ctx, player_id: int) -> FleetEvidenceMark:
+    return fleet_persistence(ctx).evidence_mark(ctx.game_id, ctx.perspective, player_id)
+
+
+def _fleet_dependency_turns(ctx, orchestrator: ComputeOrchestrator, turn: int, player_id: int):
+    node = orchestrator.nodes[shell_scope(ctx, FLEET_ANALYTIC_ID, turn, player_id)]
+    return [scope.turn for scope in node.dependency_scopes]
+
+
+def test_a_mark_widened_after_the_plan_plans_again_over_the_turn_it_now_covers(
+    sample_turn, monkeypatch
+):
+    host, ctx = context_at_turn(sample_turn, 10)
+    enable_backfill_earlier_turns(ctx)
+    player_id = first_player_id(host)
+    persistence = fleet_persistence(ctx)
+    place = (persistence, ctx.game_id, ctx.perspective, player_id)
+    write_evidence_mark(*place, generation=4, applies_from=10)
+    store_final_ledger(persistence, ctx, 9, player_id, 1)
+    plans = run_after_plans(
+        monkeypatch, lambda: write_evidence_mark(*place, generation=4, applies_from=9)
+    )
+
+    orchestrator = submit_shell(ctx, FLEET_ANALYTIC_ID, 10, player_id)
+
+    assert [node.dependency_scopes for node in plans[0]] == [()]
+    assert _fleet_dependency_turns(ctx, orchestrator, 10, player_id) == [9]
+    assert orchestrator.metrics.stale_plans == 1
+
+
+def test_a_first_mark_stored_after_an_off_walk_plan_plans_again(sample_turn, monkeypatch):
+    """With no mark an off-walk plan walks no earlier turn; the first mark puts turn 9 behind."""
+    host, ctx = context_at_turn(sample_turn, 10)
+    player_id = first_player_id(host)
+    persistence = fleet_persistence(ctx)
+    store_final_ledger(persistence, ctx, 9, player_id, 0)
+    plans = run_after_plans(
+        monkeypatch,
+        lambda: write_evidence_mark(
+            persistence, ctx.game_id, ctx.perspective, player_id, generation=1, applies_from=3
+        ),
+    )
+
+    orchestrator = submit_shell(ctx, FLEET_ANALYTIC_ID, 10, player_id)
+
+    assert [node.dependency_scopes for node in plans[0]] == [()]
+    assert _fleet_dependency_turns(ctx, orchestrator, 10, player_id) == [9]
+    assert orchestrator.metrics.stale_plans == 1
+
+
+def _mark_and_finish_two_turns(ctx, player_id: int, baseline: int) -> None:
+    """Another walk stores the first mark, then finishes the turns at its bound."""
+    persistence = fleet_persistence(ctx)
+    write_evidence_mark(
+        persistence, ctx.game_id, ctx.perspective, player_id, generation=1, applies_from=baseline
+    )
+    for turn in (baseline, baseline + 1):
+        store_final_ledger(persistence, ctx, turn, player_id, 1)
+
+
+def _finish_the_hole_and_the_turn_at_the_bound(ctx, player_id: int, baseline: int) -> None:
+    """The baseline turn is saved, then the bound's own, which moves the bound forward only."""
+    persistence = fleet_persistence(ctx)
+    for turn in (baseline, baseline + 1):
+        store_final_ledger(persistence, ctx, turn, player_id, 1)
+
+
+@pytest.mark.parametrize(
+    ("mark_starts_at_offset", "finish_turns"),
+    [
+        pytest.param(None, _mark_and_finish_two_turns, id="mark-absent-at-open"),
+        pytest.param(1, _finish_the_hole_and_the_turn_at_the_bound, id="bound-moved-forward-only"),
+    ],
+)
+def test_an_overtaken_on_walk_plan_does_not_move_the_mark_back_over_finished_turns(
+    sample_turn, monkeypatch, mark_starts_at_offset, finish_turns
+):
+    """The first plan starts at the baseline, which another walk then finishes and passes.
+
+    In the forward-only case no evidence is lost, so only the root plan's own
+    comparison of the mark finds the plan out of date.
+    """
+    host, ctx = context_at_turn(sample_turn, 10)
+    enable_backfill_earlier_turns(ctx)
+    player_id = first_player_id(host)
+    baseline = accelerated_ensure_floor(host.settings, 10)
+    if mark_starts_at_offset is not None:
+        write_evidence_mark(
+            fleet_persistence(ctx),
+            ctx.game_id,
+            ctx.perspective,
+            player_id,
+            generation=1,
+            applies_from=baseline + mark_starts_at_offset,
+        )
+    plans = run_after_plans(monkeypatch, lambda: finish_turns(ctx, player_id, baseline))
+
+    orchestrator = submit_shell(ctx, FLEET_ANALYTIC_ID, 10, player_id)
+
+    assert min(node.scope.turn for node in plans[0]) == baseline
+    assert orchestrator.metrics.stale_plans == 1
+    assert _stored_mark(ctx, player_id) == FleetEvidenceMark(
+        evidence_generation=1, applies_from_turn=baseline + 2
+    )
+    assert player_node_keys(orchestrator, player_id) == {
+        (FLEET_ANALYTIC_ID, turn) for turn in range(baseline + 2, 11)
+    }
+
+
+def test_a_batch_whose_first_turn_joins_live_work_still_stores_the_second_turns_mark(sample_turn):
+    """The first turn's open plan assumes a mark, which the second must not take as stored."""
+    host, ctx = context_at_turn(sample_turn, 10)
+    player_id = first_player_id(host)
+    orchestrator = submit_shell(ctx, FLEET_ANALYTIC_ID, 8, player_id)
+    enable_backfill_earlier_turns(ctx)
+
+    with pytest.raises(ComputeWaitTimeoutError):
+        orchestrator.ensure_scopes(
+            [
+                ComputeRequest(scope=shell_scope(ctx, FLEET_ANALYTIC_ID, turn, player_id), ctx=ctx)
+                for turn in (8, 10)
+            ],
+            timeout=0,
+        )
+
+    assert not orchestrator.nodes[
+        shell_scope(ctx, FLEET_ANALYTIC_ID, 8, player_id)
+    ].submission_open.on_walk
+    assert _stored_mark(ctx, player_id) == FleetEvidenceMark.first_at(
+        accelerated_ensure_floor(host.settings, 10)
+    )
+    assert orchestrator.metrics.stale_plans == 0
+
+
+# --- plans that stay good ---
+
+
+def test_a_bound_moved_forward_leaves_a_plan_that_writes_no_mark_good(sample_turn, monkeypatch):
+    host, ctx = context_at_turn(sample_turn, 10)
+    enable_backfill_earlier_turns(ctx)
+    player_id = first_player_id(host)
+    persistence = fleet_persistence(ctx)
+    write_evidence_mark(
+        persistence, ctx.game_id, ctx.perspective, player_id, generation=1, applies_from=3
+    )
+    run_after_plans(monkeypatch, lambda: store_final_ledger(persistence, ctx, 3, player_id, 1))
+
+    orchestrator = submit_shell(ctx, FLEET_ANALYTIC_ID, 10, player_id)
+
+    assert orchestrator.metrics.stale_plans == 0
+    assert _stored_mark(ctx, player_id) == FleetEvidenceMark(
+        evidence_generation=1, applies_from_turn=4
+    )
+
+
+def test_overlapping_fleet_and_scoreboard_walks_of_a_first_open_plan_one_of_them_twice(
+    sample_turn, monkeypatch
+):
+    """The scoreboard walk registers, and stores the first mark, between the fleet plan and lock."""
+    host, ctx = context_at_turn(sample_turn, 10)
+    enable_backfill_earlier_turns(ctx)
+    player_id = first_player_id(host)
+    orchestrator = held_pool_orchestrator()
+    plans = run_after_plans(
+        monkeypatch,
+        lambda: submit_shell(ctx, SCORES_ANALYTIC_ID, 10, player_id, orchestrator=orchestrator),
+    )
+
+    submit_shell(ctx, FLEET_ANALYTIC_ID, 10, player_id, orchestrator=orchestrator)
+
+    assert len(plans) == 3
+    assert orchestrator.metrics.stale_plans == 1
+    assert {(FLEET_ANALYTIC_ID, 10), (SCORES_ANALYTIC_ID, 10)} <= player_node_keys(
+        orchestrator, player_id
+    )

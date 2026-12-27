@@ -44,6 +44,7 @@ from api.analytics.persistence_paths import (
     perspective_turns_prefix,
     turn_scoped_analytic_document_key,
 )
+from api.evidence_losses import EvidenceLosses
 from api.exceptions import FLEET_FAILURE_CLIENT_DETAIL, DiscardedWorkRefused, ValidationError
 from api.serialization.backfill_earlier_turns import read_backfill_earlier_turns
 from api.storage.base import StorageBackend
@@ -158,6 +159,9 @@ class FleetSnapshotPersistenceService:
     turn's counter, never the player's, when the write supersedes the prior final
     ledger. ``delete_player_ledgers`` deletes named turns and bumps the player's
     counter and those turns' counters in one hold.
+
+    ``evidence_losses`` counts, per ``(game_id, perspective, player_id)``, the
+    deletes and mark changes that can stop a ledger from being ensure-final.
     """
 
     def __init__(
@@ -180,7 +184,10 @@ class FleetSnapshotPersistenceService:
         # A held_turn_generation holder (the scores persist guard) re-enters it on
         # the same thread when its row write reads the player's evidence mark.
         self._generation_lock = threading.RLock()
-        self._evidence_mark_store = FleetEvidenceMarkStore(storage, self._generation_lock)
+        self.evidence_losses = EvidenceLosses()
+        self._evidence_mark_store = FleetEvidenceMarkStore(
+            storage, self._generation_lock, self.evidence_losses
+        )
 
     @staticmethod
     def ledger_prefix(game_id: int, perspective: int, turn_number: int) -> str:
@@ -507,12 +514,15 @@ class FleetSnapshotPersistenceService:
     ) -> frozenset[int]:
         """Delete one player's ledger files at ``turns``. Return the turns that had one.
 
-        Delete only: no epoch moves and nothing is notified. This is the path for
-        a process that holds no in-memory fleet state, such as the clear script.
+        Each file removed is recorded as an evidence loss, so a delete that fails
+        partway has recorded the ones before it. No epoch moves and nothing is
+        notified. This is the path for a process that holds no in-memory fleet
+        state, such as the clear script.
         """
         removed: set[int] = set()
         for turn_number in turns:
             if self._unlink_player_ledger(game_id, perspective, turn_number, player_id):
+                self.evidence_losses.record((game_id, perspective, player_id))
                 removed.add(turn_number)
             self._forget_ledger_turn(game_id, perspective, player_id, turn_number)
         return frozenset(removed)
@@ -595,15 +605,28 @@ class FleetSnapshotPersistenceService:
         """Read ``mark`` for this player in the calling context while no mark is stored."""
         return self._evidence_mark_store.assuming(game_id, perspective, player_id, mark)
 
-    def update_evidence_mark(
+    def stored_evidence_mark(
         self,
         game_id: int,
         perspective: int,
         player_id: int,
-        update: Callable[[FleetEvidenceMark], FleetEvidenceMark],
     ) -> FleetEvidenceMark:
-        """Replace one player's evidence mark under the generation lock."""
-        return self._evidence_mark_store.update(game_id, perspective, player_id, update)
+        """The stored mark, ignoring any mark assumed in this context."""
+        return self._evidence_mark_store.stored(game_id, perspective, player_id)
+
+    def replace_evidence_mark_if_unchanged(
+        self,
+        game_id: int,
+        perspective: int,
+        player_id: int,
+        *,
+        expected: FleetEvidenceMark,
+        updated: FleetEvidenceMark,
+    ) -> bool:
+        """Store ``updated`` if the stored mark is still ``expected``; return whether it did."""
+        return self._evidence_mark_store.replace_if_unchanged(
+            game_id, perspective, player_id, expected=expected, updated=updated
+        )
 
     def player_invalidation_generation(
         self,

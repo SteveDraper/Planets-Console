@@ -73,7 +73,7 @@ class AnalyticExportCatalog:
         *,
         backfill_earlier_turns: bool,
     ) -> tuple[EnsureDependency, ...]:
-        """Dependencies the ensure walk and DAG plan enqueue for this scope.
+        """Dependencies the ensure walk visits for this scope.
 
         Static ``ensure_dependencies`` is the default. A catalog may set
         ``ensure_dependencies_for`` when an edge does not apply to every scope

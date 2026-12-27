@@ -1,8 +1,6 @@
-"""Tests for the TurnInfo cache, its reader-only fill, and the orchestrator's warm walk."""
+"""Tests for the TurnInfo cache and its reader-only fill."""
 
 from __future__ import annotations
-
-from dataclasses import replace
 
 import pytest
 from api.analytics.export_context import make_analytic_query_context
@@ -35,10 +33,6 @@ from api_test_support.export_chain_test_fixtures import (
 )
 from api_test_support.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
 
-from tests.compute_orchestrator_fixtures import (
-    make_compute_scope,
-    make_export_scope,
-)
 from tests.fixtures.export_framework.harness import build_stored_turn_chain
 from tests.scores_exports_helpers import scores_export_context
 from tests.submission_open_helpers import explicit_submission_open
@@ -408,54 +402,3 @@ def test_turn_info_cache_fill_overlapping_drop_is_not_cached(sample_turn) -> Non
     assert filled == [stale]
     assert reloaded is sample_turn
     assert loads == [5, 5]
-
-
-def test_the_warm_walk_does_not_install_a_held_turn_after_its_drop(sample_turn) -> None:
-    from api.compute.dag import PlannedComputeNode
-    from api.compute.orchestrator_submission import warm_planned_scope_turns
-    from api.services.stored_turn_info_reader import StoredTurnInfoReader
-    from api.storage.memory_asset import MemoryAssetBackend
-
-    export_scope = make_export_scope(sample_turn)
-    game_id, perspective, turn_number = (
-        export_scope.game_id,
-        export_scope.perspective,
-        export_scope.turn,
-    )
-    storage = MemoryAssetBackend(initial={})
-    storage.put(turn_store_key(game_id, perspective, turn_number), turn_info_to_json(sample_turn))
-    cache = TurnInfoCache()
-    reader = StoredTurnInfoReader(storage, cache)
-    held = reader.get_turn_info(game_id, perspective, turn_number)
-    cache.drop(game_id, perspective, turn_number)
-    loaded_turns: list[int] = []
-
-    def load_held_turn(stored_turn_number: int) -> TurnInfo | None:
-        loaded_turns.append(stored_turn_number)
-        return held if stored_turn_number == turn_number else None
-
-    ctx = make_analytic_query_context(
-        held,
-        TurnAnalyticsOptions(),
-        load_turn=load_held_turn,
-        game_id=game_id,
-        perspective=perspective,
-    )
-    prior_export_scope = replace(export_scope, turn=turn_number - 1)
-    prior_scope = make_compute_scope("held-turn", prior_export_scope)
-    planned = (
-        PlannedComputeNode(
-            scope=make_compute_scope("held-turn", export_scope),
-            export_scope=export_scope,
-            dependency_scopes=(prior_scope,),
-        ),
-        PlannedComputeNode(
-            scope=prior_scope, export_scope=prior_export_scope, dependency_scopes=()
-        ),
-    )
-
-    warm_planned_scope_turns(ctx, planned)
-
-    assert loaded_turns == [turn_number - 1, turn_number]
-    assert cache.peek(game_id, perspective, turn_number) is None
-    assert reader.get_turn_info(game_id, perspective, turn_number) is not held

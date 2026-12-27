@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from api.analytics.export_context import AnalyticQueryContext
+from api.analytics.export_context import AnalyticQueryContext, export_service_for
 from api.analytics.homeworld_locator.baseline_ensure import compute_homeworld_baseline
 from api.analytics.homeworld_locator.compute_services import (
     HomeworldLocatorComputeServices,
@@ -26,6 +26,7 @@ from api.compute.scope import WILDCARD, ComputeScope, ScopeKeySpec, compute_scop
 from api.compute.wire import StepResult
 from api.concepts.homeworld_layout import is_homeworld_locator_available
 from api.errors import ValidationError
+from api.evidence_losses import EMPTY_EVIDENCE_WATCH, EvidenceWatch
 from api.models.game import TurnInfo
 
 HOMEWORLD_BASELINE_STEP = "baseline"
@@ -275,6 +276,17 @@ class HomeworldLocatorPersistencePolicy:
         return services.persistence.invalidation_generation(
             export_scope.game_id,
             export_scope.perspective,
+        )
+
+    def watch_evidence(self, ctx: AnalyticQueryContext, root_scope: ComputeScope) -> EvidenceWatch:
+        """Watch the game-global state and the evidence aggregates of the root's perspective."""
+        services = export_service_for(ctx, ANALYTIC_ID, HomeworldLocatorComputeServices)
+        export_scope = _export_scope_for_compute(root_scope)
+        if services is None or export_scope is None:
+            return EMPTY_EVIDENCE_WATCH
+        return services.persistence.evidence_losses.watch(
+            (export_scope.game_id,),
+            (export_scope.game_id, export_scope.perspective),
         )
 
 

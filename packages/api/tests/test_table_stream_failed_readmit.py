@@ -46,6 +46,7 @@ from api_test_support.export_chain_test_fixtures import (
 )
 from api_test_support.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
 
+from tests.compute_dag_test_helpers import walk_without_fill
 from tests.compute_orchestrator_fixtures import LANE_FILL_WAIT_SECONDS
 from tests.fleet_table_stream_test_helpers import query_context_for_fleet_services
 from tests.scores_row_lifecycle_test_helpers import (
@@ -65,9 +66,9 @@ def _fail_chain_fill(monkeypatch, *, before_raise: Callable[[], None] = lambda: 
     """Make the next orchestrator submit's chain fill raise; later submits fill nothing."""
     calls: list[None] = []
 
-    def prepare(*_args, **_kwargs) -> None:
+    def prepare(*args, **kwargs):
         if calls:
-            return
+            return walk_without_fill(*args, **kwargs)
         calls.append(None)
         before_raise()
         raise _CHAIN_FILL_ERROR
@@ -84,10 +85,10 @@ def _defer_then_fail_chain_fill(monkeypatch) -> list[str]:
     """
     fill_threads: list[str] = []
 
-    def prepare(*_args, before_fetch, **_kwargs) -> None:
+    def prepare(*args, before_fetch, **kwargs):
         fill_threads.append(threading.current_thread().name)
         if len(fill_threads) > 2:
-            return
+            return walk_without_fill(*args, **kwargs)
         before_fetch()
         raise _CHAIN_FILL_ERROR
 

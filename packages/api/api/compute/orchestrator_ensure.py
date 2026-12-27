@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from contextlib import ExitStack
 from typing import TYPE_CHECKING
 
 from api.compute.constants import ENSURE_WAIT_TIMEOUT_SEC
-from api.compute.orchestrator_state import ComputeHandle, ComputeRequest, ResolvedComputeRequest
-from api.compute.orchestrator_submission import TerminalRootReuse, resolve_submission_open
+from api.compute.orchestrator_state import ComputeHandle, ComputeRequest
+from api.compute.orchestrator_submission import (
+    RootSubmission,
+    TerminalRootReuse,
+    resolve_submission_open,
+)
 
 if TYPE_CHECKING:
     from api.compute.orchestrator import ComputeOrchestrator
@@ -80,14 +83,17 @@ class OrchestratorEnsureMixin:
         the first before submitting the rest -- that would serialize cross-player
         DAG work.
 
-        The unsatisfied roots' plans open, fill and register inside one
+        Every root registers through ``_register_roots``, as ``submit`` does.
+        Each satisfied scope registers on its own first; the unsatisfied roots
+        then register as one batch, each planned in turn and all their root plans
+        open together until one lock hold registers them. A root whose plan was
+        out of date there is planned again, alone. The whole batch runs inside one
         root-plan block (``OrchestratorObservers.root_plan_block``), so work
         handed to ``run_after_root_plans`` meanwhile runs after every plan
-        closes. The satisfied scopes' submits run before it, outside it.
+        closes.
 
-        Every prepare, satisfied or not, runs under a turn-fetch permit
-        (``_prepare_permitting_fetch`` for a satisfied scope, the forced
-        ``_fill_root_chain`` for an unsatisfied one), so this thread fetches the chain
+        Every root, satisfied or not, is prepared under a turn-fetch permit
+        (``RootSubmission.permits_fetch``), so this thread fetches the chain
         turns it waits on; a satisfied scope's chain can still need a fill
         when Backfill re-walks it. Work held until a block exits runs outside
         the permit, so its fetches defer to the lane.
@@ -112,53 +118,35 @@ class OrchestratorEnsureMixin:
                 request.scope,
             )
             if already_satisfied:
-                handles_by_index[index] = self._submit_resolved(
-                    resolve_submission_open(request), prepare=self._prepare_permitting_fetch
+                (handles_by_index[index],) = self._register_roots(
+                    (
+                        RootSubmission(
+                            resolve_submission_open(request),
+                            reuse=TerminalRootReuse.CACHE_HIT,
+                            is_forced=False,
+                            permits_fetch=True,
+                        ),
+                    )
                 )
             else:
                 unsatisfied.append((index, request))
 
         if unsatisfied:
-            resolved_unsatisfied = [
-                (index, resolve_submission_open(request)) for index, request in unsatisfied
-            ]
-            try:
-                with self._observers.root_plan_block():
-                    handles_by_index |= self._submit_unsatisfied_roots(resolved_unsatisfied)
-            finally:
-                self._observers.drain_post_lock_callbacks()
+            handles = self._register_roots(
+                [
+                    RootSubmission(
+                        resolve_submission_open(request),
+                        reuse=TerminalRootReuse.REPLACE_TERMINAL,
+                        is_forced=True,
+                        permits_fetch=True,
+                    )
+                    for _, request in unsatisfied
+                ]
+            )
+            for (index, _), handle in zip(unsatisfied, handles, strict=True):
+                handles_by_index[index] = handle
 
         return tuple(
             _wait_ensure_handle(handles_by_index[index], timeout=timeout)
             for index in range(len(requests))
         )
-
-    def _submit_unsatisfied_roots(
-        self: ComputeOrchestrator,
-        resolved_unsatisfied: Sequence[tuple[int, ResolvedComputeRequest]],
-    ) -> dict[int, ComputeHandle]:
-        """Open every root plan, then register every root in one lock hold.
-
-        Each root was found unsatisfied before the split, so its walk is
-        forced with no second satisfaction read, and its chain is filled under
-        a turn-fetch permit. Returns each root's handle by its request index.
-        Each registered root schedules its own dispatch pass; the caller
-        drains them after the root plans close, even when one raises.
-        """
-        with ExitStack() as root_plans:
-            opened_unsatisfied = [
-                (index, resolved, root_plans.enter_context(self._open_root_plan(resolved)))
-                for index, resolved in resolved_unsatisfied
-            ]
-            with self._observers.permit_turn_fetch():
-                prepared_unsatisfied = [
-                    (index, self._fill_root_chain(resolved, root_plan, force_root=True), root_plan)
-                    for index, resolved, root_plan in opened_unsatisfied
-                ]
-            with self._condition:
-                return {
-                    index: self._submit_locked(
-                        prepared, root_plan, TerminalRootReuse.REPLACE_TERMINAL
-                    )
-                    for index, prepared, root_plan in prepared_unsatisfied
-                }

@@ -66,6 +66,8 @@ class OrchestratorMetrics:
     epoch_discards: int = 0
     persist_calls: int = 0
     satisfaction_short_circuits: int = 0
+    # Plans found out of date under the lock, each made again.
+    stale_plans: int = 0
 
 
 @dataclass(frozen=True)

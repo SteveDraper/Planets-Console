@@ -15,7 +15,10 @@ from dataclasses import dataclass, field, replace
 
 import pytest
 from api.analytics.export_context import TurnFetchOutcome
-from api.analytics.export_turn_fill import fetch_opening_turn_if_required
+from api.analytics.export_turn_fill import (
+    fetch_opening_turn_if_required,
+    prepare_dependency_chain_turns,
+)
 from api.analytics.export_types import ExportScope
 from api.analytics.exports.registry import merge_export_registry
 from api.compute import ComputeOrchestrator, ComputeRequest, build_compute_registry
@@ -25,9 +28,10 @@ from api.compute.scope import compute_scope_to_export_scope
 from api.models.game import TurnInfo
 from api.services.opening_turn_attempts import OpeningTurnAttempts
 
+from tests.compute_dag_test_helpers import run_after_plans
 from tests.compute_orchestrator_fixtures import (
     LANE_FILL_WAIT_SECONDS,
-    SatisfiedAtPolicy,
+    LossWatchingPolicy,
     inline_compute_registration,
     make_compute_scope,
     run_in_a_post_lock_drain,
@@ -54,10 +58,12 @@ class _Shell:
     sample_turn: TurnInfo
     attempts: OpeningTurnAttempts
     accelerated_turns: int
+    policy: LossWatchingPolicy
     fetches: list[tuple[int, str]] = field(default_factory=list)
     refused_outcome: TurnFetchOutcome | None = None
     """What the hook reports instead of storing the turn (None stores it)."""
     forced_roots: list[bool] = field(default_factory=list)
+    """Whether each chain fill of the root was forced, one entry per plan."""
 
     @property
     def game_id(self) -> int:
@@ -117,9 +123,8 @@ def _build_shell(
         ),
     )
     # Satisfied at the root, so only a stored turn 1 forces its walk.
-    registration = replace(
-        inline_compute_registration(CHAIN_ID), persistence_policy=SatisfiedAtPolicy(scope)
-    )
+    policy = LossWatchingPolicy(scope)
+    registration = replace(inline_compute_registration(CHAIN_ID), persistence_policy=policy)
     orchestrator = close_background_lane_at_teardown(
         ComputeOrchestrator(compute_registry=build_compute_registry((registration,)))
     )
@@ -130,18 +135,19 @@ def _build_shell(
         sample_turn=sample_turn,
         attempts=OpeningTurnAttempts(),
         accelerated_turns=accelerated_turns,
+        policy=policy,
     )
     if has_login:
         ctx.ensure_turn = shell.ensure_turn
     ctx.opening_turn_attempts = shell.attempts
-    real_submit_locked = orchestrator._submit_locked
 
-    def recording_submit_locked(prepared, root_plan, reuse):
-        if prepared.request.scope == scope:
-            shell.forced_roots.append(prepared.force_root)
-        return real_submit_locked(prepared, root_plan, reuse)
+    def recording_fill(*args, **kwargs):
+        shell.forced_roots.append(kwargs["force_root"])
+        return prepare_dependency_chain_turns(*args, **kwargs)
 
-    monkeypatch.setattr(orchestrator, "_submit_locked", recording_submit_locked)
+    monkeypatch.setattr(
+        "api.compute.orchestrator_submission.prepare_dependency_chain_turns", recording_fill
+    )
     return shell
 
 
@@ -160,6 +166,18 @@ def test_an_on_walk_permit_fetches_inline_and_forces_the_root(shell):
     assert shell.fetches == [(1, threading.current_thread().name)]
     assert 1 in shell.turns
     assert shell.forced_roots == [True]
+
+
+def test_a_root_the_fetch_forced_stays_forced_when_its_plan_is_made_again(shell, monkeypatch):
+    """The second attempt finds turn 1 stored, and the root's policy still reads satisfied."""
+    run_after_plans(monkeypatch, lambda: shell.policy.lose_evidence_of(shell.request.scope))
+
+    with shell.orchestrator.permit_turn_fetch(), shell.orchestrator.permit_opening_turn_fetch():
+        shell.submit()
+
+    assert shell.fetches == [(1, threading.current_thread().name)]
+    assert shell.forced_roots == [True, True]
+    assert shell.orchestrator.metrics.stale_plans == 1
 
 
 def test_a_top_level_lane_item_fetches_inline(shell):

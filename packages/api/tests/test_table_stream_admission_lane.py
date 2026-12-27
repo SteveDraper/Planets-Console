@@ -41,10 +41,14 @@ from api_test_support.export_chain_test_fixtures import (
 )
 from api_test_support.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
 
+from tests.compute_dag_test_helpers import walk_without_fill
 from tests.compute_orchestrator_fixtures import LANE_FILL_WAIT_SECONDS, run_in_a_post_lock_drain
 from tests.fleet_table_stream_test_helpers import query_context_for_fleet_services
 from tests.scores_exports_helpers import minimal_stream_query_context
-from tests.scores_row_lifecycle_test_helpers import patch_scores_only_dag, stream_scope
+from tests.scores_row_lifecycle_test_helpers import (
+    _patch_scores_dag_without_fleet_deps,
+    stream_scope,
+)
 from tests.table_stream_test_helpers import end_stream_inline
 
 GAME_ID = 628580
@@ -87,10 +91,11 @@ class _StreamConnect:
         """Replace the chain fill with ``fill(call number, before_fetch)``, logging each call."""
         calls = [0]
 
-        def prepare(*_args, before_fetch, **_kwargs) -> None:
+        def prepare(*args, before_fetch, **kwargs):
             calls[0] += 1
             fill(calls[0], before_fetch)
             self.log.append(("fill", threading.current_thread().name))
+            return walk_without_fill(*args, **kwargs)
 
         monkeypatch.setattr(
             "api.compute.orchestrator_submission.prepare_dependency_chain_turns", prepare
@@ -190,7 +195,7 @@ def _open_scores_stream(
 ) -> Callable[[], _OpenedStream]:
     scheduler = make_inference_scheduler()
     scope = stream_scope(sample_turn)
-    patch_scores_only_dag(monkeypatch)
+    _patch_scores_dag_without_fleet_deps(monkeypatch)
 
     def controller() -> TableStreamControllerBase:
         found = inference_table_stream_registry.controller_for_scope(scope)
@@ -246,9 +251,9 @@ def stream_connect(
     built = _StreamConnect(orchestrator=orchestrator, player_id=player_id, open_stream=open_stream)
     real_apply = orchestrator._apply_root_registration
 
-    def counting_apply(compute_request, registration):
+    def counting_apply(compute_request, bundle, registration):
         built.root_registrations += 1
-        return real_apply(compute_request, registration)
+        return real_apply(compute_request, bundle, registration)
 
     monkeypatch.setattr(orchestrator, "_apply_root_registration", counting_apply)
     yield built

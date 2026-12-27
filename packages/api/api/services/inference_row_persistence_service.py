@@ -19,6 +19,7 @@ from api.analytics.persistence_paths import (
 from api.analytics.scoreboard_evidence import stamp_scoreboard_row_for_context
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.errors import NotFoundError, ValidationError
+from api.evidence_losses import EvidenceLosses
 from api.serialization.inference_row_persistence import (
     PersistedInferenceRow,
     persisted_inference_row_from_json,
@@ -68,6 +69,12 @@ class ScoresPersistGuard(Protocol):
 
 
 class InferenceRowPersistenceService:
+    """Store, read and delete the scores inference rows, one document per player and host turn.
+
+    ``evidence_losses`` counts, per ``(game_id, perspective, host_turn,
+    player_id)``, the rows this service removed or overwrote.
+    """
+
     def __init__(
         self,
         storage: StorageBackend,
@@ -76,6 +83,7 @@ class InferenceRowPersistenceService:
     ) -> None:
         self._storage = storage
         self._on_row_persisted = on_row_persisted
+        self.evidence_losses = EvidenceLosses()
 
     @staticmethod
     def host_turn_document_key(game_id: int, perspective: int, host_turn: int) -> str:
@@ -193,7 +201,7 @@ class InferenceRowPersistenceService:
         return self._delete_rows(game_id, (ScoresRowLocation(perspective, host_turn, player_id),))
 
     def _delete_rows(self, game_id: int, locations: Iterable[ScoresRowLocation]) -> RowsSuperseded:
-        """Delete each listed row that is present, and report those.
+        """Delete each listed row that is present, record each as a loss, and report those.
 
         A failure while listing or deleting raises
         :class:`RowsSupersededPartially` with the rows already deleted.
@@ -205,12 +213,18 @@ class InferenceRowPersistenceService:
                     game_id, location.perspective, location.host_turn, location.player_id
                 )
                 if delete_if_present(self._storage, row_key):
+                    self._record_row_loss(game_id, location)
                     deleted.append(location)
         except Exception as error:
             raise RowsSupersededPartially(
                 RowsSuperseded.from_listing(game_id, deleted), error
             ) from error
         return RowsSuperseded.from_listing(game_id, deleted)
+
+    def _record_row_loss(self, game_id: int, location: ScoresRowLocation) -> None:
+        self.evidence_losses.record(
+            (game_id, location.perspective, location.host_turn, location.player_id)
+        )
 
     def player_row_keys(self, game_id: int, perspective: int, player_id: int) -> dict[int, str]:
         """Store keys of the player's stored rows on ``perspective``, by host turn, ascending.
@@ -349,7 +363,8 @@ class InferenceRowPersistenceService:
         current until the row is written. The row is built from the wire
         before the hold, so only its scoreboard stamp, one listing of the host
         turn's row files and the storage write run inside it. The listing,
-        never a read of a row, tells an overwrite from a first write.
+        never a read of a row, tells an overwrite from a first write. An
+        overwrite is recorded as an evidence loss right after the hold.
         ``on_row_persisted`` runs after the hold, with the producing
         execution's walk membership ``on_walk``, so fleet invalidation
         classifies stamp versus bump from it and clears ledgers from this host
@@ -373,6 +388,8 @@ class InferenceRowPersistenceService:
                 player_id=player_id,
             )
             self.put_row_without_notify(game_id, perspective, host_turn, player_id, row)
+        if is_overwrite:
+            self._record_row_loss(game_id, location)
         superseded = RowsSuperseded.from_listing(game_id, (location,) if is_overwrite else ())
         if self._on_row_persisted is not None:
             self._on_row_persisted(

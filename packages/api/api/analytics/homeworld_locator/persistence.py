@@ -27,6 +27,7 @@ from api.analytics.persistence_paths import (
     turn_scoped_analytic_document_key,
 )
 from api.errors import NotFoundError, ValidationError
+from api.evidence_losses import EvidenceLosses
 from api.storage.base import StorageBackend
 from api.storage.operations import delete_if_present, list_int_segments
 
@@ -43,6 +44,10 @@ class HomeworldLocatorPersistenceService:
     removed, or edited (``FleetAgeChangeClock.with_identity_change``). Refines
     read it without the lock and never write it; each aggregate carries the
     generation its refine observed.
+
+    ``evidence_losses`` counts, per ``(game_id,)``, the writes and deletes of the
+    game-global state, and per ``(game_id, perspective)`` the evidence aggregates
+    deleted.
     """
 
     def __init__(self, storage: StorageBackend) -> None:
@@ -50,6 +55,7 @@ class HomeworldLocatorPersistenceService:
         self._invalidation_generation: dict[tuple[int, int], int] = {}
         self._generation_lock = threading.Lock()
         self._change_clock_lock = threading.Lock()
+        self.evidence_losses = EvidenceLosses()
 
     @staticmethod
     def game_global_document_key(game_id: int) -> str:
@@ -75,10 +81,12 @@ class HomeworldLocatorPersistenceService:
         return homeworld_locator_game_state_from_json(data)
 
     def put_game_state(self, game_id: int, state: HomeworldLocatorGameState) -> None:
+        """Store the game-global state. Any write may replace the baseline, so it is a loss."""
         self._storage.put(
             self.game_global_document_key(game_id),
             homeworld_locator_game_state_to_json(state),
         )
+        self.evidence_losses.record((game_id,))
 
     def get_evidence_aggregate(
         self,
@@ -173,7 +181,8 @@ class HomeworldLocatorPersistenceService:
             or existing.asserted_planet_ownership
         )
         if not has_asserts:
-            delete_if_present(self._storage, self.game_global_document_key(game_id))
+            if delete_if_present(self._storage, self.game_global_document_key(game_id)):
+                self.evidence_losses.record((game_id,))
             self._bump_generations_for_game(game_id)
             return None
         retained_candidates = ensure_candidates_for_asserted_locations(
@@ -210,6 +219,7 @@ class HomeworldLocatorPersistenceService:
             if delete_if_present(
                 self._storage, self.evidence_document_key(game_id, perspective, stored_turn)
             ):
+                self.evidence_losses.record((game_id, perspective))
                 cleared.append(stored_turn)
         if cleared:
             self.bump_invalidation_generation(game_id, perspective)

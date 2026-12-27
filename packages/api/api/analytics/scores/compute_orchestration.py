@@ -7,7 +7,8 @@ from collections.abc import Callable, Mapping
 from functools import partial
 from typing import Any, assert_never
 
-from api.analytics.export_context import AnalyticQueryContext
+from api.analytics.export_context import AnalyticQueryContext, export_service_for
+from api.analytics.export_dependency_walk import settings_for_ensure_scope
 from api.analytics.export_types import ExportScope
 from api.analytics.military_score_inference.durable_turn_evidence import (
     is_durable_turn_evidence_row_status,
@@ -36,7 +37,7 @@ from api.analytics.scores.epoch import (
     current_scores_epoch,
     scores_epoch_from,
 )
-from api.analytics.scores.export_services import resolve_scores_services
+from api.analytics.scores.export_services import ScoresExportContext, resolve_scores_services
 from api.analytics.scores.exports import stored_closed_horwasp_skip
 from api.analytics.scores.prior_fleet_resolution import resolve_prior_fleet_for_scores
 from api.analytics.scores.row_lifecycle import apply_scores_row_lifecycle
@@ -47,6 +48,7 @@ from api.analytics.scores.tier_row_run_registry import (
     get_tier_callbacks,
     take_pending_rebuild,
 )
+from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute.profile import AnalyticComputeProfile, ComputeStepSpec
 from api.compute.scope import (
     ComputeScope,
@@ -54,6 +56,11 @@ from api.compute.scope import (
 )
 from api.compute.submission_open import SubmissionOpen
 from api.compute.wire import DependencyOutputs, StepResult
+from api.concepts.accelerated_scoreboard import (
+    first_reliable_accelerated_scoreboard_turn,
+    is_accelerated_backfill_scoreboard_turn,
+)
+from api.evidence_losses import EMPTY_EVIDENCE_WATCH, EvidenceWatch
 from api.exceptions import ScoresTierOutcomeError, ValidationError
 from api.streaming.table_stream.row_run_admission import RowLifecycleOp
 
@@ -469,6 +476,30 @@ class ScoresPersistencePolicy:
 
     def invalidation_generation(self, ctx: AnalyticQueryContext, scope: ComputeScope) -> int:
         return current_scores_epoch(ctx, scope)
+
+    def watch_evidence(self, ctx: AnalyticQueryContext, root_scope: ComputeScope) -> EvidenceWatch:
+        """Watch the stored rows that can answer for the root's own turn.
+
+        They are the root's own row and, on an accelerated turn filled from it, the
+        first reliable turn's row. Rows of other turns are left out: no plan
+        depends on one.
+        """
+        services = export_service_for(ctx, SCORES_ANALYTIC_ID, ScoresExportContext)
+        export_scope = _export_scope_for_compute(root_scope)
+        if services is None or services.persistence is None or export_scope is None:
+            return EMPTY_EVIDENCE_WATCH
+        host_turns = [export_scope.turn]
+        settings = settings_for_ensure_scope(ctx, export_scope)
+        if settings is not None and is_accelerated_backfill_scoreboard_turn(
+            export_scope.turn, settings
+        ):
+            host_turns.append(first_reliable_accelerated_scoreboard_turn(settings))
+        return services.persistence.evidence_losses.watch(
+            *(
+                (export_scope.game_id, export_scope.perspective, turn, export_scope.player_id)
+                for turn in host_turns
+            )
+        )
 
 
 def _export_scope_for_compute(scope: ComputeScope) -> ExportScope | None:
