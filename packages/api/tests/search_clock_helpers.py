@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 from api.analytics.military_score_inference import (
-    degrade_aggregate_probe,
+    clipped_solve,
     near_best_structural_search,
     policy_ladder_tier_budget,
     policy_ladder_tier_finish,
@@ -16,7 +16,7 @@ from api.analytics.military_score_inference import (
 )
 
 _TIMED_MODULES = (
-    degrade_aggregate_probe,
+    clipped_solve,
     near_best_structural_search,
     policy_ladder_tier_budget,
     policy_ladder_tier_finish,

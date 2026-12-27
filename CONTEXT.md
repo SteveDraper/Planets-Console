@@ -1119,7 +1119,7 @@ The machine-independent work allowance for one **military score build inference*
 _Avoid_: wall-clock budget, tier seconds, soft-global seconds
 
 **Search effort level**:
-One of three named settings for how much **inference search effort** a row may spend: Fast, Balanced (the default) or Thorough. A level sets the row's allowance and scales the effort limits of every **inference search tier**. A row's ladder takes its limits from the level when it is built and keeps them until the ladder is rebuilt. A higher level explains more rows; it does not make the top explanation more likely to be right. See [ADR 0032](docs/adr/0032-inference-search-effort.md).
+One of three named settings for how much **inference search effort** a row aims to spend: Fast, Balanced (the default) or Thorough. A level sets the row's allowance, which steers the ladder and is not a cap, and scales the effort limits of every **inference search tier**. A row's ladder takes its limits from the level when it is built and keeps them until the ladder is rebuilt. A higher level explains more rows; it does not make the top explanation more likely to be right. See [ADR 0032](docs/adr/0032-inference-search-effort.md).
 _Avoid_: accuracy level, quality setting, solver timeout, search tier (a step of the ladder)
 
 **Inference search hang fuse**:

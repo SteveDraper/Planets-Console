@@ -1,6 +1,7 @@
 """Tests for the military score inference CP-SAT solver."""
 
 import pytest
+from api.analytics.military_score_inference import clipped_solve
 from api.analytics.military_score_inference.models import (
     CandidateAction,
     EffortSolveClip,
@@ -498,7 +499,7 @@ def test_repeated_solves_each_spend_their_own_deterministic_time(monkeypatch):
         score_delta_2x=400,
         upper_bound=1,
     )
-    original_invoke = nbs.invoke_cp_sat_solve
+    original_invoke = clipped_solve.invoke_cp_sat_solve
     readings: list[float] = []
 
     def invoke_and_record_reading(solver, model, callback=None):
@@ -506,7 +507,7 @@ def test_repeated_solves_each_spend_their_own_deterministic_time(monkeypatch):
         readings.append(float(solver.deterministic_time))
         return status
 
-    monkeypatch.setattr(nbs, "invoke_cp_sat_solve", invoke_and_record_reading)
+    monkeypatch.setattr(clipped_solve, "invoke_cp_sat_solve", invoke_and_record_reading)
 
     result = solve_inference_problem(
         InferenceProblem(
@@ -586,7 +587,7 @@ def test_hang_fuse_with_prior_hits_skips_on_solution_and_is_not_time_limited(
 
 def test_hang_fuse_clears_structural_hits_and_reports_solve_only_wall(monkeypatch):
     """Within one search: a hit then fuse wall clears hits; clock is Solve wall."""
-    from api.analytics.military_score_inference import near_best_structural_search as nbs
+    from ortools.sat.python import cp_model
 
     preferred_build = CandidateAction(
         id="build_preferred",
@@ -602,7 +603,7 @@ def test_hang_fuse_clears_structural_hits_and_reports_solve_only_wall(monkeypatc
     )
     clock = {"t": 100.0}
     solve_calls = {"count": 0}
-    original_invoke = nbs.invoke_cp_sat_solve
+    original_invoke = clipped_solve.invoke_cp_sat_solve
 
     def fake_monotonic() -> float:
         return clock["t"]
@@ -614,10 +615,10 @@ def test_hang_fuse_clears_structural_hits_and_reports_solve_only_wall(monkeypatc
             clock["t"] += 0.05
             return status
         clock["t"] += 2.0
-        return nbs.cp_model.UNKNOWN
+        return cp_model.UNKNOWN
 
-    monkeypatch.setattr(nbs.time, "monotonic", fake_monotonic)
-    monkeypatch.setattr(nbs, "invoke_cp_sat_solve", invoke_then_advance)
+    monkeypatch.setattr(clipped_solve.time, "monotonic", fake_monotonic)
+    monkeypatch.setattr(clipped_solve, "invoke_cp_sat_solve", invoke_then_advance)
 
     problem = InferenceProblem(
         observation=_observation(military_delta_2x=400),
@@ -882,17 +883,15 @@ def test_configured_sat_search_workers_env_override(monkeypatch):
 def test_only_wall_clock_solves_use_the_configured_thread_count(
     monkeypatch, solve_clip, expected_thread_count
 ):
-    from api.analytics.military_score_inference import near_best_structural_search as nbs
-
     monkeypatch.setenv("MILITARY_SCORE_INFERENCE_NUM_SEARCH_WORKERS", "4")
-    original_invoke = nbs.invoke_cp_sat_solve
+    original_invoke = clipped_solve.invoke_cp_sat_solve
     thread_counts: list[int] = []
 
     def invoke_and_record_thread_count(solver, model, callback=None):
         thread_counts.append(solver.parameters.num_workers)
         return original_invoke(solver, model, callback)
 
-    monkeypatch.setattr(nbs, "invoke_cp_sat_solve", invoke_and_record_thread_count)
+    monkeypatch.setattr(clipped_solve, "invoke_cp_sat_solve", invoke_and_record_thread_count)
 
     result = solve_inference_problem(
         InferenceProblem(

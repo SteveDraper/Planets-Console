@@ -832,12 +832,13 @@ def resolve_search_effort_limits(level: SearchEffortLevel) -> SearchEffortLimits
     return _default_tier_policy_snapshot().search_effort_levels[level]
 
 
-def effort_scaled_tier_policies(
+def search_effort_limits_with_scaled_steps(
+    level: SearchEffortLevel,
     steps: tuple[InferenceTierPolicyStep, ...],
-    search_effort: SearchEffortLimits,
-) -> tuple[InferenceTierPolicyStep, ...]:
-    """``steps`` with the effort limits a ladder running on ``search_effort`` uses."""
-    return tuple(step.with_effort_scale(search_effort.tier_scale) for step in steps)
+) -> tuple[SearchEffortLimits, tuple[InferenceTierPolicyStep, ...]]:
+    """The limits a ladder running on ``level`` takes, and ``steps`` scaled to match them."""
+    search_effort = resolve_search_effort_limits(level)
+    return search_effort, tuple(step.with_effort_scale(search_effort.tier_scale) for step in steps)
 
 
 def torp_escape_tier_index(steps: tuple[InferenceTierPolicyStep, ...]) -> int | None:

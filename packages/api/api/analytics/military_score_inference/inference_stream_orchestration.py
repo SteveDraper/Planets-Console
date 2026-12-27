@@ -47,9 +47,8 @@ from api.analytics.military_score_inference.ship_first_overshoot import (
 )
 from api.analytics.military_score_inference.tier_policy import (
     InferenceTierPolicyStep,
-    effort_scaled_tier_policies,
-    resolve_search_effort_limits,
     resolve_tier_policies,
+    search_effort_limits_with_scaled_steps,
 )
 from api.concepts.accelerated_scoreboard_split import AcceleratedInferenceSegment
 from api.models.game import TurnInfo
@@ -67,10 +66,12 @@ def new_ladder_state(
     and the incoming warship floor. The scores tier registry supplies it when the session has a
     query context and the row does not solve in accelerated segments.
     """
-    search_effort = resolve_search_effort_limits(session.search_effort_level)
+    search_effort, policy_steps = search_effort_limits_with_scaled_steps(
+        session.search_effort_level, resolve_tier_policies()
+    )
     return _assemble_ladder_state(
         session,
-        policy_steps=effort_scaled_tier_policies(resolve_tier_policies(), search_effort),
+        policy_steps=policy_steps,
         search_effort=search_effort,
         resolved_mask=session.resolved_mask,
         hopeless_context=hopeless_row_facts_from_session(session),

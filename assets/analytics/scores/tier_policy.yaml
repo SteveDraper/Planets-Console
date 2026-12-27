@@ -106,9 +106,10 @@ aggregateProbabilityBins:
       upperCount: 50
 
 # Search effort levels, from least to most effort. rowAllowance is the deterministic
-# time one row's ladder may spend. tierEffortScale multiplies every step's minEffort
-# and maxEffort. No value may fall from one level to the next, and each rowAllowance
-# must cover the scaled minEffort total.
+# time that steers one row's ladder. It is not a cap: a step's minEffort can go past
+# it, and one solve can overshoot its own limit. tierEffortScale multiplies every
+# step's minEffort and maxEffort. No value may fall from one level to the next, and
+# each rowAllowance must cover the scaled minEffort total.
 # The values are measured on turns 14-35 of games 628580 (viewpoint 8) and 604777
 # (viewpoint 2), against a row allowance of 4.097 with tier limits at scale 1:
 #   fast: about a quarter of that allowance. Answers 5-6% fewer rows, and takes

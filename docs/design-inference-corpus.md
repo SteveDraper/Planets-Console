@@ -135,7 +135,7 @@ Single-perspective (existing seed) or **multi-perspective adjunct** (section 8) 
 4. Copy or subset `games/{gameId}/info.json` to `fixtures/inference_corpus/{gameId}/info.json` (one file per game; already present for `628580`).
 5. For a trade/gift hint: confirm `classify_complexity` is `adjunct` with `trade_or_capture_hint` **after** merging the other slot, and is **not** that signal on the case slot alone. If the case prior still contains the foreign-owned hull, omit that ship id from the case prior (keep it on the counterparty prior).
 6. Add or update `manifest.json` rows (`requiredPerspectives`, `complexity: adjunct`). Default CI skips adjunct unless `--include-adjunct`.
-7. Run `make test_api`.
+7. Run `make test_api_full`, which includes the fixed corpus.
 
 Example: copy host turns 20 and 21 for perspectives 6 and 8 of game `628580` (the committed #66 pair):
 
@@ -205,7 +205,7 @@ PYTHONPATH=packages/api uv run python scripts/run_inference_corpus.py \
 | Option | Bound on each case |
 |--------|--------------------|
 | `--case-time-limit-seconds` (default 20, 0 for none) | Wall clock. The segments of an accelerated row share it equally. |
-| `--search-effort-level fast\|balanced\|thorough` | That level's row allowance and tier limits, as on a live row. Each segment of an accelerated row has the whole allowance. |
+| `--search-effort-level fast\|balanced\|thorough` | That level's row allowance and tier limits, as on a live row. The allowance steers the ladder and is not a cap. Each segment of an accelerated row has the whole allowance. |
 
 A level's results do not depend on the host or on `--workers`, so use one to compare solver changes or levels. Corpus cases have no prior fleet and cover only each viewpoint's own player, so they do not predict a level's live results.
 

@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Protocol
 from ortools.sat.python import cp_model
 
 from api.analytics.military_score_inference.catalog_model import BuiltModel, clone_built_model
+from api.analytics.military_score_inference.clipped_solve import run_clipped_solve
 from api.analytics.military_score_inference.models import (
     InferenceProblem,
     InferenceSolution,
@@ -23,7 +24,6 @@ from api.analytics.military_score_inference.models import (
     SolveClip,
     effective_solve_clip,
 )
-from api.compute.sat_gil_overlap import invoke_cp_sat_solve
 from api.exceptions import InferenceSearchInvariantError
 
 if TYPE_CHECKING:
@@ -52,7 +52,7 @@ class NearBestStructuralSearchOutcome:
     top_solution_bucket_counts: dict[str, tuple[int, ...]]
     hang_fuse_hit: bool = False
     deterministic_time: float = 0.0
-    # Sum of ``invoke_cp_sat_solve`` wall only -- hang-fuse / row charge clock.
+    # Sum of ``Solve()`` wall only -- hang-fuse / row charge clock.
     solve_wall_seconds: float = 0.0
     # Best objective of the restricted model, when its maximize found one.
     restricted_objective: int | None = None
@@ -335,13 +335,6 @@ class _ObjectiveBandCollector(cp_model.CpSolverSolutionCallback):
             self.best.pop()
 
 
-def _solver_effort(solver: cp_model.CpSolver) -> float:
-    try:
-        return max(0.0, float(solver.deterministic_time))
-    except RuntimeError, TypeError, ValueError:
-        return 0.0
-
-
 @dataclass(frozen=True)
 class _SearchClock:
     """Clip and monotonic start that budget each ``Solve()``."""
@@ -379,12 +372,11 @@ def _run_budgeted_solve(
         return None
 
     solver = cp_model.CpSolver()
-    advance.clip.apply_to_solver(solver)
     solver.parameters.enumerate_all_solutions = enumerate_all_solutions
-    wall_before = time.monotonic()
-    progress.last_solver_status = invoke_cp_sat_solve(solver, model, callback)
-    progress.solve_wall_seconds += time.monotonic() - wall_before
-    progress.effort_spent += _solver_effort(solver)
+    solve = run_clipped_solve(solver, model, advance.clip, callback)
+    progress.last_solver_status = solve.status
+    progress.solve_wall_seconds += solve.wall_seconds
+    progress.effort_spent += solve.effort
     return solver
 
 

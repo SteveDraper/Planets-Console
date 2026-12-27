@@ -14,7 +14,7 @@ INFERENCE_SEARCH_HANG_FUSE_SECONDS = 900.0
 
 
 class SearchEffortLevel(StrEnum):
-    """How much effort a row may spend, in ascending order."""
+    """How much effort a row's search aims to spend, in ascending order."""
 
     FAST = "fast"
     BALANCED = "balanced"
@@ -28,8 +28,9 @@ DEFAULT_SEARCH_EFFORT_LEVEL = SearchEffortLevel.BALANCED
 class SearchEffortLimits:
     """The effort limits one level gives a row.
 
-    ``row_allowance`` steers the whole ladder. ``tier_scale`` multiplies every
-    tier's own minimum and maximum.
+    ``row_allowance`` steers the whole ladder and is not a cap: tier minimums can go
+    past it, and one solve can overshoot its own limit. ``tier_scale`` multiplies
+    every tier's own minimum and maximum.
     """
 
     level: SearchEffortLevel

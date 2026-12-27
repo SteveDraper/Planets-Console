@@ -34,8 +34,9 @@ from api.analytics.military_score_inference.tier_policy import (
 from api.analytics.scores.tier_row_run_registry import new_tier_row_run
 from api.exceptions import InferenceSearchInvariantError
 
+from tests import scores_exports_helpers
 from tests.inference_corpus.fixtures import load_turn_fixture
-from tests.scores_exports_helpers import inference_target_player_id
+from tests.scores_exports_helpers import inference_target_player_id, live_ladder_state
 from tests.scores_ladder_helpers import SILENT_CALLBACKS, finish_ladder, ladder_session
 
 # --- The levels ---
@@ -225,6 +226,17 @@ def test_a_tier_job_searches_within_its_ladders_limits(
     assert diagnostics["constraintSnapshot"]["maxEffort"] == steps[0].max_effort
     [logged_step] = [json.loads(line) for line in effort_log.read_text().splitlines()]
     assert logged_step["searchEffortLevel"] == level.value
+
+
+def test_a_test_ladder_scales_its_steps_like_a_live_one(monkeypatch) -> None:
+    monkeypatch.setattr(
+        scores_exports_helpers, "DEFAULT_SEARCH_EFFORT_LEVEL", SearchEffortLevel.THOROUGH
+    )
+
+    ladder_state = live_ladder_state(resolve_tier_policies())
+
+    assert ladder_state.search_effort == resolve_search_effort_limits(SearchEffortLevel.THOROUGH)
+    assert ladder_state.policy_steps == _steps_at(SearchEffortLevel.THOROUGH)
 
 
 def test_a_live_ladder_without_limits_fails_before_it_searches(session) -> None:

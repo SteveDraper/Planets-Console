@@ -43,7 +43,7 @@ from api.analytics.military_score_inference.tier_ladder_registration import (
 )
 from api.analytics.military_score_inference.tier_policy import (
     InferenceTierPolicyStep,
-    resolve_search_effort_limits,
+    search_effort_limits_with_scaled_steps,
 )
 from api.analytics.options import TurnAnalyticsOptions
 from api.analytics.scores.export_precedence import ScoresExportResolutionContext
@@ -379,10 +379,13 @@ def inference_solution(
 def live_ladder_state(
     policy_steps: tuple[InferenceTierPolicyStep, ...], **ladder_fields: object
 ) -> PolicyLadderState:
-    """A ladder a live run can search: these steps on the default level's effort limits."""
+    """A ladder a live run can search: these unscaled steps, run on the default level."""
+    search_effort, scaled_steps = search_effort_limits_with_scaled_steps(
+        DEFAULT_SEARCH_EFFORT_LEVEL, policy_steps
+    )
     return PolicyLadderState(
-        policy_steps=policy_steps,
-        search_effort=resolve_search_effort_limits(DEFAULT_SEARCH_EFFORT_LEVEL),
+        policy_steps=scaled_steps,
+        search_effort=search_effort,
         **ladder_fields,
     )
 

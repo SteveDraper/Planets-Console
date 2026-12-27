@@ -1354,7 +1354,7 @@ Glossary terms: repo root `CONTEXT.md` (**Inference corpus case**, **Inference h
 
 | Mode | Purpose | Data source |
 |------|---------|-------------|
-| **Fixed corpus** | CI (`make test_api`) | `packages/api/tests/fixtures/inference_corpus/manifest.json` plus trimmed RST slices |
+| **Fixed corpus** | Full validation (`make ci_full`, through `test_api_full`); `make test_api` and pull request CI leave it out | `packages/api/tests/fixtures/inference_corpus/manifest.json` plus trimmed RST slices |
 | **Local corpus** | Dev / nightly against downloaded games | `scripts/run_inference_corpus.py --game-id <id>` reading the **file backend** store (default storage root from config, typically `.data`) |
 
 Both modes call the same harness library (`tests.inference_corpus`). Both use the **batch JSON** inference path only (not the SPA NDJSON stream). Per-case `time_limit_seconds` remains on the batch path after #71, and a run can use a **search effort level** instead; orchestration may cap whole probe runs (`--probe-time-limit-seconds`). See [design-inference-corpus.md](design-inference-corpus.md) section 13.

@@ -11,7 +11,6 @@ Admissions require catalog combo resolution and hard equality checks -- syntheti
 
 from __future__ import annotations
 
-import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Literal, Protocol
@@ -23,6 +22,7 @@ from api.analytics.military_score_inference.aggregate_action_registry import (
     SHIP_TORPS_LOADED_ACTION_PREFIX,
     is_torp_load_action_id,
 )
+from api.analytics.military_score_inference.clipped_solve import run_clipped_solve
 from api.analytics.military_score_inference.constraints import (
     solution_satisfies_exact_hard_equalities,
 )
@@ -320,15 +320,12 @@ def _solve_degrade_for_aggregate(
     model.add(sum(gap_terms) == count_var * ammo_score_2x)
 
     solver = cp_model.CpSolver()
-    solve_clip.apply_to_solver(solver)
-    solve_started_at = time.monotonic()
-    status = solver.solve(model)
+    solve = run_clipped_solve(solver, model, solve_clip)
     if search_budget is not None:
         search_budget.charge_search(
-            deterministic_time=solver.deterministic_time,
-            wall_seconds=time.monotonic() - solve_started_at,
+            deterministic_time=solve.effort, wall_seconds=solve.wall_seconds
         )
-    if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+    if solve.status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         return None
 
     chosen: dict[tuple[int, AxisName], int | None] = {}

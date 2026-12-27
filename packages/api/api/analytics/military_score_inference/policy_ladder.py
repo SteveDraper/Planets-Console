@@ -48,9 +48,8 @@ from api.analytics.military_score_inference.solver import (
     STATUS_TIME_LIMITED,
 )
 from api.analytics.military_score_inference.tier_policy import (
-    effort_scaled_tier_policies,
-    resolve_search_effort_limits,
     resolve_tier_policies,
+    search_effort_limits_with_scaled_steps,
 )
 from api.analytics.military_score_inference.worthwhile_remainder_bound import (
     worthwhile_remainder_bound_diagnostics,
@@ -261,8 +260,9 @@ def solve_with_policy_ladder(
     policy_steps = tuple(resolve_tier_policies(policy_path))
     search_effort = None
     if search_effort_level is not None:
-        search_effort = resolve_search_effort_limits(search_effort_level)
-        policy_steps = effort_scaled_tier_policies(policy_steps, search_effort)
+        search_effort, policy_steps = search_effort_limits_with_scaled_steps(
+            search_effort_level, policy_steps
+        )
     state = PolicyLadderState(
         policy_steps=policy_steps,
         search_effort=search_effort,
