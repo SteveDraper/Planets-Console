@@ -10,7 +10,6 @@ import pytest
 from api.analytics.military_score_inference import policy_ladder
 from api.analytics.military_score_inference.analytic import run_inference_with_artifacts
 from api.analytics.military_score_inference.inference_row_runner import (
-    InferenceTierJobCallbacks,
     TierJobContinue,
     run_inference_tier_job,
 )
@@ -37,14 +36,7 @@ from api.exceptions import InferenceSearchInvariantError
 
 from tests.inference_corpus.fixtures import load_turn_fixture
 from tests.scores_exports_helpers import inference_target_player_id
-from tests.scores_ladder_helpers import finish_ladder, ladder_session
-
-SILENT_CALLBACKS = InferenceTierJobCallbacks(
-    emit_tier_started_progress=lambda: None,
-    emit_progress=lambda: None,
-    emit_held_solutions=lambda: None,
-)
-
+from tests.scores_ladder_helpers import SILENT_CALLBACKS, finish_ladder, ladder_session
 
 # --- The levels ---
 

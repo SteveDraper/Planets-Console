@@ -5,12 +5,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import replace
 from functools import partial
-from types import SimpleNamespace
 
 import pytest
 from api.analytics.military_score_inference import degrade_aggregate_probe as probe_mod
-from api.analytics.military_score_inference import policy_ladder_tier_budget as tier_budget_mod
-from api.analytics.military_score_inference import policy_ladder_tier_finish as tier_finish_mod
 from api.analytics.military_score_inference import policy_ladder_tier_step as tier_step_mod
 from api.analytics.military_score_inference.actions import ActionCatalog
 from api.analytics.military_score_inference.degrade_aggregate_probe import (
@@ -55,6 +52,8 @@ from api.concepts.ship_build_military import (
 )
 from api.models.components import Beam, Engine, Hull, Torpedo
 from api.models.game import TurnInfo
+
+from tests.search_clock_helpers import install_search_clock
 
 
 def _hull(
@@ -621,9 +620,7 @@ class _FixedCostSolves:
 
         monkeypatch.setattr(solver_class, "solve", solve)
         monkeypatch.setattr(solver_class, "deterministic_time", property(lambda _solver: effort))
-        clock = SimpleNamespace(monotonic=lambda: self.count * wall_seconds)
-        for module in (probe_mod, tier_budget_mod, tier_step_mod, tier_finish_mod):
-            monkeypatch.setattr(module, "time", clock)
+        install_search_clock(monkeypatch, lambda: self.count * wall_seconds)
 
 
 def test_probe_returns_empty_when_should_stop_before_any_solve() -> None:

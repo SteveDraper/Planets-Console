@@ -20,11 +20,6 @@ from api.analytics.fleet.types import (
 )
 from api.analytics.military_score_inference import analytic, inference_row_runner, policy_ladder
 from api.analytics.military_score_inference.actions import ActionCatalog, build_inference_problem
-from api.analytics.military_score_inference.inference_row_runner import (
-    InferenceTierJobCallbacks,
-    TierJobContinue,
-    run_inference_tier_job,
-)
 from api.analytics.military_score_inference.tier_ladder import LadderRebuild, rebuild_tier_ladder
 from api.analytics.options import TurnAnalyticsOptions
 from api.analytics.scores.tier_row_run_registry import new_tier_row_run
@@ -36,7 +31,7 @@ from api_test_support.fleet_compute_services_helpers import fleet_compute_servic
 from tests.accelerated_segment_helpers import ACCELERATED_ROWS
 from tests.fleet_fixtures import final_fleet_ledger, retire_ledger_record
 from tests.scores_exports_helpers import inference_target_player_id
-from tests.scores_ladder_helpers import ladder_session
+from tests.scores_ladder_helpers import ladder_session, solve_row
 
 GAME_ID = 7
 PERSPECTIVE = 3
@@ -244,13 +239,7 @@ def _solve_on_the_stream(session, orchestration) -> None:
     run.ladder = rebuild_tier_ladder(
         session, run.ladder, LadderRebuild(user_override=None, scores_epoch=0)
     )
-    callbacks = InferenceTierJobCallbacks(
-        emit_tier_started_progress=lambda: None,
-        emit_progress=lambda: None,
-        emit_held_solutions=lambda: None,
-    )
-    while isinstance(run_inference_tier_job(run, callbacks), TierJobContinue):
-        pass
+    solve_row(run)
 
 
 def _row_score(session):
