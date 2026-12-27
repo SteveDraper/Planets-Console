@@ -16,6 +16,7 @@ from api.analytics.fleet.serialization import (
 )
 from api.analytics.fleet.stored_documents import read_json_object
 from api.analytics.fleet.types import FleetEvidenceMark
+from api.evidence_losses import EvidenceLosses
 from api.storage.base import StorageBackend
 from api.storage.operations import delete_if_present, list_int_segments
 
@@ -35,11 +36,20 @@ class FleetEvidenceMarkStore:
     read-modify-write here runs under it, so a caller that already holds it
     (a ledger stamp, a durable invalidation) composes mark and epoch changes in
     one hold. The lock must be re-entrant.
+
+    ``losses`` is the owning service's. A stored mark that asks for more than the
+    one it replaces is recorded there, in the hold that stores it.
     """
 
-    def __init__(self, storage: StorageBackend, lock: threading.RLock) -> None:
+    def __init__(
+        self,
+        storage: StorageBackend,
+        lock: threading.RLock,
+        losses: EvidenceLosses,
+    ) -> None:
         self._storage = storage
         self._lock = lock
+        self._losses = losses
         self._cache: dict[_EvidenceMarkKey, FleetEvidenceMark] = {}
 
     @staticmethod
@@ -92,8 +102,7 @@ class FleetEvidenceMarkStore:
             current = self._stored(key)
             updated = update(current)
             if updated != current:
-                self._write(key, updated)
-            self._cache[key] = updated
+                self._replace(key, current, updated)
             return updated
 
     def bump_durable(
@@ -109,8 +118,7 @@ class FleetEvidenceMarkStore:
             current = self._cached_or_read(key)
             widened = current.widened_to(host_turn)
             updated = replace(widened, evidence_generation=widened.evidence_generation + 1)
-            self._write(key, updated)
-            self._cache[key] = updated
+            self._replace(key, current, updated)
             return updated
 
     def advance_after_boundary_write(
@@ -138,8 +146,7 @@ class FleetEvidenceMarkStore:
                 evidence_generation=current.evidence_generation,
                 applies_from_turn=turn_number + 1,
             )
-            self._write(key, updated)
-            self._cache[key] = updated
+            self._replace(key, current, updated)
 
     def delete(self, game_id: int, perspective: int, player_id: int) -> bool:
         """Remove one player's evidence mark. Return whether a file was deleted."""
@@ -184,5 +191,17 @@ class FleetEvidenceMarkStore:
             return FleetEvidenceMark()
         return fleet_evidence_mark_from_json(data)
 
-    def _write(self, key: _EvidenceMarkKey, mark: FleetEvidenceMark) -> None:
-        self._storage.put(self.key(*key), fleet_evidence_mark_to_json(mark))
+    def _replace(
+        self,
+        key: _EvidenceMarkKey,
+        current: FleetEvidenceMark,
+        updated: FleetEvidenceMark,
+    ) -> None:
+        """Store ``updated`` over ``current``, and record the loss when it asks for more.
+
+        The caller holds the lock it read ``current`` under.
+        """
+        self._storage.put(self.key(*key), fleet_evidence_mark_to_json(updated))
+        self._cache[key] = updated
+        if updated.asks_for_more_than(current):
+            self._losses.record(key)

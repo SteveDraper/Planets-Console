@@ -374,6 +374,19 @@ class FleetEvidenceMark:
             return self
         return replace(self, applies_from_turn=turn)
 
+    def asks_for_more_than(self, earlier: FleetEvidenceMark) -> bool:
+        """Whether fleet that is on ``earlier`` can be off this mark.
+
+        True when the generation rose, which includes the first mark stored, or
+        when the turns that must carry it now start earlier. An unset
+        ``appliesFromTurn`` covers every turn, so setting it asks for less.
+        """
+        if self.evidence_generation > earlier.evidence_generation:
+            return True
+        if earlier.applies_from_turn is None:
+            return False
+        return self.applies_from_turn is None or self.applies_from_turn < earlier.applies_from_turn
+
 
 @dataclass(frozen=True)
 class StampCurrentEvidenceMark:

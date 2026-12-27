@@ -1,4 +1,4 @@
-"""Each stored scores row mutator reports the rows it removed or overwrote."""
+"""Each stored scores row mutator reports the rows it removed or overwrote, and records a loss."""
 
 from __future__ import annotations
 
@@ -14,25 +14,12 @@ from api.services.player_scores_row_sweep import (
     RowsSupersededTally,
     ScoresRowLocation,
 )
-from api.storage.memory_asset import MemoryAssetBackend
 
 from tests.scores_exports_helpers import cached_inference_row
 from tests.scores_ladder_helpers import durable_row_complete
+from tests.storage_failure_helpers import FailingDeleteBackend
 
 GAME_ID = 628580
-
-
-class _FailingDeleteBackend(MemoryAssetBackend):
-    """Memory backend whose delete of one key raises."""
-
-    def __init__(self) -> None:
-        super().__init__(initial={})
-        self.failing_key: str | None = None
-
-    def delete(self, key: str) -> None:
-        if key == self.failing_key:
-            raise OSError("disk failure")
-        super().delete(key)
 
 
 class _AdmittingGuard:
@@ -46,8 +33,8 @@ class _RefusingGuard:
 
 
 @pytest.fixture
-def backend() -> _FailingDeleteBackend:
-    return _FailingDeleteBackend()
+def backend() -> FailingDeleteBackend:
+    return FailingDeleteBackend()
 
 
 @pytest.fixture
@@ -67,6 +54,11 @@ def _put_rows(
 def _report(*rows: tuple[int, int, int]) -> RowsSuperseded:
     """The report naming each (perspective, host turn, player) row."""
     return RowsSuperseded.from_listing(GAME_ID, (ScoresRowLocation(*row) for row in rows))
+
+
+def _losses(persistence: InferenceRowPersistenceService, *row: int) -> int:
+    """The evidence losses recorded for one (perspective, host turn, player) row."""
+    return persistence.evidence_losses.counts(((GAME_ID, *row),))[0]
 
 
 def test_from_listing_groups_rows_by_perspective_then_player():
@@ -129,6 +121,7 @@ def test_delete_row_reports_the_row_only_when_it_was_stored(persistence):
 
     assert persistence.delete_row(GAME_ID, 1, 4, 8) == _report((1, 4, 8))
     assert persistence.delete_row(GAME_ID, 1, 4, 8) == RowsSuperseded.empty(GAME_ID)
+    assert _losses(persistence, 1, 4, 8) == 1
 
 
 def test_delete_host_turn_document_reports_every_row_of_the_turn(persistence):
@@ -161,6 +154,10 @@ def test_delete_player_rows_deletes_and_reports_only_that_players_rows(backend, 
     _put_rows(persistence, ((1, 4, 8), (1, 6, 8), (2, 3, 8), (1, 4, 9), (2, 3, 9)))
 
     assert persistence.delete_player_rows(GAME_ID, 8) == _report((1, 4, 8), (1, 6, 8), (2, 3, 8))
+    for row in ((1, 4, 8), (1, 6, 8), (2, 3, 8)):
+        assert _losses(persistence, *row) == 1
+    for row in ((1, 4, 9), (2, 3, 9)):
+        assert _losses(persistence, *row) == 0
     for perspective, host_turn in ((1, 4), (1, 6), (2, 3)):
         assert persistence.get_row(GAME_ID, perspective, host_turn, 8) is None
     assert persistence.get_row(GAME_ID, 1, 4, 9) is not None
@@ -198,6 +195,7 @@ def test_a_guarded_first_write_supersedes_nothing(persistence):
     _persist_guarded(persistence, _AdmittingGuard())
 
     assert reports == [RowsSuperseded.empty(GAME_ID)]
+    assert _losses(persistence, 1, 4, 8) == 0
 
 
 def test_a_guarded_overwrite_reports_the_overwritten_row(persistence):
@@ -207,6 +205,8 @@ def test_a_guarded_overwrite_reports_the_overwritten_row(persistence):
     _persist_guarded(persistence, _AdmittingGuard())
 
     assert reports == [_report((1, 4, 8))]
+    assert _losses(persistence, 1, 4, 8) == 1
+    assert _losses(persistence, 1, 4, 9) == 0
 
 
 def test_a_refused_guarded_write_reports_nothing(persistence):
@@ -217,6 +217,7 @@ def test_a_refused_guarded_write_reports_nothing(persistence):
         _persist_guarded(persistence, _RefusingGuard())
 
     assert reports == []
+    assert _losses(persistence, 1, 4, 8) == 0
 
 
 def test_a_row_delete_failing_partway_carries_the_rows_already_deleted(backend, persistence):
@@ -229,6 +230,8 @@ def test_a_row_delete_failing_partway_carries_the_rows_already_deleted(backend, 
     assert raised.value.report == _report((1, 4, 7))
     assert isinstance(raised.value.cause, OSError)
     assert raised.value.__cause__ is raised.value.cause
+    assert _losses(persistence, 1, 4, 7) == 1
+    assert _losses(persistence, 1, 4, 8) == 0
     assert persistence.get_row(GAME_ID, 1, 4, 9) is not None
 
 

@@ -493,7 +493,7 @@ Same semantics as former gap-fill coordinator epoch abort ([#233](https://github
 | Owner | Responsibility |
 |-------|----------------|
 | **Orchestrator** | When to compute; singleflight; epoch gates; invoke `persist` only on `persist` outcome; handle analytic-agnostic `PersistDeferredError` (demote to `waiting_deps` + recreate the dependency from the recovery's named step; fail on a recovery it cannot recreate or on a cascading failed dependency; not soft `parked`) |
-| **Analytic** (`PersistencePolicy` on registration) | Record shape; write gates; merge (e.g. homeworld user-asserted); `invalidation_generation`; terminal-quality metadata on stored artifacts; map write-gate refuses to `PersistDeferredError` + `PersistDependencyRecovery` when rematerialization must wait on a dependency (the dependency scope and the `step_kind` its recreation enters at; the dependency must be a walkable analytic) |
+| **Analytic** (`PersistencePolicy` on registration) | Record shape; write gates; merge (e.g. homeworld user-asserted); `invalidation_generation`; `watch_evidence`, a watch on the losses of the saved evidence this analytic supplies to a root's plan (its persistence service records each loss as it makes the change); terminal-quality metadata on stored artifacts; map write-gate refuses to `PersistDeferredError` + `PersistDependencyRecovery` when rematerialization must wait on a dependency (the dependency scope and the `step_kind` its recreation enters at; the dependency must be a walkable analytic) |
 
 Storage paths remain per [ADR 0002](adr/0002-analytic-persistence.md). Orchestrator is cache **coordinator**, not cache **schema** owner.
 

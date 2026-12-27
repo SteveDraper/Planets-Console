@@ -39,6 +39,7 @@ from api.compute.errors import ComputeScopeAbortedError
 from api.compute.root_plan import RootPlan, open_ignored_root_plan
 from api.compute.submission_open import SubmissionOpen
 from api.compute.wire import BuildStepJobWireFn, RunStepFn
+from api.evidence_losses import EMPTY_EVIDENCE_WATCH, EvidenceWatch
 
 from tests.compute_pool_test_helpers import complete_running_pool_step
 from tests.fixtures.export_framework.diamond_exports import SHARED_ID
@@ -133,6 +134,9 @@ class StubPersistencePolicy:
     def invalidation_generation(self, _ctx, _scope) -> int:
         return 0
 
+    def watch_evidence(self, _ctx, _root_scope) -> EvidenceWatch:
+        return EMPTY_EVIDENCE_WATCH
+
 
 class SatisfiedAtPolicy(StubPersistencePolicy):
     """A persistence policy satisfied for the scopes in ``satisfied_scopes`` only.
@@ -195,6 +199,9 @@ class RecordingPersistencePolicy:
 
     def invalidation_generation(self, _ctx, _scope) -> int:
         return self.generation
+
+    def watch_evidence(self, _ctx, _root_scope) -> EvidenceWatch:
+        return EMPTY_EVIDENCE_WATCH
 
 
 def catalog_entry(analytic_id: str) -> TurnAnalyticCatalogEntry:

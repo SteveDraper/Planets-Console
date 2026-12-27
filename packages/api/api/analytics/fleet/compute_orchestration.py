@@ -8,7 +8,11 @@ from typing import TYPE_CHECKING, Any
 from api.analytics.export_context import AnalyticQueryContext
 from api.analytics.fleet.constants import FLEET_MATERIALIZATION_VERSION
 from api.analytics.fleet.eliminated_player import fleet_player_eliminated_at_turn
-from api.analytics.fleet.injected_services import FleetComputeServices, resolve_fleet_services
+from api.analytics.fleet.injected_services import (
+    FleetComputeServices,
+    lookup_fleet_compute_services,
+    resolve_fleet_services,
+)
 from api.analytics.fleet.off_mode_persist import (
     job_player_epoch,
     observation_merge_generation,
@@ -33,6 +37,7 @@ from api.compute.scope import (
 from api.compute.submission_open import SubmissionOpen
 from api.compute.wire import DependencyOutputs
 from api.concepts.accelerated_scoreboard import prior_chain_turn
+from api.evidence_losses import EMPTY_EVIDENCE_WATCH, EvidenceWatch
 from api.models.game import GameSettings
 
 if TYPE_CHECKING:
@@ -649,6 +654,17 @@ class FleetPersistencePolicy:
             scope.game_id,
             scope.perspective,
             scope.player_id,
+        )
+
+    def watch_evidence(self, ctx: AnalyticQueryContext, root_scope: ComputeScope) -> EvidenceWatch:
+        """Watch the root player's ledgers and evidence mark on the root's perspective."""
+        services = lookup_fleet_compute_services(ctx)
+        if services is None:
+            return EMPTY_EVIDENCE_WATCH
+        if root_scope.player_id == WILDCARD or not isinstance(root_scope.player_id, int):
+            return EMPTY_EVIDENCE_WATCH
+        return services.persistence.evidence_losses.watch(
+            (root_scope.game_id, root_scope.perspective, root_scope.player_id)
         )
 
 

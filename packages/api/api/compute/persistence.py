@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
 from api.compute.scope import ComputeScope
+from api.evidence_losses import EvidenceWatch
 
 if TYPE_CHECKING:
     from api.analytics.export_context import AnalyticQueryContext
@@ -66,7 +67,7 @@ class PersistDeferredError(Exception):
 
 
 class PersistencePolicy(Protocol):
-    """Analytic-owned cache schema, write gates, merge, and invalidation generation."""
+    """Analytic-owned cache schema, write gates, merge, epochs, and loss of saved evidence."""
 
     def is_satisfied(self, ctx: AnalyticQueryContext, scope: ComputeScope) -> bool:
         """Return whether the scope already has a durable satisfied result."""
@@ -114,6 +115,17 @@ class PersistencePolicy(Protocol):
 
     def invalidation_generation(self, ctx: AnalyticQueryContext, scope: ComputeScope) -> int:
         """Return the current invalidation epoch for one compute scope."""
+        ...
+
+    def watch_evidence(self, ctx: AnalyticQueryContext, root_scope: ComputeScope) -> EvidenceWatch:
+        """Watch the saved evidence this analytic supplies to a plan rooted at ``root_scope``.
+
+        ``root_scope`` may be another analytic's: a scores root rests on fleet
+        ledgers too. The watch starts now, so call this before the walk that reads
+        the evidence, and never under the orchestrator lock, because choosing what
+        to watch may read a stored turn. A context without this analytic's
+        services gives an empty watch.
+        """
         ...
 
 

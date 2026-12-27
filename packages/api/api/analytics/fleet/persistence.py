@@ -45,6 +45,7 @@ from api.analytics.persistence_paths import (
     turn_scoped_analytic_document_key,
 )
 from api.errors import DiscardedWorkRefused, ValidationError
+from api.evidence_losses import EvidenceLosses
 from api.serialization.backfill_earlier_turns import read_backfill_earlier_turns
 from api.storage.base import StorageBackend
 from api.storage.operations import delete_if_present, list_int_segments
@@ -158,6 +159,9 @@ class FleetSnapshotPersistenceService:
     turn's counter, never the player's, when the write supersedes the prior final
     ledger. ``delete_player_ledgers`` deletes named turns and bumps the player's
     counter and those turns' counters in one hold.
+
+    ``evidence_losses`` counts, per ``(game_id, perspective, player_id)``, the
+    deletes and mark changes that can stop a ledger from being ensure-final.
     """
 
     def __init__(
@@ -180,7 +184,10 @@ class FleetSnapshotPersistenceService:
         # A held_turn_generation holder (the scores persist guard) re-enters it on
         # the same thread when its row write reads the player's evidence mark.
         self._generation_lock = threading.RLock()
-        self._evidence_mark_store = FleetEvidenceMarkStore(storage, self._generation_lock)
+        self.evidence_losses = EvidenceLosses()
+        self._evidence_mark_store = FleetEvidenceMarkStore(
+            storage, self._generation_lock, self.evidence_losses
+        )
 
     @staticmethod
     def ledger_prefix(game_id: int, perspective: int, turn_number: int) -> str:
@@ -506,12 +513,15 @@ class FleetSnapshotPersistenceService:
     ) -> frozenset[int]:
         """Delete one player's ledger files at ``turns``. Return the turns that had one.
 
-        Delete only: no epoch moves and nothing is notified. This is the path for
-        a process that holds no in-memory fleet state, such as the clear script.
+        Each file removed is recorded as an evidence loss, so a delete that fails
+        partway has recorded the ones before it. No epoch moves and nothing is
+        notified. This is the path for a process that holds no in-memory fleet
+        state, such as the clear script.
         """
         removed: set[int] = set()
         for turn_number in turns:
             if self._unlink_player_ledger(game_id, perspective, turn_number, player_id):
+                self.evidence_losses.record((game_id, perspective, player_id))
                 removed.add(turn_number)
             self._forget_ledger_turn(game_id, perspective, player_id, turn_number)
         return frozenset(removed)
