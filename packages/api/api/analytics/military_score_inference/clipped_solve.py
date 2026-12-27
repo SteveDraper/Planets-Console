@@ -38,7 +38,4 @@ def run_clipped_solve(
 
 
 def _solver_effort(solver: cp_model.CpSolver) -> float:
-    try:
-        return max(0.0, float(solver.deterministic_time))
-    except RuntimeError, TypeError, ValueError:
-        return 0.0
+    return solver.deterministic_time

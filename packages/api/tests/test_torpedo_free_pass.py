@@ -133,12 +133,16 @@ def _patch_solves(
     monkeypatch: pytest.MonkeyPatch,
     second_solve: Callable[[cp_model.CpSolver, cp_model.CpModel], int],
 ) -> list[int]:
-    """Replace the second ``Solve()``, which is the full maximize. Returns each status."""
+    """Replace the outcome of the second ``Solve()``, the full maximize. Returns each status.
+
+    The solve still runs, without its callback, so the solver has an effort to report.
+    """
     statuses: list[int] = []
     real_invoke = clipped_solve.invoke_cp_sat_solve
 
     def invoke(solver, model, callback=None) -> int:
         if len(statuses) == 1:
+            real_invoke(solver, model)
             statuses.append(second_solve(solver, model))
         else:
             statuses.append(real_invoke(solver, model, callback))

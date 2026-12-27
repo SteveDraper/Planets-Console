@@ -397,9 +397,8 @@ def test_top_k_surfaces_time_limited_status(monkeypatch):
     def solve_once_then_time_out(self, model, *args, **kwargs):
         del args, kwargs
         solve_calls["count"] += 1
-        if solve_calls["count"] == 1:
-            return original_solve(self, model)
-        return inference_solver.cp_model.UNKNOWN
+        status = original_solve(self, model)
+        return status if solve_calls["count"] == 1 else inference_solver.cp_model.UNKNOWN
 
     monkeypatch.setattr(
         inference_solver.cp_model.CpSolver,
@@ -452,9 +451,8 @@ def test_effort_clip_unknown_with_hits_is_time_limited_when_spent_short_of_limit
     def solve_once_then_unknown(self, model, *args, **kwargs):
         del args, kwargs
         solve_calls["count"] += 1
-        if solve_calls["count"] == 1:
-            return original_solve(self, model)
-        return inference_solver.cp_model.UNKNOWN
+        status = original_solve(self, model)
+        return status if solve_calls["count"] == 1 else inference_solver.cp_model.UNKNOWN
 
     monkeypatch.setattr(
         inference_solver.cp_model.CpSolver,
@@ -614,6 +612,7 @@ def test_hang_fuse_clears_structural_hits_and_reports_solve_only_wall(monkeypatc
             status = original_invoke(solver, model, callback)
             clock["t"] += 0.05
             return status
+        original_invoke(solver, model)
         clock["t"] += 2.0
         return cp_model.UNKNOWN
 

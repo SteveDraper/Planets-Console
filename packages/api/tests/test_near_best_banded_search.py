@@ -300,6 +300,7 @@ def test_rejected_maximize_reports_the_model_as_the_stop_reason(
         nonlocal solves
         solves += 1
         if solves > hits_before_rejection:
+            real_invoke(solver, model)
             return cp_model.MODEL_INVALID
         return real_invoke(solver, model, callback)
 
