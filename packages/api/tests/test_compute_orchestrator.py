@@ -17,7 +17,11 @@ from api.compute import (
     build_compute_registry,
     plan_compute_dag,
 )
-from api.compute.orchestrator_submission import resolve_submission_open
+from api.compute.orchestrator_submission import (
+    RootSubmission,
+    TerminalRootReuse,
+    resolve_submission_open,
+)
 from api.compute.root_plan import IgnoredRootPlan
 from api.compute.submission_open import SubmissionOpen
 from api.compute.wire import StepResult
@@ -2571,6 +2575,34 @@ class _ReadCountingPolicy(SatisfiedAtPolicy):
         return super().is_satisfied(ctx, scope)
 
 
+def _spy_root_force(
+    monkeypatch, policy: _ReadCountingPolicy
+) -> tuple[ComputeOrchestrator, list[tuple[bool, int]]]:
+    """A diamond orchestrator whose root uses ``policy``, and what each chain fill saw.
+
+    Each entry is the fill's ``force_root`` and the policy reads made before it.
+    """
+    seen: list[tuple[bool, int]] = []
+
+    def fake_prepare(*args, **kwargs):
+        seen.append((kwargs["force_root"], policy.reads))
+        return walk_without_fill(*args, **kwargs)
+
+    monkeypatch.setattr(
+        "api.compute.orchestrator_submission.prepare_dependency_chain_turns",
+        fake_prepare,
+    )
+    registry = build_compute_registry(
+        (
+            replace(inline_compute_registration(ROOT_ID), persistence_policy=policy),
+            inline_compute_registration(BRANCH_B_ID),
+            inline_compute_registration(BRANCH_C_ID),
+            inline_compute_registration(SHARED_ID),
+        )
+    )
+    return ComputeOrchestrator(compute_registry=registry), seen
+
+
 @pytest.mark.parametrize(
     ("step_kind", "is_policy_satisfied", "expected_force_root", "expected_reads"),
     [
@@ -2586,32 +2618,25 @@ def test_the_root_policy_chooses_force_root(
     """The fill gets the root's force: an entry step, else the policy's one read."""
     scope = make_compute_scope(ROOT_ID, make_export_scope(sample_turn))
     policy = _ReadCountingPolicy(*((scope,) if is_policy_satisfied else ()))
-    seen: list[tuple[bool, int]] = []
-
-    def fake_prepare(*args, **kwargs):
-        seen.append((kwargs["force_root"], policy.reads))
-        return walk_without_fill(*args, **kwargs)
-
-    monkeypatch.setattr(
-        "api.compute.orchestrator_submission.prepare_dependency_chain_turns",
-        fake_prepare,
-    )
+    orchestrator, seen = _spy_root_force(monkeypatch, policy)
     ctx = make_fixture_query_context(
         sample_turn,
         registry=DIAMOND_FIXTURE_EXPORT_REGISTRY,
     )
-    registry = build_compute_registry(
-        (
-            replace(inline_compute_registration(ROOT_ID), persistence_policy=policy),
-            inline_compute_registration(BRANCH_B_ID),
-            inline_compute_registration(BRANCH_C_ID),
-            inline_compute_registration(SHARED_ID),
-        )
-    )
-    ComputeOrchestrator(compute_registry=registry).submit(
-        ComputeRequest(ctx=ctx, scope=scope, step_kind=step_kind),
-    )
+    orchestrator.submit(ComputeRequest(ctx=ctx, scope=scope, step_kind=step_kind))
     assert seen == [(expected_force_root, expected_reads)]
+
+
+def test_an_ensure_forces_an_unsatisfied_root_from_its_own_read(monkeypatch, sample_turn):
+    """The read that found the scope unsatisfied is the only one before the fill."""
+    scope = make_compute_scope(ROOT_ID, make_export_scope(sample_turn))
+    orchestrator, seen = _spy_root_force(monkeypatch, _ReadCountingPolicy())
+    ctx = make_fixture_query_context(
+        sample_turn,
+        registry=DIAMOND_FIXTURE_EXPORT_REGISTRY,
+    )
+    orchestrator.ensure_scopes((ComputeRequest(ctx=ctx, scope=scope),))
+    assert seen == [(True, 1)]
 
 
 def test_a_root_request_with_no_bundle_is_not_forced(sample_turn):
@@ -2619,7 +2644,10 @@ def test_a_root_request_with_no_bundle_is_not_forced(sample_turn):
     submission_open = SubmissionOpen(open_turn=sample_turn.settings.turn)
     request = resolve_submission_open(ComputeRequest(scope=scope, submission_open=submission_open))
     orchestrator = ComputeOrchestrator(compute_registry=_diamond_compute_registry())
+    submission = RootSubmission(
+        request, reuse=TerminalRootReuse.CACHE_HIT, is_forced=False, permits_fetch=False
+    )
 
-    prepared = orchestrator._prepare_root_planned_request(request, IgnoredRootPlan(submission_open))
+    prepared = orchestrator._prepare_root(submission, IgnoredRootPlan(submission_open))
 
     assert prepared.force_root is False

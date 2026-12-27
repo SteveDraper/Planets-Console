@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from contextlib import AbstractContextManager, nullcontext
+from contextlib import AbstractContextManager, ExitStack, nullcontext
 from dataclasses import dataclass, fields, replace
 from enum import Enum
 from typing import TYPE_CHECKING
@@ -119,6 +119,23 @@ class TerminalRootReuse(Enum):
 
 
 @dataclass(frozen=True)
+class RootSubmission:
+    """One root to register, and the choices its caller made for it.
+
+    ``reuse`` is what registering does with a terminal node already at the root
+    scope. ``is_forced`` is set by a caller that already found the scope
+    unsatisfied: its walk is forced without reading satisfaction again.
+    ``permits_fetch`` is set by a caller that waits on the root, so its thread
+    may fetch the Planets.nu turns the root's chain fill is missing.
+    """
+
+    request: ResolvedComputeRequest
+    reuse: TerminalRootReuse
+    is_forced: bool
+    permits_fetch: bool
+
+
+@dataclass(frozen=True)
 class PreparedRoot:
     """A submission prepared outside the lock: its request and whether its walk is forced.
 
@@ -221,7 +238,7 @@ class OrchestratorSubmissionMixin:
         registered work dispatched.
 
         The root's walk is forced unless its policy is satisfied
-        (:meth:`_prepare_root_planned_request`).
+        (:meth:`_prepare_root`).
 
         The root plan, from its open through the chain fill and
         ``accept_plan`` to its close, runs inside a root-plan block
@@ -237,34 +254,48 @@ class OrchestratorSubmissionMixin:
         caller submits through ``run_deferring_turn_fetch``.
         """
         self._observers.reject_submit_in_root_plan("submit")
-        return self._submit_resolved(
-            resolve_submission_open(request), prepare=self._prepare_root_planned_request
+        (handle,) = self._register_roots(
+            (
+                RootSubmission(
+                    resolve_submission_open(request),
+                    reuse=TerminalRootReuse.CACHE_HIT,
+                    is_forced=False,
+                    permits_fetch=False,
+                ),
+            )
         )
+        return handle
 
-    def _submit_resolved(
+    def _register_roots(
         self: ComputeOrchestrator,
-        resolved: ResolvedComputeRequest,
-        *,
-        prepare: Callable[[ResolvedComputeRequest, RootPlan], PreparedRoot],
-    ) -> ComputeHandle:
-        """Plan and register ``resolved`` as a cache-hit submit, preparing it with ``prepare``.
+        submissions: Sequence[RootSubmission],
+    ) -> tuple[ComputeHandle, ...]:
+        """Plan and register every root of ``submissions``; return their handles in order.
 
-        The caller has already rejected a submit inside an open root plan and
-        resolved the submission open. ``prepare`` is
-        :meth:`_prepare_root_planned_request`, or
-        :meth:`_prepare_permitting_fetch` for a blocking ensure.
+        The caller has already rejected a submission inside an open root plan.
+        Outside the lock, inside one root-plan block, every root plan opens and
+        then every root is prepared (:meth:`_prepare_root`). One lock hold then
+        registers or joins them all (:meth:`_submit_locked`). Each accepted
+        root schedules its own dispatch pass, drained once after the root plans
+        close, even when one raises.
         """
         try:
-            with (
-                self._observers.root_plan_block(),
-                self._open_root_plan(resolved) as root_plan,
-            ):
-                prepared = prepare(resolved, root_plan)
+            with self._observers.root_plan_block(), ExitStack() as root_plans:
+                opened = [
+                    (submission, root_plans.enter_context(self._open_root_plan(submission.request)))
+                    for submission in submissions
+                ]
+                prepared_roots = [
+                    (self._prepare_root(submission, root_plan), root_plan, submission.reuse)
+                    for submission, root_plan in opened
+                ]
                 with self._condition:
-                    handle = self._submit_locked(prepared, root_plan, TerminalRootReuse.CACHE_HIT)
+                    return tuple(
+                        self._submit_locked(prepared, root_plan, reuse)
+                        for prepared, root_plan, reuse in prepared_roots
+                    )
         finally:
             self._observers.drain_post_lock_callbacks()
-        return handle
 
     def wake_if_parked(
         self: ComputeOrchestrator,
@@ -311,74 +342,57 @@ class OrchestratorSubmissionMixin:
             bundle.query_context,
         )
 
-    def _prepare_root_planned_request(
+    def _prepare_root(
         self: ComputeOrchestrator,
-        request: ResolvedComputeRequest,
+        submission: RootSubmission,
         root_plan: RootPlan,
     ) -> PreparedRoot:
-        """Choose whether the root's walk is forced, then fill its chain (:meth:`_fill_root_chain`).
+        """Choose whether the root's walk is forced, then fill its chain turns.
 
-        Forced when the request names an entry step (no read), or when the
-        root's ``PersistencePolicy``, read here inside the open root plan,
-        is not satisfied. A request with no bundle has nothing to plan and is
-        not forced.
-        """
-        bundle = request.resolved_bundle()
-        if request.step_kind is not None:
-            force_root = True
-        elif bundle is None:
-            force_root = False
-        else:
-            policy = self._compute_registry[request.scope.analytic_id].persistence_policy
-            force_root = not policy.is_satisfied(bundle.query_context, request.scope)
-        return self._fill_root_chain(request, root_plan, force_root=force_root)
+        Runs while ``root_plan`` is open and outside the orchestrator lock, and
+        returns the request with the plan's submission open. The walk is forced
+        when ``submission.is_forced``, when the request names an entry step
+        (neither reads satisfaction), or when the root's ``PersistencePolicy``,
+        read here inside the open root plan, is not satisfied. A request with no
+        bundle has nothing to plan and is not forced.
 
-    def _fill_root_chain(
-        self: ComputeOrchestrator,
-        request: ResolvedComputeRequest,
-        root_plan: RootPlan,
-        *,
-        force_root: bool,
-    ) -> PreparedRoot:
-        """Fill ``request``'s chain turns; return it as a ``PreparedRoot`` with the plan's open.
-
-        Runs while ``root_plan`` is open and outside the orchestrator lock. The
-        best-effort opening-turn fetch runs first, whatever the walk would
-        return (``fetch_opening_turn_if_required``); when it stores turn 1 the
-        turn write has deleted the root's ledgers, so the walk is forced. A
-        chain fill that must fetch on a thread that may not raises
+        The best-effort opening-turn fetch runs before the fill, whatever the
+        walk would return (``fetch_opening_turn_if_required``); when it stores
+        turn 1 the turn write has deleted the root's ledgers, so the walk is
+        forced. A chain fill that must fetch on a thread that may not raises
         ``ChainFillDeferredError`` (``require_turn_fetch_permit``).
+        ``submission.permits_fetch`` permits this thread for the prepare only, so
+        work the root-plan block holds until it exits still defers its fetches
+        to the lane.
         """
-        planned_request = replace(request, submission_open=root_plan.submission_open)
-        bundle = planned_request.resolved_bundle()
-        if bundle is not None:
-            ctx = bundle.query_context
-            analytic_id = planned_request.scope.analytic_id
-            scope = compute_scope_to_export_scope(planned_request.scope)
-            if fetch_opening_turn_if_required(ctx, analytic_id, scope, self):
+        request = replace(submission.request, submission_open=root_plan.submission_open)
+        bundle = request.resolved_bundle()
+        if bundle is None:
+            return PreparedRoot(request=request, force_root=False)
+        ctx = bundle.query_context
+        analytic_id = request.scope.analytic_id
+        export_scope = compute_scope_to_export_scope(request.scope)
+        policy = self._compute_registry[analytic_id].persistence_policy
+        fetch_permit = (
+            self._observers.permit_turn_fetch() if submission.permits_fetch else nullcontext()
+        )
+        with fetch_permit:
+            force_root = (
+                submission.is_forced
+                or request.step_kind is not None
+                or not policy.is_satisfied(ctx, request.scope)
+            )
+            if fetch_opening_turn_if_required(ctx, analytic_id, export_scope, self):
                 force_root = True
             prepare_dependency_chain_turns(
                 ctx,
                 analytic_id,
-                scope,
+                export_scope,
                 force_root=force_root,
-                backfill_earlier_turns=planned_request.submission_open.backfill_earlier_turns,
+                backfill_earlier_turns=request.submission_open.backfill_earlier_turns,
                 before_fetch=self._observers.require_turn_fetch_permit,
             )
-        return PreparedRoot(request=planned_request, force_root=force_root)
-
-    def _prepare_permitting_fetch(
-        self: ComputeOrchestrator,
-        request: ResolvedComputeRequest,
-        root_plan: RootPlan,
-    ) -> PreparedRoot:
-        """:meth:`_prepare_root_planned_request` under a turn-fetch permit, for a blocking ensure.
-
-        The permit covers the prepare only, so work the root-plan block holds
-        until it exits still defers its fetches to the lane.
-        """
-        with self._observers.permit_turn_fetch():
-            return self._prepare_root_planned_request(request, root_plan)
+        return PreparedRoot(request=request, force_root=force_root)
 
     def _submit_locked(
         self: ComputeOrchestrator,
