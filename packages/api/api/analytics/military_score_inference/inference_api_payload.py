@@ -404,9 +404,6 @@ def format_inference_summary(
     if leftover_summary is not None:
         return leftover_summary
     if result.status == STATUS_INVALID_PROBLEM:
-        reason = result.diagnostics.get("reason")
-        if isinstance(reason, str) and reason:
-            return f"Invalid inference problem: {reason}"
         return "Invalid inference problem"
     if result.status == STATUS_SOLVER_ERROR:
         return "Build inference failed"
