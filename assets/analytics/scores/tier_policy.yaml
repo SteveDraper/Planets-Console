@@ -109,7 +109,14 @@ aggregateProbabilityBins:
 # time one row's ladder may spend. tierEffortScale multiplies every step's minEffort
 # and maxEffort. No value may fall from one level to the next, and each rowAllowance
 # must cover the scaled minEffort total.
-# See docs/proposal-orchestrator-simplification.md for the measurements behind them.
+# The values are measured on turns 14-35 of games 628580 (viewpoint 8) and 604777
+# (viewpoint 2), against a row allowance of 4.097 with tier limits at scale 1:
+#   fast: about a quarter of that allowance. Answers 5-6% fewer rows, and takes
+#     12-27% less time than balanced.
+#   balanced: about half of it. Keeps the answers of all but about 1% of rows.
+#   thorough: four times it, with the tier limits scaled to match. Answers 8-12%
+#     more rows.
+# docs/proposal-orchestrator-simplification.md says why only thorough scales them.
 searchEffortLevels:
   fast:
     rowAllowance: 1.0
