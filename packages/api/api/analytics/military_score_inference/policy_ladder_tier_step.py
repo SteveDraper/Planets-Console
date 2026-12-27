@@ -336,8 +336,8 @@ def run_policy_ladder_tier_step(
     the row allowance minus deterministic time already spent, so queue wait between
     continues does not shrink it. Wall clock is only ``hang_fuse_seconds``.
 
-    A batch ladder has none. It clips each Solve on the wall time left of
-    ``time_limit_seconds``.
+    A ladder without them clips each Solve on the wall time left of
+    ``time_limit_seconds``. Only a batch ladder can be without.
 
     ``prior_fleet`` is an input of this step, like ``observation`` and ``turn``:
     the ladder does not hold one. None solves as no known prior fleet.

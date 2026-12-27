@@ -228,6 +228,7 @@ _SLOW_TEST_NAMES = frozenset(
         "test_corpus_case_still_infers_exact_with_accelerated_adjustment",
         "test_fixed_corpus_coverage_case_has_ground_truth_available",
         "test_fixed_corpus_host2_hard_ranking_lock_passes",
+        "test_fixed_inference_corpus_passes_at_balanced",
         "test_fixed_inference_corpus_tier1_passes",
         "test_functional_backfill_resolves_host_turn_targets_without_diagnostics",
         "test_functional_target_for_host_turn_uses_typed_fields",

@@ -47,6 +47,7 @@ from api.analytics.military_score_inference.ship_first_overshoot import (
 )
 from api.analytics.military_score_inference.tier_policy import (
     InferenceTierPolicyStep,
+    effort_scaled_tier_policies,
     resolve_search_effort_limits,
     resolve_tier_policies,
 )
@@ -69,9 +70,7 @@ def new_ladder_state(
     search_effort = resolve_search_effort_limits(session.search_effort_level)
     return _assemble_ladder_state(
         session,
-        policy_steps=tuple(
-            step.with_effort_scale(search_effort.tier_scale) for step in resolve_tier_policies()
-        ),
+        policy_steps=effort_scaled_tier_policies(resolve_tier_policies(), search_effort),
         search_effort=search_effort,
         resolved_mask=session.resolved_mask,
         hopeless_context=hopeless_row_facts_from_session(session),

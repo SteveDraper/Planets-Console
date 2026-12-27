@@ -6,10 +6,9 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-from api.analytics.military_score_inference.actions import DEFAULT_INFERENCE_TIME_LIMIT_SECONDS
 from api.services.store_service import StoreService
 
-from tests.inference_corpus.models import ComplexityLevel, CorpusCaseResult, DiscoveredCase
+from tests.inference_corpus.models import CaseRunOptions, CorpusCaseResult, DiscoveredCase
 from tests.inference_corpus.run import run_discovered_case
 from tests.inference_corpus.storage_loader import (
     configure_file_storage,
@@ -22,13 +21,8 @@ from tests.inference_corpus.storage_loader import (
 class DiscoveredCaseJob:
     case: DiscoveredCase
     storage_root: str
-    max_complexity: ComplexityLevel
-    include_adjunct: bool
-    num_search_workers: int | None = None
-    top_k: int = 3
-    enable_tier2: bool = False
-    fail_on_ranking_miss: bool = False
-    case_time_limit_seconds: float | None = DEFAULT_INFERENCE_TIME_LIMIT_SECONDS
+    num_search_workers: int | None
+    case_options: CaseRunOptions
 
 
 def run_discovered_case_job(job: DiscoveredCaseJob) -> CorpusCaseResult:
@@ -48,10 +42,5 @@ def run_discovered_case_job(job: DiscoveredCaseJob) -> CorpusCaseResult:
         turn_load=turn_load,
         game_service=game_service,
         store=store,
-        max_complexity=job.max_complexity,
-        include_adjunct=job.include_adjunct,
-        top_k=job.top_k,
-        enable_tier2=job.enable_tier2,
-        fail_on_ranking_miss=job.fail_on_ranking_miss,
-        case_time_limit_seconds=job.case_time_limit_seconds,
+        case_options=job.case_options,
     )

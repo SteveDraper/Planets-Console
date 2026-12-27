@@ -12,7 +12,7 @@ Authoritative contract for the **inference corpus** harness (#62–#66 under epi
 |------|------|
 | `packages/api/tests/inference_corpus/` | Harness package (discovery, classify, coverage, run, report) |
 | `packages/api/tests/fixtures/inference_corpus/` | Committed RST slices + `manifest.json` |
-| `packages/api/tests/test_inference_corpus_fixed.py` | CI entry (pytest) |
+| `packages/api/tests/test_inference_corpus_fixed.py` | CI entry (pytest): the manifest under the default time limit, and again at Balanced. Both runs are marked slow, so `make ci_full` runs them and `make ci` does not |
 | `scripts/run_inference_corpus.py` | Local Typer runner (#63) |
 
 **Import rule:** Harness code is imported as `from tests.inference_corpus.<module> import ...`. Pytest `pythonpath` for the API package is `.` (`packages/api`); `tests/` is a package (`tests/__init__.py` exists). Do **not** place harness modules under `api/`.
@@ -189,6 +189,9 @@ make inference_corpus GAME_ID=628580
 # Or directly:
 uv run python scripts/run_inference_corpus.py --game-id 628580
 
+# Solve every case at a search effort level instead of under a time limit:
+make inference_corpus GAME_ID=628580 SEARCH_EFFORT_LEVEL=thorough
+
 # List discovered cases with ground-truth build summaries (no solver):
 uv run python scripts/run_inference_corpus.py discover --game-id 628580 --from-turn 2 --to-turn 10
 
@@ -196,6 +199,15 @@ uv run python scripts/run_inference_corpus.py discover --game-id 628580 --from-t
 PYTHONPATH=packages/api uv run python scripts/run_inference_corpus.py \
   --max-complexity routine --json
 ```
+
+**What bounds a case.** The run picks one of two bounds, and the script rejects both options together:
+
+| Option | Bound on each case |
+|--------|--------------------|
+| `--case-time-limit-seconds` (default 20, 0 for none) | Wall clock. The segments of an accelerated row share it equally. |
+| `--search-effort-level fast\|balanced\|thorough` | That level's row allowance and tier limits, as on a live row. Each segment of an accelerated row has the whole allowance. |
+
+A level's results do not depend on the host or on `--workers`, so use one to compare solver changes or levels. Corpus cases have no prior fleet and cover only each viewpoint's own player, so they do not predict a level's live results.
 
 **Finished game:** Script does not require load-all completeness; sparse pairs are valid. Optionally warn if `games/{id}/info.json` missing.
 
@@ -466,7 +478,7 @@ No `tier: 2` manifest rows are required; CLI `--tier 2` exercises the path. Mult
 - `0` -- no `failed` cases and no hard `ranking_miss`
 - `1` -- one or more `failed`, or one or more hard `ranking_miss`
 
-Print summary counts and optional `--json` array of per-case records (`caseId`, `outcome`, `status`, `complexity`, `coverageReason`, ...). JSON does **not** include ground truth; see **section 5.2** for investigating failures without re-running the probe.
+Print summary counts and optional `--json` array of per-case records (`caseId`, `outcome`, `status`, `complexity`, `coverageReason`, ...). A record of a case that reached the solver also names the one limit it solved on (section 5): `searchEffortLevel`, or `caseTimeLimitSeconds` with `null` for no limit. It never has both, and a case that was skipped or stopped before the solver has neither. JSON does **not** include ground truth; see **section 5.2** for investigating failures without re-running the probe.
 
 ---
 
@@ -492,13 +504,14 @@ The inference corpus harness is **not** affected by SPA NDJSON streaming or the 
 |-------|----------------------|
 | SPA inference table stream | None (global pause while connected; disconnect recalculates) |
 | Batch `infer_military_score_build` | Per-case `time_limit_seconds` (default 20s) -- **retained** |
+| `run_inference_corpus.py` cases | Per-case time limit, or a **search effort level** (section 5) |
 | `run_inference_corpus.py` orchestration | `--probe-time-limit-seconds` (stop between cases) -- **retained** |
 
 `time_limited` remains a valid expected status for `heavy` cases and for diagnosing slow solves. The SPA dropping row time budgets does not remove batch or probe caps.
 
 **Probe follow-ons (#71 companion or epic follow-on):**
 
-- Per-case time override (`--case-time-limit-seconds` and/or manifest field) for reproducing slow cases
+- Per-case time override in the manifest for reproducing slow cases
 - Report or filter mode foregrounding `time_limited` outcomes (candidates for **inference solve interrupt boundary** work)
 - Single-case deep rerun with diagnostics (`policy_step_attempts`, `stopped_reason`, combo counts) when a case times out under a short cap
 

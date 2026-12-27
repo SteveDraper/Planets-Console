@@ -43,7 +43,6 @@ def test_run_local_corpus_discovers_and_passes_seed_case(local_corpus_storage):
         turn_load=turn_load,
         game_service=game_service,
         game_id=628580,
-        max_complexity="heavy",
     )
 
     assert len(report.results) == 1

@@ -6,7 +6,6 @@ import time
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
-from api.analytics.military_score_inference.actions import DEFAULT_INFERENCE_TIME_LIMIT_SECONDS
 from api.services.game_service import GameService
 from api.services.store_service import StoreService
 from api.services.turn_load_service import TurnLoadService
@@ -15,7 +14,7 @@ from tests.inference_corpus.discovery import discover_cases
 from tests.inference_corpus.manifest import DEFAULT_MANIFEST_PATH, load_manifest
 from tests.inference_corpus.models import (
     INFERENCE_FAILURE_OUTCOMES,
-    ComplexityLevel,
+    CaseRunOptions,
     CorpusCaseResult,
     CorpusReport,
     DiscoveredCase,
@@ -27,26 +26,13 @@ from tests.inference_corpus.worker import DiscoveredCaseJob, run_discovered_case
 def run_fixed_corpus(
     *,
     manifest_path: Path | None = None,
-    max_complexity: ComplexityLevel = "heavy",
-    include_adjunct: bool = False,
-    top_k: int = 3,
-    fail_on_ranking_miss: bool = False,
-    case_time_limit_seconds: float | None = DEFAULT_INFERENCE_TIME_LIMIT_SECONDS,
+    case_options: CaseRunOptions = CaseRunOptions(),
 ) -> CorpusReport:
     """Run every case listed in the fixed corpus manifest."""
     _, cases = load_manifest(manifest_path or DEFAULT_MANIFEST_PATH)
     report = CorpusReport()
     for case in cases:
-        report.results.append(
-            run_manifest_case(
-                case,
-                max_complexity=max_complexity,
-                include_adjunct=include_adjunct,
-                top_k=top_k,
-                fail_on_ranking_miss=fail_on_ranking_miss,
-                case_time_limit_seconds=case_time_limit_seconds,
-            )
-        )
+        report.results.append(run_manifest_case(case, case_options=case_options))
     return report
 
 
@@ -66,16 +52,11 @@ def run_local_corpus(
     game_id: int | None = None,
     min_host_turn: int | None = None,
     max_host_turn: int | None = None,
-    max_complexity: ComplexityLevel = "heavy",
-    include_adjunct: bool = False,
     stop_after_failures: int | None = None,
     probe_time_limit_seconds: float | None = None,
     workers: int = 1,
     storage_root: Path | None = None,
-    top_k: int = 3,
-    enable_tier2: bool = False,
-    fail_on_ranking_miss: bool = False,
-    case_time_limit_seconds: float | None = DEFAULT_INFERENCE_TIME_LIMIT_SECONDS,
+    case_options: CaseRunOptions = CaseRunOptions(),
 ) -> CorpusReport:
     """Discover and run inference corpus cases from the file storage backend."""
     if workers < 1:
@@ -102,14 +83,9 @@ def run_local_corpus(
             turn_load=turn_load,
             game_service=game_service,
             store=store,
-            max_complexity=max_complexity,
-            include_adjunct=include_adjunct,
             stop_after_failures=stop_after_failures,
             probe_time_limit_seconds=probe_time_limit_seconds,
-            top_k=top_k,
-            enable_tier2=enable_tier2,
-            fail_on_ranking_miss=fail_on_ranking_miss,
-            case_time_limit_seconds=case_time_limit_seconds,
+            case_options=case_options,
         )
         return report
 
@@ -122,16 +98,11 @@ def run_local_corpus(
             started_at=started_at,
             pool=pool,
             storage_root=resolved_storage_root,
-            max_complexity=max_complexity,
-            include_adjunct=include_adjunct,
             stop_after_failures=stop_after_failures,
             probe_time_limit_seconds=probe_time_limit_seconds,
             workers=workers,
             num_search_workers=search_workers,
-            top_k=top_k,
-            enable_tier2=enable_tier2,
-            fail_on_ranking_miss=fail_on_ranking_miss,
-            case_time_limit_seconds=case_time_limit_seconds,
+            case_options=case_options,
         )
     return report
 
@@ -178,14 +149,9 @@ def _run_cases_sequential(
     turn_load: TurnLoadService,
     game_service: GameService,
     store: StoreService,
-    max_complexity: ComplexityLevel,
-    include_adjunct: bool,
     stop_after_failures: int | None,
     probe_time_limit_seconds: float | None,
-    top_k: int,
-    enable_tier2: bool,
-    fail_on_ranking_miss: bool,
-    case_time_limit_seconds: float | None,
+    case_options: CaseRunOptions,
 ) -> None:
     for case in cases:
         if _probe_time_limit_reached(started_at, probe_time_limit_seconds):
@@ -198,12 +164,7 @@ def _run_cases_sequential(
                 turn_load=turn_load,
                 game_service=game_service,
                 store=store,
-                max_complexity=max_complexity,
-                include_adjunct=include_adjunct,
-                top_k=top_k,
-                enable_tier2=enable_tier2,
-                fail_on_ranking_miss=fail_on_ranking_miss,
-                case_time_limit_seconds=case_time_limit_seconds,
+                case_options=case_options,
             )
         )
         if _should_stop_after_failures(report.results, stop_after_failures):
@@ -218,16 +179,11 @@ def _run_cases_in_process_pool(
     started_at: float,
     pool: ProcessPoolExecutor,
     storage_root: str,
-    max_complexity: ComplexityLevel,
-    include_adjunct: bool,
     stop_after_failures: int | None,
     probe_time_limit_seconds: float | None,
     workers: int,
     num_search_workers: int | None,
-    top_k: int,
-    enable_tier2: bool,
-    fail_on_ranking_miss: bool,
-    case_time_limit_seconds: float | None,
+    case_options: CaseRunOptions,
 ) -> None:
     index = 0
     while index < len(cases):
@@ -240,13 +196,8 @@ def _run_cases_in_process_pool(
             DiscoveredCaseJob(
                 case=case,
                 storage_root=storage_root,
-                max_complexity=max_complexity,
-                include_adjunct=include_adjunct,
                 num_search_workers=num_search_workers,
-                top_k=top_k,
-                enable_tier2=enable_tier2,
-                fail_on_ranking_miss=fail_on_ranking_miss,
-                case_time_limit_seconds=case_time_limit_seconds,
+                case_options=case_options,
             )
             for case in batch
         ]
@@ -260,6 +211,13 @@ def _run_cases_in_process_pool(
 
 def _inference_failure_count(results: list[CorpusCaseResult]) -> int:
     return sum(1 for result in results if result.outcome in INFERENCE_FAILURE_OUTCOMES)
+
+
+def _solve_limit_to_dict(case_options: CaseRunOptions) -> dict[str, object]:
+    """The one limit a case solved on: its level, or else its time limit (null for none)."""
+    if case_options.search_effort_level is not None:
+        return {"searchEffortLevel": case_options.search_effort_level.value}
+    return {"caseTimeLimitSeconds": case_options.case_time_limit_seconds}
 
 
 def case_result_to_dict(result: CorpusCaseResult) -> dict[str, object]:
@@ -283,6 +241,8 @@ def case_result_to_dict(result: CorpusCaseResult) -> dict[str, object]:
         payload["skipReason"] = result.skip_reason
     if result.failure_message is not None:
         payload["failureMessage"] = result.failure_message
+    if result.case_options is not None:
+        payload.update(_solve_limit_to_dict(result.case_options))
     if result.elapsed_seconds is not None:
         payload["elapsedSeconds"] = round(result.elapsed_seconds, 3)
     if result.ground_truth_rank is not None:

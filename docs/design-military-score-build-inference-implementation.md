@@ -89,7 +89,6 @@ When `settings.acceleratedturns = N` with `N > 0`:
 | `AcceleratedBackfillPath(source, target_segment)` | Unreliable accelerated row; first reliable turn stored and its split has a segment for this row's host turn | Re-run split inference from the carried source (never reloaded); show the target segment. The row observation is the target segment's, on the row's own turn |
 | `AcceleratedSplitPath(deltas, segments)` | First reliable row (`turn == N`) | Per-segment policy ladders, accelerated window first; `reported_host_turn` solves with the window's ships as fleet evidence (section 8.8.1); the row shows `reported_host_turn` |
 | `PolicyLadderPath(deltas)` | Normal rows with a prior scoreboard row | Single `solve_with_policy_ladder` call |
-| corpus (split or ladder row, prebuilt catalog) | Corpus harness passes a prebuilt catalog to `run_inference_with_artifacts` | Single solve on supplied catalog |
 
 **Inference admission skip** ([#356](https://github.com/SteveDraper/Planets-Console/issues/356)) is a cheaper gate than these path variants: viewpoint owner, Dead (elimination turn inclusive), live inbound Full Alliance, Stealth Mode, Horwasp, `no_prior_turn`, and `player_not_found` never submit `tier_solve`. Stealth greys **Include build inference** and keeps the Scores table. Share Intel is not a skip. See [design-military-score-build-inference.md](design-military-score-build-inference.md) §3.4.
 
@@ -399,7 +398,7 @@ Inference is fetched **per scoreboard row** at the solver layer. Three wire path
 
 | Path | Consumer | Completion |
 |------|----------|------------|
-| **Batch JSON** | Inference corpus harness, CI | Returns after top-K enumeration or per-case `time_limit_seconds` (default 20s) |
+| **Batch JSON** | Inference corpus harness, CI | Returns after top-K enumeration, or at the per-case `time_limit_seconds` (default 20s) or the limits of a requested **search effort level** |
 | **NDJSON table stream** | SPA (#71) primary | One connection per shell scope; multiplexed row events |
 
 **Batch (current):** `GET .../scores/inference?playerId=...` returns one JSON payload when the row solve completes or hits the time budget.
@@ -646,7 +645,7 @@ The envelopes in the table above are the unscaled ones. `maxEffort` is that tier
 
 `minEffort` is an **absolute floor**: a tier always gets at least its min even when soft-global remainder / spendable is insufficient (intentional overshoot). Soft global and later-step reservations steer how much *above* min early steps take; exhausting a tier's allowance stops **that step** and continues the ladder. Soft-global exhaustion alone does not abort an in-flight funded tier, complete the row, or deny later steps with `minEffort > 0` -- those still receive their absolute floor. Steps with `minEffort == 0` and zero spendable skip.
 
-Effort is OR-Tools `max_deterministic_time` with `num_workers` 1. The solve clip sets the thread count, so `MILITARY_SCORE_INFERENCE_NUM_SEARCH_WORKERS` applies only to wall-clock solves. Effort is spent only while `Solve()` runs. Queue wait, exclusive drain, and catalog build do not spend it. Wall clock is only the **inference search hang fuse** (900s per row). A fuse hit fails the step closed and does not persist a partial scores or fleet result. Effort exhaustion still records `time_limited`. Batch and corpus per-case wall limits are unchanged.
+Effort is OR-Tools `max_deterministic_time` with `num_workers` 1. The solve clip sets the thread count, so `MILITARY_SCORE_INFERENCE_NUM_SEARCH_WORKERS` applies only to wall-clock solves. Effort is spent only while `Solve()` runs. Queue wait, exclusive drain, and catalog build do not spend it. Wall clock is only the **inference search hang fuse** (900s per row). A fuse hit fails the step closed and does not persist a partial scores or fleet result. Effort exhaustion still records `time_limited`. Batch and corpus solves keep per-case wall limits unless the corpus runs at a **search effort level**.
 
 **Torpedo-free pass (inside a step, not a tier):** most of the cost of a step that admits torpedoes is finding and proving its best objective `Z*`. Each free catalog solve that can load a torpedo therefore runs in three parts:
 
@@ -1358,7 +1357,7 @@ Glossary terms: repo root `CONTEXT.md` (**Inference corpus case**, **Inference h
 | **Fixed corpus** | CI (`make test_api`) | `packages/api/tests/fixtures/inference_corpus/manifest.json` plus trimmed RST slices |
 | **Local corpus** | Dev / nightly against downloaded games | `scripts/run_inference_corpus.py --game-id <id>` reading the **file backend** store (default storage root from config, typically `.data`) |
 
-Both modes call the same harness library (`tests.inference_corpus`). Both use the **batch JSON** inference path only (not the SPA NDJSON stream). Per-case `time_limit_seconds` remains on the batch path after #71; orchestration may cap whole probe runs (`--probe-time-limit-seconds`). See [design-inference-corpus.md](design-inference-corpus.md) section 13.
+Both modes call the same harness library (`tests.inference_corpus`). Both use the **batch JSON** inference path only (not the SPA NDJSON stream). Per-case `time_limit_seconds` remains on the batch path after #71, and a run can use a **search effort level** instead; orchestration may cap whole probe runs (`--probe-time-limit-seconds`). See [design-inference-corpus.md](design-inference-corpus.md) section 13.
 
 #### Case discovery (local mode)
 

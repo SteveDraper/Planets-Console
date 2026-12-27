@@ -5,6 +5,9 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Literal
 
+from api.analytics.military_score_inference.actions import DEFAULT_INFERENCE_TIME_LIMIT_SECONDS
+from api.analytics.military_score_inference.search_effort import SearchEffortLevel
+
 
 class CaseOutcome(StrEnum):
     PASSED = "passed"
@@ -32,6 +35,23 @@ COMPLEXITY_ORDINAL: dict[ComplexityLevel, int] = {
     "heavy": 2,
     "adjunct": 3,
 }
+
+
+@dataclass(frozen=True)
+class CaseRunOptions:
+    """How a corpus run selects, solves and checks each of its cases.
+
+    A case solves within ``case_time_limit_seconds``, where None is no limit. With a
+    ``search_effort_level`` it solves on that level's limits instead.
+    """
+
+    max_complexity: ComplexityLevel = "heavy"
+    include_adjunct: bool = False
+    top_k: int = 3
+    enable_tier2: bool = False
+    fail_on_ranking_miss: bool = False
+    case_time_limit_seconds: float | None = DEFAULT_INFERENCE_TIME_LIMIT_SECONDS
+    search_effort_level: SearchEffortLevel | None = None
 
 
 @dataclass(frozen=True)
@@ -77,6 +97,8 @@ class CorpusCaseResult:
     top_k: int | None = None
     hard_ranking_miss: bool = False
     elapsed_seconds: float | None = None
+    # The options the case solved with. None on a case that never reached the solver.
+    case_options: CaseRunOptions | None = None
 
 
 def _format_elapsed_suffix(elapsed_seconds: float | None) -> str:

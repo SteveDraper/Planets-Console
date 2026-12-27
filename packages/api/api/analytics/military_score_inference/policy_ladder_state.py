@@ -37,8 +37,8 @@ class PolicyLadderState:
     """Mutable cross-tier state for one policy-ladder row run."""
 
     policy_steps: tuple[InferenceTierPolicyStep, ...]
-    # The row's effort limits, already applied to ``policy_steps``. None on a batch
-    # ladder, which runs on the wall clock.
+    # The row's effort limits, already applied to ``policy_steps``. None on a
+    # ladder that runs on the wall clock.
     search_effort: SearchEffortLimits | None = None
     policy_steps_attempted: list[str] = field(default_factory=list)
     step_diagnostics: list[dict[str, object]] = field(default_factory=list)

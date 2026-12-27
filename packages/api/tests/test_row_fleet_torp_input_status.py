@@ -207,7 +207,6 @@ def test_a_batch_row_whose_solver_failed_reports_its_status(sample_turn) -> None
         fail,
         sample_turn,
         reported_row_observation(sample_turn.scores[0], sample_turn),
-        catalog=None,
         prior_fleet=PriorTurnFleetTorpResolution(overlay=None, input_status="applied"),
     )
 

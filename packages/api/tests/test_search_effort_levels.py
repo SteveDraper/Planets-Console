@@ -1,4 +1,4 @@
-"""The search effort levels, and how a live row's ladder takes its limits from one."""
+"""The search effort levels, and how a live or a batch row's ladder takes its limits from one."""
 
 from __future__ import annotations
 
@@ -7,6 +7,8 @@ import json
 from dataclasses import replace
 
 import pytest
+from api.analytics.military_score_inference import policy_ladder
+from api.analytics.military_score_inference.analytic import run_inference_with_artifacts
 from api.analytics.military_score_inference.inference_row_runner import (
     InferenceTierJobCallbacks,
     TierJobContinue,
@@ -33,8 +35,9 @@ from api.analytics.military_score_inference.tier_policy import (
 from api.analytics.scores.tier_row_run_registry import new_tier_row_run
 from api.exceptions import InferenceSearchInvariantError
 
+from tests.inference_corpus.fixtures import load_turn_fixture
 from tests.scores_exports_helpers import inference_target_player_id
-from tests.scores_ladder_helpers import ladder_session
+from tests.scores_ladder_helpers import finish_ladder, ladder_session
 
 SILENT_CALLBACKS = InferenceTierJobCallbacks(
     emit_tier_started_progress=lambda: None,
@@ -240,3 +243,74 @@ def test_a_live_ladder_without_limits_fails_before_it_searches(session) -> None:
         run_inference_tier_job(run, SILENT_CALLBACKS)
 
     assert run.ladder.ladder_state.policy_steps_attempted == []
+
+
+# --- A batch row's ladder ---
+
+
+@pytest.fixture
+def batch_ladders(monkeypatch):
+    """The state and wall limit of every batch ladder that starts. No tier searches."""
+    started = []
+
+    def tier_step(state, *_args, time_limit_seconds, **_kwargs) -> None:
+        started.append((state, time_limit_seconds))
+        finish_ladder(state)
+
+    monkeypatch.setattr(policy_ladder, "run_policy_ladder_tier_step", tier_step)
+    return started
+
+
+def _run_batch_row(score_turn_number: int, **limits):
+    turn = load_turn_fixture(f"628580/1/turns/{score_turn_number}.json")
+    score = next(row for row in turn.scores if row.ownerid == 1)
+    return run_inference_with_artifacts(score, turn, **limits)
+
+
+PLAIN_SCORE_TURN = 52
+ACCELERATED_SCORE_TURN = 3
+BATCH_ROWS = pytest.mark.parametrize(
+    ("score_turn_number", "ladder_count"),
+    [
+        pytest.param(PLAIN_SCORE_TURN, 1, id="plain"),
+        pytest.param(ACCELERATED_SCORE_TURN, 2, id="accelerated"),
+    ],
+)
+
+
+@BATCH_ROWS
+@pytest.mark.parametrize("level", list(SearchEffortLevel))
+def test_every_ladder_of_a_batch_row_gets_the_whole_limits_of_its_level(
+    batch_ladders, score_turn_number, ladder_count, level
+) -> None:
+    _run_batch_row(score_turn_number, search_effort_level=level)
+
+    states = [state for state, _ in batch_ladders]
+    assert [state.search_effort for state in states] == (
+        [resolve_search_effort_limits(level)] * ladder_count
+    )
+    assert [state.policy_steps for state in states] == [_steps_at(level)] * ladder_count
+    assert [state.search_effort_spent for state in states] == [0.0] * ladder_count
+
+
+@BATCH_ROWS
+def test_a_batch_row_without_a_level_runs_on_the_wall_clock(
+    batch_ladders, score_turn_number, ladder_count
+) -> None:
+    _run_batch_row(score_turn_number)
+
+    states = [state for state, _ in batch_ladders]
+    assert [state.search_effort for state in states] == [None] * ladder_count
+    assert [state.policy_steps for state in states] == [resolve_tier_policies()] * ladder_count
+
+
+@pytest.mark.parametrize(
+    ("row_limit", "segment_limit"),
+    [pytest.param(12.0, 6.0, id="divided"), pytest.param(None, None, id="no-limit")],
+)
+def test_an_accelerated_row_shares_its_time_limit_between_its_segments(
+    batch_ladders, row_limit, segment_limit
+) -> None:
+    _run_batch_row(ACCELERATED_SCORE_TURN, time_limit_seconds=row_limit)
+
+    assert [time_limit for _, time_limit in batch_ladders] == [segment_limit] * 2

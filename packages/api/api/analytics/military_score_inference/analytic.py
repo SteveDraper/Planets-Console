@@ -1,17 +1,15 @@
 """Scores analytic integration for military score build inference."""
 
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 from api.analytics.fleet.types import CounterpartyFleetLoader
 from api.analytics.military_score_inference.actions import (
     DEFAULT_INFERENCE_TIME_LIMIT_SECONDS,
     ActionCatalog,
-    build_inference_problem,
 )
 from api.analytics.military_score_inference.component_eligibility import (
     buildable_hull_ids_for_player,
-    player_by_id,
 )
 from api.analytics.military_score_inference.constraints import (
     InferenceHardConstraints,
@@ -44,10 +42,6 @@ from api.analytics.military_score_inference.inference_target import (
     ScoreboardTurnLoader,
     is_after_ship_limit,
 )
-from api.analytics.military_score_inference.military_sat_admission import (
-    military_sat_admission_from_turn,
-    military_sat_refusal_from_pairing,
-)
 from api.analytics.military_score_inference.models import (
     InferenceObservation,
     InferenceProblem,
@@ -55,16 +49,12 @@ from api.analytics.military_score_inference.models import (
 )
 from api.analytics.military_score_inference.policy_ladder import solve_with_policy_ladder
 from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
-    UNAVAILABLE_PRIOR_FLEET,
     PriorTurnFleetTorpResolution,
 )
 from api.analytics.military_score_inference.prior_turn_fleet_torp_overlay import (
     fleet_torp_input_status_diagnostics,
 )
-from api.analytics.military_score_inference.public_scoreboard_pairing import departure_receivers
-from api.analytics.military_score_inference.solver import (
-    solve_inference_problem,
-)
+from api.analytics.military_score_inference.search_effort import SearchEffortLevel
 from api.models.game import TurnInfo
 from api.models.player import Score
 
@@ -229,53 +219,14 @@ _SolveOutcome = tuple[
 ]
 
 
-def _run_corpus_prebuilt_inference(
-    resolved_observation: InferenceObservation,
-    catalog: ActionCatalog,
-    *,
-    turn: TurnInfo | None = None,
-    prior_fleet: PriorTurnFleetTorpResolution | None = None,
-) -> _SolveOutcome:
-    race_id = None
-    receivers = None
-    if turn is not None:
-        row_prior_fleet = UNAVAILABLE_PRIOR_FLEET if prior_fleet is None else prior_fleet
-        admission, pairing, idle_dock = military_sat_admission_from_turn(
-            resolved_observation, turn, row_prior_fleet.records
-        )
-        if admission.refusal_reason is not None:
-            refusal = military_sat_refusal_from_pairing(
-                resolved_observation,
-                pairing,
-                idle_dock,
-                turn,
-                row_prior_fleet.known_records,
-                refusal_reason=admission.refusal_reason,
-            )
-            return refusal, None, None, [], []
-        race_id = player_by_id(turn, resolved_observation.player_id).raceid
-        receivers = departure_receivers(pairing)
-    problem = build_inference_problem(resolved_observation, catalog, race_id=race_id)
-    result = replace(
-        solve_inference_problem(problem),
-        departure_receivers=receivers,
-        donor_ledgers=catalog.donor_ledgers,
-    )
-    return result, catalog, problem, [catalog.policy_step_id], []
-
-
 def _isolate_solver_failure(
     solve_row: Callable[[], SolvedRun],
     turn: TurnInfo,
     row_observation: InferenceObservation,
     *,
-    catalog: ActionCatalog | None,
     prior_fleet: PriorTurnFleetTorpResolution | None,
 ) -> SolvedRun:
-    """Solve one row; a failure becomes that row's ``solver_error`` run.
-
-    ``catalog`` is the one the row was given to solve with, if any. The failed run reports it.
-    """
+    """Solve one row; a failure becomes that row's ``solver_error`` run."""
     try:
         return solve_row()
     except Exception as exc:
@@ -286,13 +237,12 @@ def _isolate_solver_failure(
                 diagnostics=build_inference_solver_diagnostics(
                     turn=turn.settings.turn,
                     observation=row_observation,
-                    catalog=catalog,
                     turn_info=turn,
                     extra={"error": str(exc), **fleet_torp_input_status_diagnostics(prior_fleet)},
                 ),
             ),
             observation=row_observation,
-            catalog=catalog,
+            catalog=None,
         )
 
 
@@ -301,18 +251,17 @@ def _run_solver_inference_path(
     turn: TurnInfo,
     resolved_observation: InferenceObservation,
     *,
-    catalog: ActionCatalog | None,
     resolved_mask: ResolvedHullCatalogMask | None = None,
     prior_fleet: PriorTurnFleetTorpResolution | None = None,
 ) -> SolvedRun:
-    """Solve once and shape the run; ``catalog`` is the one a solver error reports."""
+    """Solve once and shape the run."""
 
     def solve_row() -> SolvedRun:
-        result, solve_catalog, problem, policy_steps_attempted, step_diagnostics = solve()
+        result, catalog, problem, policy_steps_attempted, step_diagnostics = solve()
         return SolvedRun(
             payload=inference_result_to_api_payload(
                 result,
-                solve_catalog,
+                catalog,
                 resolved_observation,
                 turn,
                 problem,
@@ -322,12 +271,10 @@ def _run_solver_inference_path(
                 resolved_mask=resolved_mask,
             ),
             observation=resolved_observation,
-            catalog=solve_catalog,
+            catalog=catalog,
         )
 
-    return _isolate_solver_failure(
-        solve_row, turn, resolved_observation, catalog=catalog, prior_fleet=prior_fleet
-    )
+    return _isolate_solver_failure(solve_row, turn, resolved_observation, prior_fleet=prior_fleet)
 
 
 def run_inference_with_artifacts(
@@ -335,22 +282,24 @@ def run_inference_with_artifacts(
     turn: TurnInfo,
     *,
     observation: InferenceObservation | None = None,
-    catalog: ActionCatalog | None = None,
     load_scoreboard_turn: ScoreboardTurnLoader | None = None,
     resolved_mask: ResolvedHullCatalogMask | None = None,
     prior_fleet: PriorTurnFleetTorpResolution | None = None,
     load_counterparty_fleet: CounterpartyFleetLoader | None = None,
     time_limit_seconds: float | None = DEFAULT_INFERENCE_TIME_LIMIT_SECONDS,
+    search_effort_level: SearchEffortLevel | None = None,
 ) -> InferenceRun:
     """Run inference once: a solved run carries the observation and catalog for re-checks.
 
     The path is resolved before any observation is built, so a row with no prior host
-    turn to infer is a ``SkippedRun``. When ``observation`` and ``catalog`` are
-    supplied (e.g. corpus harness), they are reused for solving and returned unchanged
-    so constraint re-check uses the same catalog instance as coverage evaluation.
+    turn to infer is a ``SkippedRun``.
 
-    Only a policy-ladder row uses ``load_counterparty_fleet``. Accelerated segments
-    solve other turns than the one it reads for, and a supplied catalog is solved as it is.
+    Only a policy-ladder row uses ``observation`` and ``load_counterparty_fleet``.
+    Accelerated segments build their own observations, and solve other turns than the
+    one the loader reads for.
+
+    The row solves within ``time_limit_seconds``, where None is no limit. With a
+    ``search_effort_level`` it solves on that level's limits instead.
     """
     resolution = resolve_inference_path(
         score,
@@ -360,23 +309,6 @@ def run_inference_with_artifacts(
     match resolution:
         case NoPriorTurnPath():
             return _no_prior_turn_inference_run()
-        case AcceleratedSplitPath() | PolicyLadderPath() if catalog is not None:
-            corpus_observation = (
-                observation if observation is not None else resolution.row_observation(score, turn)
-            )
-            return _run_solver_inference_path(
-                lambda: _run_corpus_prebuilt_inference(
-                    corpus_observation,
-                    catalog,
-                    turn=turn,
-                    prior_fleet=prior_fleet,
-                ),
-                turn,
-                corpus_observation,
-                catalog=catalog,
-                resolved_mask=resolved_mask,
-                prior_fleet=prior_fleet,
-            )
         case AcceleratedBackfillPath() | AcceleratedSplitPath():
             return _run_accelerated_inference(
                 score,
@@ -384,6 +316,8 @@ def run_inference_with_artifacts(
                 resolution,
                 resolved_mask=resolved_mask,
                 prior_fleet=prior_fleet,
+                time_limit_seconds=time_limit_seconds,
+                search_effort_level=search_effort_level,
             )
         case PolicyLadderPath():
             ladder_observation = (
@@ -397,10 +331,10 @@ def run_inference_with_artifacts(
                     prior_fleet=prior_fleet,
                     load_counterparty_fleet=load_counterparty_fleet,
                     time_limit_seconds=time_limit_seconds,
+                    search_effort_level=search_effort_level,
                 ),
                 turn,
                 ladder_observation,
-                catalog=None,
                 resolved_mask=resolved_mask,
                 prior_fleet=prior_fleet,
             )
@@ -413,6 +347,8 @@ def _run_accelerated_inference(
     *,
     resolved_mask: ResolvedHullCatalogMask | None = None,
     prior_fleet: PriorTurnFleetTorpResolution | None = None,
+    time_limit_seconds: float | None = DEFAULT_INFERENCE_TIME_LIMIT_SECONDS,
+    search_effort_level: SearchEffortLevel | None = None,
 ) -> SolvedRun:
     """Solve every segment of the path's split and show the row's own one.
 
@@ -425,6 +361,8 @@ def _run_accelerated_inference(
             path.segments,
             resolved_mask=resolved_mask,
             prior_fleet=prior_fleet,
+            time_limit_seconds=time_limit_seconds,
+            search_effort_level=search_effort_level,
         )
         row = accelerated_row(
             path,
@@ -440,7 +378,6 @@ def _run_accelerated_inference(
         solve_row,
         turn,
         path.row_observation(score, turn),
-        catalog=None,
         prior_fleet=prior_fleet,
     )
 

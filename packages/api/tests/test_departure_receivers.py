@@ -154,8 +154,7 @@ def _patch_solver(monkeypatch, status: str) -> None:
     def _solve(problem, **_kwargs):
         return InferenceResult(status=status, solutions=(), diagnostics={})
 
-    for module in ("policy_ladder_tier_step", "analytic"):
-        monkeypatch.setattr(f"{package}.{module}.solve_inference_problem", _solve)
+    monkeypatch.setattr(f"{package}.policy_ladder_tier_step.solve_inference_problem", _solve)
     monkeypatch.setattr(
         f"{package}.policy_ladder_tier_step.build_action_catalog_from_turn",
         lambda *_args, **_kwargs: ActionCatalog((), (), {}),
@@ -204,7 +203,6 @@ def test_refused_row_carries_receivers_to_the_ladder_and_batch_payloads(sample_t
         lambda: solve_with_policy_ladder(observation, turn, prior_fleet=prior_fleet),
         turn,
         observation,
-        catalog=None,
     )
     assert run.payload["departureReceivers"] == ONE_WARSHIP_WIRE
 
@@ -235,20 +233,3 @@ def test_row_stopped_before_admission_records_no_receivers(sample_turn):
     assert result.departure_receivers is None
     stopped = stopped_row_complete_from_ladder(state, observation, turn, prior_fleet=None)
     assert stopped.wire_payload.departure_receivers is None
-
-
-def test_corpus_solve_carries_receivers_only_with_a_turn(
-    sample_turn, synthetic_catalog_context, monkeypatch
-):
-    _patch_solver(monkeypatch, STATUS_EXACT)
-    observation, turn = _departure_row(sample_turn)
-    record, _ = _known_warship_record(synthetic_catalog_context)
-    catalog = ActionCatalog((), (), {})
-    result, *_ = analytic._run_corpus_prebuilt_inference(
-        observation, catalog, turn=turn, prior_fleet=prior_fleet_without_max_tech(record)
-    )
-    assert result.status == STATUS_EXACT
-    assert result.departure_receivers == ONE_WARSHIP
-
-    result, *_ = analytic._run_corpus_prebuilt_inference(observation, catalog)
-    assert result.departure_receivers is None

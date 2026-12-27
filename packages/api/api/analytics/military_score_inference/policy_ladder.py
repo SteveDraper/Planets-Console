@@ -31,6 +31,7 @@ from api.analytics.military_score_inference.policy_ladder_tier_step import (
 from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
     PriorTurnFleetTorpResolution,
 )
+from api.analytics.military_score_inference.search_effort import SearchEffortLevel
 from api.analytics.military_score_inference.ship_first_family import ship_first_rank_key
 from api.analytics.military_score_inference.ship_first_overshoot import (
     SHIP_FIRST_PREFIX_STOP_REASON,
@@ -46,7 +47,11 @@ from api.analytics.military_score_inference.solver import (
     STATUS_STOPPED,
     STATUS_TIME_LIMITED,
 )
-from api.analytics.military_score_inference.tier_policy import resolve_tier_policies
+from api.analytics.military_score_inference.tier_policy import (
+    effort_scaled_tier_policies,
+    resolve_search_effort_limits,
+    resolve_tier_policies,
+)
 from api.analytics.military_score_inference.worthwhile_remainder_bound import (
     worthwhile_remainder_bound_diagnostics,
     worthwhile_remainder_bound_for_turn,
@@ -223,6 +228,7 @@ def solve_with_policy_ladder(
     policy_path: Path | None = None,
     max_solutions: int | None = None,
     time_limit_seconds: float | None = DEFAULT_INFERENCE_TIME_LIMIT_SECONDS,
+    search_effort_level: SearchEffortLevel | None = None,
     cancel_token: InferenceCancelToken | None = None,
     on_admitted: Callable[[InferenceSolution], None] | None = None,
     resolved_mask: ResolvedHullCatalogMask | None = None,
@@ -238,8 +244,9 @@ def solve_with_policy_ladder(
 ]:
     """Walk the YAML inference search tier ladder with band seed carry-forward.
 
-    ``time_limit_seconds`` is a per-case wall cap. A live row's ladder runs on its
-    search effort limits instead; later steps with ``min_effort > 0``
+    ``time_limit_seconds`` is a per-case wall cap, and None is no cap. With a
+    ``search_effort_level`` the ladder runs on that level's limits, as a live row's
+    does, and the wall cap does not apply; later steps with ``min_effort > 0``
     still receive their absolute floor when remaining effort is already <= 0.
     Steps with ``min_effort == 0`` and zero spendable skip inside the tier step.
 
@@ -251,8 +258,14 @@ def solve_with_policy_ladder(
     resolved_hopeless = hopeless_context
     if resolved_hopeless is None:
         resolved_hopeless = hopeless_context_for_row(observation, turn, policy_path=policy_path)
+    policy_steps = tuple(resolve_tier_policies(policy_path))
+    search_effort = None
+    if search_effort_level is not None:
+        search_effort = resolve_search_effort_limits(search_effort_level)
+        policy_steps = effort_scaled_tier_policies(policy_steps, search_effort)
     state = PolicyLadderState(
-        policy_steps=tuple(resolve_tier_policies(policy_path)),
+        policy_steps=policy_steps,
+        search_effort=search_effort,
         resolved_max_solutions=resolved_max_solutions,
         resolved_mask=resolved_mask,
         load_counterparty_fleet=load_counterparty_fleet,
