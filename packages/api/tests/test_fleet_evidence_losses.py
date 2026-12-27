@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import threading
 from dataclasses import replace
 
 import pytest
 from api.analytics.fleet.constants import FLEET_MATERIALIZATION_VERSION
+from api.analytics.fleet.evidence_mark_store import FleetEvidenceMarkStore
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
-from api.analytics.fleet.serialization import persisted_fleet_ledger_to_json
+from api.analytics.fleet.serialization import (
+    fleet_evidence_mark_from_json,
+    persisted_fleet_ledger_to_json,
+)
 from api.analytics.fleet.types import FleetEvidenceMark
 
 from tests.fleet_fixtures import final_fleet_ledger
@@ -139,6 +144,43 @@ def test_a_mark_replace_that_finds_another_mark_changes_nothing(fleet):
     assert not is_replaced
     assert fleet.stored_evidence_mark(GAME_ID, PERSPECTIVE, PLAYER_ID) == stored
     assert _losses(fleet) == losses_before
+
+
+def test_a_forward_move_cannot_land_between_a_mark_replace_and_its_compare(
+    fleet, backend, monkeypatch
+):
+    """A final ledger at the bound moves it forward; the replace must not write over that move."""
+    _store_mark(fleet, FleetEvidenceMark(1, 5))
+    mark_key = FleetEvidenceMarkStore.key(GAME_ID, PERSPECTIVE, PLAYER_ID)
+    store = backend.put
+    stored_marks: list[FleetEvidenceMark] = []
+    finish_turn_five = threading.Thread(target=_put_final_ledgers, args=(fleet, 5), daemon=True)
+
+    def finish_turn_five_before_the_first_mark_write(key, value) -> None:
+        if key != mark_key:
+            store(key, value)
+            return
+        if finish_turn_five.ident is None:
+            finish_turn_five.start()
+            # Ends here only if nothing keeps the forward move out of the replace.
+            finish_turn_five.join(timeout=0.2)
+        store(key, value)
+        stored_marks.append(fleet_evidence_mark_from_json(value))
+
+    monkeypatch.setattr(backend, "put", finish_turn_five_before_the_first_mark_write)
+
+    is_replaced = fleet.replace_evidence_mark_if_unchanged(
+        GAME_ID,
+        PERSPECTIVE,
+        PLAYER_ID,
+        expected=FleetEvidenceMark(1, 5),
+        updated=FleetEvidenceMark(1, 3),
+    )
+    finish_turn_five.join(timeout=10)
+
+    assert is_replaced
+    assert not finish_turn_five.is_alive()
+    assert stored_marks == [FleetEvidenceMark(1, 3)]
 
 
 def test_a_mark_that_fails_to_store_is_not_a_loss(fleet, backend, monkeypatch):

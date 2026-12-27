@@ -639,33 +639,41 @@ def test_a_batch_whose_second_attempt_raises_still_runs_the_roots_it_registered(
     assert second not in roots.orchestrator.nodes
 
 
-def test_a_root_ensure_forced_stays_forced_when_its_plan_is_made_again(monkeypatch, watched_roots):
-    """Neither attempt reads the root's policy: ``ensure_scopes`` already found it unsatisfied."""
+@pytest.mark.parametrize(
+    ("enter_compute", "reads_before_each_plan"),
+    [
+        # Each attempt reads the policy to choose whether its walk is forced.
+        pytest.param(ComputeOrchestrator.submit, [1, 2], id="submit"),
+        # The one read is the choice ``ensure_scopes`` makes before it plans.
+        pytest.param(ComputeOrchestrator.ensure_scope, [1, 1], id="ensure"),
+    ],
+)
+def test_a_second_plan_reads_the_policy_again_unless_ensure_forced_the_root(
+    monkeypatch, watched_roots, enter_compute, reads_before_each_plan
+):
     roots = watched_roots
     first, _second, _third = roots.scopes
     read_satisfaction = roots.policy.is_satisfied
     satisfaction_reads: list[ComputeScope] = []
-    reads_at_plan: list[list[ComputeScope]] = []
+    reads_at_plan: list[int] = []
 
     def recording_read(ctx, scope) -> bool:
         satisfaction_reads.append(scope)
         return read_satisfaction(ctx, scope)
 
+    def record_reads() -> None:
+        reads_at_plan.append(len(satisfaction_reads))
+
     def record_reads_then_lose_evidence() -> None:
-        reads_at_plan.append(list(satisfaction_reads))
+        record_reads()
         roots.policy.lose_evidence_of(first)
 
     monkeypatch.setattr(roots.policy, "is_satisfied", recording_read)
-    run_after_plans(
-        monkeypatch,
-        record_reads_then_lose_evidence,
-        lambda: reads_at_plan.append(list(satisfaction_reads)),
-    )
+    run_after_plans(monkeypatch, record_reads_then_lose_evidence, record_reads)
 
-    roots.orchestrator.ensure_scopes(roots.requests[:1])
+    enter_compute(roots.orchestrator, roots.requests[0])
 
-    # The one read is the choice ``ensure_scopes`` makes before it plans.
-    assert reads_at_plan == [[first], [first]]
+    assert reads_at_plan == reads_before_each_plan
     assert roots.orchestrator.metrics.stale_plans == 1
 
 

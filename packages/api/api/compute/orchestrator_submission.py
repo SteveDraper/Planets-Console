@@ -402,14 +402,15 @@ class OrchestratorSubmissionMixin:
 
         Runs while ``root_plan`` is open and outside the orchestrator lock, and
         returns the request with the plan's submission open. The walk is forced
-        when ``submission.is_forced``, when the request names an entry step
-        (neither reads satisfaction), or when the root's ``PersistencePolicy``,
-        read here inside the open root plan, is not satisfied.
+        when ``submission.is_forced``, when the opening-turn fetch stored turn 1,
+        when the request names an entry step (none of these reads satisfaction),
+        or when the root's ``PersistencePolicy``, read here inside the open root
+        plan, is not satisfied.
 
-        The best-effort opening-turn fetch runs before the fill, whatever the
-        walk would return (``fetch_opening_turn_if_required``); when it stores
-        turn 1 the turn write has deleted the root's ledgers, so the walk is
-        forced, now and in any later attempt. A chain fill that must fetch on a
+        The best-effort opening-turn fetch runs first, whatever the walk would
+        return (``fetch_opening_turn_if_required``); when it stores turn 1 the
+        turn write has deleted the root's ledgers, so the walk is forced, now and
+        in any later attempt. A chain fill that must fetch on a
         thread that may not raises ``ChainFillDeferredError``
         (``require_turn_fetch_permit``). ``submission.permits_fetch`` permits this
         thread for the prepare only, so work the root-plan block holds until it
@@ -423,20 +424,20 @@ class OrchestratorSubmissionMixin:
             self._observers.permit_turn_fetch() if submission.permits_fetch else nullcontext()
         )
         with fetch_permit:
-            needs_work = (
-                submission.is_forced
-                or request.step_kind is not None
-                or not policy.is_satisfied(ctx, request.scope)
-            )
             must_stay_forced = (
                 fetch_opening_turn_if_required(ctx, analytic_id, export_scope, self)
                 or submission.is_forced
+            )
+            force_root = (
+                must_stay_forced
+                or request.step_kind is not None
+                or not policy.is_satisfied(ctx, request.scope)
             )
             walk = prepare_dependency_chain_turns(
                 ctx,
                 analytic_id,
                 export_scope,
-                force_root=needs_work or must_stay_forced,
+                force_root=force_root,
                 backfill_earlier_turns=request.submission_open.backfill_earlier_turns,
                 before_fetch=self._observers.require_turn_fetch_permit,
             )
