@@ -24,6 +24,7 @@ from api.compute import (
     build_compute_registry,
 )
 from api.compute.errors import ComputeScopeAbortedError
+from api.compute.root_plan import PlanAcceptance
 from api.compute.submission_open import SubmissionOpen
 
 from tests.compute_orchestrator_fixtures import (
@@ -290,8 +291,9 @@ class _RecordingRootPlan:
     submission_open: SubmissionOpen
     accepted: list = field(default_factory=list)
 
-    def accept_plan(self, planned) -> None:
+    def accept_plan(self, planned) -> PlanAcceptance:
         self.accepted.append(planned)
+        return PlanAcceptance.ACCEPTED
 
 
 def _submit_root(orchestrator, request):

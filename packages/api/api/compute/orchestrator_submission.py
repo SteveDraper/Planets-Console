@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from contextlib import AbstractContextManager, ExitStack, nullcontext
+from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass, fields, replace
 from enum import Enum
 from typing import TYPE_CHECKING
 
 from api.analytics.export_context import AnalyticQueryContext
-from api.analytics.export_dependency_walk import walk_dependency_tree
+from api.analytics.export_dependency_walk import export_catalog_closure
 from api.analytics.export_turn_fill import (
     fetch_opening_turn_if_required,
     prepare_dependency_chain_turns,
@@ -30,7 +30,7 @@ from api.compute.orchestrator_state import (
     ResolvedComputeRequest,
 )
 from api.compute.registry import AnalyticComputeRegistration
-from api.compute.root_plan import IgnoredRootPlan, RootPlan
+from api.compute.root_plan import IgnoredRootPlan, PlanAcceptance, RootPlan
 from api.compute.running_step import RunningStepDisposition
 from api.compute.scope import (
     ComputeScope,
@@ -38,6 +38,7 @@ from api.compute.scope import (
     format_compute_scope_key,
 )
 from api.compute.submission_open import SubmissionOpen
+from api.evidence_losses import EvidenceWatch
 
 if TYPE_CHECKING:
     from api.compute.orchestrator import ComputeOrchestrator
@@ -136,15 +137,29 @@ class RootSubmission:
 
 
 @dataclass(frozen=True)
-class PreparedRoot:
-    """A submission prepared outside the lock: its request and whether its walk is forced.
+class PlannedRoot:
+    """One attempt at a root, planned outside the lock and not yet registered.
 
-    The chain fill ran with ``force_root``, and the plan walks with the same
-    value, so the plan never needs a turn the fill skipped.
+    ``planned`` comes from the walk the root's chain fill returned. ``watches``
+    started before that walk, so they cover every loss of evidence it read.
+    ``must_stay_forced`` says that the next attempt, if this one is out of date,
+    walks forced without reading the root's policy.
     """
 
     request: ResolvedComputeRequest
-    force_root: bool
+    planned: tuple[PlannedComputeNode, ...]
+    watches: tuple[EvidenceWatch, ...]
+    must_stay_forced: bool
+
+    @property
+    def has_lost_evidence(self) -> bool:
+        """Whether evidence this plan rests on was lost since before its walk."""
+        return any(watch.has_losses for watch in self.watches)
+
+
+@dataclass(frozen=True)
+class StaleRoot:
+    """The answer for a root whose plan is out of date: nothing changed, so plan it again."""
 
 
 @dataclass(frozen=True)
@@ -157,20 +172,19 @@ class NewNode:
 
 @dataclass(frozen=True)
 class RootRegistration:
-    """Everything a fresh root will change, decided before its root plan accepts it.
+    """Everything a fresh root will change, decided before its root plan accepts the plan.
 
     Deciding changes no orchestrator state, so a root plan that refuses the
     plan leaves the orchestrator as it was. Applying it cannot fail on the
     plan's contents: entry step indexes are resolved here.
     """
 
-    planned: tuple[PlannedComputeNode, ...]
     # The ``force_fresh`` root being replaced; its replace is a lifecycle event.
     superseded_root: ComputeNodeRun | None
     # Every terminal node to replace: the existing root (superseded or an
     # ensure's hollow root), and every terminal node at a planned dependency scope.
     replaced_terminals: tuple[ComputeNodeRun, ...]
-    # Nodes to register; includes the root, with no edges, when ``planned`` has none.
+    # Nodes to register; includes the root, with no edges, when the plan leaves it out.
     new_nodes: tuple[NewNode, ...]
 
 
@@ -203,26 +217,8 @@ def _is_parked_node(node: ComputeNodeRun | None) -> bool:
     return node is not None and node.state == "parked"
 
 
-def warm_planned_scope_turns(
-    ctx: AnalyticQueryContext, planned_nodes: Sequence[PlannedComputeNode]
-) -> None:
-    """Load each concrete turn the planned scopes and their dependency scopes name.
-
-    Loads go through ``ctx.load_turn``, so a turn is decoded and cached only by
-    the loader the context already reads through.
-    """
-    turns = {
-        turn
-        for planned in planned_nodes
-        for scope in (planned.scope, *planned.dependency_scopes)
-        if (turn := _concrete_scope_turn(scope.turn)) is not None
-    }
-    for turn in sorted(turns):
-        ctx.load_turn(turn)
-
-
 class OrchestratorSubmissionMixin:
-    """Submit, wake, attach, and plan compute work under the orchestrator lock."""
+    """Plan compute work outside the orchestrator lock, and register, wake and attach under it."""
 
     def submit(self: ComputeOrchestrator, request: ComputeRequest) -> ComputeHandle:
         """Submit or attach to in-flight work for one compute scope.
@@ -238,12 +234,13 @@ class OrchestratorSubmissionMixin:
         registered work dispatched.
 
         The root's walk is forced unless its policy is satisfied
-        (:meth:`_prepare_root`).
+        (:meth:`_prepare_root`). A plan that is out of date when it reaches the
+        lock registers nothing and is made again (:meth:`_register_roots`).
 
-        The root plan, from its open through the chain fill and
-        ``accept_plan`` to its close, runs inside a root-plan block
+        Each root plan, from its open through the chain fill and
+        ``accept_plan`` to its close, runs inside one root-plan block
         (``OrchestratorObservers.root_plan_block``), so work handed to
-        ``run_after_root_plans`` meanwhile runs after the plan closes.
+        ``run_after_root_plans`` meanwhile runs after the last one closes.
 
         Raises :class:`NestedRootPlanSubmitError`, planning nothing, when this
         thread already has a root-plan block of this orchestrator open.
@@ -273,29 +270,44 @@ class OrchestratorSubmissionMixin:
         """Plan and register every root of ``submissions``; return their handles in order.
 
         The caller has already rejected a submission inside an open root plan.
-        Outside the lock, inside one root-plan block, every root plan opens and
-        then every root is prepared (:meth:`_prepare_root`). One lock hold then
-        registers or joins them all (:meth:`_submit_locked`). Each accepted
-        root schedules its own dispatch pass, drained once after the root plans
-        close, even when one raises.
+        Each attempt plans every pending root in turn, outside the lock
+        (:meth:`_plan_root`), then registers or joins them in one lock hold
+        (:meth:`_submit_locked`), and then closes their root plans. A root whose
+        plan was out of date there stays pending, and the whole attempt is
+        repeated for it: a mark that covers earlier turns can need turns the
+        first fill never looked for. There is no attempt limit, because a root
+        returns to pending only when evidence it uses was lost or its mark moved.
+
+        One root-plan block covers every attempt. Each accepted root schedules
+        its own dispatch pass, drained once after that block, even when a root
+        plan raises or a later attempt does.
         """
+        handles: dict[int, ComputeHandle] = {}
+        pending = dict(enumerate(submissions))
         try:
-            with self._observers.root_plan_block(), ExitStack() as root_plans:
-                opened = [
-                    (submission, root_plans.enter_context(self._open_root_plan(submission.request)))
-                    for submission in submissions
-                ]
-                prepared_roots = [
-                    (self._prepare_root(submission, root_plan), root_plan, submission.reuse)
-                    for submission, root_plan in opened
-                ]
-                with self._condition:
-                    return tuple(
-                        self._submit_locked(prepared, root_plan, reuse)
-                        for prepared, root_plan, reuse in prepared_roots
-                    )
+            with self._observers.root_plan_block():
+                while pending:
+                    with ExitStack() as root_plans:
+                        attempts = {
+                            index: self._plan_root(submission, root_plans)
+                            for index, submission in pending.items()
+                        }
+                        with self._condition:
+                            for index, (planned_root, root_plan) in attempts.items():
+                                submission = pending.pop(index)
+                                match self._submit_locked(
+                                    planned_root, root_plan, submission.reuse
+                                ):
+                                    case ComputeHandle() as handle:
+                                        handles[index] = handle
+                                    case StaleRoot():
+                                        self._metrics.stale_plans += 1
+                                        pending[index] = replace(
+                                            submission, is_forced=planned_root.must_stay_forced
+                                        )
         finally:
             self._observers.drain_post_lock_callbacks()
+        return tuple(handles[index] for index in range(len(submissions)))
 
     def wake_if_parked(
         self: ComputeOrchestrator,
@@ -327,49 +339,70 @@ class OrchestratorSubmissionMixin:
         finally:
             self._observers.drain_post_lock_callbacks()
 
-    def _open_root_plan(
+    def _plan_root(
         self: ComputeOrchestrator,
-        request: ResolvedComputeRequest,
-    ) -> AbstractContextManager[RootPlan]:
-        """Open the root analytic's plan hook for this submission, outside the lock."""
+        submission: RootSubmission,
+        root_plans: ExitStack,
+    ) -> tuple[PlannedRoot, RootPlan]:
+        """Plan one root outside the lock, leaving its root plan open in ``root_plans``.
+
+        The root's evidence watches start first, so a loss that lands while the
+        root plan opens or the walk reads counts. A request with no bundle has
+        nothing to plan with: it can only join a node, which
+        :meth:`_submit_locked` decides.
+        """
+        request = submission.request
         bundle = request.resolved_bundle()
         if bundle is None:
-            return nullcontext(IgnoredRootPlan(request.submission_open))
+            unplanned = PlannedRoot(
+                request, planned=(), watches=(), must_stay_forced=submission.is_forced
+            )
+            return unplanned, IgnoredRootPlan(request.submission_open)
+        ctx = bundle.query_context
+        watches = self._watch_evidence(ctx, request.scope)
         registration = self._compute_registry[request.scope.analytic_id]
-        return registration.open_root_plan(
-            request.scope,
-            request.submission_open,
-            bundle.query_context,
+        root_plan = root_plans.enter_context(
+            registration.open_root_plan(request.scope, request.submission_open, ctx)
+        )
+        return self._prepare_root(submission, root_plan, ctx, watches), root_plan
+
+    def _watch_evidence(
+        self: ComputeOrchestrator,
+        ctx: AnalyticQueryContext,
+        root_scope: ComputeScope,
+    ) -> tuple[EvidenceWatch, ...]:
+        """Watch the saved evidence each analytic the root can reach supplies to its plan."""
+        return tuple(
+            registration.persistence_policy.watch_evidence(ctx, root_scope)
+            for analytic_id in export_catalog_closure(ctx.export_registry, root_scope.analytic_id)
+            if (registration := self._compute_registry.get(analytic_id)) is not None
         )
 
     def _prepare_root(
         self: ComputeOrchestrator,
         submission: RootSubmission,
         root_plan: RootPlan,
-    ) -> PreparedRoot:
-        """Choose whether the root's walk is forced, then fill its chain turns.
+        ctx: AnalyticQueryContext,
+        watches: tuple[EvidenceWatch, ...],
+    ) -> PlannedRoot:
+        """Choose whether the root's walk is forced, fill its chain turns, and plan from its walk.
 
         Runs while ``root_plan`` is open and outside the orchestrator lock, and
         returns the request with the plan's submission open. The walk is forced
         when ``submission.is_forced``, when the request names an entry step
         (neither reads satisfaction), or when the root's ``PersistencePolicy``,
-        read here inside the open root plan, is not satisfied. A request with no
-        bundle has nothing to plan and is not forced.
+        read here inside the open root plan, is not satisfied.
 
         The best-effort opening-turn fetch runs before the fill, whatever the
         walk would return (``fetch_opening_turn_if_required``); when it stores
         turn 1 the turn write has deleted the root's ledgers, so the walk is
-        forced. A chain fill that must fetch on a thread that may not raises
-        ``ChainFillDeferredError`` (``require_turn_fetch_permit``).
-        ``submission.permits_fetch`` permits this thread for the prepare only, so
-        work the root-plan block holds until it exits still defers its fetches
-        to the lane.
+        forced, now and in any later attempt. A chain fill that must fetch on a
+        thread that may not raises ``ChainFillDeferredError``
+        (``require_turn_fetch_permit``). ``submission.permits_fetch`` permits this
+        thread for the prepare only, so work the root-plan block holds until it
+        exits still defers its fetches to the lane.
         """
         request = replace(submission.request, submission_open=root_plan.submission_open)
-        bundle = request.resolved_bundle()
-        if bundle is None:
-            return PreparedRoot(request=request, force_root=False)
-        ctx = bundle.query_context
         analytic_id = request.scope.analytic_id
         export_scope = compute_scope_to_export_scope(request.scope)
         policy = self._compute_registry[analytic_id].persistence_policy
@@ -377,69 +410,87 @@ class OrchestratorSubmissionMixin:
             self._observers.permit_turn_fetch() if submission.permits_fetch else nullcontext()
         )
         with fetch_permit:
-            force_root = (
+            needs_work = (
                 submission.is_forced
                 or request.step_kind is not None
                 or not policy.is_satisfied(ctx, request.scope)
             )
-            if fetch_opening_turn_if_required(ctx, analytic_id, export_scope, self):
-                force_root = True
-            prepare_dependency_chain_turns(
+            must_stay_forced = (
+                fetch_opening_turn_if_required(ctx, analytic_id, export_scope, self)
+                or submission.is_forced
+            )
+            walk = prepare_dependency_chain_turns(
                 ctx,
                 analytic_id,
                 export_scope,
-                force_root=force_root,
+                force_root=needs_work or must_stay_forced,
                 backfill_earlier_turns=request.submission_open.backfill_earlier_turns,
                 before_fetch=self._observers.require_turn_fetch_permit,
             )
-        return PreparedRoot(request=request, force_root=force_root)
+        return PlannedRoot(
+            request,
+            planned=plan_compute_dag(walk, compute_registry=self._compute_registry),
+            watches=watches,
+            must_stay_forced=must_stay_forced,
+        )
 
     def _submit_locked(
         self: ComputeOrchestrator,
-        prepared: PreparedRoot,
+        planned_root: PlannedRoot,
         root_plan: RootPlan,
         reuse: TerminalRootReuse,
-    ) -> ComputeHandle:
-        """Apply one submission under the orchestrator lock, and schedule a dispatch pass.
+    ) -> ComputeHandle | StaleRoot:
+        """Register or join one planned root under the orchestrator lock.
 
-        ``prepared.request.submission_open`` is the open for this submission.
-        Callers resolve it and choose ``prepared.force_root`` before taking
-        this lock, so this method reads neither the backfill record nor
-        satisfaction. A live node at the scope is joined, and so is a terminal
-        one that ``reuse`` keeps (:meth:`_attach_locked`). A completed node
-        whose result the request's ``reuses_completed_result`` accepts is
-        joined as a cache hit, without the request's ``force_fresh``.
-        Otherwise a fresh root is decided (:meth:`_decide_root_registration`),
-        reported to ``root_plan.accept_plan``, and only then applied. A root
-        plan that raises refuses the submission and nothing changes. Submission
-        marks nothing ``running``: it schedules a dispatch pass on the
-        post-lock queue, which the caller drains after releasing the lock.
+        Everything here is answered from memory: the request carries its
+        submission open, and the plan was made outside the lock. A live node at
+        the scope is joined, and so is a terminal one that ``reuse`` keeps
+        (:meth:`_attach_locked`). A completed node whose result the request's
+        ``reuses_completed_result`` accepts is joined as a cache hit, without the
+        request's ``force_fresh``. A join rests on no plan, so it is decided
+        before the plan is checked.
+
+        Otherwise a plan that rests on evidence lost since before its walk gives
+        ``StaleRoot``. A current one is decided
+        (:meth:`_decide_root_registration`), offered to ``root_plan.accept_plan``,
+        and only then applied. A root plan that answers ``STALE`` gives
+        ``StaleRoot``, and one that raises refuses the submission; nothing changes
+        in either case. Submission marks nothing ``running``: it schedules a
+        dispatch pass on the post-lock queue, which the caller drains after
+        releasing the lock.
 
         A request whose ``requester`` execution is no longer live raises
         :class:`ComputeRequesterEndedError` before anything changes. The check
-        runs in this hold, so an abort that lands while the submit fetched its
-        dependency chain outside the lock still refuses it.
+        runs in this hold, so an abort that lands while the submit planned
+        outside the lock still refuses it.
         """
-        request = prepared.request
+        request = planned_root.request
         existing = self._nodes.get(request.scope)
         if existing is not None and _joins_existing(existing, request, reuse):
             return self._attach_locked(existing, request)
         if existing is not None and _reuses_completed_result(existing, request):
             return self._attach_locked(existing, replace(request, force_fresh=False))
         self._refuse_ended_requester(request)
-        registration = self._decide_root_registration(prepared, existing)
-        root_plan.accept_plan(registration.planned)
-        return self._apply_root_registration(request, registration)
+        bundle = self._require_bundle(request)
+        if planned_root.has_lost_evidence:
+            return StaleRoot()
+        registration = self._decide_root_registration(planned_root, existing)
+        match root_plan.accept_plan(planned_root.planned):
+            case PlanAcceptance.ACCEPTED:
+                return self._apply_root_registration(request, bundle, registration)
+            case PlanAcceptance.STALE:
+                return StaleRoot()
+            case answer:
+                raise TypeError(f"accept_plan must return a PlanAcceptance, got {answer!r}")
 
     def _decide_root_registration(
         self: ComputeOrchestrator,
-        prepared: PreparedRoot,
+        planned_root: PlannedRoot,
         existing_root: ComputeNodeRun | None,
     ) -> RootRegistration:
-        """Plan a fresh root and decide what it replaces and registers.
+        """Decide what a fresh root's plan replaces and registers.
 
-        Changes no orchestrator state. Caller holds the orchestrator lock. The
-        plan walks with ``prepared.force_root``, the value its chain fill used.
+        Changes no orchestrator state. Caller holds the orchestrator lock.
         ``existing_root`` is the terminal node at the root scope, if any; the
         caller has decided to replace it. A planned dependency scope with a
         terminal node (``complete`` or ``failed``) gets a fresh node; one with a
@@ -455,26 +506,17 @@ class OrchestratorSubmissionMixin:
         the request's step, but is not offered to the root plan; its dispatch
         decides it like any node's, short-circuiting it when satisfied.
         """
-        request = prepared.request
-        bundle = self._require_bundle(request)
+        request = planned_root.request
         root_scope = request.scope
-        root_export_scope = compute_scope_to_export_scope(root_scope)
-        ctx = bundle.query_context
-        walk = walk_dependency_tree(
-            ctx,
-            root_scope.analytic_id,
-            root_export_scope,
-            visiting=set(),
-            force_root=prepared.force_root,
-            backfill_earlier_turns=request.submission_open.backfill_earlier_turns,
-        )
-        planned_nodes = plan_compute_dag(walk, compute_registry=self._compute_registry)
-        warm_planned_scope_turns(ctx, planned_nodes)
         replaced_terminals: list[ComputeNodeRun] = []
         new_nodes: list[NewNode] = []
-        registered = planned_nodes
-        if all(planned.scope != root_scope for planned in planned_nodes):
-            registered += (PlannedComputeNode(root_scope, root_export_scope, dependency_scopes=()),)
+        registered = planned_root.planned
+        if all(planned.scope != root_scope for planned in registered):
+            registered += (
+                PlannedComputeNode(
+                    root_scope, compute_scope_to_export_scope(root_scope), dependency_scopes=()
+                ),
+            )
         for planned in registered:
             registration = self._compute_registry[planned.scope.analytic_id]
             is_root = planned.scope == root_scope
@@ -490,7 +532,6 @@ class OrchestratorSubmissionMixin:
         if existing_root is not None:
             replaced_terminals.append(existing_root)
         return RootRegistration(
-            planned=planned_nodes,
             superseded_root=existing_root if request.force_fresh else None,
             replaced_terminals=tuple(replaced_terminals),
             new_nodes=tuple(new_nodes),
@@ -499,6 +540,7 @@ class OrchestratorSubmissionMixin:
     def _apply_root_registration(
         self: ComputeOrchestrator,
         request: ResolvedComputeRequest,
+        bundle: OrchestrationBundle,
         registration: RootRegistration,
     ) -> ComputeHandle:
         """Apply a decided fresh root, after its root plan accepted it. Caller holds the lock.
@@ -515,7 +557,6 @@ class OrchestratorSubmissionMixin:
                 request=request,
             )
         self._observers.schedule_post_lock(self.dispatch_ready_work)
-        bundle = self._require_bundle(request)
         submission_open = request.submission_open
         for terminal in registration.replaced_terminals:
             self._replace_terminal_node(terminal)

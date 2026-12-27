@@ -29,7 +29,6 @@ from api.analytics.military_score_inference.tier_ladder_registration import (
     StreamBoundRegistration,
 )
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
-from api.compute import orchestrator_submission
 from api.models.game import Score, TurnInfo
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 
@@ -184,8 +183,8 @@ def wait_for_row_complete(session: InferenceRowStreamSession) -> RowComplete:
 def _patch_scores_dag_without_fleet_deps(monkeypatch) -> None:
     """Isolate scores RowRun from fleet ``ENSURE_DEPENDENCIES``.
 
-    A walk of a scores root queues that root alone, with no edges, in the chain
-    fill and in the plan. A single-turn fixture then demand-loads no
+    A walk of a scores root queues that root alone, with no edges, so the plan
+    has none either. A single-turn fixture then demand-loads no
     ``fleet@T-1``. A root of any other analytic is walked for real.
     """
 
@@ -197,5 +196,4 @@ def _patch_scores_dag_without_fleet_deps(monkeypatch) -> None:
             pending_ensure=[PendingEnsure(analytic_id, scope, catalog, dependencies=())]
         )
 
-    for walking_module in (export_turn_fill, orchestrator_submission):
-        monkeypatch.setattr(walking_module, "walk_dependency_tree", scores_root_alone)
+    monkeypatch.setattr(export_turn_fill, "walk_dependency_tree", scores_root_alone)

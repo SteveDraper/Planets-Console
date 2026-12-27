@@ -104,10 +104,10 @@ def chain(sample_turn, close_background_lane_at_teardown, monkeypatch) -> _Chain
     ctx.ensure_turn = built.ensure_turn
     real_apply = orchestrator._apply_root_registration
 
-    def counting_apply(request, registration):
+    def counting_apply(request, bundle, registration):
         if request.scope == scope:
             built.root_registrations.append(registration)
-        return real_apply(request, registration)
+        return real_apply(request, bundle, registration)
 
     monkeypatch.setattr(orchestrator, "_apply_root_registration", counting_apply)
     return built

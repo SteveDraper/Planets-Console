@@ -233,7 +233,7 @@ class ConcurrencyTimelineRecorder:
         # Use the ready-queue cache only. Live ``diagnostics_snapshot`` here deadlocks:
         # finish listeners run from ``drain_post_lock_callbacks`` while a peer may hold
         # the scores scheduler lock and wait on an orchestrator condition (or the reverse
-        # via ``submit`` / ``_decide_root_registration`` probing the scheduler under the orch lock).
+        # via a dispatch pass whose satisfaction check probes the scheduler under the orch lock).
         gauges = self._occupancy_gauges(
             shell,
             global_queue_depth=global_queue_depth,
@@ -326,8 +326,8 @@ class ConcurrencyTimelineRecorder:
 
         Ready depth prefers the ready-queue-changed cache so listener callbacks
         (ready / inline_start / finish) never nest into orchestrator locks -- that
-        ABBA-deadlocks with ``submit`` / ``_decide_root_registration`` paths that hold an
-        orch lock while probing the scores scheduler. When
+        ABBA-deadlocks with a dispatch pass, whose satisfaction check probes the scores
+        scheduler while holding an orch lock. When
         ``sample_ready_from_orchestrators`` is true (snapshot assembly only, never
         from drain_post_lock listeners), live orchestrator ready queues are used
         and the cache is refreshed to match.

@@ -18,6 +18,7 @@ from dataclasses import dataclass
 
 import pytest
 from api.analytics.export_turn_fill import DependencyChainFillError
+from api.analytics.fleet.evidence_mark_store import FleetEvidenceMarkStore
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.fleet.turn_context import FleetTurnContext
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
@@ -270,16 +271,16 @@ class _MarkWriteRefused(RuntimeError):
 
 def _refuse_the_first_mark_write(monkeypatch) -> None:
     """Refuse the outer on-walk's mark write, which refuses its plan; later writes land."""
-    real_update = FleetSnapshotPersistenceService.update_evidence_mark
+    real_replace = FleetEvidenceMarkStore._replace
     refused: list[bool] = []
 
-    def refuse_once(self, *args, **kwargs):
+    def refuse_once(self, *args):
         if not refused:
             refused.append(True)
             raise _MarkWriteRefused("mark write refused")
-        return real_update(self, *args, **kwargs)
+        real_replace(self, *args)
 
-    monkeypatch.setattr(FleetSnapshotPersistenceService, "update_evidence_mark", refuse_once)
+    monkeypatch.setattr(FleetEvidenceMarkStore, "_replace", refuse_once)
 
 
 @pytest.mark.parametrize("failure", ["chain fill error", "plan refused"])

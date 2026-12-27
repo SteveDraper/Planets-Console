@@ -85,7 +85,9 @@ class OrchestratorEnsureMixin:
 
         Every root registers through ``_register_roots``, as ``submit`` does.
         Each satisfied scope registers on its own first; the unsatisfied roots
-        then register as one batch, their plans open together inside one
+        then register as one batch, each planned in turn and all their root plans
+        open together until one lock hold registers them. A root whose plan was
+        out of date there is planned again, alone. The whole batch runs inside one
         root-plan block (``OrchestratorObservers.root_plan_block``), so work
         handed to ``run_after_root_plans`` meanwhile runs after every plan
         closes.

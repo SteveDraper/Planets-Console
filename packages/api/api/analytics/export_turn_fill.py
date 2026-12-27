@@ -6,10 +6,10 @@ helper is the shared fill policy when the dependency walk reports a hole.
 Orchestrator ``submit`` / ``ensure_scopes`` call
 :func:`prepare_dependency_chain_turns` **before** acquiring the orchestrator
 lock so loadturn I/O never runs under that lock. It returns the complete walk,
-the form ``plan_compute_dag`` reads. A root whose walk is forced (it names an
-entry step, or its persistence policy is not satisfied) still fills prior-turn
-holes when the cheap walk would treat it as satisfied; the orchestrator chooses
-``force_root`` once per prepare, and the walk it plans from uses the same value.
+and the orchestrator plans from that walk (``plan_compute_dag``). A root whose
+walk is forced (it names an entry step, or its persistence policy is not
+satisfied) still fills prior-turn holes when the cheap walk would treat it as
+satisfied; the orchestrator chooses ``force_root`` once per prepare.
 
 Apart from the chain, a submit whose root reaches a catalog that sets
 ``requires_opening_turn`` makes one best-effort fetch of turn 1 of an accelerated

@@ -39,9 +39,9 @@ def plan_compute_dag(
 ) -> tuple[PlannedComputeNode, ...]:
     """Plan one compute node per scope ``walk`` queued, in the walk's order.
 
-    A pure function of the walk: it reads no storage, so it may run under the
-    orchestrator lock. A node depends on each direct dependency of its scope
-    that the walk also queued; one it did not queue needs no work.
+    A pure function of the walk: it reads no storage. A node depends on each
+    direct dependency of its scope that the walk also queued; one it did not
+    queue needs no work.
     Raises ``ValidationError`` for a partial walk, which stopped at a turn that
     is not stored.
     """

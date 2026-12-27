@@ -12,8 +12,7 @@ cancel sealed before the soft transition keeps the row silent.
 from __future__ import annotations
 
 import enum
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import pytest
@@ -67,18 +66,20 @@ _ADMISSION_COMPLETE = {"type": "complete", "status": "noPriorTurn", "summary": "
 
 def _raise_as_the_next_scores_root_plan_closes(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make the next scores submit raise as its root plan closes, after it registered."""
-    real_open = ComputeOrchestrator._open_root_plan
+    real_plan_root = ComputeOrchestrator._plan_root
     raised: list[None] = []
 
-    @contextmanager
-    def open_root_plan(self, request) -> Iterator[object]:
-        with real_open(self, request) as root_plan:
-            yield root_plan
-        if request.scope.analytic_id == "scores" and not raised:
-            raised.append(None)
-            raise _CLOSE_ERROR
+    def raise_close_error() -> None:
+        raise _CLOSE_ERROR
 
-    monkeypatch.setattr(ComputeOrchestrator, "_open_root_plan", open_root_plan)
+    def plan_root(self, submission, root_plans):
+        planned = real_plan_root(self, submission, root_plans)
+        if submission.request.scope.analytic_id == "scores" and not raised:
+            raised.append(None)
+            root_plans.callback(raise_close_error)
+        return planned
+
+    monkeypatch.setattr(ComputeOrchestrator, "_plan_root", plan_root)
 
 
 @dataclass(frozen=True)

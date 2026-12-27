@@ -251,9 +251,9 @@ def stream_connect(
     built = _StreamConnect(orchestrator=orchestrator, player_id=player_id, open_stream=open_stream)
     real_apply = orchestrator._apply_root_registration
 
-    def counting_apply(compute_request, registration):
+    def counting_apply(compute_request, bundle, registration):
         built.root_registrations += 1
-        return real_apply(compute_request, registration)
+        return real_apply(compute_request, bundle, registration)
 
     monkeypatch.setattr(orchestrator, "_apply_root_registration", counting_apply)
     yield built

@@ -17,12 +17,6 @@ from api.compute import (
     build_compute_registry,
     plan_compute_dag,
 )
-from api.compute.orchestrator_submission import (
-    RootSubmission,
-    TerminalRootReuse,
-    resolve_submission_open,
-)
-from api.compute.root_plan import IgnoredRootPlan
 from api.compute.submission_open import SubmissionOpen
 from api.compute.wire import StepResult
 
@@ -2639,15 +2633,19 @@ def test_an_ensure_forces_an_unsatisfied_root_from_its_own_read(monkeypatch, sam
     assert seen == [(True, 1)]
 
 
-def test_a_root_request_with_no_bundle_is_not_forced(sample_turn):
+def test_a_request_with_no_bundle_joins_a_node_but_cannot_root_fresh_work(sample_turn):
     scope = make_compute_scope(ROOT_ID, make_export_scope(sample_turn))
-    submission_open = SubmissionOpen(open_turn=sample_turn.settings.turn)
-    request = resolve_submission_open(ComputeRequest(scope=scope, submission_open=submission_open))
-    orchestrator = ComputeOrchestrator(compute_registry=_diamond_compute_registry())
-    submission = RootSubmission(
-        request, reuse=TerminalRootReuse.CACHE_HIT, is_forced=False, permits_fetch=False
+    unbundled = ComputeRequest(
+        scope=scope, submission_open=SubmissionOpen(open_turn=sample_turn.settings.turn)
     )
+    orchestrator = ComputeOrchestrator(compute_registry=_diamond_compute_registry())
 
-    prepared = orchestrator._prepare_root(submission, IgnoredRootPlan(submission_open))
+    with pytest.raises(ValueError, match="requires bundle"):
+        orchestrator.submit(unbundled)
+    assert dict(orchestrator.nodes) == {}
 
-    assert prepared.force_root is False
+    ctx = make_fixture_query_context(sample_turn, registry=DIAMOND_FIXTURE_EXPORT_REGISTRY)
+    orchestrator.submit(ComputeRequest(ctx=ctx, scope=scope))
+    node = orchestrator.nodes[scope]
+    assert orchestrator.submit(unbundled).scope == scope
+    assert orchestrator.nodes[scope] is node
