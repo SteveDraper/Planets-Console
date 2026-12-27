@@ -16,12 +16,16 @@ import typer  # noqa: E402
 from api.analytics.military_score_inference.actions import (  # noqa: E402
     DEFAULT_INFERENCE_TIME_LIMIT_SECONDS,
 )
+from api.analytics.military_score_inference.search_effort import (  # noqa: E402
+    SearchEffortLevel,
+)
 from api.services.store_service import StoreService  # noqa: E402
 from tests.inference_corpus.complexity import parse_max_complexity  # noqa: E402
 from tests.inference_corpus.discover_list import (  # noqa: E402
     discover_case_listings,
     format_listing_report,
 )
+from tests.inference_corpus.models import CaseRunOptions  # noqa: E402
 from tests.inference_corpus.report import report_to_json, run_local_corpus  # noqa: E402
 from tests.inference_corpus.storage_loader import (  # noqa: E402
     configure_file_storage,
@@ -139,6 +143,14 @@ def run_command(
             f"({DEFAULT_INFERENCE_TIME_LIMIT_SECONDS:g}s). Use 0 for no per-case limit."
         ),
     ),
+    search_effort_level: SearchEffortLevel | None = typer.Option(
+        None,
+        "--search-effort-level",
+        help=(
+            "Solve every case on this level's search effort limits instead of a time "
+            "limit. Not allowed together with --case-time-limit-seconds."
+        ),
+    ),
     workers: int = typer.Option(
         1,
         "--workers",
@@ -161,6 +173,13 @@ def run_command(
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=2) from exc
 
+    if search_effort_level is not None and case_time_limit_seconds is not None:
+        typer.echo(
+            "--search-effort-level and --case-time-limit-seconds cannot be used together",
+            err=True,
+        )
+        raise typer.Exit(code=2)
+
     storage, turn_load, game_service, store = _configure_services(storage_root)
 
     if game_id is not None:
@@ -181,18 +200,21 @@ def run_command(
         game_id=game_id,
         min_host_turn=from_turn,
         max_host_turn=to_turn,
-        max_complexity=complexity_cap,
-        include_adjunct=include_adjunct,
         stop_after_failures=stop_after_failures,
         probe_time_limit_seconds=(
             None if probe_time_limit_seconds == 0 else probe_time_limit_seconds
         ),
         workers=workers,
         storage_root=storage_root,
-        top_k=top_k,
-        enable_tier2=tier >= 2,
-        fail_on_ranking_miss=fail_on_ranking_miss,
-        case_time_limit_seconds=resolved_case_time_limit,
+        case_options=CaseRunOptions(
+            max_complexity=complexity_cap,
+            include_adjunct=include_adjunct,
+            top_k=top_k,
+            enable_tier2=tier >= 2,
+            fail_on_ranking_miss=fail_on_ranking_miss,
+            case_time_limit_seconds=resolved_case_time_limit,
+            search_effort_level=search_effort_level,
+        ),
     )
 
     if json_output:

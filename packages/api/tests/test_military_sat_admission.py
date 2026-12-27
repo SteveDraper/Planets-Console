@@ -5,11 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from api.analytics.fleet.types import FleetAcquisitionLedger
-from api.analytics.military_score_inference.actions import (
-    ActionCatalog,
-)
 from api.analytics.military_score_inference.analytic import (
-    _run_corpus_prebuilt_inference,
     run_inference_with_artifacts,
 )
 from api.analytics.military_score_inference.count_lattice import (
@@ -746,39 +742,3 @@ def test_a_refused_window_is_recorded_and_the_row_continues_with_the_next_segmen
     assert run.ladder.ladder_state.refused_result is None
     assert sat_calls == []
     assert catalog_calls == []
-
-
-def test_corpus_prebuilt_does_not_run_sat_when_refused(sample_turn, monkeypatch):
-    sat_calls: list = []
-    problem_calls: list = []
-
-    def _solve(problem, **kwargs):
-        sat_calls.append(problem)
-        return InferenceResult(status=STATUS_EXACT, solutions=(), diagnostics={})
-
-    def _problem(*args, **kwargs):
-        problem_calls.append(1)
-        raise AssertionError("corpus SAT must not build a problem when refused")
-
-    monkeypatch.setattr(
-        "api.analytics.military_score_inference.analytic.solve_inference_problem",
-        _solve,
-    )
-    monkeypatch.setattr(
-        "api.analytics.military_score_inference.analytic.build_inference_problem",
-        _problem,
-    )
-    observation, turn = unpinned_warship_drop_turn(sample_turn)
-    result, catalog, problem, attempted, _ = _run_corpus_prebuilt_inference(
-        observation,
-        ActionCatalog((), (), {}),
-        turn=turn,
-        prior_fleet=prior_fleet_without_max_tech(_singleton_unknown_hull_warship()),
-    )
-    assert result.status == STATUS_UNCHARACTERIZED_ROSTER
-    assert result.leftover is not None
-    assert catalog is None
-    assert problem is None
-    assert attempted == []
-    assert sat_calls == []
-    assert problem_calls == []

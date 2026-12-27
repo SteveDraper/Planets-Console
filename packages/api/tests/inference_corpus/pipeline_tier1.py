@@ -13,7 +13,12 @@ from api.analytics.military_score_inference.solver import STATUS_EXACT, STATUS_T
 from api.models.game import TurnInfo
 from api.models.player import Score
 
-from tests.inference_corpus.models import CaseOutcome, ComplexityLevel, CorpusCaseResult
+from tests.inference_corpus.models import (
+    CaseOutcome,
+    CaseRunOptions,
+    ComplexityLevel,
+    CorpusCaseResult,
+)
 from tests.inference_corpus.verify import verify_top_solution_hard_equalities
 
 
@@ -28,6 +33,7 @@ def _tier1_run_result(
     case_id: str,
     outcome: CaseOutcome,
     elapsed_seconds: float,
+    case_options: CaseRunOptions,
     inference_payload: dict[str, object] | None = None,
     failure_message: str | None = None,
     status: str | None = None,
@@ -49,6 +55,7 @@ def _tier1_run_result(
                 ground_truth_available=ground_truth_available,
             ),
             elapsed_seconds=elapsed_seconds,
+            case_options=case_options,
         ),
         inference_payload=inference_payload,
     )
@@ -66,14 +73,15 @@ def _run_tier1_for_loaded_case(
     observation: InferenceObservation,
     catalog: ActionCatalog,
     load_scoreboard_turn=None,
-    case_time_limit_seconds: float | None = None,
+    case_options: CaseRunOptions,
 ) -> Tier1RunResult:
     started_at = time.monotonic()
     run = run_inference_with_artifacts(
         score,
         score_turn,
         load_scoreboard_turn=load_scoreboard_turn,
-        time_limit_seconds=case_time_limit_seconds,
+        time_limit_seconds=case_options.case_time_limit_seconds,
+        search_effort_level=case_options.search_effort_level,
     )
     inference = run.payload
     elapsed_seconds = time.monotonic() - started_at
@@ -84,6 +92,7 @@ def _run_tier1_for_loaded_case(
         "complexity_reasons": complexity_reasons,
         "ground_truth_available": ground_truth_available,
         "elapsed_seconds": elapsed_seconds,
+        "case_options": case_options,
     }
 
     status = inference.get("status")

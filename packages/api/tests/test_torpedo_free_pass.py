@@ -6,7 +6,7 @@ from collections.abc import Callable
 from dataclasses import replace
 
 import pytest
-from api.analytics.military_score_inference import near_best_structural_search as near_best
+from api.analytics.military_score_inference import clipped_solve
 from api.analytics.military_score_inference import solver as inference_solver
 from api.analytics.military_score_inference.catalog_model import build_catalog_merge_plan
 from api.analytics.military_score_inference.inference_cancel import InferenceCancelToken
@@ -133,18 +133,22 @@ def _patch_solves(
     monkeypatch: pytest.MonkeyPatch,
     second_solve: Callable[[cp_model.CpSolver, cp_model.CpModel], int],
 ) -> list[int]:
-    """Replace the second ``Solve()``, which is the full maximize. Returns each status."""
+    """Replace the outcome of the second ``Solve()``, the full maximize. Returns each status.
+
+    The solve still runs, without its callback, so the solver has an effort to report.
+    """
     statuses: list[int] = []
-    real_invoke = near_best.invoke_cp_sat_solve
+    real_invoke = clipped_solve.invoke_cp_sat_solve
 
     def invoke(solver, model, callback=None) -> int:
         if len(statuses) == 1:
+            real_invoke(solver, model)
             statuses.append(second_solve(solver, model))
         else:
             statuses.append(real_invoke(solver, model, callback))
         return statuses[-1]
 
-    monkeypatch.setattr(near_best, "invoke_cp_sat_solve", invoke)
+    monkeypatch.setattr(clipped_solve, "invoke_cp_sat_solve", invoke)
     return statuses
 
 
@@ -221,7 +225,7 @@ def test_only_band_enumeration_runs_the_pass(search_mode: StructuralSearchMode) 
 
 
 def test_pass_spends_the_allowance_of_the_solve(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(near_best, "_solver_effort", lambda _solver: 2.0)
+    monkeypatch.setattr(clipped_solve, "_solver_effort", lambda _solver: 2.0)
 
     result = solve_inference_problem(_problem())
 
@@ -249,7 +253,7 @@ def test_limit_in_the_full_maximize_keeps_the_incumbent(
 def test_pass_that_spends_the_allowance_keeps_its_incumbent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(near_best, "_solver_effort", lambda _solver: 100.0)
+    monkeypatch.setattr(clipped_solve, "_solver_effort", lambda _solver: 100.0)
     statuses = _patch_solves(monkeypatch, lambda _solver, _model: cp_model.UNKNOWN)
 
     result = solve_inference_problem(_problem())
@@ -293,14 +297,14 @@ def test_cancel_in_the_pass_stops_before_the_full_maximize(
 ) -> None:
     token = InferenceCancelToken()
     statuses: list[int] = []
-    real_invoke = near_best.invoke_cp_sat_solve
+    real_invoke = clipped_solve.invoke_cp_sat_solve
 
     def solve_then_cancel(solver, model, _callback=None) -> int:
         statuses.append(real_invoke(solver, model, None))
         token.cancel()
         return statuses[-1]
 
-    monkeypatch.setattr(near_best, "invoke_cp_sat_solve", solve_then_cancel)
+    monkeypatch.setattr(clipped_solve, "invoke_cp_sat_solve", solve_then_cancel)
     result = solve_inference_problem(_problem(), cancel_token=token)
 
     assert statuses == [cp_model.OPTIMAL]
@@ -314,7 +318,7 @@ def test_hang_fuse_in_either_maximize_discards_the_incumbent(
 ) -> None:
     now = 0.0
     solves = 0
-    real_invoke = near_best.invoke_cp_sat_solve
+    real_invoke = clipped_solve.invoke_cp_sat_solve
 
     def invoke(solver, model, callback=None) -> int:
         nonlocal now, solves
@@ -324,8 +328,8 @@ def test_hang_fuse_in_either_maximize_discards_the_incumbent(
             now += 50.0
         return status
 
-    monkeypatch.setattr(near_best.time, "monotonic", lambda: now)
-    monkeypatch.setattr(near_best, "invoke_cp_sat_solve", invoke)
+    monkeypatch.setattr(clipped_solve.time, "monotonic", lambda: now)
+    monkeypatch.setattr(clipped_solve, "invoke_cp_sat_solve", invoke)
     clip = EffortSolveClip(max_deterministic_time=100.0, hang_fuse_remaining=50.0)
     result = solve_inference_problem(_problem(clip=clip))
 

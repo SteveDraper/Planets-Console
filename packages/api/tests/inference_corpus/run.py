@@ -1,8 +1,8 @@
 """Run one inference corpus case through the production inference API."""
 
+from dataclasses import replace
 from pathlib import Path
 
-from api.analytics.military_score_inference.actions import DEFAULT_INFERENCE_TIME_LIMIT_SECONDS
 from api.analytics.military_score_inference.component_eligibility import player_by_id
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.concepts.races import is_horwasp
@@ -28,6 +28,7 @@ from tests.inference_corpus.manifest import FIXTURES_ROOT, resolve_player_id
 from tests.inference_corpus.models import (
     COMPLEXITY_ORDINAL,
     CaseOutcome,
+    CaseRunOptions,
     ComplexityLevel,
     CorpusCaseResult,
     DiscoveredCase,
@@ -44,8 +45,6 @@ from tests.inference_corpus.storage_loader import (
 )
 from tests.inference_corpus.verify import check_ground_truth_in_top_k
 
-DEFAULT_MAX_COMPLEXITY: ComplexityLevel = "heavy"
-DEFAULT_TOP_K = 3
 HORWASP_SKIP_REASON = "horwasp_unsupported"
 
 
@@ -90,12 +89,7 @@ def run_manifest_case(
     case: ManifestCase,
     *,
     fixtures_root: Path = FIXTURES_ROOT,
-    max_complexity: ComplexityLevel = DEFAULT_MAX_COMPLEXITY,
-    include_adjunct: bool = False,
-    top_k: int = DEFAULT_TOP_K,
-    enable_tier2: bool = False,
-    fail_on_ranking_miss: bool = False,
-    case_time_limit_seconds: float | None = DEFAULT_INFERENCE_TIME_LIMIT_SECONDS,
+    case_options: CaseRunOptions = CaseRunOptions(),
 ) -> CorpusCaseResult:
     """Execute Tier 1 pipeline for one manifest case."""
     multi_view_reason = assert_required_perspectives_present(
@@ -112,11 +106,7 @@ def run_manifest_case(
             failure_message=multi_view_reason,
         )
 
-    skip_reason = _complexity_skip_reason(
-        case.complexity,
-        max_complexity=max_complexity,
-        include_adjunct=include_adjunct,
-    )
+    skip_reason = _complexity_skip_reason(case.complexity, case_options)
     if skip_reason is not None:
         return CorpusCaseResult(
             case_id=case.id,
@@ -171,11 +161,7 @@ def run_manifest_case(
         score=score,
         merged=merged,
     )
-    skip_reason = _complexity_skip_reason(
-        complexity,
-        max_complexity=max_complexity,
-        include_adjunct=include_adjunct,
-    )
+    skip_reason = _complexity_skip_reason(complexity, case_options)
     if skip_reason is not None:
         return CorpusCaseResult(
             case_id=case.id,
@@ -206,10 +192,11 @@ def run_manifest_case(
         ground_truth_prior_turn=gt_prior_turn,
         ground_truth_score_turn=gt_score_turn,
         load_scoreboard_turn=_manifest_scoreboard_turn_loader(case, fixtures_root=fixtures_root),
-        top_k=top_k,
-        enable_tier2=enable_tier2 or case.tier >= 2,
-        hard_ranking=case.require_top_k or fail_on_ranking_miss,
-        case_time_limit_seconds=case_time_limit_seconds,
+        case_options=replace(
+            case_options,
+            enable_tier2=case_options.enable_tier2 or case.tier >= 2,
+            fail_on_ranking_miss=case_options.fail_on_ranking_miss or case.require_top_k,
+        ),
     )
 
 
@@ -219,14 +206,9 @@ def run_discovered_case(
     turn_load: TurnLoadService,
     game_service: GameService,
     store: StoreService,
-    max_complexity: ComplexityLevel = DEFAULT_MAX_COMPLEXITY,
-    include_adjunct: bool = False,
     expected_status: str = "exact",
     expect_coverage: bool = False,
-    top_k: int = DEFAULT_TOP_K,
-    enable_tier2: bool = False,
-    fail_on_ranking_miss: bool = False,
-    case_time_limit_seconds: float | None = DEFAULT_INFERENCE_TIME_LIMIT_SECONDS,
+    case_options: CaseRunOptions = CaseRunOptions(),
 ) -> CorpusCaseResult:
     """Execute Tier 1 pipeline for one case discovered from local storage."""
     score_turn_number = case.host_turn + 1
@@ -272,11 +254,7 @@ def run_discovered_case(
         score=score,
         merged=merged,
     )
-    skip_reason = _complexity_skip_reason(
-        complexity,
-        max_complexity=max_complexity,
-        include_adjunct=include_adjunct,
-    )
+    skip_reason = _complexity_skip_reason(complexity, case_options)
     if skip_reason is not None:
         return CorpusCaseResult(
             case_id=case.id,
@@ -339,12 +317,9 @@ def run_discovered_case(
         load_scoreboard_turn=load_scoreboard_turn,
         ground_truth_prior_turn=gt_prior_turn,
         ground_truth_score_turn=gt_score_turn,
-        top_k=top_k,
-        enable_tier2=enable_tier2,
-        hard_ranking=fail_on_ranking_miss,
         tier2_other_prior_turns=tuple(tier2_other_prior),
         tier2_other_score_turns=tuple(tier2_other_score),
-        case_time_limit_seconds=case_time_limit_seconds,
+        case_options=case_options,
     )
 
 
@@ -354,12 +329,9 @@ def run_loaded_case(
     ground_truth_prior_turn: TurnInfo,
     ground_truth_score_turn: TurnInfo,
     load_scoreboard_turn=None,
-    top_k: int = DEFAULT_TOP_K,
-    enable_tier2: bool = False,
-    hard_ranking: bool = False,
     tier2_other_prior_turns: tuple[TurnInfo, ...] = (),
     tier2_other_score_turns: tuple[TurnInfo, ...] = (),
-    case_time_limit_seconds: float | None = DEFAULT_INFERENCE_TIME_LIMIT_SECONDS,
+    case_options: CaseRunOptions,
 ) -> CorpusCaseResult:
     """Ground truth, coverage, and Tier 1 on one observation and catalog build."""
     pipeline = build_loaded_case_pipeline_context(
@@ -367,7 +339,7 @@ def run_loaded_case(
         ground_truth_prior_turn=ground_truth_prior_turn,
         ground_truth_score_turn=ground_truth_score_turn,
         load_scoreboard_turn=load_scoreboard_turn,
-        enable_tier2=enable_tier2,
+        enable_tier2=case_options.enable_tier2,
         tier2_other_prior_turns=tier2_other_prior_turns,
         tier2_other_score_turns=tier2_other_score_turns,
     )
@@ -396,7 +368,7 @@ def run_loaded_case(
         observation=pipeline.observation,
         catalog=pipeline.catalog,
         load_scoreboard_turn=load_scoreboard_turn,
-        case_time_limit_seconds=case_time_limit_seconds,
+        case_options=case_options,
     )
     if tier1.result.outcome != CaseOutcome.PASSED:
         return tier1.result
@@ -412,8 +384,7 @@ def run_loaded_case(
         tier1.result,
         ground_truth=pipeline.extraction.ground_truth,
         inference_payload=tier1.inference_payload,
-        top_k=top_k,
-        hard_ranking=hard_ranking,
+        case_options=case_options,
     )
 
 
@@ -422,8 +393,7 @@ def _apply_ranking_check(
     *,
     ground_truth: tuple[tuple[str, int], ...],
     inference_payload: dict[str, object],
-    top_k: int,
-    hard_ranking: bool,
+    case_options: CaseRunOptions,
 ) -> CorpusCaseResult:
     solutions = inference_payload.get("solutions")
     if not isinstance(solutions, list):
@@ -432,7 +402,7 @@ def _apply_ranking_check(
     hit, ground_truth_rank = check_ground_truth_in_top_k(
         ground_truth,
         solutions,
-        k=top_k,
+        k=case_options.top_k,
     )
     if hit:
         return tier1_result
@@ -440,39 +410,32 @@ def _apply_ranking_check(
     if ground_truth_rank is None:
         failure_message = f"ground truth not found in any of {len(solutions)} returned solution(s)"
     else:
-        failure_message = f"ground truth at rank {ground_truth_rank} is outside top {top_k}"
+        failure_message = (
+            f"ground truth at rank {ground_truth_rank} is outside top {case_options.top_k}"
+        )
 
-    return CorpusCaseResult(
-        case_id=tier1_result.case_id,
+    return replace(
+        tier1_result,
         outcome=CaseOutcome.RANKING_MISS,
-        status=tier1_result.status,
-        solution_count=tier1_result.solution_count,
-        complexity=tier1_result.complexity,
-        complexity_reasons=tier1_result.complexity_reasons,
-        ground_truth_available=tier1_result.ground_truth_available,
-        coverage_reason=tier1_result.coverage_reason,
         failure_message=failure_message,
         ground_truth_rank=ground_truth_rank,
-        top_k=top_k,
-        hard_ranking_miss=hard_ranking,
-        elapsed_seconds=tier1_result.elapsed_seconds,
+        top_k=case_options.top_k,
+        hard_ranking_miss=case_options.fail_on_ranking_miss,
     )
 
 
 def _complexity_skip_reason(
     complexity: ComplexityLevel | None,
-    *,
-    max_complexity: ComplexityLevel,
-    include_adjunct: bool,
+    case_options: CaseRunOptions,
 ) -> str | None:
     if complexity is None:
         return None
     if complexity == "adjunct":
-        if include_adjunct:
+        if case_options.include_adjunct:
             return None
         return "adjunct_disabled"
     case_level = COMPLEXITY_ORDINAL[complexity]
-    cap_level = COMPLEXITY_ORDINAL[max_complexity]
+    cap_level = COMPLEXITY_ORDINAL[case_options.max_complexity]
     if case_level > cap_level:
-        return f"above_max_complexity:{complexity}>{max_complexity}"
+        return f"above_max_complexity:{complexity}>{case_options.max_complexity}"
     return None

@@ -4,6 +4,8 @@ from dataclasses import replace
 from unittest.mock import MagicMock, patch
 
 import pytest
+from api.analytics.military_score_inference.analytic import SkippedRun
+from api.analytics.military_score_inference.search_effort import SearchEffortLevel
 from api.concepts.races import HORWASP_RACE_ID
 
 from tests.inference_corpus.fixtures import load_turn_fixture
@@ -12,6 +14,7 @@ from tests.inference_corpus.models import (
     COMPLEXITY_ORDINAL,
     INFERENCE_FAILURE_OUTCOMES,
     CaseOutcome,
+    CaseRunOptions,
     DiscoveredCase,
 )
 from tests.inference_corpus.run import HORWASP_SKIP_REASON, run_discovered_case, run_manifest_case
@@ -57,6 +60,7 @@ def test_adjunct_case_skipped_by_default():
     result = run_manifest_case(adjunct_case)
     assert result.outcome == CaseOutcome.SKIPPED_COMPLEXITY
     assert result.skip_reason == "adjunct_disabled"
+    assert result.case_options is None
 
 
 def test_adjunct_expect_coverage_still_skipped_without_include_adjunct():
@@ -150,6 +154,28 @@ def test_horwasp_discovered_case_skipped_without_inference_failure():
     assert result.outcome == CaseOutcome.SKIPPED_UNSUPPORTED_RACE
     assert result.skip_reason == HORWASP_SKIP_REASON
     assert result.outcome not in INFERENCE_FAILURE_OUTCOMES
+
+
+@pytest.mark.parametrize("case_time_limit_seconds", [5.0, None])
+def test_a_case_solves_on_the_limits_of_its_run_options(case_time_limit_seconds):
+    _, cases = load_manifest()
+    host2 = next(case for case in cases if case.id == "628580-p1-host2")
+    case_options = CaseRunOptions(
+        case_time_limit_seconds=case_time_limit_seconds,
+        search_effort_level=SearchEffortLevel.FAST,
+    )
+
+    with patch(
+        "tests.inference_corpus.pipeline_tier1.run_inference_with_artifacts",
+        return_value=SkippedRun(payload={}),
+    ) as run_inference:
+        result = run_manifest_case(host2, case_options=case_options)
+
+    limits = run_inference.call_args.kwargs
+    assert limits["time_limit_seconds"] == case_time_limit_seconds
+    assert limits["search_effort_level"] is SearchEffortLevel.FAST
+    assert result.case_options.case_time_limit_seconds == case_time_limit_seconds
+    assert result.case_options.search_effort_level is SearchEffortLevel.FAST
 
 
 def test_complexity_ordinal_ordering():

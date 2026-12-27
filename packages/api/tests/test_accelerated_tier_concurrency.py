@@ -12,9 +12,6 @@ from api.analytics.military_score_inference.inference_row_runner import (
     run_inference_tier_job,
     solve_context,
 )
-from api.analytics.military_score_inference.inference_stream_orchestration import (
-    new_ladder_state,
-)
 from api.analytics.military_score_inference.inference_stream_session import (
     InferenceRowStreamSession,
 )
@@ -69,7 +66,6 @@ def test_concurrent_shared_rowrun_accelerated_completes_without_raise(
     )
     run = new_tier_row_run(session)
     run.ladder = replace(run.ladder, orchestration=orchestration)
-    run.ladder = replace(run.ladder, ladder_state=new_ladder_state())
 
     callbacks = InferenceTierJobCallbacks(
         emit_tier_started_progress=lambda: None,
@@ -119,7 +115,6 @@ def test_solve_context_raises_when_segments_exhausted(sample_turn) -> None:
     )
     run = new_tier_row_run(session)
     run.ladder = replace(run.ladder, orchestration=orchestration)
-    run.ladder = replace(run.ladder, ladder_state=new_ladder_state())
 
     try:
         solve_context(run)
@@ -147,7 +142,6 @@ def test_run_inference_tier_job_idempotent_when_segments_exhausted(
     )
     run = new_tier_row_run(session)
     run.ladder = replace(run.ladder, orchestration=orchestration)
-    run.ladder = replace(run.ladder, ladder_state=new_ladder_state())
     callbacks = InferenceTierJobCallbacks(
         emit_tier_started_progress=lambda: None,
         emit_progress=lambda: None,

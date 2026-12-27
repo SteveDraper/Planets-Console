@@ -13,12 +13,6 @@ from api.analytics.military_score_inference.actions import (
     build_inference_problem,
 )
 from api.analytics.military_score_inference.inference_api_payload import STATUS_SOLVER_ERROR
-from api.analytics.military_score_inference.inference_row_runner import (
-    InferenceTierJobCallbacks,
-    TierJobContinue,
-    TierJobRowComplete,
-    run_inference_tier_job,
-)
 from api.analytics.military_score_inference.inference_stream_orchestration import (
     InferenceStreamOrchestration,
 )
@@ -47,6 +41,7 @@ from tests.accelerated_segment_helpers import (
 )
 from tests.inference_observation_helpers import reported_row_observation
 from tests.scores_exports_helpers import ADMIT_EVERY_WRITE
+from tests.scores_ladder_helpers import solve_row
 
 pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
 
@@ -94,20 +89,12 @@ def _finish_each_ladder(monkeypatch, solutions: tuple[InferenceSolution, ...] = 
 
 def _complete_event(run: RowRun, persistence: InferenceRowPersistenceService) -> dict[str, object]:
     """Run the row to its terminal; the row stored from it has the same status."""
-    callbacks = InferenceTierJobCallbacks(
-        emit_tier_started_progress=lambda: None,
-        emit_progress=lambda: None,
-        emit_held_solutions=lambda: None,
-    )
-    outcome = run_inference_tier_job(run, callbacks)
-    while isinstance(outcome, TierJobContinue):
-        outcome = run_inference_tier_job(run, callbacks)
-    assert isinstance(outcome, TierJobRowComplete)
-    complete = row_complete_to_complete_wire_event(outcome.row_complete)
+    row_complete = solve_row(run)
+    complete = row_complete_to_complete_wire_event(row_complete)
 
     session = run.session
     persistence.persist_row_complete_guarded(
-        outcome.row_complete,
+        row_complete,
         guard=ADMIT_EVERY_WRITE,
         game_id=session.game_id,
         perspective=session.perspective,
@@ -207,7 +194,6 @@ def test_a_batch_row_whose_solver_failed_reports_its_status(sample_turn) -> None
         fail,
         sample_turn,
         reported_row_observation(sample_turn.scores[0], sample_turn),
-        catalog=None,
         prior_fleet=PriorTurnFleetTorpResolution(overlay=None, input_status="applied"),
     )
 

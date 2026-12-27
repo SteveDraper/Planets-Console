@@ -8,8 +8,10 @@ Runtime catalog widens use step-local mechanisms (e.g. ``include_component_ids``
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import math
+from dataclasses import dataclass, replace
 from functools import lru_cache
+from itertools import pairwise
 from pathlib import Path
 from threading import Lock
 from typing import Any, Literal
@@ -18,6 +20,10 @@ from api.analytics.fleet.option_set_mass import DEFAULT_OPTION_SET_MASS_THRESHOL
 from api.analytics.military_score_inference.models import (
     DEFAULT_NEAR_BEST_OBJECTIVE_THRESHOLD,
     ProbabilityBinBounds,
+)
+from api.analytics.military_score_inference.search_effort import (
+    SearchEffortLevel,
+    SearchEffortLimits,
 )
 from api.analytics.scores_assets import Scores
 from api.serialization.yaml_documents import load_yaml_mapping
@@ -117,6 +123,14 @@ class InferenceTierPolicyStep:
     # Reserved soft-global envelopes (inference search effort). min defaults 0; max None = uncapped.
     min_effort: float = 0.0
     max_effort: float | None = None
+
+    def with_effort_scale(self, scale: float) -> InferenceTierPolicyStep:
+        """This step with its minimum and maximum effort multiplied by ``scale``."""
+        return replace(
+            self,
+            min_effort=self.min_effort * scale,
+            max_effort=None if self.max_effort is None else self.max_effort * scale,
+        )
 
     def constraint_snapshot(self) -> dict[str, object]:
         snapshot: dict[str, object] = {
@@ -692,6 +706,54 @@ def parse_tier_policy_steps(document: dict[str, Any]) -> tuple[InferenceTierPoli
     return steps
 
 
+def _parse_search_effort_limit(raw: object, *, location: str) -> float:
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not 0 < raw < math.inf:
+        raise ValueError(f"{location} must be a positive number")
+    return float(raw)
+
+
+def parse_search_effort_levels(
+    document: dict[str, Any],
+    steps: tuple[InferenceTierPolicyStep, ...],
+) -> dict[SearchEffortLevel, SearchEffortLimits]:
+    """Parse the limits of every search effort level and check them against ``steps``."""
+    raw_levels = document.get("searchEffortLevels")
+    if not isinstance(raw_levels, dict) or set(raw_levels) != set(SearchEffortLevel):
+        raise ValueError(
+            "tier policy searchEffortLevels must define exactly: " + ", ".join(SearchEffortLevel)
+        )
+    tier_minimum_total = sum(step.min_effort for step in steps)
+    parsed: dict[SearchEffortLevel, SearchEffortLimits] = {}
+    for level in SearchEffortLevel:
+        location = f"tier policy searchEffortLevels.{level}"
+        raw_limits = raw_levels[level]
+        if not isinstance(raw_limits, dict):
+            raise ValueError(f"{location} must be a mapping")
+        limits = SearchEffortLimits(
+            level=level,
+            row_allowance=_parse_search_effort_limit(
+                raw_limits.get("rowAllowance"), location=f"{location}.rowAllowance"
+            ),
+            tier_scale=_parse_search_effort_limit(
+                raw_limits.get("tierEffortScale"), location=f"{location}.tierEffortScale"
+            ),
+        )
+        scaled_minimum_total = tier_minimum_total * limits.tier_scale
+        if limits.row_allowance < scaled_minimum_total:
+            raise ValueError(
+                f"{location}.rowAllowance ({limits.row_allowance}) must cover the "
+                f"scaled tier minimums ({scaled_minimum_total})"
+            )
+        parsed[level] = limits
+    for lower, higher in pairwise(parsed.values()):
+        if higher.row_allowance < lower.row_allowance or higher.tier_scale < lower.tier_scale:
+            raise ValueError(
+                f"tier policy searchEffortLevels.{higher.level} limits must not be lower than "
+                f"those of {lower.level}"
+            )
+    return parsed
+
+
 def _validate_production_escape_tier(steps: tuple[InferenceTierPolicyStep, ...]) -> None:
     from api.analytics.military_score_inference.aggregate_action_registry import (
         SHIP_TORPS_PER_TYPE_ALLOWLIST_KEY,
@@ -723,6 +785,7 @@ class _DefaultTierPolicySnapshot:
     bins: dict[str, tuple[ProbabilityBinBounds, ...]]
     thresholds: SolverThresholds
     tuning: FleetInferenceTuning
+    search_effort_levels: dict[SearchEffortLevel, SearchEffortLimits]
 
 
 # lru_cache computes misses without holding its lock. Serialize default-path
@@ -741,6 +804,7 @@ def _load_default_tier_policy_snapshot() -> _DefaultTierPolicySnapshot:
         bins=parse_aggregate_probability_bins(document),
         thresholds=parse_solver_thresholds(document),
         tuning=parse_fleet_inference_tuning(document),
+        search_effort_levels=parse_search_effort_levels(document, steps),
     )
 
 
@@ -754,12 +818,27 @@ def resolve_tier_policies(
 ) -> tuple[InferenceTierPolicyStep, ...]:
     """Load and validate the static tier policy ladder from ``base_path`` (or the default asset).
 
+    The steps carry the unscaled tier limits; a search effort level scales them per ladder.
     Default-path results reuse the process-lifetime snapshot so concurrent scores
     ``tier_solve`` workers do not re-read the shipped file.
     """
     if base_path is None:
         return _default_tier_policy_snapshot().steps
     return parse_tier_policy_steps(load_tier_policy_document(base_path))
+
+
+def resolve_search_effort_limits(level: SearchEffortLevel) -> SearchEffortLimits:
+    """The limits ``level`` gives a row, from the shipped policy asset."""
+    return _default_tier_policy_snapshot().search_effort_levels[level]
+
+
+def search_effort_limits_with_scaled_steps(
+    level: SearchEffortLevel,
+    steps: tuple[InferenceTierPolicyStep, ...],
+) -> tuple[SearchEffortLimits, tuple[InferenceTierPolicyStep, ...]]:
+    """The limits a ladder running on ``level`` takes, and ``steps`` scaled to match them."""
+    search_effort = resolve_search_effort_limits(level)
+    return search_effort, tuple(step.with_effort_scale(search_effort.tier_scale) for step in steps)
 
 
 def torp_escape_tier_index(steps: tuple[InferenceTierPolicyStep, ...]) -> int | None:

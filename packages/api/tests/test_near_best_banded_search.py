@@ -1,7 +1,7 @@
 """Band enumeration and single-hit seeds match the successive near-best walk."""
 
 import pytest
-from api.analytics.military_score_inference import near_best_structural_search as near_best
+from api.analytics.military_score_inference import clipped_solve
 from api.analytics.military_score_inference.actions import (
     ActionCatalog,
     build_inference_problem,
@@ -234,14 +234,14 @@ def test_feasible_hit_at_the_limit_reports_the_limit_as_the_stop_reason(
     search_mode: StructuralSearchMode,
 ) -> None:
     """The hit reaches the maximize cap, but the spent allowance is what ended the search."""
-    real_invoke = near_best.invoke_cp_sat_solve
+    real_invoke = clipped_solve.invoke_cp_sat_solve
 
     def solve_without_proof(solver, model, callback=None) -> int:
         real_invoke(solver, model, callback)
         return cp_model.FEASIBLE
 
-    monkeypatch.setattr(near_best, "invoke_cp_sat_solve", solve_without_proof)
-    monkeypatch.setattr(near_best, "_solver_effort", lambda _solver: 1.0)
+    monkeypatch.setattr(clipped_solve, "invoke_cp_sat_solve", solve_without_proof)
+    monkeypatch.setattr(clipped_solve, "_solver_effort", lambda _solver: 1.0)
     problem = build_inference_problem(
         _observation(),
         _catalog(),
@@ -262,13 +262,13 @@ def test_band_enumeration_stopped_by_the_limit_keeps_the_hits_it_found(
     """Only the proof that the band is complete is missing, so every hit found is held."""
     problem = build_inference_problem(_observation(), _catalog(), max_solutions=20)
     complete = solve_inference_problem(problem)
-    real_invoke = near_best.invoke_cp_sat_solve
+    real_invoke = clipped_solve.invoke_cp_sat_solve
 
     def enumerate_without_proof(solver, model, callback=None) -> int:
         status = real_invoke(solver, model, callback)
         return cp_model.FEASIBLE if solver.parameters.enumerate_all_solutions else status
 
-    monkeypatch.setattr(near_best, "invoke_cp_sat_solve", enumerate_without_proof)
+    monkeypatch.setattr(clipped_solve, "invoke_cp_sat_solve", enumerate_without_proof)
 
     stopped = solve_inference_problem(problem)
 
@@ -293,17 +293,18 @@ def test_rejected_maximize_reports_the_model_as_the_stop_reason(
     status: str,
 ) -> None:
     """A model CP-SAT rejects was not searched. Hits found before it stay held."""
-    real_invoke = near_best.invoke_cp_sat_solve
+    real_invoke = clipped_solve.invoke_cp_sat_solve
     solves = 0
 
     def reject_after_hits(solver, model, callback=None) -> int:
         nonlocal solves
         solves += 1
         if solves > hits_before_rejection:
+            real_invoke(solver, model)
             return cp_model.MODEL_INVALID
         return real_invoke(solver, model, callback)
 
-    monkeypatch.setattr(near_best, "invoke_cp_sat_solve", reject_after_hits)
+    monkeypatch.setattr(clipped_solve, "invoke_cp_sat_solve", reject_after_hits)
     problem = build_inference_problem(_observation(), _catalog(), max_solutions=20)
 
     result = solve_inference_problem(problem, search_mode=search_mode)

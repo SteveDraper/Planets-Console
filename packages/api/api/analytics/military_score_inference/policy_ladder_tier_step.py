@@ -328,17 +328,16 @@ def run_policy_ladder_tier_step(
     time_limit_seconds: float | None,
     cancel_token: InferenceCancelToken | None = None,
     on_admitted: Callable[[InferenceSolution], None] | None = None,
-    search_effort_allowance: float | None = None,
     hang_fuse_seconds: float | None = None,
 ) -> None:
     """Run one inference search tier step; mutates ``state`` in place.
 
-    Stream callers pass ``search_effort_allowance``. Remaining effort is the
-    allowance minus deterministic time already spent, so queue wait between
+    A ladder with ``state.search_effort`` runs on those limits. Remaining effort is
+    the row allowance minus deterministic time already spent, so queue wait between
     continues does not shrink it. Wall clock is only ``hang_fuse_seconds``.
 
-    Batch callers pass ``time_limit_seconds`` and leave the effort allowance
-    unset. That path still clips each Solve on remaining case wall time.
+    A ladder without them clips each Solve on the wall time left of
+    ``time_limit_seconds``. Only a batch ladder can be without.
 
     ``prior_fleet`` is an input of this step, like ``observation`` and ``turn``:
     the ladder does not hold one. None solves as no known prior fleet.
@@ -379,11 +378,12 @@ def run_policy_ladder_tier_step(
 
     step_index = state.next_step_index
     policy_step = state.policy_steps[step_index]
-    if search_effort_allowance is not None:
+    if state.search_effort is not None:
+        row_allowance = state.search_effort.row_allowance
         fuse_seconds = (
             INFERENCE_SEARCH_HANG_FUSE_SECONDS if hang_fuse_seconds is None else hang_fuse_seconds
         )
-        global_remaining = remaining_effort(search_effort_allowance, state.search_effort_spent)
+        global_remaining = remaining_effort(row_allowance, state.search_effort_spent)
         allowance, reserved, spendable = tier_step_allowance(
             state.policy_steps,
             step_index,
@@ -395,7 +395,7 @@ def run_policy_ladder_tier_step(
             allowance=allowance,
             reserved_for_later=reserved,
             spendable=spendable,
-            row_effort_allowance=search_effort_allowance,
+            row_effort_allowance=row_allowance,
             hang_fuse_seconds=fuse_seconds,
             budget_started_at=state.search_wall_seconds,
         )
@@ -598,7 +598,7 @@ def run_policy_ladder_tier_step(
             should_stop=budget_exhausted,
             search_budget=run,
         ):
-            if budget_exhausted():
+            if run.peek_stop() in (TierStopKind.CANCEL, TierStopKind.HANG_FUSE):
                 break
             admit_solution(rewrite)
 

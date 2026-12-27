@@ -33,10 +33,17 @@ from api.analytics.military_score_inference.models import (
     InferenceSolutionShipBuild,
 )
 from api.analytics.military_score_inference.policy_ladder_state import PolicyLadderState
+from api.analytics.military_score_inference.search_effort import (
+    DEFAULT_SEARCH_EFFORT_LEVEL,
+)
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.military_score_inference.tier_ladder_registration import (
     StreamBoundRegistration,
     TierLadderRegistration,
+)
+from api.analytics.military_score_inference.tier_policy import (
+    InferenceTierPolicyStep,
+    search_effort_limits_with_scaled_steps,
 )
 from api.analytics.options import TurnAnalyticsOptions
 from api.analytics.scores.export_precedence import ScoresExportResolutionContext
@@ -369,6 +376,20 @@ def inference_solution(
     )
 
 
+def live_ladder_state(
+    policy_steps: tuple[InferenceTierPolicyStep, ...], **ladder_fields: object
+) -> PolicyLadderState:
+    """A ladder a live run can search: these unscaled steps, run on the default level."""
+    search_effort, scaled_steps = search_effort_limits_with_scaled_steps(
+        DEFAULT_SEARCH_EFFORT_LEVEL, policy_steps
+    )
+    return PolicyLadderState(
+        policy_steps=scaled_steps,
+        search_effort=search_effort,
+        **ladder_fields,
+    )
+
+
 def schedule_row_with_ladder(
     scheduler: InferenceRowScheduler,
     sample_turn,
@@ -409,8 +430,8 @@ def schedule_row_with_ladder(
         )
     run.ladder = replace(
         run.ladder,
-        ladder_state=PolicyLadderState(
-            policy_steps=(),
+        ladder_state=live_ladder_state(
+            (),
             merged_solutions=merged_solutions,
             last_status=last_status,
             time_limited=time_limited,

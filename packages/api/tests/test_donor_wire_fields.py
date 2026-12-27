@@ -6,7 +6,6 @@ from dataclasses import replace
 
 import pytest
 from api.analytics.fleet.types import CounterpartyFleet, CounterpartyFleetLoader
-from api.analytics.military_score_inference import analytic
 from api.analytics.military_score_inference.actions import ActionCatalog
 from api.analytics.military_score_inference.arrival_assignment import (
     ArrivalAssignment,
@@ -129,13 +128,12 @@ def _load_recorded(_player_id: int) -> CounterpartyFleet:
 @pytest.fixture
 def unsolved_step(monkeypatch) -> None:
     """Every solve ends without a solution, over the row's real catalog."""
-    for module in ("policy_ladder_tier_step", "analytic"):
-        monkeypatch.setattr(
-            f"api.analytics.military_score_inference.{module}.solve_inference_problem",
-            lambda _problem, **_kwargs: InferenceResult(
-                status=STATUS_NO_EXACT_SOLUTION, solutions=(), diagnostics={}
-            ),
-        )
+    monkeypatch.setattr(
+        "api.analytics.military_score_inference.policy_ladder_tier_step.solve_inference_problem",
+        lambda _problem, **_kwargs: InferenceResult(
+            status=STATUS_NO_EXACT_SOLUTION, solutions=(), diagnostics={}
+        ),
+    )
 
 
 def _arrival_row(sample_turn: TurnInfo, *donors: Score) -> tuple[InferenceObservation, TurnInfo]:
@@ -220,12 +218,6 @@ def test_a_row_stopped_after_its_catalog_keeps_its_ledgers(sample_turn, unsolved
     stopped = stopped_row_complete_from_ladder(state, observation, turn, prior_fleet=None)
     assert stopped.result.donor_ledgers == (RECORDED,)
     assert stopped.wire_payload.donor_ledgers == [RECORDED_WIRE]
-
-
-def test_a_solve_over_a_given_catalog_reports_its_ledgers(unsolved_step) -> None:
-    catalog = ActionCatalog((), (), {}, donor_ledgers=(RECORDED,))
-    result, *_ = analytic._run_corpus_prebuilt_inference(_observation(), catalog)
-    assert result.donor_ledgers == (RECORDED,)
 
 
 def test_an_unfinished_row_omits_its_ledgers(sample_turn) -> None:

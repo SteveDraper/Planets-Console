@@ -41,30 +41,38 @@ from api.analytics.military_score_inference.row_complete_factory import (
     stopped_row_complete_from_base,
     stopped_row_complete_from_ladder,
 )
+from api.analytics.military_score_inference.search_effort import SearchEffortLimits
 from api.analytics.military_score_inference.ship_first_overshoot import (
     resolve_ship_first_overshoot_plan,
 )
-from api.analytics.military_score_inference.tier_policy import resolve_tier_policies
+from api.analytics.military_score_inference.tier_policy import (
+    InferenceTierPolicyStep,
+    resolve_tier_policies,
+    search_effort_limits_with_scaled_steps,
+)
 from api.concepts.accelerated_scoreboard_split import AcceleratedInferenceSegment
 from api.models.game import TurnInfo
 from api.models.player import Score
 
 
 def new_ladder_state(
-    session: InferenceRowStreamSession | None = None,
+    session: InferenceRowStreamSession,
     *,
     load_counterparty_fleet: CounterpartyFleetLoader | None = None,
 ) -> PolicyLadderState:
-    """Build a fresh ladder snapshot. Session, when given, seeds its mask and row facts.
+    """Build a fresh ladder, seeded with the session's mask, row facts and search effort level.
 
     ``load_counterparty_fleet`` is the donor-ledger loader for warship arrivals
     and the incoming warship floor. The scores tier registry supplies it when the session has a
     query context and the row does not solve in accelerated segments.
     """
-    if session is None:
-        return _assemble_ladder_state(None, load_counterparty_fleet=load_counterparty_fleet)
+    search_effort, policy_steps = search_effort_limits_with_scaled_steps(
+        session.search_effort_level, resolve_tier_policies()
+    )
     return _assemble_ladder_state(
         session,
+        policy_steps=policy_steps,
+        search_effort=search_effort,
         resolved_mask=session.resolved_mask,
         hopeless_context=hopeless_row_facts_from_session(session),
         load_counterparty_fleet=load_counterparty_fleet,
@@ -78,7 +86,8 @@ def continue_ladder_state(
     """Build the next accelerated segment's ladder from the previous segment's.
 
     Every carried input comes from ``previous``, where ``None`` is a real value,
-    so the ladder does not depend on the session it started with. The prior
+    so the ladder does not depend on the session it started with: a session with
+    another search effort level does not change the row's limits. The prior
     fleet is not carried: each tier step takes it as an argument. No accelerated
     segment has a counterparty fleet loader. The session's observation and turn
     feed only the overshoot plan; every RowRun for one scores scope shares the
@@ -86,31 +95,34 @@ def continue_ladder_state(
     """
     return _assemble_ladder_state(
         session,
+        policy_steps=previous.policy_steps,
+        search_effort=previous.search_effort,
         resolved_mask=previous.resolved_mask,
         hopeless_context=previous.hopeless_context,
     )
 
 
 def _assemble_ladder_state(
-    session: InferenceRowStreamSession | None,
+    session: InferenceRowStreamSession,
     *,
-    resolved_mask: ResolvedHullCatalogMask | None = None,
-    hopeless_context: HopelessRowFacts | None = None,
+    policy_steps: tuple[InferenceTierPolicyStep, ...],
+    search_effort: SearchEffortLimits | None,
+    resolved_mask: ResolvedHullCatalogMask | None,
+    hopeless_context: HopelessRowFacts | None,
     load_counterparty_fleet: CounterpartyFleetLoader | None = None,
 ) -> PolicyLadderState:
-    state = PolicyLadderState(
-        policy_steps=tuple(resolve_tier_policies(None)),
+    return PolicyLadderState(
+        policy_steps=policy_steps,
+        search_effort=search_effort,
         resolved_mask=resolved_mask,
         hopeless_context=hopeless_context,
-    )
-    if session is not None:
-        state.ship_first_overshoot = resolve_ship_first_overshoot_plan(
+        load_counterparty_fleet=load_counterparty_fleet,
+        ship_first_overshoot=resolve_ship_first_overshoot_plan(
             session.observation,
             session.turn,
             hopeless_context=hopeless_context,
-        )
-    state.load_counterparty_fleet = load_counterparty_fleet
-    return state
+        ),
+    )
 
 
 @dataclass

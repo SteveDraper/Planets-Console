@@ -3,13 +3,6 @@
 from __future__ import annotations
 
 import pytest
-from api.analytics.military_score_inference.actions import (
-    ActionCatalog,
-    build_action_catalog_from_turn,
-)
-from api.analytics.military_score_inference.analytic import (
-    _run_corpus_prebuilt_inference,
-)
 from api.analytics.military_score_inference.count_lattice import (
     DeparturePin,
 )
@@ -17,7 +10,7 @@ from api.analytics.military_score_inference.military_sat_admission import (
     military_sat_admission,
     pairing_and_idle_dock_from_turn,
 )
-from api.analytics.military_score_inference.models import InferenceObservation, InferenceResult
+from api.analytics.military_score_inference.models import InferenceObservation
 from api.analytics.military_score_inference.policy_ladder import (
     solve_with_policy_ladder,
 )
@@ -27,7 +20,6 @@ from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
 )
 from api.analytics.military_score_inference.ship_transfer_families import TRADE_ACTION_PREFIX
 from api.analytics.military_score_inference.solver import STATUS_EXACT
-from api.analytics.military_score_inference.tier_policy import resolve_tier_policies
 from api.models.game import TurnInfo
 
 from tests.fixtures.military_sat_admission import (
@@ -40,7 +32,6 @@ from tests.fixtures.military_sat_admission import (
 )
 from tests.fixtures.military_score_inference import (
     _observation,
-    prior_fleet_without_max_tech,
     refused_ladder_result,
     without_player_minefields,
 )
@@ -102,21 +93,6 @@ def _same_class_swap_turn(sample_turn) -> tuple[InferenceObservation, TurnInfo]:
     return observation, turn_with_peers(sample_turn, observation, peer)
 
 
-def _solve_on_both_paths(
-    observation: InferenceObservation,
-    turn: TurnInfo,
-    prior_fleet: PriorTurnFleetTorpResolution | None,
-) -> tuple[InferenceResult, InferenceResult]:
-    ladder_result, *_ = solve_with_policy_ladder(observation, turn, prior_fleet=prior_fleet)
-    prebuilt_result, *_ = _run_corpus_prebuilt_inference(
-        observation,
-        build_action_catalog_from_turn(observation, turn, policy_step=resolve_tier_policies()[-1]),
-        turn=turn,
-        prior_fleet=prior_fleet,
-    )
-    return ladder_result, prebuilt_result
-
-
 @pytest.mark.parametrize(
     "prior_fleet",
     [
@@ -131,35 +107,31 @@ def test_a_swap_with_no_loaded_fleet_solves_without_a_swap_action(sample_turn, p
     observation, turn = _same_class_swap_turn(sample_turn)
     pairing, _idle_dock = pairing_and_idle_dock_from_turn(observation, turn)
     assert [trade.is_same_class_swap for trade in pairing.trades] == [True]
-    for result in _solve_on_both_paths(observation, turn, prior_fleet):
-        assert result.status == STATUS_EXACT
-        assert result.solutions
-        assert not any(
-            action.action_id.startswith(TRADE_ACTION_PREFIX)
-            for solution in result.solutions
-            for action in solution.actions
-        )
+    result, *_ = solve_with_policy_ladder(observation, turn, prior_fleet=prior_fleet)
+    assert result.status == STATUS_EXACT
+    assert result.solutions
+    assert not any(
+        action.action_id.startswith(TRADE_ACTION_PREFIX)
+        for solution in result.solutions
+        for action in solution.actions
+    )
 
 
 def test_a_swap_with_a_loaded_empty_fleet_is_refused(sample_turn):
     observation, turn = _same_class_swap_turn(sample_turn)
     loaded_empty = resolution_from_fleet_records([], catalog_turn=turn)
-    ladder_result, prebuilt_result = _solve_on_both_paths(observation, turn, loaded_empty)
-    assert ladder_result.diagnostics == {"reason": "departure_count_short", "satAdmitted": False}
-    assert prebuilt_result == ladder_result
+    result, *_ = solve_with_policy_ladder(observation, turn, prior_fleet=loaded_empty)
+    assert result.diagnostics == {"reason": "departure_count_short", "satAdmitted": False}
 
 
 def test_a_drop_is_refused_alike_with_no_loaded_fleet_and_with_an_empty_one(sample_turn):
     """No ship is known either way, so the leftover bound is the same too."""
     observation, turn = unpinned_warship_drop_turn(sample_turn)
     loaded_empty = resolution_from_fleet_records([], catalog_turn=turn)
-    refusals = [
-        refusal
-        for prior_fleet in (None, loaded_empty)
-        for refusal in _solve_on_both_paths(observation, turn, prior_fleet)
-    ]
-    assert refusals[0].diagnostics == {"reason": "departure_count_short", "satAdmitted": False}
-    assert all(refusal == refusals[0] for refusal in refusals)
+    without_fleet, *_ = solve_with_policy_ladder(observation, turn, prior_fleet=None)
+    with_empty_fleet, *_ = solve_with_policy_ladder(observation, turn, prior_fleet=loaded_empty)
+    assert without_fleet.diagnostics == {"reason": "departure_count_short", "satAdmitted": False}
+    assert with_empty_fleet == without_fleet
 
 
 @pytest.mark.parametrize(
@@ -171,19 +143,10 @@ def test_a_drop_is_refused_alike_with_no_loaded_fleet_and_with_an_empty_one(samp
     ],
     ids=["unpinned warship", "count-short warship", "count-short freighter"],
 )
-def test_ladder_and_prebuilt_refusals_report_the_same_reason(
-    sample_turn, warship_delta, freighter_delta, records, reason
-):
+def test_a_refusal_reports_its_reason(sample_turn, warship_delta, freighter_delta, records, reason):
     observation = _observation(
         warship_delta=warship_delta, freighter_delta=freighter_delta, military_delta_2x=-40
     )
     turn = without_player_minefields(sample_turn, observation.player_id)
-    ladder_result = refused_ladder_result(observation, turn, *records)
-    prebuilt_result, *_ = _run_corpus_prebuilt_inference(
-        observation,
-        ActionCatalog((), (), {}),
-        turn=turn,
-        prior_fleet=prior_fleet_without_max_tech(*records),
-    )
-    assert ladder_result.diagnostics == {"reason": reason, "satAdmitted": False}
-    assert prebuilt_result == ladder_result
+    result = refused_ladder_result(observation, turn, *records)
+    assert result.diagnostics == {"reason": reason, "satAdmitted": False}

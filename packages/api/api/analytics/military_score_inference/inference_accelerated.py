@@ -1,9 +1,9 @@
 """Accelerated-start segment execution and the row built from the segments.
 
-Batch JSON (``solve_accelerated_segments``) runs a full policy ladder per segment with a
-per-case time budget. SPA streaming runs one tier job at a time via the inference row
-scheduler and ``InferenceStreamOrchestration``; segments chain without a row time cap.
-Both then build the row with ``accelerated_row``.
+Batch JSON (``solve_accelerated_segments``) runs a full policy ladder per segment, on a
+share of the row's time limit or on a search effort level's limits. SPA streaming runs one
+tier job at a time via the inference row scheduler and ``InferenceStreamOrchestration``;
+segments chain without a row time cap. Both then build the row with ``accelerated_row``.
 
 Each segment is judged alone. A refused segment is a result like any other, so solving
 goes on to the next one, and a row shows the status and product of its own host turn only.
@@ -63,6 +63,7 @@ from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
 from api.analytics.military_score_inference.prior_turn_fleet_torp_overlay import (
     fleet_torp_input_status_diagnostics,
 )
+from api.analytics.military_score_inference.search_effort import SearchEffortLevel
 from api.analytics.military_score_inference.solver import (
     STATUS_INVALID_PROBLEM,
 )
@@ -93,6 +94,7 @@ def run_accelerated_segment_policy_ladder(
     *,
     max_solutions: int,
     time_limit_seconds: float | None,
+    search_effort_level: SearchEffortLevel | None = None,
     cancel_token: InferenceCancelToken | None = None,
     on_admitted: Callable[[InferenceSolution], None] | None = None,
     resolved_mask: ResolvedHullCatalogMask | None = None,
@@ -100,16 +102,12 @@ def run_accelerated_segment_policy_ladder(
 ) -> AcceleratedSegmentResult:
     """Run the policy ladder for one accelerated segment."""
     observation = observation_from_accelerated_segment(score, turn, segment)
-    resolved_time_limit = (
-        time_limit_seconds
-        if time_limit_seconds is not None
-        else DEFAULT_INFERENCE_TIME_LIMIT_SECONDS
-    )
     result, catalog, problem, policy_steps_attempted, step_diagnostics = solve_with_policy_ladder(
         observation,
         turn,
         max_solutions=max_solutions,
-        time_limit_seconds=resolved_time_limit,
+        time_limit_seconds=time_limit_seconds,
+        search_effort_level=search_effort_level,
         cancel_token=cancel_token,
         on_admitted=on_admitted,
         resolved_mask=resolved_mask,
@@ -131,15 +129,18 @@ def solve_accelerated_segments(
     turn: TurnInfo,
     segments: tuple[AcceleratedInferenceSegment, ...],
     *,
-    time_limit_seconds: float = DEFAULT_INFERENCE_TIME_LIMIT_SECONDS,
+    time_limit_seconds: float | None = DEFAULT_INFERENCE_TIME_LIMIT_SECONDS,
+    search_effort_level: SearchEffortLevel | None = None,
     resolved_mask: ResolvedHullCatalogMask | None = None,
     prior_fleet: PriorTurnFleetTorpResolution | None = None,
 ) -> tuple[AcceleratedSegmentResult, ...]:
     """Solve the accel window, then the reported host turn with the window's ships as evidence.
 
-    Each segment solves with the prior fleet ``prior_fleet_for_segment`` gives it.
+    Each segment solves with the prior fleet ``prior_fleet_for_segment`` gives it. The
+    segments share ``time_limit_seconds`` equally. With a ``search_effort_level`` they
+    share nothing: each one's ladder has the whole limits of that level, as on a live row.
     """
-    per_segment_time = time_limit_seconds / len(segments)
+    segment_time_limit = None if time_limit_seconds is None else time_limit_seconds / len(segments)
     segment_solves: list[AcceleratedSegmentResult] = []
     for segment in segments:
         segment_solves.append(
@@ -148,7 +149,8 @@ def solve_accelerated_segments(
                 turn,
                 segment,
                 max_solutions=20,
-                time_limit_seconds=per_segment_time,
+                time_limit_seconds=segment_time_limit,
+                search_effort_level=search_effort_level,
                 resolved_mask=resolved_mask,
                 prior_fleet=prior_fleet_for_segment(prior_fleet, segment_solves, solve_turn=turn),
             )

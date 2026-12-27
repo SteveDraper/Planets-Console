@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+import os
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, Protocol
 
@@ -63,6 +64,25 @@ def _cp_solver_status():
     return cp_model
 
 
+def configured_sat_search_workers() -> int:
+    """Return CP-SAT ``num_workers`` for one wall-clock ``Solve()`` call.
+
+    Default is **1**: multi-worker CP-SAT portfolios (LNS) routinely overshoot
+    short limits. Parallelism belongs across rows, not inside one solve. Override
+    with ``MILITARY_SCORE_INFERENCE_NUM_SEARCH_WORKERS`` for experiments / batch
+    jobs. An effort-limited solve ignores the override and always uses 1, so no
+    host setting changes what a **search effort level** finds.
+
+    Callers must set only ``parameters.num_workers``. Also setting the deprecated
+    ``num_search_workers`` to a non-zero value makes OR-Tools return
+    ``MODEL_INVALID`` (empty search; fleet warships stay "?").
+    """
+    raw = os.environ.get("MILITARY_SCORE_INFERENCE_NUM_SEARCH_WORKERS")
+    if raw is not None:
+        return max(1, int(raw))
+    return 1
+
+
 @dataclass(frozen=True)
 class EffortSolveClip:
     """Stream Solve clip: deterministic-time allowance; wall only for hang fuse."""
@@ -81,6 +101,8 @@ class EffortSolveClip:
         solver.parameters.max_deterministic_time = max(0.0, self.max_deterministic_time)
         if self.hang_fuse_remaining is not None:
             solver.parameters.max_time_in_seconds = max(0.0, self.hang_fuse_remaining)
+        # Never the deprecated ``num_search_workers`` too: see ``configured_sat_search_workers``.
+        solver.parameters.num_workers = 1
 
     def next_solve(
         self,
@@ -151,6 +173,7 @@ class WallSolveClip:
 
     def apply_to_solver(self, solver: cp_model.CpSolver) -> None:
         solver.parameters.max_time_in_seconds = max(0.0, self.max_time_in_seconds)
+        solver.parameters.num_workers = configured_sat_search_workers()
 
     def next_solve(
         self,

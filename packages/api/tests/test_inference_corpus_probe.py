@@ -3,7 +3,14 @@
 import time
 from unittest.mock import MagicMock
 
-from tests.inference_corpus.models import CaseOutcome, CorpusCaseResult, DiscoveredCase
+from api.analytics.military_score_inference.search_effort import SearchEffortLevel
+
+from tests.inference_corpus.models import (
+    CaseOutcome,
+    CaseRunOptions,
+    CorpusCaseResult,
+    DiscoveredCase,
+)
 from tests.inference_corpus.report import run_local_corpus
 from tests.inference_corpus.worker import DiscoveredCaseJob
 
@@ -121,6 +128,7 @@ def test_run_local_corpus_uses_process_pool_when_workers_gt_one(monkeypatch, tmp
         "tests.inference_corpus.report.per_process_search_workers",
         lambda workers: 2,
     )
+    case_options = CaseRunOptions(search_effort_level=SearchEffortLevel.THOROUGH)
 
     report = run_local_corpus(
         store=MagicMock(),
@@ -129,11 +137,13 @@ def test_run_local_corpus_uses_process_pool_when_workers_gt_one(monkeypatch, tmp
         game_id=628580,
         workers=2,
         storage_root=tmp_path,
+        case_options=case_options,
     )
 
     assert len(mapped_jobs) == len(cases)
     assert all(job.storage_root == str(tmp_path.resolve()) for job in mapped_jobs)
     assert all(job.num_search_workers == 2 for job in mapped_jobs)
+    assert all(job.case_options == case_options for job in mapped_jobs)
     assert report.passed_count == len(cases)
 
 

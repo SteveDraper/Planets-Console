@@ -16,7 +16,6 @@ from api.analytics.military_score_inference.inference_row_runner import (
     InferenceTierJobCallbacks,
     TierJobContinue,
     run_inference_tier_job,
-    stream_row_search_effort_allowance,
 )
 from api.analytics.military_score_inference.inference_stream_domain_events import (
     HeldSolutionsUpdated,
@@ -55,12 +54,14 @@ from tests.accelerated_segment_helpers import (
 )
 from tests.inference_observation_helpers import reported_row_observation
 from tests.scores_exports_helpers import inference_solution
+from tests.scores_ladder_helpers import ladder_session
 
 pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
 
 
-def test_new_ladder_state_uses_full_k_per_segment() -> None:
-    assert new_ladder_state().resolved_max_solutions == 20
+def test_new_ladder_state_uses_full_k_per_segment(sample_turn) -> None:
+    session = ladder_session(sample_turn, sample_turn.scores[0].ownerid)
+    assert new_ladder_state(session).resolved_max_solutions == 20
 
 
 def test_new_ladder_state_builds_hopeless_facts_from_session(sample_turn) -> None:
@@ -114,7 +115,8 @@ def _admit_one_solution_during_a_tier(
     scheduler.enqueue_tier_ladder(session, orchestration=orchestration)
     run = get_row_run(session.run_id)
     assert run is not None
-    run.ladder = replace(run.ladder, ladder_state=new_ladder_state())
+    # The stubbed solution names no catalog action, which the overshoot solve would score.
+    run.ladder.ladder_state.ship_first_overshoot = None
 
     solution = InferenceSolution(
         objective_value=20,
@@ -226,55 +228,6 @@ def test_an_admission_in_the_rows_own_segment_streams_and_announces_its_held_sol
     assert "isTargetSegment" not in wire
 
 
-def test_run_inference_tier_job_uses_stream_tier_time_budget(sample_turn, monkeypatch) -> None:
-    orchestration = accelerated_split_orchestration(sample_turn, sample_turn.scores[0])
-    score = sample_turn.scores[0]
-    session = InferenceRowStreamSession(
-        player_id=score.ownerid,
-        observation=reported_row_observation(score, sample_turn),
-        turn=sample_turn,
-        game_id=628580,
-        perspective=1,
-        turn_number=sample_turn.settings.turn,
-    )
-    run = new_tier_row_run(session)
-    run.ladder = replace(run.ladder, orchestration=orchestration)
-    run.ladder = replace(run.ladder, ladder_state=new_ladder_state())
-
-    captured: list[float | None] = []
-
-    def fake_tier_step(
-        state,
-        observation,
-        turn,
-        *,
-        prior_fleet,
-        time_limit_seconds=None,
-        cancel_token=None,
-        on_admitted=None,
-        search_effort_allowance=None,
-        hang_fuse_seconds=None,
-    ) -> None:
-        del state, observation, turn, time_limit_seconds, cancel_token, on_admitted
-        del prior_fleet, hang_fuse_seconds
-        captured.append(search_effort_allowance)
-        run.ladder.ladder_state.ladder_complete = True
-
-    monkeypatch.setattr(
-        "api.analytics.military_score_inference.inference_row_runner.run_policy_ladder_tier_step",
-        fake_tier_step,
-    )
-
-    callbacks = InferenceTierJobCallbacks(
-        emit_tier_started_progress=lambda: None,
-        emit_progress=lambda: None,
-        emit_held_solutions=lambda: None,
-    )
-    run_inference_tier_job(run, callbacks)
-
-    assert captured == [stream_row_search_effort_allowance()]
-
-
 def _hull_mask(*hull_ids: int) -> ResolvedHullCatalogMask:
     enabled = frozenset(hull_ids)
     return ResolvedHullCatalogMask(
@@ -353,15 +306,16 @@ def test_finish_ladder_segment_returns_the_row_complete_only_on_the_last_segment
     sample_turn,
 ) -> None:
     orchestration = accelerated_split_orchestration(sample_turn, sample_turn.scores[0])
+    session = ladder_session(sample_turn, sample_turn.scores[0].ownerid)
 
     first = orchestration.finish_ladder_segment(
-        new_ladder_state(), orchestration.current_observation(), sample_turn, None
+        new_ladder_state(session), orchestration.current_observation(), sample_turn, None
     )
     assert first is None
     assert orchestration.current_segment().segment_id == REPORTED_HOST_TURN_SEGMENT_ID
 
     last = orchestration.finish_ladder_segment(
-        new_ladder_state(), orchestration.current_observation(), sample_turn, None
+        new_ladder_state(session), orchestration.current_observation(), sample_turn, None
     )
     assert isinstance(last, RowComplete)
     assert orchestration.current_segment() is None

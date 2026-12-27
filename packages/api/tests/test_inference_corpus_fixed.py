@@ -4,10 +4,11 @@ from unittest.mock import MagicMock, patch
 
 from api.analytics.military_score_inference.analytic import SolvedRun
 from api.analytics.military_score_inference.models import InferenceObservation
+from api.analytics.military_score_inference.search_effort import SearchEffortLevel
 
 from tests.inference_corpus import run_fixed_corpus
 from tests.inference_corpus.manifest import load_manifest
-from tests.inference_corpus.models import CaseOutcome
+from tests.inference_corpus.models import CaseOutcome, CaseRunOptions, CorpusReport
 from tests.inference_corpus.run import run_manifest_case
 
 
@@ -15,8 +16,7 @@ def _solved_run(payload: dict[str, object]) -> SolvedRun:
     return SolvedRun(payload, observation=MagicMock(spec=InferenceObservation), catalog=None)
 
 
-def test_fixed_inference_corpus_tier1_passes():
-    report = run_fixed_corpus()
+def _assert_fixed_corpus_passes(report: CorpusReport) -> None:
     assert report.failed_count == 0, "\n".join(report.summary_lines())
     assert report.hard_ranking_misses == []
     passed = [result for result in report.results if result.outcome == CaseOutcome.PASSED]
@@ -33,6 +33,18 @@ def test_fixed_inference_corpus_tier1_passes():
     assert all(result.skip_reason == "adjunct_disabled" for result in skipped)
     assert all(result.complexity == "adjunct" for result in skipped)
     assert len(report.results) == 6
+
+
+def test_fixed_inference_corpus_tier1_passes():
+    _assert_fixed_corpus_passes(run_fixed_corpus())
+
+
+def test_fixed_inference_corpus_passes_at_balanced():
+    _assert_fixed_corpus_passes(
+        run_fixed_corpus(
+            case_options=CaseRunOptions(search_effort_level=SearchEffortLevel.BALANCED)
+        )
+    )
 
 
 def test_fixed_corpus_host2_hard_ranking_lock_passes():
@@ -73,14 +85,15 @@ def test_hard_ranking_miss_fails_fixed_corpus_exit_code():
             return_value=None,
         ),
     ):
-        result = run_manifest_case(host2, top_k=1)
+        result = run_manifest_case(host2, case_options=CaseRunOptions(top_k=1))
 
     assert result.outcome == CaseOutcome.RANKING_MISS
     assert result.hard_ranking_miss is True
     assert result.ground_truth_rank == 2
     assert result.top_k == 1
-
-    from tests.inference_corpus.models import CorpusReport
+    assert result.status == "exact"
+    assert result.solution_count == 2
+    assert result.case_options.top_k == 1
 
     report = CorpusReport(results=[result])
     assert report.exit_code == 1
@@ -127,7 +140,7 @@ def test_included_adjunct_row_classifies_trade_hint_from_merged_perspective():
             return_value=None,
         ),
     ):
-        result = run_manifest_case(adjunct, include_adjunct=True)
+        result = run_manifest_case(adjunct, case_options=CaseRunOptions(include_adjunct=True))
     assert result.complexity == "adjunct"
     assert "trade_or_capture_hint" in result.complexity_reasons
     assert result.coverage_reason != "deferred_trade"

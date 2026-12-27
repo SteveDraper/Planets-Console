@@ -189,6 +189,7 @@ def finish_tier_step(
             "skipped": skipped,
             "timeLimited": state.time_limited,
             "finishMode": finish_mode.value,
+            "searchEffortLevel": None if state.search_effort is None else state.search_effort.level,
         }
     )
     if finish_mode is TierStepFinishMode.DIAGNOSTICS_ONLY:

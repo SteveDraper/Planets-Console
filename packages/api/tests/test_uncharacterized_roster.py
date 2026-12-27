@@ -254,7 +254,6 @@ def test_batch_refused_row_keeps_its_departures_leftover_and_signatures(sample_t
         lambda: solve_with_policy_ladder(observation, turn, prior_fleet=prior_fleet),
         turn,
         observation,
-        catalog=None,
     ).payload
     assert payload["status"] == STATUS_UNCHARACTERIZED_ROSTER
     assert payload["leftover"]["kind"] == "unknown_loss_bound"

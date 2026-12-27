@@ -22,6 +22,7 @@ from api.analytics.military_score_inference.aggregate_action_registry import (
     SHIP_TORPS_LOADED_ACTION_PREFIX,
     is_torp_load_action_id,
 )
+from api.analytics.military_score_inference.clipped_solve import run_clipped_solve
 from api.analytics.military_score_inference.constraints import (
     solution_satisfies_exact_hard_equalities,
 )
@@ -273,8 +274,12 @@ def _solve_degrade_for_aggregate(
     ammo_score_2x: int,
     max_count: int,
     solve_clip: SolveClip,
+    search_budget: TierStepRun | None,
 ) -> tuple[int, dict[tuple[int, AxisName], int | None]] | None:
-    """Return (aggregate_count, axis→variant_id|None) or None when infeasible."""
+    """Return (aggregate_count, axis→variant_id|None) or None when infeasible.
+
+    The solve is charged to ``search_budget``, whatever it finds.
+    """
     if ammo_score_2x <= 0 or max_count <= 0 or not axes:
         return None
     if not any(axis.variants for axis in axes):
@@ -315,9 +320,12 @@ def _solve_degrade_for_aggregate(
     model.add(sum(gap_terms) == count_var * ammo_score_2x)
 
     solver = cp_model.CpSolver()
-    solve_clip.apply_to_solver(solver)
-    status = solver.solve(model)
-    if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+    solve = run_clipped_solve(solver, model, solve_clip)
+    if search_budget is not None:
+        search_budget.charge_search(
+            deterministic_time=solve.effort, wall_seconds=solve.wall_seconds
+        )
+    if solve.status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         return None
 
     chosen: dict[tuple[int, AxisName], int | None] = {}
@@ -349,7 +357,10 @@ def probe_degrade_aggregate_rewrites(
 
     Optional ``should_stop`` / ``search_budget`` bind the held×torp CP-SAT loop to
     an outer tier clip. Each inner solve asks the budget for a Solve clip capped
-    at ``PROBE_SOLVE_MAX_SECONDS`` (effort clip on stream, wall clip on batch).
+    at ``PROBE_SOLVE_MAX_SECONDS`` (effort clip on stream, wall clip on batch) and
+    is charged to that budget. The loop ends when the budget has no clip left. A
+    hang fuse that trips here is left for the tier step's own stop check, which
+    fails the step closed.
 
     ``remaining_seconds`` is a wall-only fallback for tests that do not pass a
     ``TierStepRun``; it must not be used to smuggle effort.
@@ -433,6 +444,7 @@ def probe_degrade_aggregate_rewrites(
                 ammo_score_2x=action.score_delta_2x,
                 max_count=action.upper_bound,
                 solve_clip=clip,
+                search_budget=search_budget,
             )
             if solved is None:
                 continue

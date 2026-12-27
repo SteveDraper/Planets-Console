@@ -14,12 +14,12 @@
 # Order: ship bands first, then high-prior aggregates (belief torps, modest planet
 # defense), then full-catalog ship polish (capped), then heavier aggregates / escape.
 # Per-step minEffort / maxEffort: reserved soft-global inference search effort
-# (see design §8.5.3 and ADR 0032). maxEffort is the p90 deterministic time
-# that tier spent under the old wall budgets, 8 workers, game 683364 turn 27
-# (2026-09-25). Skipped finishes are excluded. A measured p90 of zero is
-# replaced by 0.466, the measured p90 of the other maxSeconds-5 tier
-# (modest_planet_defense). minEffort keeps the previous min/max ratio on the
-# two tiers that have a floor.
+# (see design §8.5.3 and ADR 0032), before the search effort level scales them.
+# maxEffort is the p90 deterministic time that tier spent on game 683364 turn 27
+# in ladders limited to 20 wall seconds, with 8 solver workers and skipped
+# finishes excluded. Two tiers measured zero there (collision_hull_widen,
+# full_components); they use 0.466, the p90 of modest_planet_defense. minEffort is
+# an absolute floor, set only on the two high-prior aggregate tiers.
 fleetInferenceTuning:
   torpMisalignmentLogPenalty: 200
   optionSetMassThreshold: 0.25
@@ -104,6 +104,30 @@ aggregateProbabilityBins:
     - label: transferred
       lowerCount: 1
       upperCount: 50
+
+# Search effort levels, from least to most effort. rowAllowance is the deterministic
+# time that steers one row's ladder. It is not a cap: a step's minEffort can go past
+# it, and one solve can overshoot its own limit. tierEffortScale multiplies every
+# step's minEffort and maxEffort. No value may fall from one level to the next, and
+# each rowAllowance must cover the scaled minEffort total.
+# The values are measured on turns 14-35 of games 628580 (viewpoint 8) and 604777
+# (viewpoint 2), against a row allowance of 4.097 with tier limits at scale 1:
+#   fast: about a quarter of that allowance. Answers 5-6% fewer rows, and takes
+#     12-27% less time than balanced.
+#   balanced: about half of it. Keeps the answers of all but about 1% of rows.
+#   thorough: four times it, with the tier limits scaled to match. Answers 8-12%
+#     more rows.
+# docs/proposal-orchestrator-simplification.md says why only thorough scales them.
+searchEffortLevels:
+  fast:
+    rowAllowance: 1.0
+    tierEffortScale: 1
+  balanced:
+    rowAllowance: 2.0
+    tierEffortScale: 1
+  thorough:
+    rowAllowance: 16.4
+    tierEffortScale: 4
 
 solverThresholds:
   shipOnlyExactEarlyStopMinPlausibility: -300

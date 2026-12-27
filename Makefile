@@ -91,7 +91,7 @@ inference_corpus:
 ifndef GAME_ID
 	$(error GAME_ID is required, e.g. make inference_corpus GAME_ID=628580)
 endif
-	PYTHONPATH=packages/api uv run python scripts/run_inference_corpus.py --game-id $(GAME_ID) $(if $(STORAGE_ROOT),--storage-root $(STORAGE_ROOT),) $(if $(FROM_TURN),--from-turn $(FROM_TURN),) $(if $(TO_TURN),--to-turn $(TO_TURN),)
+	PYTHONPATH=packages/api uv run python scripts/run_inference_corpus.py --game-id $(GAME_ID) $(if $(STORAGE_ROOT),--storage-root $(STORAGE_ROOT),) $(if $(FROM_TURN),--from-turn $(FROM_TURN),) $(if $(TO_TURN),--to-turn $(TO_TURN),) $(if $(SEARCH_EFFORT_LEVEL),--search-effort-level $(SEARCH_EFFORT_LEVEL),)
 
 inference_corpus_discover:
 	uv sync --extra dev

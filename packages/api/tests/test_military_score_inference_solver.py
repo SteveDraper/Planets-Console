@@ -1,13 +1,17 @@
 """Tests for the military score inference CP-SAT solver."""
 
 import pytest
+from api.analytics.military_score_inference import clipped_solve
 from api.analytics.military_score_inference.models import (
     CandidateAction,
+    EffortSolveClip,
     InferenceObservation,
     InferenceProblem,
     InferenceSolutionAction,
     ProbabilityBucket,
     ShipBuildCombo,
+    WallSolveClip,
+    configured_sat_search_workers,
 )
 from api.analytics.military_score_inference.scoring import LOADED_SHIP_FIGHTER_SCORE_DELTA_2X
 from api.analytics.military_score_inference.ship_build_combos import GENERIC_FREIGHTER_COMBO_ID
@@ -393,9 +397,8 @@ def test_top_k_surfaces_time_limited_status(monkeypatch):
     def solve_once_then_time_out(self, model, *args, **kwargs):
         del args, kwargs
         solve_calls["count"] += 1
-        if solve_calls["count"] == 1:
-            return original_solve(self, model)
-        return inference_solver.cp_model.UNKNOWN
+        status = original_solve(self, model)
+        return status if solve_calls["count"] == 1 else inference_solver.cp_model.UNKNOWN
 
     monkeypatch.setattr(
         inference_solver.cp_model.CpSolver,
@@ -428,7 +431,6 @@ def test_effort_clip_unknown_with_hits_is_time_limited_when_spent_short_of_limit
     exhaustion predicate; do not require ``spent + 1e-9 >= limit``.
     """
     from api.analytics.military_score_inference import solver as inference_solver
-    from api.analytics.military_score_inference.models import EffortSolveClip
 
     preferred_build = CandidateAction(
         id="build_preferred",
@@ -449,9 +451,8 @@ def test_effort_clip_unknown_with_hits_is_time_limited_when_spent_short_of_limit
     def solve_once_then_unknown(self, model, *args, **kwargs):
         del args, kwargs
         solve_calls["count"] += 1
-        if solve_calls["count"] == 1:
-            return original_solve(self, model)
-        return inference_solver.cp_model.UNKNOWN
+        status = original_solve(self, model)
+        return status if solve_calls["count"] == 1 else inference_solver.cp_model.UNKNOWN
 
     monkeypatch.setattr(
         inference_solver.cp_model.CpSolver,
@@ -483,7 +484,6 @@ def test_repeated_solves_each_spend_their_own_deterministic_time(monkeypatch):
     tier clip never shrinks. Sum the reading from each call.
     """
     from api.analytics.military_score_inference import near_best_structural_search as nbs
-    from api.analytics.military_score_inference.models import EffortSolveClip
 
     preferred_build = CandidateAction(
         id="build_preferred",
@@ -497,7 +497,7 @@ def test_repeated_solves_each_spend_their_own_deterministic_time(monkeypatch):
         score_delta_2x=400,
         upper_bound=1,
     )
-    original_invoke = nbs.invoke_cp_sat_solve
+    original_invoke = clipped_solve.invoke_cp_sat_solve
     readings: list[float] = []
 
     def invoke_and_record_reading(solver, model, callback=None):
@@ -505,7 +505,7 @@ def test_repeated_solves_each_spend_their_own_deterministic_time(monkeypatch):
         readings.append(float(solver.deterministic_time))
         return status
 
-    monkeypatch.setattr(nbs, "invoke_cp_sat_solve", invoke_and_record_reading)
+    monkeypatch.setattr(clipped_solve, "invoke_cp_sat_solve", invoke_and_record_reading)
 
     result = solve_inference_problem(
         InferenceProblem(
@@ -527,7 +527,6 @@ def test_hang_fuse_with_prior_hits_skips_on_solution_and_is_not_time_limited(
     monkeypatch,
 ):
     """Fuse after structural hits: no admission, not exact, not time_limited."""
-    from api.analytics.military_score_inference.models import EffortSolveClip
     from api.analytics.military_score_inference.near_best_structural_search import (
         NearBestStructuralSearchOutcome,
     )
@@ -586,8 +585,7 @@ def test_hang_fuse_with_prior_hits_skips_on_solution_and_is_not_time_limited(
 
 def test_hang_fuse_clears_structural_hits_and_reports_solve_only_wall(monkeypatch):
     """Within one search: a hit then fuse wall clears hits; clock is Solve wall."""
-    from api.analytics.military_score_inference import near_best_structural_search as nbs
-    from api.analytics.military_score_inference.models import EffortSolveClip
+    from ortools.sat.python import cp_model
 
     preferred_build = CandidateAction(
         id="build_preferred",
@@ -603,7 +601,7 @@ def test_hang_fuse_clears_structural_hits_and_reports_solve_only_wall(monkeypatc
     )
     clock = {"t": 100.0}
     solve_calls = {"count": 0}
-    original_invoke = nbs.invoke_cp_sat_solve
+    original_invoke = clipped_solve.invoke_cp_sat_solve
 
     def fake_monotonic() -> float:
         return clock["t"]
@@ -614,11 +612,12 @@ def test_hang_fuse_clears_structural_hits_and_reports_solve_only_wall(monkeypatc
             status = original_invoke(solver, model, callback)
             clock["t"] += 0.05
             return status
+        original_invoke(solver, model)
         clock["t"] += 2.0
-        return nbs.cp_model.UNKNOWN
+        return cp_model.UNKNOWN
 
-    monkeypatch.setattr(nbs.time, "monotonic", fake_monotonic)
-    monkeypatch.setattr(nbs, "invoke_cp_sat_solve", invoke_then_advance)
+    monkeypatch.setattr(clipped_solve.time, "monotonic", fake_monotonic)
+    monkeypatch.setattr(clipped_solve, "invoke_cp_sat_solve", invoke_then_advance)
 
     problem = InferenceProblem(
         observation=_observation(military_delta_2x=400),
@@ -646,7 +645,6 @@ def test_hang_fuse_clears_structural_hits_and_reports_solve_only_wall(monkeypatc
 
 def test_solve_clip_owns_remaining_allowance_and_stop() -> None:
     """Effort and wall clips share one next-solve / after-solve policy."""
-    from api.analytics.military_score_inference.models import EffortSolveClip, WallSolveClip
     from ortools.sat.python import cp_model
 
     effort = EffortSolveClip(max_deterministic_time=10.0, hang_fuse_remaining=2.0)
@@ -863,29 +861,55 @@ def test_freighter_only_zero_military_score_uses_fast_path():
 
 
 def test_configured_sat_search_workers_defaults_to_one(monkeypatch):
-    from api.analytics.military_score_inference.near_best_structural_search import (
-        configured_sat_search_workers,
-    )
-
     monkeypatch.delenv("MILITARY_SCORE_INFERENCE_NUM_SEARCH_WORKERS", raising=False)
     assert configured_sat_search_workers() == 1
 
 
 def test_configured_sat_search_workers_env_override(monkeypatch):
-    from api.analytics.military_score_inference.near_best_structural_search import (
-        configured_sat_search_workers,
-    )
-
     monkeypatch.setenv("MILITARY_SCORE_INFERENCE_NUM_SEARCH_WORKERS", "4")
     assert configured_sat_search_workers() == 4
     monkeypatch.setenv("MILITARY_SCORE_INFERENCE_NUM_SEARCH_WORKERS", "0")
     assert configured_sat_search_workers() == 1
 
 
+@pytest.mark.parametrize(
+    ("solve_clip", "expected_thread_count"),
+    [
+        (EffortSolveClip(max_deterministic_time=100.0), 1),
+        (WallSolveClip(max_time_in_seconds=5.0), 4),
+    ],
+)
+def test_only_wall_clock_solves_use_the_configured_thread_count(
+    monkeypatch, solve_clip, expected_thread_count
+):
+    monkeypatch.setenv("MILITARY_SCORE_INFERENCE_NUM_SEARCH_WORKERS", "4")
+    original_invoke = clipped_solve.invoke_cp_sat_solve
+    thread_counts: list[int] = []
+
+    def invoke_and_record_thread_count(solver, model, callback=None):
+        thread_counts.append(solver.parameters.num_workers)
+        return original_invoke(solver, model, callback)
+
+    monkeypatch.setattr(clipped_solve, "invoke_cp_sat_solve", invoke_and_record_thread_count)
+
+    result = solve_inference_problem(
+        InferenceProblem(
+            observation=_observation(military_delta_2x=400),
+            aggregate_actions=(
+                CandidateAction(id="build", label="Build", score_delta_2x=400, upper_bound=1),
+            ),
+            solve_clip=solve_clip,
+        )
+    )
+
+    assert result.status == STATUS_EXACT
+    assert set(thread_counts) == {expected_thread_count}
+
+
 def test_ortools_rejects_both_num_workers_and_num_search_workers():
     """Regression: dual non-zero worker params → MODEL_INVALID (fleet '?' bug).
 
-    Near-best search must set only ``num_workers``, not also the deprecated
+    Solve clips must set only ``num_workers``, not also the deprecated
     ``num_search_workers`` alias.
     """
     from ortools.sat.python import cp_model

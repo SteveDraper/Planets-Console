@@ -12,7 +12,7 @@ from tests.inference_corpus.ground_truth import (
     extract_ground_truth_v1,
     format_ground_truth_summary,
 )
-from tests.inference_corpus.models import DiscoveredCase
+from tests.inference_corpus.models import CaseRunOptions, DiscoveredCase
 from tests.inference_corpus.storage_loader import (
     configure_file_storage,
     load_ground_truth_turn_snapshots,
@@ -158,7 +158,6 @@ def test_run_discovered_case_resolves_ground_truth_from_player_perspective():
         turn_load=turn_load,
         game_service=game_service,
         store=store,
-        max_complexity="adjunct",
-        include_adjunct=True,
+        case_options=CaseRunOptions(max_complexity="adjunct", include_adjunct=True),
     )
     assert result.ground_truth_available is True

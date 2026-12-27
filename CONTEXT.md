@@ -1115,8 +1115,12 @@ One staged step in **military score build inference** catalog construction and s
 _Avoid_: ship build tier (too narrow; implies only hull combos), phase
 
 **Inference search effort**:
-The machine-independent work allowance for one **military score build inference** row. It is spent only while the solver is searching. Queue wait, exclusive drain, and catalog construction do not spend it. Two hosts that spend the same effort on the same row hold the same explanations; the slower host may take more wall time to do so. See [ADR 0032](docs/adr/0032-inference-search-effort.md).
+The machine-independent work allowance for one **military score build inference** row. It is spent only while the solver is searching. Queue wait, exclusive drain, and catalog construction do not spend it. The row's **search effort level** sets the allowance. Two hosts that solve the same row at the same level hold the same explanations; the slower host may take more wall time to do so. See [ADR 0032](docs/adr/0032-inference-search-effort.md).
 _Avoid_: wall-clock budget, tier seconds, soft-global seconds
+
+**Search effort level**:
+One of three named settings for how much **inference search effort** a row aims to spend: Fast, Balanced (the default) or Thorough. A level sets the row's allowance, which steers the ladder and is not a cap, and scales the effort limits of every **inference search tier**. A row's ladder takes its limits from the level when it is built and keeps them until the ladder is rebuilt. A higher level explains more rows; it does not make the top explanation more likely to be right. See [ADR 0032](docs/adr/0032-inference-search-effort.md).
+_Avoid_: accuracy level, quality setting, solver timeout, search tier (a step of the ladder)
 
 **Inference search hang fuse**:
 A wall-clock bound that stops a search which will not return. It does not decide how much **inference search effort** two hosts perform. A normal slow or drained run does not hit it. See [ADR 0032](docs/adr/0032-inference-search-effort.md).
@@ -1135,7 +1139,7 @@ Per **inference search tier**, the set of aggregate actions permitted at that st
 _Avoid_: noisy action list, tier catalog
 
 **Inference tier policy**:
-The declarative record for one **inference search tier** on the unified ladder -- constraints on the full action catalog (ship-build component filters such as permitted tech levels, **tier aggregate allowlist** and caps, military-score band tolerance `alpha` in 2x units, seed budget, optional `allowShipOnlyExactEarlyStop`, and optional `hullCollisionTwinWiden`). Later tiers loosen constraints; the final tier uses `alpha = 0`. Policies are loaded from a static asset (YAML). Runtime catalog widens (e.g. **hull collision twin** `includeComponentIds` when `hullCollisionTwinWiden` is set) are step-local, not a global resolve-time overlay. Fleet-informed torp admission and ranking tunables live in the same YAML file under `fleetInferenceTuning` (**#87**, **#156**; section 8.8 of implementation doc) -- a separate merge path from component-filter widens.
+The declarative record for one **inference search tier** on the unified ladder -- constraints on the full action catalog (ship-build component filters such as permitted tech levels, **tier aggregate allowlist** and caps, military-score band tolerance `alpha` in 2x units, seed budget, minimum and maximum **inference search effort**, optional `allowShipOnlyExactEarlyStop`, and optional `hullCollisionTwinWiden`). Later tiers loosen constraints; the final tier uses `alpha = 0`. Policies are loaded from a static asset (YAML), which also holds the limits of each **search effort level**; the level scales a tier's effort limits, and nothing else in its policy. Runtime catalog widens (e.g. **hull collision twin** `includeComponentIds` when `hullCollisionTwinWiden` is set) are step-local, not a global resolve-time overlay. Fleet-informed torp admission and ranking tunables live in the same YAML file under `fleetInferenceTuning` (**#87**, **#156**; section 8.8 of implementation doc) -- a separate merge path from component-filter widens.
 _Avoid_: tier config, search phase
 
 **Hull collision twin**:
@@ -1417,7 +1421,7 @@ Inventory truth for a corpus case assembled from one or more stored **TurnInfo**
 _Avoid_: omniscient turn (informal)
 
 **Inference corpus runner**:
-Test-harness code (not shipped in the Core REST API package) that performs discovery, complexity grading, **catalog coverage**, case execution, and reporting. Two modes: **fixed corpus** (committed fixtures and manifest for CI) and **local corpus** (script `game_id` against a completed game in the **file backend** store). Invokes production inference via the **batch JSON** path (not the SPA NDJSON stream). **Orchestration-level** wall-clock caps (e.g. `--probe-time-limit-seconds`) stop the run between cases; per-case solver time limits remain on the batch path so CI and probes stay bounded after the SPA drops row time budgets. Probe options should surface `time_limited` outcomes and support deeper diagnosis of slow sub-steps (per-case time override, timeout-case filters, extended single-case reruns).
+Test-harness code (not shipped in the Core REST API package) that performs discovery, complexity grading, **catalog coverage**, case execution, and reporting. Two modes: **fixed corpus** (committed fixtures and manifest for CI) and **local corpus** (script `game_id` against a completed game in the **file backend** store). Invokes production inference via the **batch JSON** path (not the SPA NDJSON stream). **Orchestration-level** wall-clock caps (e.g. `--probe-time-limit-seconds`) stop the run between cases; per-case solver time limits remain on the batch path so CI and probes stay bounded after the SPA drops row time budgets. A run can solve its cases at a **search effort level** instead of under a time limit. Probe options should surface `time_limited` outcomes and support deeper diagnosis of slow sub-steps (per-case time override, timeout-case filters, extended single-case reruns).
 _Avoid_: inference integration test (implementation name)
 
 **Ground truth explanation**:

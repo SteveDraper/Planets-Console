@@ -26,14 +26,17 @@ from api.analytics.fleet import REGISTRATION as FLEET_REGISTRATION
 from api.analytics.fleet.injected_services import resolve_fleet_services
 from api.analytics.military_score_inference.hull_catalog_mask import resolve_hull_catalog_mask
 from api.analytics.military_score_inference.inference_row_runner import (
+    InferenceTierJobCallbacks,
     TierJobContinue,
     TierJobOutcome,
     TierJobRowComplete,
+    run_inference_tier_job,
 )
 from api.analytics.military_score_inference.inference_scheduler import (
     InferenceRowScheduler,
     reset_inference_row_scheduler_for_tests,
 )
+from api.analytics.military_score_inference.inference_stream_domain_events import RowComplete
 from api.analytics.military_score_inference.inference_stream_rows import build_inference_row_plan
 from api.analytics.military_score_inference.inference_stream_scope import InferenceStreamScope
 from api.analytics.military_score_inference.inference_stream_session import (
@@ -91,6 +94,13 @@ CLAIM_SCORES_EPOCH = 0
 
 # A ladder rebuild under no user mask override, for tests that claim directly.
 NO_OVERRIDE_REBUILD = LadderRebuild(user_override=None, scores_epoch=CLAIM_SCORES_EPOCH)
+
+# For a test that runs tier jobs with no stream to report to.
+SILENT_CALLBACKS = InferenceTierJobCallbacks(
+    emit_tier_started_progress=lambda: None,
+    emit_progress=lambda: None,
+    emit_held_solutions=lambda: None,
+)
 
 
 def claim_ladder(
@@ -157,6 +167,14 @@ def finish_one_tier(ladder_state: PolicyLadderState) -> None:
 
 def finish_ladder(ladder_state: PolicyLadderState) -> None:
     ladder_state.ladder_complete = True
+
+
+def solve_row(run: RowRun) -> RowComplete:
+    """Run the row's tier jobs until it finishes, and return its terminal."""
+    outcome = run_inference_tier_job(run, SILENT_CALLBACKS)
+    while isinstance(outcome, TierJobContinue):
+        outcome = run_inference_tier_job(run, SILENT_CALLBACKS)
+    return outcome.row_complete
 
 
 def durable_row_complete(summary: str) -> TierJobOutcome:
