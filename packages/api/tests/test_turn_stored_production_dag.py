@@ -197,12 +197,12 @@ def test_a_held_readmit_whose_submit_fails_closes_its_row_with_an_error(dag, mon
             at_wake_end["is_closed"] = stream_drain.is_closed(failed_run_id)
             woke.set()
 
-    def prepare(ctx, analytic_id, export_scope, **kwargs) -> None:
+    def prepare(ctx, analytic_id, export_scope, **kwargs):
         if waking.is_set() and analytic_id == "scores":
             raise DependencyChainFillError(
                 "turn 5 could not be fetched", reason="turn_fetch_failed", missing_turn=5
             )
-        real_prepare(ctx, analytic_id, export_scope, **kwargs)
+        return real_prepare(ctx, analytic_id, export_scope, **kwargs)
 
     monkeypatch.setattr(InferenceInvalidationService, "wake_for_turn_write", wake)
     monkeypatch.setattr(orchestrator_submission, "prepare_dependency_chain_turns", prepare)

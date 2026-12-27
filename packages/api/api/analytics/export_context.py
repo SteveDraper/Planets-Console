@@ -9,6 +9,7 @@ from typing import Any
 
 from api.analytics.export_dependency_walk import (
     DependencyWalkResult,
+    PendingEnsure,
     walk_dependency_tree,
 )
 from api.analytics.export_errors import ExportCycleDetectedError
@@ -321,8 +322,7 @@ class AnalyticQueryContext:
         analytic_id: str,
         scope: ExportScope,
         *,
-        catch_ensure_cycle: bool = False,
-        force_root: bool = False,
+        catch_ensure_cycle: bool,
         backfill_earlier_turns: bool,
     ) -> DependencyWalkResult | UnavailableReason:
         try:
@@ -331,7 +331,6 @@ class AnalyticQueryContext:
                 analytic_id,
                 scope,
                 visiting=set(),
-                force_root=force_root,
                 backfill_earlier_turns=backfill_earlier_turns,
             )
         except ExportCycleDetectedError:
@@ -406,34 +405,6 @@ class AnalyticQueryContext:
                 return "invalid_scope"
         return None
 
-    def dependency_walk_unavailable(
-        self,
-        analytic_id: str,
-        scope: ExportScope,
-        *,
-        force_root: bool = False,
-        backfill_earlier_turns: bool,
-    ) -> UnavailableReason | None:
-        """Return walk-time unavailability without running ensure work.
-
-        Production ensure runs through the compute orchestrator (``ensure_scope`` /
-        ``query``). Callers that need a cheap ``turn_not_stored`` / cycle check
-        before planning (the orchestrator's chain fill,
-        ``prepare_dependency_chain_turns``) use this walk-only probe.
-        ``force_root`` must match the subsequent ``plan_compute_dag`` walk so an
-        entry step still sees prior-turn holes on an already-ensured root.
-        """
-        walk_outcome = self._walk_export_dependencies(
-            analytic_id,
-            scope,
-            catch_ensure_cycle=False,
-            force_root=force_root,
-            backfill_earlier_turns=backfill_earlier_turns,
-        )
-        if not isinstance(walk_outcome, DependencyWalkResult):
-            return walk_outcome
-        return None
-
     def _ensure_query_root(
         self,
         analytic_id: str,
@@ -459,14 +430,15 @@ class AnalyticQueryContext:
 
     def _apply_pending_ensure(
         self,
-        pending_ensure: list[tuple[str, ExportScope, AnalyticExportCatalog]],
+        pending_ensure: list[PendingEnsure],
     ) -> None:
         """Legacy sync ensure walk for catalogs without compute registration."""
-        for analytic_id, scope, catalog in pending_ensure:
-            if catalog.ensure_export is None:
+        for pending in pending_ensure:
+            ensure_export = pending.catalog.ensure_export
+            if ensure_export is None:
                 continue
-            if catalog.ensure_export(self, scope):
-                self.mark_scope_ensured(analytic_id, scope)
+            if ensure_export(self, pending.scope):
+                self.mark_scope_ensured(pending.analytic_id, pending.scope)
 
     def _ok_path_result(
         self,

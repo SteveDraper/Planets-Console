@@ -6,6 +6,7 @@ from dataclasses import replace
 
 import pytest
 from api.analytics.export_context import TurnFetchOutcome
+from api.analytics.export_dependency_walk import DependencyWalkResult
 from api.analytics.export_turn_fill import (
     fill_missing_dependency_chain_turns,
     missing_dependency_chain_turns,
@@ -19,6 +20,7 @@ from api_test_support.export_chain_test_fixtures import (
 )
 from api_test_support.fleet_compute_services_helpers import build_ephemeral_fleet_compute_services
 
+from tests.compute_dag_test_helpers import walk_and_plan
 from tests.fixtures.export_framework.harness import (
     build_stored_turn_chain,
     clone_turn_at,
@@ -235,8 +237,6 @@ def test_prepare_force_root_controls_fill_on_satisfied_root(
     Satisfied ensure/query must not fetch sparse history the DAG will not visit.
     """
     from api.analytics.export_turn_fill import prepare_dependency_chain_turns
-    from api.compute.dag import plan_compute_dag
-    from api.compute.registry import COMPUTE_REGISTRY
 
     turns = {1: clone_turn_at(sample_turn, 1), 3: clone_turn_at(sample_turn, 3)}
     player_id = first_player_id(sample_turn)
@@ -252,7 +252,7 @@ def test_prepare_force_root_controls_fill_on_satisfied_root(
     scope = _fleet_scope(ctx, 3, player_id)
     ctx.mark_scope_ensured("fleet", scope)
 
-    prepare_dependency_chain_turns(
+    walk = prepare_dependency_chain_turns(
         ctx,
         "fleet",
         scope,
@@ -262,19 +262,10 @@ def test_prepare_force_root_controls_fill_on_satisfied_root(
     )
 
     assert requested == expected_fetched
-    if force_root:
-        planned = plan_compute_dag(
-            ctx,
-            "fleet",
-            scope,
-            compute_registry=COMPUTE_REGISTRY,
-            force_root=True,
-            backfill_earlier_turns=ctx.backfill_earlier_turns_enabled(),
-        )
-        assert planned
+    assert bool(walk.pending_ensure) is force_root
 
 
-def test_prepare_fetches_holes_then_fleet_walk_succeeds(sample_turn):
+def test_prepare_fetches_holes_and_returns_the_walk_over_the_filled_chain(sample_turn):
     from api.analytics.export_turn_fill import prepare_dependency_chain_turns
     from api.compute.dag import plan_compute_dag
     from api.compute.registry import COMPUTE_REGISTRY
@@ -290,7 +281,7 @@ def test_prepare_fetches_holes_then_fleet_walk_succeeds(sample_turn):
 
     ctx = _fleet_prepare_context(turns)
     ctx.ensure_turn = ensure_turn
-    prepare_dependency_chain_turns(
+    walk = prepare_dependency_chain_turns(
         ctx,
         "fleet",
         _fleet_scope(ctx, 3, player_id),
@@ -299,15 +290,9 @@ def test_prepare_fetches_holes_then_fleet_walk_succeeds(sample_turn):
     )
 
     assert requested == [2]
-    planned = plan_compute_dag(
-        ctx,
-        "fleet",
-        _fleet_scope(ctx, 3, player_id),
-        compute_registry=COMPUTE_REGISTRY,
-        force_root=True,
-        backfill_earlier_turns=ctx.backfill_earlier_turns_enabled(),
-    )
-    assert planned
+    assert walk.turn_unavailable is None
+    planned = plan_compute_dag(walk, compute_registry=COMPUTE_REGISTRY)
+    assert {node.scope.turn for node in planned if node.scope.analytic_id == "fleet"} == {1, 2, 3}
 
 
 def test_prepare_raises_when_login_hook_is_missing(sample_turn):
@@ -353,7 +338,6 @@ def test_prepare_uses_ctx_ensure_turn_when_argument_omitted(sample_turn):
 
 
 def test_plan_compute_dag_raises_validation_error_when_hole_remains(sample_turn):
-    from api.compute.dag import plan_compute_dag
     from api.compute.registry import COMPUTE_REGISTRY
     from api.errors import ValidationError
 
@@ -361,13 +345,12 @@ def test_plan_compute_dag_raises_validation_error_when_hole_remains(sample_turn)
     ctx = _fleet_prepare_context(turns)
 
     with pytest.raises(ValidationError, match="missing turn 2"):
-        plan_compute_dag(
+        walk_and_plan(
             ctx,
             "fleet",
             _fleet_scope(ctx, 3, first_player_id(sample_turn)),
             compute_registry=COMPUTE_REGISTRY,
             force_root=True,
-            backfill_earlier_turns=ctx.backfill_earlier_turns_enabled(),
         )
 
 
@@ -386,13 +369,13 @@ def test_missing_turns_start_at_the_accelerated_ensure_floor(sample_turn):
 
 
 def _walk_reporting(*reasons):
-    """Return a ``dependency_walk_unavailable`` stand-in that reports ``reasons`` in order."""
+    """Return a ``walk_dependency_tree`` stand-in whose walks stop for ``reasons`` in order."""
     remaining = list(reasons)
 
-    def dependency_walk_unavailable(analytic_id, scope, *, force_root, backfill_earlier_turns):
-        return remaining.pop(0)
+    def walk_dependency_tree(_ctx, _analytic_id, _scope, **_kwargs) -> DependencyWalkResult:
+        return DependencyWalkResult(turn_unavailable=remaining.pop(0))
 
-    return dependency_walk_unavailable
+    return walk_dependency_tree
 
 
 def _fetch_until(turns: dict[int, TurnInfo], sample_turn, failing_turn: int):
@@ -462,6 +445,7 @@ def _fetch_until(turns: dict[int, TurnInfo], sample_turn, failing_turn: int):
 )
 def test_prepare_error_carries_one_detail_per_reason(
     sample_turn,
+    monkeypatch,
     stored,
     ensure_turn_through,
     walk_reasons,
@@ -477,7 +461,9 @@ def test_prepare_error_carries_one_detail_per_reason(
     turns = {turn_number: clone_turn_at(sample_turn, turn_number) for turn_number in stored}
     shell_turn = max(stored)
     ctx = make_fixture_query_context(turns[shell_turn], stored_turns=turns)
-    ctx.dependency_walk_unavailable = _walk_reporting(*walk_reasons)
+    monkeypatch.setattr(
+        "api.analytics.export_turn_fill.walk_dependency_tree", _walk_reporting(*walk_reasons)
+    )
     if ensure_turn_through is not None:
         ctx.ensure_turn = _fetch_until(turns, sample_turn, ensure_turn_through)
 

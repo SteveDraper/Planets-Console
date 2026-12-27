@@ -31,6 +31,7 @@ from api.compute.persistence import PersistDeferredError, PersistDependencyRecov
 from api.compute.scope import format_compute_scope_key
 from api.compute.wire import StepResult
 
+from tests.compute_dag_test_helpers import walk_without_fill
 from tests.compute_lifecycle_records import kinds_and_reasons, record_lifecycle
 from tests.compute_orchestrator_fixtures import (
     RecordingPoolSubmitter,
@@ -213,9 +214,10 @@ def test_t11c_an_abort_during_the_dependency_chain_fetch_plans_nothing(sample_tu
     fetch_started = threading.Event()
     abort_landed = threading.Event()
 
-    def blocking_chain_fetch(*_args, **_kwargs) -> None:
+    def blocking_chain_fetch(*args, **kwargs):
         fetch_started.set()
         assert abort_landed.wait(timeout=5.0)
+        return walk_without_fill(*args, **kwargs)
 
     monkeypatch.setattr(
         "api.compute.orchestrator_submission.prepare_dependency_chain_turns",

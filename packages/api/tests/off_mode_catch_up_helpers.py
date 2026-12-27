@@ -14,7 +14,6 @@ from api.analytics.fleet.types import (
     PersistedFleetLedger,
 )
 from api.analytics.scores import REGISTRATION as SCORES_REGISTRATION
-from api.compute.dag import plan_compute_dag
 from api.compute.orchestrator import ComputeNodeRun, ComputeOrchestrator
 from api.compute.pools import PoolStepWork
 from api.compute.profile import ComputeStepSpec
@@ -24,6 +23,7 @@ from api.compute.submission_open import SubmissionOpen
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api_test_support.export_chain_test_fixtures import export_chain_query_context
 
+from tests.compute_dag_test_helpers import walk_and_plan
 from tests.fleet_exports_helpers import host_turn_at
 
 FLEET_SCORES_REGISTRY = build_compute_registry((FLEET_REGISTRATION, SCORES_REGISTRATION))
@@ -105,13 +105,12 @@ def planned_scope_keys(ctx, analytic_id, turn, player_id):
         turn=turn,
         player_id=player_id,
     )
-    planned = plan_compute_dag(
+    planned = walk_and_plan(
         ctx,
         analytic_id,
         compute_scope_to_export_scope(scope),
         compute_registry=FLEET_SCORES_REGISTRY,
         force_root=True,
-        backfill_earlier_turns=ctx.backfill_earlier_turns_enabled(),
     )
     return {(node.scope.analytic_id, node.scope.turn) for node in planned}
 

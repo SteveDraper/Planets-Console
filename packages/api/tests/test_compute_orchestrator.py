@@ -22,6 +22,7 @@ from api.compute.root_plan import IgnoredRootPlan
 from api.compute.submission_open import SubmissionOpen
 from api.compute.wire import StepResult
 
+from tests.compute_dag_test_helpers import walk_without_fill
 from tests.compute_orchestrator_fixtures import (
     ROW_SCOPE_KEY,
     RecordingPersistencePolicy,
@@ -94,35 +95,6 @@ def _diamond_compute_registry():
         inline_compute_registration(SHARED_ID),
     )
     return build_compute_registry(registrations)
-
-
-def test_plan_compute_dag_orders_diamond_dependencies(sample_turn):
-    ctx = make_fixture_query_context(
-        sample_turn,
-        registry=DIAMOND_FIXTURE_EXPORT_REGISTRY,
-    )
-    export_scope = make_export_scope(sample_turn)
-    compute_registry = _diamond_compute_registry()
-
-    planned = plan_compute_dag(
-        ctx,
-        ROOT_ID,
-        export_scope,
-        compute_registry=compute_registry,
-        backfill_earlier_turns=ctx.backfill_earlier_turns_enabled(),
-    )
-
-    planned_ids = [node.scope.analytic_id for node in planned]
-    assert planned_ids == [SHARED_ID, BRANCH_B_ID, BRANCH_C_ID, ROOT_ID]
-
-    root = planned[-1]
-    shared_scope = planned[0].scope
-    branch_b_scope = planned[1].scope
-    branch_c_scope = planned[2].scope
-    assert branch_b_scope in root.dependency_scopes
-    assert branch_c_scope in root.dependency_scopes
-    assert planned[1].dependency_scopes == (shared_scope,)
-    assert planned[2].dependency_scopes == (shared_scope,)
 
 
 def test_orchestrator_runs_diamond_dag_in_dependency_order(sample_turn):
@@ -2536,8 +2508,9 @@ def _spy_fill_before_plan(monkeypatch) -> list[str]:
     order: list[str] = []
     real_plan = plan_compute_dag
 
-    def fake_prepare(*_args, **_kwargs) -> None:
+    def fake_prepare(*args, **kwargs):
         order.append("fill")
+        return walk_without_fill(*args, **kwargs)
 
     def fake_plan(*args, **kwargs):
         order.append("plan")
@@ -2615,8 +2588,9 @@ def test_the_root_policy_chooses_force_root(
     policy = _ReadCountingPolicy(*((scope,) if is_policy_satisfied else ()))
     seen: list[tuple[bool, int]] = []
 
-    def fake_prepare(*_args, **kwargs) -> None:
+    def fake_prepare(*args, **kwargs):
         seen.append((kwargs["force_root"], policy.reads))
+        return walk_without_fill(*args, **kwargs)
 
     monkeypatch.setattr(
         "api.compute.orchestrator_submission.prepare_dependency_chain_turns",

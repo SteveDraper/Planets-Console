@@ -9,6 +9,7 @@ from enum import Enum
 from typing import TYPE_CHECKING
 
 from api.analytics.export_context import AnalyticQueryContext
+from api.analytics.export_dependency_walk import walk_dependency_tree
 from api.analytics.export_turn_fill import (
     fetch_opening_turn_if_required,
     prepare_dependency_chain_turns,
@@ -445,14 +446,15 @@ class OrchestratorSubmissionMixin:
         root_scope = request.scope
         root_export_scope = compute_scope_to_export_scope(root_scope)
         ctx = bundle.query_context
-        planned_nodes = plan_compute_dag(
+        walk = walk_dependency_tree(
             ctx,
             root_scope.analytic_id,
             root_export_scope,
-            compute_registry=self._compute_registry,
+            visiting=set(),
             force_root=prepared.force_root,
             backfill_earlier_turns=request.submission_open.backfill_earlier_turns,
         )
+        planned_nodes = plan_compute_dag(walk, compute_registry=self._compute_registry)
         warm_planned_scope_turns(ctx, planned_nodes)
         replaced_terminals: list[ComputeNodeRun] = []
         new_nodes: list[NewNode] = []

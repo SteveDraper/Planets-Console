@@ -24,7 +24,6 @@ from api.analytics.off_mode_prior_dependency import (
     OFF_MODE_PRIOR_FLEET,
     off_mode_ensure_dependencies,
 )
-from api.compute.dag import plan_compute_dag
 from api.compute.registry import COMPUTE_REGISTRY
 from api.compute.scope import ComputeScope
 from api.compute.wire import DependencyOutputs
@@ -37,6 +36,7 @@ from api_test_support.export_chain_test_fixtures import (
 )
 from api_test_support.fleet_compute_services_helpers import fleet_turn_reads_over
 
+from tests.compute_dag_test_helpers import walk_and_plan
 from tests.scores_exports_helpers import first_player_id, perspective
 from tests.submission_open_helpers import explicit_submission_open
 
@@ -121,18 +121,10 @@ def test_eliminated_player_empty_final_ledger_without_prior_or_scores(
         backfill_earlier_turns=ctx.backfill_earlier_turns_enabled(),
     )
     assert walk.turn_unavailable is None
-    pending_turns = [
-        (analytic_id, pending.turn) for analytic_id, pending, _catalog in walk.pending_ensure
-    ]
+    pending_turns = [(pending.analytic_id, pending.scope.turn) for pending in walk.pending_ensure]
     assert pending_turns == [(_FLEET, turn_number)]
 
-    planned = plan_compute_dag(
-        ctx,
-        _FLEET,
-        scope,
-        compute_registry=COMPUTE_REGISTRY,
-        backfill_earlier_turns=ctx.backfill_earlier_turns_enabled(),
-    )
+    planned = walk_and_plan(ctx, _FLEET, scope, compute_registry=COMPUTE_REGISTRY)
     assert len(planned) == 1
     assert planned[0].dependency_scopes == ()
 

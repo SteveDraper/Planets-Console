@@ -91,15 +91,36 @@ def ensure_dependency_turn_floor(
     return accelerated_ensure_floor(settings, scope.turn)
 
 
+type ExportScopeKey = tuple[str, ExportScope]
+"""One analytic's export scope: ``(analytic_id, scope)``."""
+
+
+@dataclass(frozen=True)
+class PendingEnsure:
+    """One scope a dependency walk queued for ensure work."""
+
+    analytic_id: str
+    scope: ExportScope
+    catalog: AnalyticExportCatalog
+    dependencies: tuple[ExportScopeKey, ...]
+    """Every direct dependency scope at or above the ensure floor, satisfied ones included."""
+
+    @property
+    def key(self) -> ExportScopeKey:
+        return (self.analytic_id, self.scope)
+
+
 @dataclass
 class DependencyWalkResult:
+    """What one dependency walk found; partial when ``turn_unavailable`` is set."""
+
     turn_unavailable: UnavailableReason | None = None
-    """When ``turn_unavailable`` is ``turn_not_stored``, the missing turn number if known."""
+    """Why the walk stopped early, or None when it reached every scope."""
     unavailable_turn: int | None = None
+    """When ``turn_unavailable`` is ``turn_not_stored``, the missing turn number if known."""
     missing_steps: list[EnsureMissingStep] = field(default_factory=list)
-    pending_ensure: list[tuple[str, ExportScope, AnalyticExportCatalog]] = field(
-        default_factory=list,
-    )
+    pending_ensure: list[PendingEnsure] = field(default_factory=list)
+    """The scopes that need ensure work, each once, dependencies before dependents."""
 
 
 def walk_dependency_tree(
@@ -107,7 +128,7 @@ def walk_dependency_tree(
     analytic_id: str,
     scope: ExportScope,
     *,
-    visiting: set[tuple[str, ExportScope]],
+    visiting: set[ExportScopeKey],
     force_root: bool = False,
     backfill_earlier_turns: bool,
 ) -> DependencyWalkResult:
@@ -116,7 +137,9 @@ def walk_dependency_tree(
     A scope is queued when it needs ensure work itself (or ``force_root``) or
     when its own dependency walk scheduled work. A satisfied scope walks its
     dependencies only while Backfill earlier turns is on and its catalog sets
-    ``backfill_rewalks_satisfied_scope``.
+    ``backfill_rewalks_satisfied_scope``. A queued scope carries the direct
+    dependency scopes this walk visited for it, so a DAG plan needs no second
+    read of the edges.
 
     Whether a scope needs ensure work depends on that scope alone. Dependency
     scopes below the ensure floor are skipped, so they never elide an
@@ -124,7 +147,7 @@ def walk_dependency_tree(
     baseline/materialize even when ``turn_delta=-1`` points at turn 0.
     """
     result = DependencyWalkResult()
-    seen_pending: set[tuple[str, ExportScope]] = set()
+    seen_pending: set[ExportScopeKey] = set()
     seen_missing: set[tuple[str, int, int | None]] = set()
     visit_key = (analytic_id, scope)
     if visit_key in visiting:
@@ -147,6 +170,7 @@ def walk_dependency_tree(
         if not walks_dependencies:
             return result
 
+        dependency_keys: list[ExportScopeKey] = []
         for dependency in catalog.applicable_ensure_dependencies(
             ctx,
             scope,
@@ -161,6 +185,7 @@ def walk_dependency_tree(
                     result.turn_unavailable = "turn_not_stored"
                     result.unavailable_turn = dependency_scope.turn
                     return result
+                dependency_keys.append((dependency.analytic_id, dependency_scope))
 
                 validate_ensure_dependency_target(
                     catalog.analytic_id,
@@ -191,7 +216,7 @@ def walk_dependency_tree(
                     result.pending_ensure,
                     nested.pending_ensure,
                     seen_pending,
-                    _pending_ensure_key,
+                    lambda pending: pending.key,
                 )
 
         schedules_scope = needs_scope or bool(result.pending_ensure)
@@ -204,7 +229,9 @@ def walk_dependency_tree(
                     status="not_persisted",
                 ),
             )
-            result.pending_ensure.append((analytic_id, scope, catalog))
+            result.pending_ensure.append(
+                PendingEnsure(analytic_id, scope, catalog, tuple(dependency_keys))
+            )
         return result
     finally:
         visiting.discard(visit_key)
@@ -226,13 +253,6 @@ def _extend_unique(
 
 def _missing_step_key(step: EnsureMissingStep) -> tuple[str, int, int | None]:
     return (step.analytic_id, step.turn, step.player_id)
-
-
-def _pending_ensure_key(
-    item: tuple[str, ExportScope, AnalyticExportCatalog],
-) -> tuple[str, ExportScope]:
-    analytic_id, scope, _catalog = item
-    return (analytic_id, scope)
 
 
 def dependency_scope_for(

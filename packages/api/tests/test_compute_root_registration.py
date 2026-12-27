@@ -323,9 +323,9 @@ def test_a_walk_satisfied_root_its_policy_fails_is_planned_with_its_edges_and_ru
 
     fill_forces: list[bool] = []
 
-    def recording_fill(*args, **kwargs) -> None:
+    def recording_fill(*args, **kwargs):
         fill_forces.append(kwargs["force_root"])
-        prepare_dependency_chain_turns(*args, **kwargs)
+        return prepare_dependency_chain_turns(*args, **kwargs)
 
     monkeypatch.setattr(
         "api.compute.orchestrator_submission.prepare_dependency_chain_turns", recording_fill

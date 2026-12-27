@@ -412,7 +412,7 @@ def test_export_ensure_autofetches_missing_intermediate_turns(persistence, monke
 
     def recording_prepare(query_ctx, analytic_id, scope, **kwargs):
         holes_seen_by_prepare.append(missing_dependency_chain_turns(query_ctx, scope))
-        prepare(query_ctx, analytic_id, scope, **kwargs)
+        return prepare(query_ctx, analytic_id, scope, **kwargs)
 
     monkeypatch.setattr(
         orchestrator_submission,
@@ -514,8 +514,9 @@ def test_export_ensure_leaves_chain_fill_to_orchestrator(persistence, monkeypatc
     """Homeworld ensure runs no walk check of its own; it goes straight to submit+wait."""
     from unittest.mock import patch
 
+    from api.analytics import export_context, export_turn_fill
     from api.analytics.compute_context import make_analytic_compute_context
-    from api.analytics.export_context import AnalyticQueryContext
+    from api.analytics.export_dependency_walk import walk_dependency_tree
     from api.analytics.export_types import ExportScope
     from api.analytics.homeworld_locator.exports import ensure_homeworld_export
     from api.compute import export_ensure as export_ensure_module
@@ -545,11 +546,10 @@ def test_export_ensure_leaves_chain_fill_to_orchestrator(persistence, monkeypatc
     ).exports
 
     walk_scopes: list[tuple[str, int]] = []
-    original_dependency_walk = AnalyticQueryContext.dependency_walk_unavailable
 
-    def tracking_dependency_walk_unavailable(self, analytic_id, scope, **kwargs):
+    def tracking_walk(query_ctx, analytic_id, scope, **kwargs):
         walk_scopes.append((analytic_id, scope.turn))
-        return original_dependency_walk(self, analytic_id, scope, **kwargs)
+        return walk_dependency_tree(query_ctx, analytic_id, scope, **kwargs)
 
     orchestrator_calls: list[tuple[str, int]] = []
 
@@ -582,11 +582,8 @@ def test_export_ensure_leaves_chain_fill_to_orchestrator(persistence, monkeypatc
         return True
 
     with (
-        patch.object(
-            AnalyticQueryContext,
-            "dependency_walk_unavailable",
-            tracking_dependency_walk_unavailable,
-        ),
+        patch.object(export_context, "walk_dependency_tree", tracking_walk),
+        patch.object(export_turn_fill, "walk_dependency_tree", tracking_walk),
         patch.object(
             export_ensure_module,
             "ensure_export_scope_via_orchestrator",

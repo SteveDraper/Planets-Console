@@ -341,11 +341,11 @@ def test_a_row_whose_ledger_becomes_final_before_its_accept_gets_one_terminal(
     )
     fill_threads: list[str] = []
 
-    def fill_that_must_fetch_first(*args, **kwargs) -> None:
+    def fill_that_must_fetch_first(*args, **kwargs):
         """A chain fill that needs a fetch: it defers off the lane, and runs on it."""
         kwargs["before_fetch"]()
         fill_threads.append(threading.current_thread().name)
-        prepare_dependency_chain_turns(*args, **kwargs)
+        return prepare_dependency_chain_turns(*args, **kwargs)
 
     if is_first_submit_deferred:
         monkeypatch.setattr(

@@ -6,6 +6,12 @@ import queue
 import threading
 import time
 
+from api.analytics import export_turn_fill
+from api.analytics.export_dependency_walk import (
+    DependencyWalkResult,
+    PendingEnsure,
+    walk_dependency_tree,
+)
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 from api.analytics.military_score_inference.inference_stream_domain_events import RowComplete
 from api.analytics.military_score_inference.inference_stream_rows import (
@@ -22,6 +28,8 @@ from api.analytics.military_score_inference.inference_table_stream_controller im
 from api.analytics.military_score_inference.tier_ladder_registration import (
     StreamBoundRegistration,
 )
+from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
+from api.compute import orchestrator_submission
 from api.models.game import Score, TurnInfo
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 
@@ -176,53 +184,18 @@ def wait_for_row_complete(session: InferenceRowStreamSession) -> RowComplete:
 def _patch_scores_dag_without_fleet_deps(monkeypatch) -> None:
     """Isolate scores RowRun from fleet ``ENSURE_DEPENDENCIES``.
 
-    Stubs DAG plan to a scores-only node and skips chain-fill. Prepare walks the
-    real catalog with ``force_root`` (entry ``step_kind``), which would otherwise
-    demand-load ``fleet@T-1`` for single-turn fixtures that never plan fleet.
+    A walk of a scores root queues that root alone, with no edges, in the chain
+    fill and in the plan. A single-turn fixture then demand-loads no
+    ``fleet@T-1``. A root of any other analytic is walked for real.
     """
-    patch_scores_only_dag(monkeypatch)
-    monkeypatch.setattr(
-        "api.compute.orchestrator_submission.prepare_dependency_chain_turns",
-        lambda *_args, **_kwargs: None,
-    )
 
-
-def patch_scores_only_dag(monkeypatch) -> None:
-    """Plan a scores submit as its root node alone; every other analytic plans for real."""
-    from api.compute.dag import PlannedComputeNode
-    from api.compute.dag import plan_compute_dag as real_plan
-    from api.compute.scope import normalize_export_scope_to_compute_scope
-
-    def scores_only_dag(
-        ctx,
-        analytic_id,
-        export_scope,
-        *,
-        compute_registry,
-        force_root=False,
-        **kwargs,
-    ):
-        if analytic_id != "scores":
-            return real_plan(
-                ctx,
-                analytic_id,
-                export_scope,
-                compute_registry=compute_registry,
-                force_root=force_root,
-                **kwargs,
-            )
-        registration = compute_registry[analytic_id]
-        scope = normalize_export_scope_to_compute_scope(
-            export_scope,
-            analytic_id=analytic_id,
-            scope_key_spec=registration.scope_key_spec,
-        )
-        return (
-            PlannedComputeNode(
-                scope=scope,
-                export_scope=export_scope,
-                dependency_scopes=(),
-            ),
+    def scores_root_alone(ctx, analytic_id, scope, **kwargs) -> DependencyWalkResult:
+        if analytic_id != SCORES_ANALYTIC_ID:
+            return walk_dependency_tree(ctx, analytic_id, scope, **kwargs)
+        catalog = ctx.export_registry[SCORES_ANALYTIC_ID]
+        return DependencyWalkResult(
+            pending_ensure=[PendingEnsure(analytic_id, scope, catalog, dependencies=())]
         )
 
-    monkeypatch.setattr("api.compute.orchestrator_submission.plan_compute_dag", scores_only_dag)
+    for walking_module in (export_turn_fill, orchestrator_submission):
+        monkeypatch.setattr(walking_module, "walk_dependency_tree", scores_root_alone)

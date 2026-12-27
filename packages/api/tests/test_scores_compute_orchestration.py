@@ -71,7 +71,6 @@ from api.compute import (
     build_compute_registry,
     compute_scope_to_export_scope,
 )
-from api.compute.dag import plan_compute_dag
 from api.exceptions import ScoresTierOutcomeError
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api_test_support.export_chain_test_fixtures import (
@@ -86,6 +85,7 @@ from api_test_support.fleet_compute_services_helpers import (
     turn_chain_through,
 )
 
+from tests.compute_dag_test_helpers import walk_and_plan
 from tests.compute_pool_test_helpers import complete_running_pool_step
 from tests.fleet_chain_test_turns import HOST_TURN
 from tests.fleet_exports_helpers import host_turn_at
@@ -1532,13 +1532,12 @@ def test_stream_query_context_plans_prior_turn_fleet_dependency(
         player_id=player_id,
     )
 
-    planned = plan_compute_dag(
+    planned = walk_and_plan(
         ctx,
         SCORES_ANALYTIC_ID,
         compute_scope_to_export_scope(scope),
         compute_registry=build_compute_registry((FLEET_REGISTRATION, SCORES_REGISTRATION)),
         force_root=True,
-        backfill_earlier_turns=ctx.backfill_earlier_turns_enabled(),
     )
     planned_by_scope = {node.scope: node for node in planned}
 

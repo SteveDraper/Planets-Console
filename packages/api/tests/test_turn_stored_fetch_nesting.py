@@ -76,8 +76,8 @@ from tests.fixtures.export_framework.chain_exports import CHAIN_ID
 from tests.fixtures.export_framework.harness import CHAIN_FIXTURE_EXPORT_REGISTRY
 from tests.fixtures.export_framework.state import FIXTURE_EXPORT_STATE
 from tests.scores_row_lifecycle_test_helpers import (
+    _patch_scores_dag_without_fleet_deps,
     attach_active_table_stream,
-    patch_scores_only_dag,
 )
 from tests.table_stream_test_helpers import end_stream_inline
 from tests.turn_stored_harness_helpers import (
@@ -176,8 +176,7 @@ def _scores_chain_fill_through_fixture(game: StoredGame, monkeypatch) -> None:
                 backfill_earlier_turns=False,
                 before_fetch=before_fetch,
             )
-            return
-        real_prepare(
+        return real_prepare(
             ctx,
             analytic_id,
             export_scope,
@@ -197,7 +196,7 @@ def harness(
     reset_inference_table_stream_registry_for_tests()
     reset_compute_worker_pool_for_tests(worker_count=0)
     FIXTURE_EXPORT_STATE.reset()
-    patch_scores_only_dag(monkeypatch)
+    _patch_scores_dag_without_fleet_deps(monkeypatch)
     chain_root_plan = ArmableRootPlanHook()
     orchestrator = close_background_lane_at_teardown(
         ComputeOrchestrator(

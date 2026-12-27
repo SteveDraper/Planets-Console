@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
-from api.analytics.export_dependency_walk import export_catalog_closure, walk_dependency_tree
+from api.analytics.export_dependency_walk import (
+    PendingEnsure,
+    export_catalog_closure,
+    walk_dependency_tree,
+)
 from api.analytics.export_types import EnsureDependency, ExportScope
 from api.analytics.exports.catalog import AnalyticExportCatalog
 from api.analytics.exports.registry import EXPORT_REGISTRY
@@ -16,6 +22,9 @@ from tests.fixtures.export_framework.harness import (
     first_player_id,
     make_fixture_query_context,
 )
+
+FIRST_RELIABLE_TURN = 3
+"""First turn with a reliable scoreboard, and so the ensure floor, of the accelerated game here."""
 
 
 def _catalog(
@@ -111,7 +120,9 @@ def test_walk_reports_missing_when_neither_hook_satisfied(sample_turn):
 
     assert len(result.missing_steps) == 1
     assert result.missing_steps[0].analytic_id == "needs-work"
-    assert result.pending_ensure == [(catalog.analytic_id, scope, catalog)]
+    assert result.pending_ensure == [
+        PendingEnsure(catalog.analytic_id, scope, catalog, dependencies=())
+    ]
 
 
 def test_walk_includes_unsatisfied_turn_one_despite_prior_turn_dep(sample_turn):
@@ -120,11 +131,6 @@ def test_walk_includes_unsatisfied_turn_one_despite_prior_turn_dep(sample_turn):
     Eliding those roots as baseline left orchestrator DAG plan empty and
     synthesized a complete node without running homeworld baseline/refine (#204).
     """
-    from dataclasses import replace
-
-    from api.analytics.export_types import EnsureDependency
-    from api.analytics.exports.catalog import AnalyticExportCatalog
-
     catalog = AnalyticExportCatalog(
         analytic_id="turn-one-root",
         ensure_dependencies=(
@@ -161,7 +167,9 @@ def test_walk_includes_unsatisfied_turn_one_despite_prior_turn_dep(sample_turn):
     )
 
     assert result.turn_unavailable is None
-    assert result.pending_ensure == [(catalog.analytic_id, scope, catalog)]
+    assert result.pending_ensure == [
+        PendingEnsure(catalog.analytic_id, scope, catalog, dependencies=())
+    ]
 
 
 def _satisfied_root_over(
@@ -215,8 +223,10 @@ def test_satisfied_scope_that_rewalks_queues_itself_after_dependency_work(sample
     result = _walk(ctx, root, scope, backfill_earlier_turns=True)
 
     assert result.pending_ensure == [
-        (dependency.analytic_id, scope, dependency),
-        (root.analytic_id, scope, root),
+        PendingEnsure(dependency.analytic_id, scope, dependency, dependencies=()),
+        PendingEnsure(
+            root.analytic_id, scope, root, dependencies=((dependency.analytic_id, scope),)
+        ),
     ]
     assert [step.analytic_id for step in result.missing_steps] == [
         dependency.analytic_id,
@@ -261,6 +271,50 @@ def test_satisfied_scope_ends_the_walk_unless_its_catalog_rewalks(sample_turn):
 
     assert result.missing_steps == []
     assert result.pending_ensure == []
+
+
+@pytest.mark.parametrize(
+    ("root_turn", "recorded_dependency_turns"),
+    [(FIRST_RELIABLE_TURN + 1, [FIRST_RELIABLE_TURN]), (FIRST_RELIABLE_TURN, [])],
+    ids=["dependency-at-the-floor", "dependency-below-the-floor"],
+)
+def test_a_queued_scope_records_its_direct_dependencies_down_to_the_ensure_floor(
+    sample_turn, root_turn, recorded_dependency_turns
+):
+    """The dependency is satisfied and still recorded; one below the floor is not."""
+    dependency = _catalog("leaf", is_ensure_satisfied=True)
+    root = AnalyticExportCatalog(
+        analytic_id="root",
+        ensure_dependencies=(
+            EnsureDependency(analytic_id=dependency.analytic_id, turn_delta=-1, player_id="same"),
+        ),
+        is_ensure_satisfied=lambda _ctx, _scope: False,
+    )
+    turns = {
+        turn: replace(
+            sample_turn,
+            settings=replace(sample_turn.settings, turn=turn, acceleratedturns=FIRST_RELIABLE_TURN),
+        )
+        for turn in range(1, root_turn + 1)
+    }
+    ctx = make_fixture_query_context(
+        turns[root_turn],
+        registry={root.analytic_id: root, dependency.analytic_id: dependency},
+        stored_turns=turns,
+    )
+    scope = ExportScope(
+        game_id=ctx.game_id,
+        perspective=ctx.perspective,
+        turn=root_turn,
+        player_id=first_player_id(sample_turn),
+    )
+
+    [pending] = _walk(ctx, root, scope, backfill_earlier_turns=False).pending_ensure
+
+    assert pending.key == (root.analytic_id, scope)
+    assert pending.dependencies == tuple(
+        (dependency.analytic_id, replace(scope, turn=turn)) for turn in recorded_dependency_turns
+    )
 
 
 # --- the static catalog closure ---
