@@ -19,7 +19,6 @@ from api.analytics.military_score_inference.inference_stream_session import (
     InferenceRowStreamSession,
 )
 from api.analytics.military_score_inference.models import InferenceSolution, InferenceSolutionAction
-from api.analytics.military_score_inference.policy_ladder_state import PolicyLadderState
 from api.analytics.military_score_inference.tier_policy import resolve_tier_policies
 from api.analytics.scores.compute_orchestration import SCORES_TIER_SOLVE
 from api.analytics.scores.tier_row_run_registry import get_row_run
@@ -35,6 +34,7 @@ from api.errors import ValidationError
 from tests.inference_observation_helpers import reported_row_observation
 from tests.scores_exports_helpers import (
     accept_stream_bound,
+    live_ladder_state,
     minimal_stream_query_context,
     scores_query_context,
     stream_scope_for_turn,
@@ -419,7 +419,7 @@ def test_emit_held_solutions_snapshots_merged_list(sample_turn):
     assert row_run is not None
     row_run.ladder = replace(
         row_run.ladder,
-        ladder_state=PolicyLadderState(policy_steps=tuple(resolve_tier_policies(None)[:1])),
+        ladder_state=live_ladder_state(resolve_tier_policies()[:1]),
     )
     row_run.ladder.ladder_state.catalog = ActionCatalog((), (), {})
     row_run.ladder.ladder_state.merged_solutions = [

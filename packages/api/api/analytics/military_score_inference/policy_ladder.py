@@ -238,8 +238,8 @@ def solve_with_policy_ladder(
 ]:
     """Walk the YAML inference search tier ladder with band seed carry-forward.
 
-    Batch ``time_limit_seconds`` remains a per-case wall cap. Stream callers
-    pass inference search effort instead; later steps with ``min_effort > 0``
+    ``time_limit_seconds`` is a per-case wall cap. A live row's ladder runs on its
+    search effort limits instead; later steps with ``min_effort > 0``
     still receive their absolute floor when remaining effort is already <= 0.
     Steps with ``min_effort == 0`` and zero spendable skip inside the tier step.
 

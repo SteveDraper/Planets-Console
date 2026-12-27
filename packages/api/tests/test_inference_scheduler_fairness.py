@@ -18,7 +18,11 @@ from api.analytics.military_score_inference.tier_policy import resolve_tier_poli
 from api.analytics.scores.tier_row_run_registry import get_row_run
 
 from tests.inference_observation_helpers import reported_row_observation
-from tests.scores_exports_helpers import accept_stream_bound, minimal_stream_query_context
+from tests.scores_exports_helpers import (
+    accept_stream_bound,
+    live_ladder_state,
+    minimal_stream_query_context,
+)
 from tests.scores_row_lifecycle_test_helpers import _patch_scores_dag_without_fleet_deps
 
 
@@ -182,8 +186,8 @@ def test_continuation_jobs_round_robin_across_rows(
     run_a = get_row_run(session_a.run_id)
     run_b = get_row_run(session_b.run_id)
     assert run_a is not None and run_b is not None
-    run_a.ladder = replace(run_a.ladder, ladder_state=PolicyLadderState(policy_steps=short_ladder))
-    run_b.ladder = replace(run_b.ladder, ladder_state=PolicyLadderState(policy_steps=short_ladder))
+    run_a.ladder = replace(run_a.ladder, ladder_state=live_ladder_state(short_ladder))
+    run_b.ladder = replace(run_b.ladder, ladder_state=live_ladder_state(short_ladder))
     scheduler.resume_globally(scope)
     gate.set()
 

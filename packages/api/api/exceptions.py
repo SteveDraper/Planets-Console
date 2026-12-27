@@ -200,8 +200,8 @@ class FleetLedgerInvariantError(CoreAPIError):
 class InferenceSearchInvariantError(CoreAPIError):
     """A military score inference search met a state its own contract rules out.
 
-    The catalog or a model was built wrong in memory: a broken internal contract,
-    not bad caller input. The tier step fails and nothing from it is persisted.
+    The catalog, a model or a ladder was built wrong in memory: a broken internal
+    contract, not bad caller input. The tier step fails and nothing from it is persisted.
     """
 
     client_detail = SCORES_FAILURE_CLIENT_DETAIL

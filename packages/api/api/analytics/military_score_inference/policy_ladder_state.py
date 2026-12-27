@@ -22,6 +22,7 @@ from api.analytics.military_score_inference.public_scoreboard_pairing import (
     PublicScoreboardPairing,
     departure_receivers,
 )
+from api.analytics.military_score_inference.search_effort import SearchEffortLimits
 from api.analytics.military_score_inference.ship_first_overshoot import ShipFirstOvershootPlan
 from api.analytics.military_score_inference.solver import STATUS_NO_EXACT_SOLUTION
 from api.analytics.military_score_inference.tier_policy import InferenceTierPolicyStep
@@ -36,6 +37,9 @@ class PolicyLadderState:
     """Mutable cross-tier state for one policy-ladder row run."""
 
     policy_steps: tuple[InferenceTierPolicyStep, ...]
+    # The row's effort limits, already applied to ``policy_steps``. None on a batch
+    # ladder, which runs on the wall clock.
+    search_effort: SearchEffortLimits | None = None
     policy_steps_attempted: list[str] = field(default_factory=list)
     step_diagnostics: list[dict[str, object]] = field(default_factory=list)
     merged_solutions: list[InferenceSolution] = field(default_factory=list)

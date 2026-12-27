@@ -25,14 +25,9 @@ from api.analytics.military_score_inference.row_complete_factory import (
     stopped_row_complete_from_ladder,
 )
 from api.analytics.military_score_inference.row_run import RowRun
-from api.analytics.military_score_inference.search_effort import stream_row_search_effort
 from api.analytics.military_score_inference.tier_ladder import TierLadder
+from api.exceptions import InferenceSearchInvariantError
 from api.models.game import TurnInfo
-
-
-def stream_row_search_effort_allowance() -> float:
-    """Row inference search effort allowance for one stream ladder."""
-    return stream_row_search_effort()
 
 
 @dataclass(frozen=True)
@@ -177,6 +172,9 @@ def _run_inference_tier_job_locked(
     if orchestration is not None and orchestration.current_segment() is None:
         return _outcome_when_accelerated_segments_exhausted(run, orchestration)
 
+    if state.search_effort is None:
+        raise InferenceSearchInvariantError("a live row's ladder has no search effort limits")
+
     observation, turn = solve_context(run)
     prior_fleet = session.prior_fleet
     if orchestration is not None:
@@ -194,7 +192,6 @@ def _run_inference_tier_job_locked(
         turn,
         prior_fleet=prior_fleet,
         time_limit_seconds=None,
-        search_effort_allowance=stream_row_search_effort_allowance(),
         cancel_token=session.cancel_token,
         on_admitted=on_admitted,
     )

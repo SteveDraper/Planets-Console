@@ -627,7 +627,17 @@ Tunable constants in YAML; high-prior aggregates run before noisy full-catalog s
 | 6 `full_components` | Full catalog polish (retain prior aggregates) | torps + PD | 50 | yes | max 0.466 |
 | … | Heavier SB defense / torp escape / full catalog | cumulative widen | … | yes | … |
 
-**Per-tier effort envelopes (reserved soft global):** each stream row keeps one soft-global **inference search effort** allowance (default 4.097, the p90 deterministic time one ladder spent under the old 20s wall clock at 8 workers) that **steers** target slices. Per-tier `maxEffort` is that tier's p90 deterministic time on the same sample, with skipped finishes excluded. `collision_hull_widen` and `full_components` measured zero; both use 0.466, the p90 of the other former `maxSeconds: 5` tier (`modest_planet_defense`). See [ADR 0032](adr/0032-inference-search-effort.md). Step `i` receives
+**Per-tier effort envelopes (reserved soft global):** each stream row keeps one soft-global **inference search effort** allowance that **steers** target slices. Its **search effort level** sets that allowance and a scale for every tier's `minEffort` and `maxEffort`:
+
+| Level | `rowAllowance` | `tierEffortScale` |
+|-------|----------------|-------------------|
+| `fast` | 1.0 | 1 |
+| `balanced` (default) | 2.0 | 1 |
+| `thorough` | 16.4 | 4 |
+
+The values live in `tier_policy.yaml` under `searchEffortLevels`. The loader requires exactly these levels, positive values that never fall from one level to the next, and an allowance that covers the scaled `minEffort` total. A row's ladder takes its limits from the session's level when it is built, and keeps them through a hand-over and into later accelerated segments. A rebuilt ladder takes the session's level again. Step diagnostics record the scaled limits.
+
+The envelopes in the table above are the unscaled ones. `maxEffort` is that tier's p90 deterministic time on game 683364 turn 27, in ladders limited to 20 wall seconds with 8 solver workers and skipped finishes excluded. `collision_hull_widen` and `full_components` measured zero there; both use 0.466, the p90 of `modest_planet_defense`. See [ADR 0032](adr/0032-inference-search-effort.md). With the scaled envelopes, step `i` receives
 
 - `reserved = sum(minEffort_j for j > i)`
 - `spendable = max(0, global_remaining_effort - reserved)`

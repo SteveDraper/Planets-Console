@@ -19,6 +19,10 @@ from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
     FleetTorpInputStatus,
     PriorTurnFleetTorpResolution,
 )
+from api.analytics.military_score_inference.search_effort import (
+    DEFAULT_SEARCH_EFFORT_LEVEL,
+    SearchEffortLevel,
+)
 from api.models.game import TurnInfo
 
 if TYPE_CHECKING:
@@ -31,6 +35,9 @@ class InferenceRowStreamSession:
 
     ``prior_fleet`` is frozen and replaced whole by each tier wire build, so a
     worker never reads parts of two resolutions. None means none was resolved.
+
+    ``search_effort_level`` sets the limits of a ladder built from this session. A
+    ladder keeps the limits it was built with.
     """
 
     player_id: int
@@ -44,6 +51,7 @@ class InferenceRowStreamSession:
     query_context: AnalyticQueryContext | None = None
     resolved_mask: ResolvedHullCatalogMask | None = None
     prior_fleet: PriorTurnFleetTorpResolution | None = None
+    search_effort_level: SearchEffortLevel = DEFAULT_SEARCH_EFFORT_LEVEL
     persistence: InferenceRowPersistenceService | None = None
     cancel_token: InferenceCancelToken = field(default_factory=InferenceCancelToken)
     event_queue: queue.Queue[InferenceStreamDomainEvent] = field(default_factory=queue.Queue)
