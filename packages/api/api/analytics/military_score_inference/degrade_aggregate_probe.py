@@ -11,6 +11,7 @@ Admissions require catalog combo resolution and hard equality checks -- syntheti
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Literal, Protocol
@@ -273,8 +274,12 @@ def _solve_degrade_for_aggregate(
     ammo_score_2x: int,
     max_count: int,
     solve_clip: SolveClip,
+    search_budget: TierStepRun | None,
 ) -> tuple[int, dict[tuple[int, AxisName], int | None]] | None:
-    """Return (aggregate_count, axis→variant_id|None) or None when infeasible."""
+    """Return (aggregate_count, axis→variant_id|None) or None when infeasible.
+
+    The solve is charged to ``search_budget``, whatever it finds.
+    """
     if ammo_score_2x <= 0 or max_count <= 0 or not axes:
         return None
     if not any(axis.variants for axis in axes):
@@ -316,7 +321,13 @@ def _solve_degrade_for_aggregate(
 
     solver = cp_model.CpSolver()
     solve_clip.apply_to_solver(solver)
+    solve_started_at = time.monotonic()
     status = solver.solve(model)
+    if search_budget is not None:
+        search_budget.charge_search(
+            deterministic_time=solver.deterministic_time,
+            wall_seconds=time.monotonic() - solve_started_at,
+        )
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         return None
 
@@ -349,7 +360,10 @@ def probe_degrade_aggregate_rewrites(
 
     Optional ``should_stop`` / ``search_budget`` bind the held×torp CP-SAT loop to
     an outer tier clip. Each inner solve asks the budget for a Solve clip capped
-    at ``PROBE_SOLVE_MAX_SECONDS`` (effort clip on stream, wall clip on batch).
+    at ``PROBE_SOLVE_MAX_SECONDS`` (effort clip on stream, wall clip on batch) and
+    is charged to that budget. The loop ends when the budget has no clip left. A
+    hang fuse that trips here is left for the tier step's own stop check, which
+    fails the step closed.
 
     ``remaining_seconds`` is a wall-only fallback for tests that do not pass a
     ``TierStepRun``; it must not be used to smuggle effort.
@@ -433,6 +447,7 @@ def probe_degrade_aggregate_rewrites(
                 ammo_score_2x=action.score_delta_2x,
                 max_count=action.upper_bound,
                 solve_clip=clip,
+                search_budget=search_budget,
             )
             if solved is None:
                 continue

@@ -2,26 +2,51 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
+from functools import partial
+from types import SimpleNamespace
 
+import pytest
+from api.analytics.military_score_inference import degrade_aggregate_probe as probe_mod
+from api.analytics.military_score_inference import policy_ladder_tier_budget as tier_budget_mod
+from api.analytics.military_score_inference import policy_ladder_tier_finish as tier_finish_mod
+from api.analytics.military_score_inference import policy_ladder_tier_step as tier_step_mod
 from api.analytics.military_score_inference.actions import ActionCatalog
 from api.analytics.military_score_inference.degrade_aggregate_probe import (
     PROBE_SOLVE_MAX_SECONDS,
     probe_degrade_aggregate_rewrites,
     torpedo_id_from_ship_torps_loaded_action_id,
 )
+from api.analytics.military_score_inference.inference_cancel import InferenceCancelToken
 from api.analytics.military_score_inference.models import (
     CandidateAction,
+    EffortSolveClip,
     InferenceObservation,
     InferenceSolution,
     InferenceSolutionAction,
     InferenceSolutionShipBuild,
     ShipBuildCombo,
+    WallSolveClip,
+)
+from api.analytics.military_score_inference.policy_ladder_state import PolicyLadderState
+from api.analytics.military_score_inference.policy_ladder_tier_budget import (
+    TierStepRun,
+    TierStopKind,
 )
 from api.analytics.military_score_inference.scoring import loaded_ship_torpedo_score_delta_2x
+from api.analytics.military_score_inference.search_effort import (
+    InferenceSearchHangFuse,
+    SearchEffortLevel,
+    SearchEffortLimits,
+)
 from api.analytics.military_score_inference.ship_build_combos import (
     ship_build_combo_id,
     ship_build_combo_label,
+)
+from api.analytics.military_score_inference.tier_policy import (
+    resolve_search_effort_limits,
+    resolve_tier_policies,
 )
 from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 from api.concepts.ship_build_military import (
@@ -562,6 +587,45 @@ def _beam_degrade_fixture() -> tuple[
     return [held], turn, observation, catalog
 
 
+def _effort_run(*, allowance: float) -> TierStepRun:
+    return TierStepRun.for_effort(
+        PolicyLadderState(policy_steps=()),
+        cancel_token=None,
+        allowance=allowance,
+        reserved_for_later=0.0,
+        spendable=allowance,
+        row_effort_allowance=allowance,
+        hang_fuse_seconds=50.0,
+    )
+
+
+class _FixedCostSolves:
+    """Real solves of a fixed cost, on a clock that only they advance."""
+
+    def __init__(
+        self,
+        monkeypatch,
+        *,
+        effort: float,
+        wall_seconds: float,
+        during_solve: Callable[[], None] = lambda: None,
+    ) -> None:
+        self.count = 0
+        solver_class = probe_mod.cp_model.CpSolver
+        real_solve = solver_class.solve
+
+        def solve(solver, *args):
+            self.count += 1
+            during_solve()
+            return real_solve(solver, *args)
+
+        monkeypatch.setattr(solver_class, "solve", solve)
+        monkeypatch.setattr(solver_class, "deterministic_time", property(lambda _solver: effort))
+        clock = SimpleNamespace(monotonic=lambda: self.count * wall_seconds)
+        for module in (probe_mod, tier_budget_mod, tier_step_mod, tier_finish_mod):
+            monkeypatch.setattr(module, "time", clock)
+
+
 def test_probe_returns_empty_when_should_stop_before_any_solve() -> None:
     helds, turn, observation, catalog = _beam_degrade_fixture()
     budget = _ProbeBudget(max_solves=0)
@@ -602,9 +666,6 @@ def test_probe_stops_after_budget_grants_one_solve() -> None:
 
 
 def test_probe_caps_inner_solve_to_remaining_seconds(monkeypatch) -> None:
-    from api.analytics.military_score_inference import degrade_aggregate_probe as probe_mod
-    from api.analytics.military_score_inference.models import WallSolveClip
-
     helds, turn, observation, catalog = _beam_degrade_fixture()
     short_cap = 0.05
     recorded_caps: list[float] = []
@@ -632,11 +693,6 @@ def test_probe_caps_inner_solve_to_remaining_seconds(monkeypatch) -> None:
 
 
 def test_probe_asks_effort_budget_for_deterministic_clip(monkeypatch) -> None:
-    from api.analytics.military_score_inference import degrade_aggregate_probe as probe_mod
-    from api.analytics.military_score_inference.models import EffortSolveClip
-    from api.analytics.military_score_inference.policy_ladder_state import PolicyLadderState
-    from api.analytics.military_score_inference.policy_ladder_tier_budget import TierStepRun
-
     helds, turn, observation, catalog = _beam_degrade_fixture()
     recorded: list[object] = []
     thread_counts: list[int] = []
@@ -655,15 +711,7 @@ def test_probe_asks_effort_budget_for_deterministic_clip(monkeypatch) -> None:
     monkeypatch.setenv("MILITARY_SCORE_INFERENCE_NUM_SEARCH_WORKERS", "4")
     monkeypatch.setattr(probe_mod, "_solve_degrade_for_aggregate", _spy)
     monkeypatch.setattr(probe_mod.cp_model.CpSolver, "solve", _solve_and_record_thread_count)
-    run = TierStepRun.for_effort(
-        PolicyLadderState(policy_steps=()),
-        cancel_token=None,
-        allowance=5.0,
-        reserved_for_later=0.0,
-        spendable=5.0,
-        row_effort_allowance=5.0,
-        hang_fuse_seconds=50.0,
-    )
+    run = _effort_run(allowance=5.0)
     rewrites = probe_degrade_aggregate_rewrites(
         helds,
         turn=turn,
@@ -679,6 +727,163 @@ def test_probe_asks_effort_budget_for_deterministic_clip(monkeypatch) -> None:
     assert clip.hang_fuse_remaining == 50.0
     assert thread_counts == [1]
     assert len(rewrites) <= 1
+
+
+def test_probe_charges_each_solve_to_the_step_and_the_row(monkeypatch) -> None:
+    helds, turn, observation, catalog = _beam_degrade_fixture()
+    solves = _FixedCostSolves(monkeypatch, effort=0.125, wall_seconds=2.0)
+    run = _effort_run(allowance=5.0)
+
+    probe_degrade_aggregate_rewrites(
+        helds, turn=turn, observation=observation, catalog=catalog, search_budget=run
+    )
+
+    assert solves.count == 2
+    assert run.remaining_allowance() == 4.75
+    assert run.global_remaining_effort() == 4.75
+    assert run.hang_fuse_remaining() == 46.0
+
+
+def test_probe_charges_a_solve_that_finds_no_rewrite(monkeypatch) -> None:
+    helds, turn, observation, catalog = _beam_degrade_fixture()
+    unfundable = tuple(
+        replace(action, score_delta_2x=action.score_delta_2x + 1)
+        for action in catalog.aggregate_actions
+    )
+    _FixedCostSolves(monkeypatch, effort=0.125, wall_seconds=2.0)
+    run = _effort_run(allowance=5.0)
+
+    rewrites = probe_degrade_aggregate_rewrites(
+        helds,
+        turn=turn,
+        observation=observation,
+        catalog=replace(catalog, aggregate_actions=unfundable),
+        search_budget=run,
+    )
+
+    assert rewrites == []
+    assert run.remaining_allowance() == 4.75
+
+
+def test_probe_stops_when_its_own_solves_use_up_the_allowance(monkeypatch) -> None:
+    helds, turn, observation, catalog = _beam_degrade_fixture()
+    solves = _FixedCostSolves(monkeypatch, effort=0.125, wall_seconds=2.0)
+    run = _effort_run(allowance=0.125)
+
+    probe_degrade_aggregate_rewrites(
+        helds, turn=turn, observation=observation, catalog=catalog, search_budget=run
+    )
+
+    assert solves.count == 1
+    assert run.peek_stop() is TierStopKind.TIER_TIME
+
+
+def test_probe_does_not_charge_a_wall_budget(monkeypatch) -> None:
+    helds, turn, observation, catalog = _beam_degrade_fixture()
+    solves = _FixedCostSolves(monkeypatch, effort=0.125, wall_seconds=2.0)
+    state = PolicyLadderState(policy_steps=())
+    run = TierStepRun.for_wall(
+        state,
+        time_limit_seconds=None,
+        cancel_token=None,
+        budget_started_at=0.0,
+        allowance_seconds=float("inf"),
+        tier_started_at=0.0,
+    )
+
+    probe_degrade_aggregate_rewrites(
+        helds, turn=turn, observation=observation, catalog=catalog, search_budget=run
+    )
+
+    assert solves.count == 2
+    assert state.search_effort_spent == 0.0
+    assert state.search_wall_seconds == 0.0
+
+
+def _probe_tier_step(
+    monkeypatch, *, search_effort: SearchEffortLimits | None
+) -> tuple[PolicyLadderState, list[InferenceSolution], Callable[..., None]]:
+    """A probing tier step over one held exact: its state, what it admits, and its runner."""
+    helds, turn, observation, catalog = _beam_degrade_fixture()
+    monkeypatch.setattr(
+        tier_step_mod, "build_action_catalog_from_turn", lambda *_args, **_kwargs: catalog
+    )
+    state = PolicyLadderState(
+        policy_steps=tuple(
+            step for step in resolve_tier_policies() if step.run_degrade_aggregate_probe
+        ),
+        search_effort=search_effort,
+        catalog=catalog,
+        merged_solutions=helds,
+        prior_combo_ids=frozenset(combo.combo_id for combo in catalog.ship_build_combos),
+    )
+    admitted: list[InferenceSolution] = []
+    run_step = partial(
+        tier_step_mod.run_policy_ladder_tier_step,
+        state,
+        observation,
+        turn,
+        prior_fleet=None,
+        time_limit_seconds=None,
+        on_admitted=admitted.append,
+    )
+    return state, admitted, run_step
+
+
+BALANCED_LIMITS = resolve_search_effort_limits(SearchEffortLevel.BALANCED)
+
+
+@pytest.mark.parametrize(
+    ("search_effort", "time_limit_seconds"),
+    [
+        pytest.param(BALANCED_LIMITS, None, id="effort"),
+        pytest.param(None, 10.0, id="wall"),
+    ],
+)
+def test_tier_step_keeps_a_rewrite_whose_solve_used_up_the_allowance(
+    monkeypatch, search_effort, time_limit_seconds
+) -> None:
+    solves = _FixedCostSolves(monkeypatch, effort=5.0, wall_seconds=10.0)
+    state, admitted, run_step = _probe_tier_step(monkeypatch, search_effort=search_effort)
+    held_before = list(state.merged_solutions)
+
+    run_step(time_limit_seconds=time_limit_seconds)
+
+    assert solves.count == 1
+    assert len(admitted) == 1
+    assert len(state.merged_solutions) == 2
+    assert all(solution in state.merged_solutions for solution in held_before + admitted)
+    assert state.time_limited
+
+
+def test_tier_step_fails_closed_when_a_probe_solve_trips_the_hang_fuse(monkeypatch) -> None:
+    solves = _FixedCostSolves(monkeypatch, effort=0.125, wall_seconds=10.0)
+    state, admitted, run_step = _probe_tier_step(monkeypatch, search_effort=BALANCED_LIMITS)
+    held_before = list(state.merged_solutions)
+
+    with pytest.raises(InferenceSearchHangFuse):
+        run_step(hang_fuse_seconds=10.0)
+
+    assert solves.count == 1
+    assert admitted == []
+    assert state.merged_solutions == held_before
+    assert not state.time_limited
+
+
+def test_tier_step_admits_no_rewrite_after_a_cancel_during_the_probe(monkeypatch) -> None:
+    cancel_token = InferenceCancelToken()
+    solves = _FixedCostSolves(
+        monkeypatch, effort=0.125, wall_seconds=2.0, during_solve=cancel_token.cancel
+    )
+    state, admitted, run_step = _probe_tier_step(monkeypatch, search_effort=BALANCED_LIMITS)
+    held_before = list(state.merged_solutions)
+
+    run_step(cancel_token=cancel_token)
+
+    assert solves.count == 1
+    assert admitted == []
+    assert state.merged_solutions == held_before
+    assert state.cancelled
 
 
 # Keep scoring helper import referenced for gap arithmetic assertions above.

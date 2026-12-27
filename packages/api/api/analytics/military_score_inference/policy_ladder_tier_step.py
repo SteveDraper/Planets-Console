@@ -598,7 +598,7 @@ def run_policy_ladder_tier_step(
             should_stop=budget_exhausted,
             search_budget=run,
         ):
-            if budget_exhausted():
+            if run.peek_stop() in (TierStopKind.CANCEL, TierStopKind.HANG_FUSE):
                 break
             admit_solution(rewrite)
 
