@@ -197,7 +197,7 @@ class LoadAllTurnsService:
                     perspective_total=player_count,
                     turn=turn_index,
                     turn_total=turn_total,
-                    message=(f"Perspective {perspective}, turn {archive_turn.turn_number}"),
+                    message=f"Turn {archive_turn.turn_number}",
                 )
                 if self._turns.store_archive_turn_if_missing(game_id, archive_turn):
                     turns_written += 1

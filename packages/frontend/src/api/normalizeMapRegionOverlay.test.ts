@@ -50,7 +50,6 @@ describe('normalizeMapRegionOverlay', () => {
     isPinned: true,
     status: 'ok',
     candidateCount: 1,
-    playerLabel: 'koshling (The Lizard Alliance)',
   }
 
   it('accepts a well-formed coverage overlay', () => {
@@ -208,15 +207,13 @@ describe('normalizeMapRegionOverlay', () => {
   })
 
   it('accepts possibleOwners ownership-evidence annotations', () => {
-    const { playerLabel: _ignored, ...base } = validBoundary
     const withOwners = {
-      ...base,
+      ...validBoundary,
       isPinned: false,
       possibleOwners: [
         {
           ownerSlot: 3,
           provenanceKinds: ['ship_travel_envelope'],
-          playerLabel: 'alice (The Federation)',
           provenanceKindCounts: {
             ship_travel_envelope: 2,
             nearby_planet_ownership: 0,

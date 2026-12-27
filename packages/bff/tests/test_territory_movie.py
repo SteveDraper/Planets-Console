@@ -91,4 +91,4 @@ def test_bff_missing_turn_matches_core() -> None:
     core_response = core.get(f"/v1{path}")
     assert bff_response.status_code == 404
     assert bff_response.json() == core_response.json()
-    assert "turn 2" in bff_response.json()["detail"]
+    assert bff_response.json()["detail"] == "Turn 2 is not stored."

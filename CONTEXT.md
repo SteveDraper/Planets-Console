@@ -1003,7 +1003,7 @@ In **military score build inference**, the explanation of a **ship departure** i
 _Avoid_: gift action, treating a gift as more likely than a loss, treating gift as GSx-only, excluding capture, labeling the receiver's +ship as a **ship build combo**
 
 **Trade**:
-In **military score build inference**, a count-flat **public scoreboard pairing** (military swap and/or warship↔freighter column flip). Host is two gifts; this is the fingerprint, not a separate host mechanic. With both class columns flat it is a same-class swap of warships, inferred from matching military changes alone, so it is shown as "Possible warship swap with player N"; a class flip is shown as "Trade <class> with player N".
+In **military score build inference**, a count-flat **public scoreboard pairing** (military swap and/or warship↔freighter column flip). Host is two gifts; this is the fingerprint, not a separate host mechanic. With both class columns flat it is a same-class swap of warships, inferred from matching military changes alone, so it is shown as "Possible warship swap with <player name>"; a class flip is shown as "Trade <class> with <player name>".
 _Avoid_: host trade action, presenting a same-class swap as certain, requiring a joint multi-player CP-SAT
 
 **Acquired ship**:

@@ -30,7 +30,7 @@ def _observation(*, military_delta_2x: int, slack: int = 0) -> InferenceObservat
 def _acquired(*, max_2x: int) -> CandidateAction:
     return CandidateAction(
         id="acquired:warship:from:1",
-        label="Acquired warship from player 1",
+        label="Acquired warship",
         score_delta_2x=0,
         warship_delta=1,
         score_delta_2x_min=0,
@@ -133,7 +133,7 @@ def test_two_interval_actions_share_leftover_without_overlapping_catalog_width()
     observed_2x = 100
     first = CandidateAction(
         id="acquired:warship:from:1",
-        label="Acquired warship from player 1",
+        label="Acquired warship",
         score_delta_2x=0,
         score_delta_2x_min=0,
         score_delta_2x_max=40,

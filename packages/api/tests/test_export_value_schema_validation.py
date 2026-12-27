@@ -12,6 +12,13 @@ def test_scores_export_value_schema_is_fully_described() -> None:
     validate_export_value_schema(SCORES_EXPORT_VALUE_SCHEMA, analytic_id="scores")
 
 
+def test_scores_export_schema_declares_the_counterparty_on_the_action() -> None:
+    solution = SCORES_EXPORT_VALUE_SCHEMA["properties"]["solutions"]["items"]["properties"]
+    line_item = solution["militaryScoreArithmetic"]["properties"]["lineItems"]["items"]
+    assert "counterpartyPlayerId" in solution["actions"]["items"]["properties"]
+    assert "counterpartyPlayerId" not in line_item["properties"]
+
+
 def test_fleet_export_value_schema_is_fully_described() -> None:
     validate_export_value_schema(EXPORT_VALUE_SCHEMA, analytic_id="fleet")
 

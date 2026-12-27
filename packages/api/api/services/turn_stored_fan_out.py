@@ -45,7 +45,7 @@ from functools import partial
 from typing import Protocol, TypeAlias
 
 from api.callback_containment import FailureCollector
-from api.errors import CoreAPIError
+from api.exceptions import CoreAPIError
 from api.models.turn_write import TurnWrite
 from api.services.evidence_bump import WakeTarget
 from api.services.in_flight_orchestrator import OrchestratorResolver, in_flight_orchestrator
@@ -79,6 +79,11 @@ class TurnStoredInvalidationError(CoreAPIError):
     chained as ``__cause__``. Every other invalidation and the scores wake
     still ran.
     """
+
+    client_detail = (
+        "The turn was stored, but the results that depend on it could not be updated. "
+        "The server log has the details."
+    )
 
     def __init__(self, write: TurnWrite) -> None:
         super().__init__(

@@ -1,7 +1,7 @@
+import type { PlayerNames } from '../../lib/playerNames'
 import { FleetPlayerTableTile } from './FleetPlayerTableTile'
 import type { FleetComponentCatalog } from './fleetComponentCatalog'
 import { EMPTY_FLEET_COMPONENT_CATALOG } from './fleetComponentCatalog'
-import { fleetPlayerDisplayLabel } from './fleetPlayerDisplayLabel'
 import type { FleetPlayerStreamSlice } from './fleetTablePlayerStreamState'
 import { fleetPlayerFromStreamSlice } from './fleetTablePlayerStreamState'
 import { useOrderedFleetPlayers } from './useOrderedFleetPlayers'
@@ -9,7 +9,7 @@ import { useOrderedFleetPlayers } from './useOrderedFleetPlayers'
 type FleetTableViewProps = {
   componentCatalog?: FleetComponentCatalog
   streamPlayersById: Map<number, FleetPlayerStreamSlice>
-  racePlayerLabels: Map<number, string>
+  playerNames: PlayerNames
   /** The game's Backfill earlier turns setting, for the freshness hover. */
   isBackfillOn: boolean
 }
@@ -17,7 +17,7 @@ type FleetTableViewProps = {
 export function FleetTableView({
   componentCatalog = EMPTY_FLEET_COMPONENT_CATALOG,
   streamPlayersById,
-  racePlayerLabels,
+  playerNames,
   isBackfillOn,
 }: FleetTableViewProps) {
   const { players: visiblePlayers } = useOrderedFleetPlayers({ visibleOnly: true })
@@ -34,12 +34,11 @@ export function FleetTableView({
     <div className="flex flex-col gap-3 p-4">
       {visiblePlayers.map((player) => {
         const streamSlice = streamPlayersById.get(player.playerId)
-        const merged = fleetPlayerFromStreamSlice(streamSlice, player.name)
-        const playerLabel = fleetPlayerDisplayLabel(player, racePlayerLabels, streamSlice)
+        const merged = fleetPlayerFromStreamSlice(streamSlice)
         return (
           <FleetPlayerTableTile
             key={player.playerId}
-            playerName={playerLabel}
+            playerName={playerNames.full(player.playerId)}
             records={merged.records}
             discrepancy={merged.discrepancy}
             rosterPaint={streamSlice?.rosterPaint}

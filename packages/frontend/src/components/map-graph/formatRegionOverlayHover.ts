@@ -3,11 +3,15 @@
  */
 
 import type { MapRegionOverlay } from '../../api/mapRegionOverlayTypes'
+import type { PerspectiveRow } from '../../lib/gameInfoShell'
+import type { PlayerNames } from '../../lib/playerNames'
 import { formatHomeworldSectorHoverLine } from '../../analytics/homeworld-locator/formatHomeworldSectorHover'
 
 /** Format a hit overlay into a tooltip line, or null when the kind has no hover. */
 export function formatRegionOverlayHoverLine(
-  overlay: MapRegionOverlay
+  overlay: MapRegionOverlay,
+  roster: readonly PerspectiveRow[],
+  playerNames: PlayerNames
 ): string | null {
-  return formatHomeworldSectorHoverLine(overlay)
+  return formatHomeworldSectorHoverLine(overlay, roster, playerNames)
 }

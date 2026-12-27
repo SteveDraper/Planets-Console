@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MapRegionOverlay } from '../../api/mapRegionOverlayTypes'
 import { perspectiveRow } from '../../lib/perspectiveRowTestFixtures'
+import { playerNamesFrom } from '../../lib/playerNames'
 import { useHomeworldRegionSelectionStore } from '../../stores/homeworldRegionSelectionStore'
 import { HomeworldPlayerAccordion, HomeworldSectorAccordion } from './HomeworldLocatorAccordion'
 import { HOMEWORLD_SECTOR_KIND } from './homeworldSectorIndex'
@@ -65,6 +66,12 @@ function candidate(
   }
 }
 
+const roster = [
+  perspectiveRow(1, 'alice', { playerId: 2, raceAdjective: 'Fed' }),
+  perspectiveRow(2, 'bob', { playerId: 847, raceAdjective: 'Lizard' }),
+]
+const playerNames = playerNamesFrom(roster, null, null)
+
 function section(
   sectorIndex: number,
   title: string,
@@ -86,7 +93,6 @@ describe('HomeworldSectorAccordion', () => {
 
   it('renders sector titles in given order with selection chrome', () => {
     const north = annularSector('homeworld-sector-1', Math.PI / 4, (3 * Math.PI) / 4, {
-      playerLabel: 'alice (The Federation)',
       candidateCount: 1,
     })
     const east = annularSector('homeworld-sector-0', -Math.PI / 4, Math.PI / 4, {
@@ -95,13 +101,14 @@ describe('HomeworldSectorAccordion', () => {
     render(
       <HomeworldSectorAccordion
         sections={[
-          section(1, 'alice (The Federation)', north, [candidate({ planetId: 101 })]),
+          section(1, 'alice (Fed)', north, [candidate({ planetId: 101 })]),
           section(0, 'Unknown', east, [candidate({ planetId: 100 })], 'ambiguous · 1 candidate homeworld'),
         ]}
         unassigned={[]}
         baselineDegraded={false}
         baselineTurn={null}
-        roster={[perspectiveRow(1, 'alice', { raceName: 'The Federation' })]}
+        roster={roster}
+        playerNames={playerNames}
         onSelectPlanet={vi.fn()}
         selectedSectorIndexes={new Set([1])}
         onToggleSectorIndex={vi.fn()}
@@ -110,7 +117,7 @@ describe('HomeworldSectorAccordion', () => {
 
     const titles = screen.getAllByRole('button', { name: /toggle sector selection/i })
     expect(titles.map((el) => el.textContent)).toEqual([
-      'alice (The Federation)',
+      'alice (Fed)',
       'Unknown',
     ])
     expect(screen.getByRole('button', { name: /toggle sector selection: alice/i })).toHaveAttribute(
@@ -130,7 +137,6 @@ describe('HomeworldSectorAccordion', () => {
   it('starts collapsed and expands to show preferred-first candidates', async () => {
     const user = userEvent.setup()
     const north = annularSector('homeworld-sector-1', Math.PI / 4, (3 * Math.PI) / 4, {
-      playerLabel: 'alice (The Federation)',
     })
     const rows = [
       candidate({ planetId: 10, confidenceTier: 'definite' }),
@@ -138,11 +144,12 @@ describe('HomeworldSectorAccordion', () => {
     ]
     render(
       <HomeworldSectorAccordion
-        sections={[section(1, 'alice (The Federation)', north, rows)]}
+        sections={[section(1, 'alice (Fed)', north, rows)]}
         unassigned={[]}
         baselineDegraded={false}
         baselineTurn={null}
-        roster={[perspectiveRow(1, 'alice', { raceName: 'The Federation' })]}
+        roster={roster}
+        playerNames={playerNames}
         onSelectPlanet={vi.fn()}
         selectedSectorIndexes={new Set([1])}
         onToggleSectorIndex={vi.fn()}
@@ -168,7 +175,6 @@ describe('HomeworldSectorAccordion', () => {
     const user = userEvent.setup()
     const onToggle = vi.fn()
     const north = annularSector('homeworld-sector-1', Math.PI / 4, (3 * Math.PI) / 4, {
-      playerLabel: 'alice (The Federation)',
       candidateCount: 1,
     })
     render(
@@ -176,16 +182,17 @@ describe('HomeworldSectorAccordion', () => {
         sections={[
           section(
             1,
-            'alice (The Federation)',
+            'alice (Fed)',
             north,
             [candidate({ planetId: 101 })],
-            'player: alice (The Federation) · definite · 1 candidate homeworld'
+            'player: alice (Fed) · definite · 1 candidate homeworld'
           ),
         ]}
         unassigned={[]}
         baselineDegraded={false}
         baselineTurn={null}
-        roster={[]}
+        roster={roster}
+        playerNames={playerNames}
         onSelectPlanet={vi.fn()}
         selectedSectorIndexes={new Set([1])}
         onToggleSectorIndex={onToggle}
@@ -195,7 +202,7 @@ describe('HomeworldSectorAccordion', () => {
     const title = screen.getByRole('button', { name: /toggle sector selection: alice/i })
     expect(title).toHaveAttribute(
       'title',
-      'player: alice (The Federation) · definite · 1 candidate homeworld'
+      'player: alice (Fed) · definite · 1 candidate homeworld'
     )
     await user.click(title)
     expect(onToggle).toHaveBeenCalledWith(1)
@@ -204,19 +211,19 @@ describe('HomeworldSectorAccordion', () => {
   it('shows degraded baseline and omits assert controls (map menu owns asserts)', async () => {
     const user = userEvent.setup()
     const north = annularSector('homeworld-sector-1', Math.PI / 4, (3 * Math.PI) / 4, {
-      playerLabel: 'alice (The Federation)',
     })
     render(
       <HomeworldSectorAccordion
         sections={[
-          section(1, 'alice (The Federation)', north, [
+          section(1, 'alice (Fed)', north, [
             candidate({ planetId: 12, confidenceTier: 'definite' }),
           ]),
         ]}
         unassigned={[]}
         baselineDegraded={true}
         baselineTurn={4}
-        roster={[perspectiveRow(1, 'alice', { raceName: 'The Federation' })]}
+        roster={roster}
+        playerNames={playerNames}
         onSelectPlanet={vi.fn()}
         selectedSectorIndexes={new Set([1])}
         onToggleSectorIndex={vi.fn()}
@@ -234,22 +241,19 @@ describe('HomeworldSectorAccordion', () => {
   it('omits Owner under sector sections but keeps it for Unassigned', async () => {
     const user = userEvent.setup()
     const north = annularSector('homeworld-sector-1', Math.PI / 4, (3 * Math.PI) / 4, {
-      playerLabel: 'alice (The Federation)',
     })
     render(
       <HomeworldSectorAccordion
         sections={[
-          section(1, 'alice (The Federation)', north, [
+          section(1, 'alice (Fed)', north, [
             candidate({ planetId: 12, perspective: 1, confidenceTier: 'definite' }),
           ]),
         ]}
         unassigned={[candidate({ planetId: 99, perspective: 2 })]}
         baselineDegraded={false}
         baselineTurn={null}
-        roster={[
-          perspectiveRow(1, 'alice', { raceName: 'The Federation' }),
-          perspectiveRow(2, 'bob', { raceName: 'The Lizards' }),
-        ]}
+        roster={roster}
+        playerNames={playerNames}
         onSelectPlanet={vi.fn()}
         selectedSectorIndexes={new Set([1])}
         onToggleSectorIndex={vi.fn()}
@@ -257,13 +261,13 @@ describe('HomeworldSectorAccordion', () => {
       />
     )
 
-    expect(screen.getByText('bob (The Lizards)')).toBeInTheDocument()
+    expect(screen.getByText('bob (Lizard)')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /expand sector alice/i }))
     const sectorEl = document.querySelector('[data-sector-index="1"]')
     expect(sectorEl).toBeInstanceOf(HTMLElement)
     expect(sectorEl!.textContent).toContain('12')
     // Sector title carries ownership; candidate row must not repeat owner label.
-    expect(sectorEl!.querySelector('tbody')?.textContent).not.toContain('alice (The Federation)')
+    expect(sectorEl!.querySelector('tbody')?.textContent).not.toContain('alice (Fed)')
   })
 })
 
@@ -275,13 +279,13 @@ describe('HomeworldPlayerAccordion', () => {
       {
         playerOrdinal: 1,
         playerId: 2,
-        title: 'alice (The Federation)',
+        title: 'alice (Fed)',
         candidates: [candidate({ planetId: 12, perspective: 1, confidenceTier: 'definite' })],
       },
       {
         playerOrdinal: 2,
         playerId: 847,
-        title: 'bob (The Lizards)',
+        title: 'bob (Lizard)',
         candidates: [],
       },
     ]
@@ -290,17 +294,15 @@ describe('HomeworldPlayerAccordion', () => {
         sections={sections}
         baselineDegraded={false}
         baselineTurn={null}
-        roster={[
-          perspectiveRow(1, 'alice', { playerId: 2, raceName: 'The Federation' }),
-          perspectiveRow(2, 'bob', { playerId: 847, raceName: 'The Lizards' }),
-        ]}
+        roster={roster}
+        playerNames={playerNames}
         onSelectPlanet={vi.fn()}
         compact
       />
     )
 
-    expect(screen.getByText('alice (The Federation)')).toBeInTheDocument()
-    expect(screen.getByText('bob (The Lizards)')).toBeInTheDocument()
+    expect(screen.getByText('alice (Fed)')).toBeInTheDocument()
+    expect(screen.getByText('bob (Lizard)')).toBeInTheDocument()
     expect(screen.queryByText('Unassigned')).not.toBeInTheDocument()
     expect(screen.queryByText('12')).not.toBeInTheDocument()
 

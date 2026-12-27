@@ -80,6 +80,21 @@ def test_get_turn_analytics_maps_core_errors_to_http():
     assert exc.value.detail == "bad scope"
 
 
+def test_a_withheld_core_message_is_logged_once_and_not_shown(caplog):
+    error = ValidationError("bad perspective 97", client_detail="slot-free")
+    analytics = MagicMock()
+    analytics.get_turn_analytics.side_effect = error
+    client = _core_client(turn_analytic_service=analytics)
+
+    with pytest.raises(HTTPException) as exc:
+        client.get_turn_analytics(1, 97, 1, "connections")
+
+    assert exc.value.status_code == 422
+    assert exc.value.detail == "slot-free"
+    [record] = caplog.records
+    assert record.exc_info[1] is error
+
+
 def test_list_stored_games_delegates_to_game_service():
     games = MagicMock()
     games.list_stored_games.return_value = {"games": []}

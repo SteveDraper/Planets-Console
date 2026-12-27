@@ -44,6 +44,7 @@ from api.analytics.scoreboard_evidence import (
     annotate_scoreboard_paint,
     stored_scoreboard_prelude_event,
 )
+from api.exceptions import INTERNAL_ERROR_DETAIL, client_error_detail
 from api.models.game import TurnInfo
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.streaming.table_stream.connect import AdmissionDispatch, AdmissionSubmit
@@ -55,7 +56,6 @@ from api.streaming.table_stream.row_stream_resolution_registry import (
 from api.transport.inference_stream import (
     inference_error_event,
     inference_no_stored_row_event,
-    inference_stream_error_detail,
 )
 
 
@@ -241,7 +241,7 @@ class InferenceTableStreamController(
     ) -> tuple[dict[str, object], ...]:
         return (
             tag_inference_stream_event(
-                inference_error_event(inference_stream_error_detail(error)),
+                inference_error_event(client_error_detail(error, INTERNAL_ERROR_DETAIL)),
                 player_id=player_id,
                 run_id=None if installed is None else installed.session.run_id,
             ),

@@ -5,7 +5,7 @@
 
 import type { FleetPlayerStreamSlice } from './fleetTablePlayerStreamState'
 
-/** Slices whose records and player name are the held map picture. */
+/** Slices whose records are the held map picture. */
 export function fleetMapPaintSlices(
   streamPlayersById: ReadonlyMap<number, FleetPlayerStreamSlice>
 ): Map<number, FleetPlayerStreamSlice> {
@@ -17,7 +17,6 @@ export function fleetMapPaintSlices(
     }
     painted.set(playerId, {
       ...slice,
-      playerName: mapPaint.playerName,
       records: mapPaint.records,
     })
   }

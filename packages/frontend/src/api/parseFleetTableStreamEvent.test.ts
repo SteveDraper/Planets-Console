@@ -14,7 +14,6 @@ describe('parseFleetTableStreamEvent', () => {
         replacesTurnLoad: false,
         ledger: {
           playerId: 8,
-          playerName: 'Alice',
           records: [],
         },
       })
@@ -31,7 +30,6 @@ describe('parseFleetTableStreamEvent', () => {
         replacesTurnLoad: false,
         ledger: {
           playerId: 8,
-          playerName: 'Alice',
           records: [
             {
               recordId: 'rec-1',
@@ -64,7 +62,6 @@ describe('parseFleetTableStreamEvent', () => {
         replacesTurnLoad: false,
         ledger: {
           playerId: 8,
-          playerName: 'Alice',
           records: [
             {
               recordId: 'rec-1',
@@ -132,7 +129,6 @@ describe('parseFleetTableStreamEvent', () => {
           replacesTurnLoad: false,
           ledger: {
             playerId: 8,
-            playerName: 'Alice',
             records: [
               {
                 recordId: 'rec-1',
@@ -164,7 +160,7 @@ describe('parseFleetTableStreamEvent', () => {
   })
 
   describe('evidence gaps on stored ledger paints', () => {
-    const ledger = { playerId: 8, playerName: 'Alice', records: [] }
+    const ledger = { playerId: 8, records: [] }
 
     it.each([
       [

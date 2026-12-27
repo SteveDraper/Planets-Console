@@ -44,10 +44,6 @@ function normalizeIllustrativeRouteStep(raw: unknown): IllustrativeRouteStep | n
   return out
 }
 
-/**
- * Parses each node so `planet` / `ownerName` are plain objects (not lost to reference sharing).
- * Accepts `Planet` as an alternate key for the nested snapshot (defensive).
- */
 function normalizePlanetPairRoute(raw: unknown): PlanetPairRoute | null {
   if (raw == null || typeof raw !== 'object') return null
   const r = raw as Record<string, unknown>
@@ -97,6 +93,10 @@ function normalizeMapPlanetSnapshot(raw: unknown): MapPlanetSnapshot | undefined
   return { ...(raw as Record<string, unknown>) }
 }
 
+/**
+ * Parses each node so `planet` is a plain object (not lost to reference sharing).
+ * Accepts `Planet` as an alternate key for the nested snapshot (defensive).
+ */
 function normalizeMapNode(raw: unknown): MapNode | null {
   if (raw == null || typeof raw !== 'object') {
     return null
@@ -117,14 +117,6 @@ function normalizeMapNode(raw: unknown): MapNode | null {
   }
   if (planet != null) {
     base.planet = planet
-  }
-  if (Object.prototype.hasOwnProperty.call(n, 'ownerName')) {
-    const ownerRaw = n.ownerName
-    if (ownerRaw === null) {
-      base.ownerName = null
-    } else if (typeof ownerRaw === 'string') {
-      base.ownerName = ownerRaw
-    }
   }
   const rawCells = n.normalWellCells ?? n.normal_well_cells
   if (Array.isArray(rawCells)) {

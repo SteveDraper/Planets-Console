@@ -7,6 +7,7 @@
 
 import { HullIcon } from '../../components/HullIcon'
 import type { AnalyticShellScope } from '../../api/bff'
+import type { PlayerNames } from '../../lib/playerNames'
 import { usePlayerColor } from '../../stores/playerColors'
 import {
   type FleetComponentCatalog,
@@ -36,9 +37,11 @@ function fleetHoverHullLabel(
 
 export function FleetLocationRingTooltipBody({
   stack,
+  playerNames,
   analyticScope,
 }: {
   stack: FleetLocationRingStack
+  playerNames: PlayerNames
   analyticScope: AnalyticShellScope | null
 }) {
   const componentCatalog = useFleetComponentCatalogQuery(
@@ -52,6 +55,7 @@ export function FleetLocationRingTooltipBody({
         <FleetLocationRingTooltipPlayer
           key={arc.playerId}
           arc={arc}
+          playerName={playerNames.short(arc.playerId)}
           componentCatalog={componentCatalog}
         />
       ))}
@@ -61,16 +65,18 @@ export function FleetLocationRingTooltipBody({
 
 function FleetLocationRingTooltipPlayer({
   arc,
+  playerName,
   componentCatalog,
 }: {
   arc: FleetLocationRingPlayerArc
+  playerName: string
   componentCatalog: FleetComponentCatalog
 }) {
   const color = usePlayerColor(arc.playerId)
   return (
     <div className="mb-1 last:mb-0">
       <div className="font-medium" style={{ color }}>
-        {arc.playerName}
+        {playerName}
       </div>
       <ul className="mt-0.5 space-y-0.5 pl-3">
         {arc.ships.map((ship) => (

@@ -5,7 +5,9 @@ import {
   regionOverlayHoverLinesAtClient,
 } from './regionHitTest'
 import type { MapHitContext } from '../mapInteractionContributorTypes'
+import { playerNamesFrom } from '../../lib/playerNames'
 
+const playerNames = playerNamesFrom([], null, null)
 const pane = document.createElement('div')
 
 function hitAt(x: number, y: number): MapHitContext {
@@ -40,7 +42,6 @@ const sampleOverlay: MapRegionOverlay = {
   fillOpacity: 0.2,
   isPinned: true,
   candidateCount: 1,
-  playerLabel: 'alice',
   geometry: { type: 'coverage', disks: [], patches: [] },
 }
 
@@ -50,6 +51,8 @@ describe('regionOverlayHoverLinesAtClient', () => {
     expect(
       regionOverlayHoverLinesAtClient(
         [sampleOverlay],
+        [],
+        playerNames,
         50,
         60,
         pane,
@@ -62,12 +65,12 @@ describe('regionOverlayHoverLinesAtClient', () => {
 
 describe('hitTestRegionLinesAtPointer', () => {
   it('returns empty when there are no overlays', () => {
-    expect(hitTestRegionLinesAtPointer(hitAt(50, 60), [])).toEqual([])
+    expect(hitTestRegionLinesAtPointer(hitAt(50, 60), [], [], playerNames)).toEqual([])
   })
 
   it('hit-tests overlays under the pointer', () => {
     expect(
-      hitTestRegionLinesAtPointer(hitAt(50, 60), [sampleOverlay])
+      hitTestRegionLinesAtPointer(hitAt(50, 60), [sampleOverlay], [], playerNames)
     ).toEqual(['region line'])
   })
 })

@@ -404,9 +404,6 @@ def format_inference_summary(
     if leftover_summary is not None:
         return leftover_summary
     if result.status == STATUS_INVALID_PROBLEM:
-        reason = result.diagnostics.get("reason")
-        if isinstance(reason, str) and reason:
-            return f"Invalid inference problem: {reason}"
         return "Invalid inference problem"
     if result.status == STATUS_SOLVER_ERROR:
         return "Build inference failed"
@@ -421,28 +418,7 @@ def format_inference_summary(
     if not result.solutions:
         return "No feasible build explanation found"
 
-    best_summary = _format_solution_brief(result.solutions[0])
-    alternative_count = len(result.solutions) - 1
-    if alternative_count == 0:
-        return f"Best: {best_summary}"
-    if alternative_count == 1:
-        return f"Best: {best_summary}; 1 alternative"
-    return f"Best: {best_summary}; {alternative_count} alternatives"
-
-
-def _format_solution_brief(solution: InferenceSolution) -> str:
-    parts: list[str] = []
-    for action in solution.actions:
-        if action.count == 1:
-            parts.append(action.label)
-        else:
-            parts.append(f"{action.count}x {action.label}")
-    for ship_build in solution.ship_builds:
-        if ship_build.count == 1:
-            parts.append(ship_build.label)
-        else:
-            parts.append(f"{ship_build.count}x {ship_build.label}")
-    return "; ".join(parts) if parts else "no actions"
+    return "Feasible build explanation found"
 
 
 def _inference_row_is_complete(

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { ScoresTableWithInferenceData } from '../../api/bff'
+import { scoresPlayerNames } from './scoresPlayerNamesTestFixture'
 import { ScoresTableView } from './ScoresTableView'
 
 const testScope = {
@@ -34,10 +35,11 @@ describe('ScoresTableView', () => {
     render(
       <ScoresTableView
         isBackfillOn={false}
+        playerNames={scoresPlayerNames}
         analyticScope={testScope}
         data={tableData({
           columns: [
-            'Race (player)',
+            'Player (race)',
             'Planets',
             'Starbases',
             'War Ships',
@@ -48,7 +50,7 @@ describe('ScoresTableView', () => {
           ],
           rows: [
             [
-              'Federation (alice)',
+              'alice (Fed)',
               '10 (+1)',
               '5',
               '3',
@@ -80,10 +82,11 @@ describe('ScoresTableView', () => {
     render(
       <ScoresTableView
         isBackfillOn={false}
+        playerNames={scoresPlayerNames}
         analyticScope={testScope}
         data={tableData({
-          columns: ['Race (player)', 'Military', 'Build inference'],
-          rows: [['Federation (alice)', '', '', '', '', '100', '']],
+          columns: ['Player (race)', 'Military', 'Build inference'],
+          rows: [['alice (Fed)', '', '', '', '', '100', '']],
           inferenceByRow: [
             {
               displayStatus: 'success',
@@ -107,10 +110,11 @@ describe('ScoresTableView', () => {
     render(
       <ScoresTableView
         isBackfillOn={false}
+        playerNames={scoresPlayerNames}
         analyticScope={testScope}
         data={tableData({
-          columns: ['Race (player)', 'Military', 'Build inference'],
-          rows: [['Federation (alice)', '', '', '', '', '100', '']],
+          columns: ['Player (race)', 'Military', 'Build inference'],
+          rows: [['alice (Fed)', '', '', '', '', '100', '']],
           inferenceByRow: [
             {
               displayStatus: 'failure',
@@ -136,10 +140,11 @@ describe('ScoresTableView', () => {
     render(
       <ScoresTableView
         isBackfillOn={false}
+        playerNames={scoresPlayerNames}
         analyticScope={testScope}
         data={tableData({
-          columns: ['Race (player)', 'Build inference'],
-          rows: [['Federation (alice)']],
+          columns: ['Player (race)', 'Build inference'],
+          rows: [['alice (Fed)']],
           inferenceByRow: [
             {
               displayStatus: 'failure',
@@ -163,10 +168,11 @@ describe('ScoresTableView', () => {
     render(
       <ScoresTableView
         isBackfillOn={false}
+        playerNames={scoresPlayerNames}
         analyticScope={testScope}
         data={tableData({
-          columns: ['Race (player)', 'Build inference'],
-          rows: [['Federation (alice)']],
+          columns: ['Player (race)', 'Build inference'],
+          rows: [['alice (Fed)']],
           inferenceByRow: [
             {
               displayStatus: 'skipped',
@@ -192,10 +198,11 @@ describe('ScoresTableView', () => {
     const { rerender } = render(
       <ScoresTableView
         isBackfillOn={false}
+        playerNames={scoresPlayerNames}
         analyticScope={testScope}
         data={tableData({
-          columns: ['Race (player)', 'Build inference'],
-          rows: [['Federation (alice)']],
+          columns: ['Player (race)', 'Build inference'],
+          rows: [['alice (Fed)']],
           inferenceByRow: [
             {
               displayStatus: 'moderate_residual',
@@ -220,10 +227,11 @@ describe('ScoresTableView', () => {
     rerender(
       <ScoresTableView
         isBackfillOn={false}
+        playerNames={scoresPlayerNames}
         analyticScope={testScope}
         data={tableData({
-          columns: ['Race (player)', 'Build inference'],
-          rows: [['Federation (alice)']],
+          columns: ['Player (race)', 'Build inference'],
+          rows: [['alice (Fed)']],
           inferenceByRow: [
             {
               displayStatus: 'mine_score_residual',
@@ -250,10 +258,11 @@ describe('ScoresTableView', () => {
     render(
       <ScoresTableView
         isBackfillOn={false}
+        playerNames={scoresPlayerNames}
         analyticScope={testScope}
         data={tableData({
-          columns: ['Race (player)', 'Build inference'],
-          rows: [['Federation (alice)']],
+          columns: ['Player (race)', 'Build inference'],
+          rows: [['alice (Fed)']],
           inferenceByRow: [
             {
               displayStatus: 'mine_score_residual',
@@ -296,10 +305,11 @@ describe('ScoresTableView', () => {
     render(
       <ScoresTableView
         isBackfillOn={false}
+        playerNames={scoresPlayerNames}
         analyticScope={testScope}
         data={tableData({
-          columns: ['Race (player)', 'Build inference'],
-          rows: [['Federation (alice)']],
+          columns: ['Player (race)', 'Build inference'],
+          rows: [['alice (Fed)']],
           inferenceByRow: [
             {
               displayStatus: 'uncharacterized_roster',
@@ -354,10 +364,11 @@ describe('ScoresTableView', () => {
     render(
       <ScoresTableView
         isBackfillOn={false}
+        playerNames={scoresPlayerNames}
         analyticScope={testScope}
         data={tableData({
-          columns: ['Race (player)', 'Build inference'],
-          rows: [['Federation (alice)']],
+          columns: ['Player (race)', 'Build inference'],
+          rows: [['alice (Fed)']],
           inferenceByRow: [
             {
               displayStatus: 'success',
@@ -373,9 +384,9 @@ describe('ScoresTableView', () => {
       />
     )
 
-    fireEvent.click(screen.getByLabelText('Best: one build'))
+    fireEvent.click(screen.getByLabelText('Best: no actions'))
     const dialog = screen.getByRole('dialog')
-    expect(dialog).toHaveTextContent('Federation (alice)')
+    expect(dialog).toHaveTextContent('alice (Fed)')
     expect(dialog).toHaveTextContent('Solution 1')
   })
 
@@ -383,11 +394,12 @@ describe('ScoresTableView', () => {
     render(
       <ScoresTableView
         isBackfillOn={false}
+        playerNames={scoresPlayerNames}
         analyticScope={testScope}
         globalInferencePause={idleGlobalInferencePause}
         data={tableData({
-          columns: ['Race (player)', 'Build inference'],
-          rows: [['Federation (alice)']],
+          columns: ['Player (race)', 'Build inference'],
+          rows: [['alice (Fed)']],
           inferenceByRow: [
             {
               displayStatus: 'pending',
@@ -411,10 +423,11 @@ describe('ScoresTableView', () => {
     const { container } = render(
       <ScoresTableView
         isBackfillOn={false}
+        playerNames={scoresPlayerNames}
         analyticScope={testScope}
         data={tableData({
-          columns: ['Race (player)', 'Build inference'],
-          rows: [['Federation (alice)']],
+          columns: ['Player (race)', 'Build inference'],
+          rows: [['alice (Fed)']],
           inferenceByRow: [
             {
               displayStatus: 'success',
@@ -438,10 +451,11 @@ describe('ScoresTableView', () => {
     render(
       <ScoresTableView
         isBackfillOn={false}
+        playerNames={scoresPlayerNames}
         analyticScope={testScope}
         data={tableData({
-          columns: ['Race (player)', 'Build inference'],
-          rows: [['Federation (alice)']],
+          columns: ['Player (race)', 'Build inference'],
+          rows: [['alice (Fed)']],
           inferenceByRow: [
             {
               displayStatus: 'pending',
@@ -465,10 +479,11 @@ describe('ScoresTableView', () => {
     const { container } = render(
       <ScoresTableView
         isBackfillOn={false}
+        playerNames={scoresPlayerNames}
         analyticScope={testScope}
         data={tableData({
-          columns: ['Race (player)', 'Build inference'],
-          rows: [['Federation (alice)']],
+          columns: ['Player (race)', 'Build inference'],
+          rows: [['alice (Fed)']],
           inferenceByRow: [
             {
               displayStatus: 'paused',
@@ -492,10 +507,11 @@ describe('ScoresTableView', () => {
     render(
       <ScoresTableView
         isBackfillOn={false}
+        playerNames={scoresPlayerNames}
         analyticScope={testScope}
         data={tableData({
-          columns: ['Race (player)', 'Build inference'],
-          rows: [['Federation (alice)']],
+          columns: ['Player (race)', 'Build inference'],
+          rows: [['alice (Fed)']],
           inferenceByRow: [
             {
               displayStatus: 'paused',
@@ -520,10 +536,11 @@ describe('ScoresTableView', () => {
     render(
       <ScoresTableView
         isBackfillOn={false}
+        playerNames={scoresPlayerNames}
         analyticScope={testScope}
         data={tableData({
-          columns: ['Race (player)', 'Build inference'],
-          rows: [['Federation (alice)', '']],
+          columns: ['Player (race)', 'Build inference'],
+          rows: [['alice (Fed)', '']],
           inferenceByRow: [
             {
               displayStatus: 'success',
@@ -552,10 +569,11 @@ describe('ScoresTableView', () => {
     const { container } = render(
       <ScoresTableView
         isBackfillOn={false}
+        playerNames={scoresPlayerNames}
         analyticScope={testScope}
         data={tableData({
-          columns: ['Race (player)', 'Military'],
-          rows: [['Federation (alice)', '1000']],
+          columns: ['Player (race)', 'Military'],
+          rows: [['alice (Fed)', '1000']],
           inferenceByRow: [
             {
               displayStatus: 'pending',
@@ -575,7 +593,7 @@ describe('ScoresTableView', () => {
     expect(scrollRegion).not.toBeNull()
     expect(scrollRegion?.className).toContain('max-h-')
 
-    const header = screen.getByRole('columnheader', { name: 'Race (player)' })
+    const header = screen.getByRole('columnheader', { name: 'Player (race)' })
     expect(header.className).toContain('sticky')
     expect(header.className).toContain('top-0')
   })
@@ -584,10 +602,11 @@ describe('ScoresTableView', () => {
     render(
       <ScoresTableView
         isBackfillOn={false}
+        playerNames={scoresPlayerNames}
         analyticScope={testScope}
         data={tableData({
-          columns: ['Race (player)', 'Build inference'],
-          rows: [['Federation (alice)']],
+          columns: ['Player (race)', 'Build inference'],
+          rows: [['alice (Fed)']],
           inferenceByRow: [
             {
               playerId: 3,
@@ -628,19 +647,31 @@ describe('ScoresTableView', () => {
       freshness: { label: 'partial' as const, gaps: ['prior_fleet_incomplete' as const] },
     }
     const data = tableData({
-      columns: ['Race (player)', 'Build inference'],
-      rows: [['Federation (alice)']],
+      columns: ['Player (race)', 'Build inference'],
+      rows: [['alice (Fed)']],
       inferenceByRow: [partialRow],
     })
     const { rerender } = render(
-      <ScoresTableView isBackfillOn={false} analyticScope={testScope} data={data} />
+      <ScoresTableView
+        isBackfillOn={false}
+        playerNames={scoresPlayerNames}
+        analyticScope={testScope}
+        data={data}
+      />
     )
     expect(screen.getByText('Partial')).toHaveAttribute(
       'title',
       'Built on a previous-turn fleet that is missing or not final. Turn on Backfill earlier turns to fill this in.'
     )
 
-    rerender(<ScoresTableView isBackfillOn analyticScope={testScope} data={data} />)
+    rerender(
+      <ScoresTableView
+        isBackfillOn
+        playerNames={scoresPlayerNames}
+        analyticScope={testScope}
+        data={data}
+      />
+    )
     expect(screen.getByText('Partial')).toHaveAttribute(
       'title',
       'Built on a previous-turn fleet that is missing or not final.'
@@ -651,10 +682,11 @@ describe('ScoresTableView', () => {
     const { rerender } = render(
       <ScoresTableView
         isBackfillOn={false}
+        playerNames={scoresPlayerNames}
         analyticScope={testScope}
         data={tableData({
-          columns: ['Race (player)', 'Build inference'],
-          rows: [['Federation (alice)']],
+          columns: ['Player (race)', 'Build inference'],
+          rows: [['alice (Fed)']],
           inferenceByRow: [
             {
               playerId: 3,
@@ -683,10 +715,11 @@ describe('ScoresTableView', () => {
     rerender(
       <ScoresTableView
         isBackfillOn={false}
+        playerNames={scoresPlayerNames}
         analyticScope={testScope}
         data={tableData({
-          columns: ['Race (player)', 'Build inference'],
-          rows: [['Federation (alice)']],
+          columns: ['Player (race)', 'Build inference'],
+          rows: [['alice (Fed)']],
           inferenceByRow: [
             {
               playerId: 3,

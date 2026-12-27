@@ -54,11 +54,8 @@ from api.concepts.stellar_cartography.nebula_visibility import NebulaCenter, dis
 from api.concepts.visibility_coverage import planet_scan_origins, visibility_owner_ids
 from api.concepts.warp_well import planet_is_planetoid
 from api.config import get_config
-from api.errors import ValidationError
-from api.models.game import GameInfo, TurnInfo
+from api.models.game import TurnInfo
 from api.models.planet import Planet
-from api.models.player import Player, Race
-from api.services.game_service import GameService
 
 KIND_HOMEWORLD_SECTOR = "homeworld-sector"
 
@@ -511,17 +508,13 @@ def _provenance_kind_counts(
 
 def _possible_owners_for_sector(
     members: Sequence[SectorOwnerMember],
-    *,
-    label_by_slot: Mapping[int, str] | None = None,
 ) -> tuple[MapRegionPossibleOwner, ...] | None:
     if not members:
         return None
-    labels = dict(label_by_slot or ())
     return tuple(
         MapRegionPossibleOwner(
             owner_slot=member.owner_slot,
             provenance_kinds=tuple(sorted({row.kind for row in member.provenances})),
-            player_label=labels.get(member.owner_slot),
             provenance_kind_counts=_provenance_kind_counts(member.provenances),
         )
         for member in sorted(members, key=lambda row: row.owner_slot)
@@ -543,7 +536,6 @@ def build_homeworld_sector_overlays(
     nebulas: Sequence[NebulaCenter] = (),
     most_probable_planet_ids: frozenset[int] = frozenset(),
     sector_owner_sets: Mapping[int, tuple[SectorOwnerMember, ...]] | None = None,
-    possible_owner_label_by_slot: Mapping[int, str] | None = None,
     location_definite_planet_ids: frozenset[int] = frozenset(),
     perspective_by_planet_id: Mapping[int, int] | None = None,
 ) -> tuple[MapRegionOverlay, ...]:
@@ -553,10 +545,6 @@ def build_homeworld_sector_overlays(
     member (max-strength contenders, then drop slots uniquely settled on
     another sector). Slot-anchored candidates are not a pin test; they only
     prefer envelope placement when present.
-
-    ``possible_owner_label_by_slot`` maps ownership-evidence owner slots to
-    roster identity strings (``username (race)``) for ``possibleOwners`` and
-    for pinned-sector ``playerLabel``.
 
     ``most_probable_planet_ids`` are layout-prior selections; envelopes with
     no slot-anchored planet center on those when present so disks align with
@@ -575,7 +563,6 @@ def build_homeworld_sector_overlays(
     if r_outer < r_inner:
         raise ValueError("r_outer must be >= r_inner")
 
-    owner_labels = dict(possible_owner_label_by_slot or ())
     perspectives = dict(perspective_by_planet_id or ())
     center_x, center_y = center
     pin_angle = math.atan2(pin.y - center_y, pin.x - center_x)
@@ -663,7 +650,6 @@ def build_homeworld_sector_overlays(
             index,
             SectorOwnerOverlayProjection(members=(), winning_strength=None),
         )
-        owner_slot = unique_projected_owner_slot(projection)
         overlays.append(
             boundary_to_overlay(
                 kind=KIND_HOMEWORLD_SECTOR,
@@ -673,14 +659,10 @@ def build_homeworld_sector_overlays(
                 vertices=vertices,
                 edges=edges,
                 disks=disks,
-                is_pinned=owner_slot is not None,
+                is_pinned=unique_projected_owner_slot(projection) is not None,
                 status=decision.status,
                 candidate_count=decision.candidate_count,
-                player_label=(owner_labels.get(owner_slot) if owner_slot is not None else None),
-                possible_owners=_possible_owners_for_sector(
-                    projection.members,
-                    label_by_slot=owner_labels,
-                ),
+                possible_owners=_possible_owners_for_sector(projection.members),
                 ownership_winning_strength=projection.winning_strength,
             )
         )
@@ -695,8 +677,6 @@ def build_homeworld_sector_overlays_for_turn(
     layout_asset: LayoutDistributionsAsset | None = None,
     map_center: tuple[float, float] | None = None,
     shell_perspective: int | None = None,
-    game_info: GameInfo | None = None,
-    game_id: int | None = None,
     sector_owner_sets: Mapping[int, tuple[SectorOwnerMember, ...]] | None = None,
 ) -> tuple[MapRegionOverlay, ...]:
     """Emit sector overlays for a shell turn when the emission gate passes."""
@@ -737,14 +717,6 @@ def build_homeworld_sector_overlays_for_turn(
     perspective_by_planet = {
         row.planet_id: row.perspective for row in view.candidates if row.perspective is not None
     }
-    resolved_game_id = game_id if game_id is not None else turn.settings.id
-    owner_slot_labels = possible_owner_labels_for_sets(
-        turn,
-        sector_owner_sets,
-        shell_perspective=shell_perspective,
-        game_info=game_info,
-        game_id=resolved_game_id,
-    )
     return build_homeworld_sector_overlays(
         center=center,
         pin=pin,
@@ -758,70 +730,7 @@ def build_homeworld_sector_overlays_for_turn(
         nebulas=turn.nebulas,
         most_probable_planet_ids=most_probable_ids,
         sector_owner_sets=sector_owner_sets,
-        possible_owner_label_by_slot=owner_slot_labels,
         location_definite_planet_ids=location_definite_ids,
         perspective_by_planet_id=perspective_by_planet,
         race_id_by_owner_slot=race_id_by_owner_slot(turn),
     )
-
-
-def format_pinned_player_label(player: Player, races_by_id: Mapping[int, Race]) -> str:
-    """Roster identity ``username (race name)`` for sector owner labels."""
-    race = races_by_id.get(player.raceid)
-    if race is not None and race.name:
-        return f"{player.username} ({race.name})"
-    return player.username
-
-
-def player_for_homeworld_perspective(
-    turn: TurnInfo,
-    perspective: int,
-    *,
-    shell_perspective: int | None = None,
-    game_info: GameInfo | None = None,
-    game_id: int | None = None,
-) -> Player | None:
-    """Resolve a slot-anchored candidate perspective to a turn roster Player."""
-    roster = players_by_id(turn)
-    if game_info is not None and game_id is not None:
-        try:
-            player_id = GameService.player_id_for_perspective(game_info, perspective, game_id)
-        except ValidationError:
-            player_id = None
-        if player_id is not None:
-            player = roster.get(player_id)
-            if player is not None:
-                return player
-    if shell_perspective is not None and perspective == shell_perspective:
-        return turn.player
-    return roster.get(perspective)
-
-
-def possible_owner_labels_for_sets(
-    turn: TurnInfo,
-    sector_owner_sets: Mapping[int, tuple[SectorOwnerMember, ...]] | None,
-    *,
-    shell_perspective: int | None = None,
-    game_info: GameInfo | None = None,
-    game_id: int | None = None,
-) -> dict[int, str]:
-    """Map ownership-evidence owner slots to roster identity labels."""
-    if not sector_owner_sets:
-        return {}
-    races_by_id = {race.id: race for race in turn.races}
-    labels: dict[int, str] = {}
-    for members in sector_owner_sets.values():
-        for member in members:
-            if member.owner_slot in labels:
-                continue
-            player = player_for_homeworld_perspective(
-                turn,
-                member.owner_slot,
-                shell_perspective=shell_perspective,
-                game_info=game_info,
-                game_id=game_id,
-            )
-            if player is None:
-                continue
-            labels[member.owner_slot] = format_pinned_player_label(player, races_by_id)
-    return labels

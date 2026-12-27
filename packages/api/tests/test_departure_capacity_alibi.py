@@ -6,7 +6,6 @@ import pytest
 from api.analytics.fleet.types import FleetAcquisitionLedger, FleetFieldKnown, FleetShipRecord
 from api.analytics.military_score_inference.actions import build_action_catalog
 from api.analytics.military_score_inference.count_lattice import DeparturePin, departure_pin
-from api.analytics.military_score_inference.inference_api_payload import format_inference_summary
 from api.analytics.military_score_inference.models import InferenceProblem
 from api.analytics.military_score_inference.public_scoreboard_pairing import (
     RowLattice,
@@ -221,8 +220,8 @@ def test_a_swap_of_an_unpriced_warship_is_solved_and_worded_as_possible(syntheti
     )
     assert result.status == STATUS_EXACT
     (chosen,) = result.solutions[0].actions
-    assert chosen.label == "Possible warship swap with player 3"
-    assert format_inference_summary(result) == "Best: Possible warship swap with player 3"
+    assert chosen.label == "Possible warship swap"
+    assert chosen.counterparty_player_id == 3
 
 
 def test_a_swap_needs_a_warship_that_is_not_seen_still_owned(synthetic_catalog_context):
@@ -237,7 +236,8 @@ def test_a_swap_needs_a_warship_that_is_not_seen_still_owned(synthetic_catalog_c
 
 def test_a_class_flip_keeps_the_trade_wording(synthetic_catalog_context):
     _, fragment, _, _ = _class_flip_trade_catalog(synthetic_catalog_context)
-    assert {action.label for action in fragment.actions} == {"Trade warship with player 3"}
+    assert {action.label for action in fragment.actions} == {"Trade warship"}
+    assert {action.counterparty_player_id for action in fragment.actions} == {3}
 
 
 def test_an_unpriced_warship_adds_no_departure_to_a_falling_column(synthetic_catalog_context):

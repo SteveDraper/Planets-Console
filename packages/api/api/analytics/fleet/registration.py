@@ -70,7 +70,6 @@ def materialize_fleet(ctx: AnalyticComputeContext) -> dict:
         turns=services,
         scope_views=services.scope_views,
         inference_materialization=services.inference_materialization,
-        query_context=ctx.exports,
     )
     return fleet_turn_snapshot_to_compute_wire(snapshot, ctx.turn)
 

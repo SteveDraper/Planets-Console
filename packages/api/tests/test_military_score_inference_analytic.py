@@ -240,11 +240,13 @@ def test_inference_result_payload_merges_catalog_diagnostics(sample_turn):
     result = InferenceResult(
         status=STATUS_INVALID_PROBLEM,
         solutions=(),
-        diagnostics={"reason": "empty catalog"},
+        diagnostics={"reason": "duplicate action id: trade:warship:with:3:point:40"},
     )
     payload = inference_result_to_api_payload(result, catalog, observation, sample_turn, problem)
     assert payload["status"] == STATUS_INVALID_PROBLEM
-    assert payload["diagnostics"]["solver"]["reason"] == "empty catalog"
+    # The reason can hold a player number, so only the diagnostics carry it.
+    assert payload["summary"] == "Invalid inference problem"
+    assert payload["diagnostics"]["solver"]["reason"] == result.diagnostics["reason"]
     assert payload["diagnostics"]["catalog_size"] == 0
     assert payload["diagnostics"]["constraints"]["playerId"] == sample_turn.scores[0].ownerid
     assert payload["diagnostics"]["actionCatalog"]["catalogSize"] == 0

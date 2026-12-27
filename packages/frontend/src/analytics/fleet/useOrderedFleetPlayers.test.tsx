@@ -34,7 +34,7 @@ describe('useOrderedFleetPlayers', () => {
       wrapper: createWrapper(),
     })
 
-    expect(result.current.players.map((player) => player.name)).toEqual(['Bob', 'Alice'])
+    expect(result.current.players.map((player) => player.username)).toEqual(['Bob', 'Alice'])
     expect(result.current.viewpointPlayerId).toBe(9)
   })
 
@@ -58,7 +58,7 @@ describe('useOrderedFleetPlayers', () => {
       wrapper: createWrapper(),
     })
 
-    expect(result.current.players.map((player) => player.name)).toEqual(['Alice'])
+    expect(result.current.players.map((player) => player.username)).toEqual(['Alice'])
   })
 
   it('keeps viewpoint ordering when filtering visible players', () => {
@@ -69,6 +69,6 @@ describe('useOrderedFleetPlayers', () => {
       wrapper: createWrapper(),
     })
 
-    expect(result.current.players.map((player) => player.name)).toEqual(['Bob'])
+    expect(result.current.players.map((player) => player.username)).toEqual(['Bob'])
   })
 })

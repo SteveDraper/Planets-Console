@@ -8,6 +8,7 @@ import type { MapRegionOverlay } from '../../api/mapRegionOverlayTypes'
 import { territoryPartition } from '../../analytics/team-information/kinds'
 import { territoryHoverLinesAtMapPoint } from '../../analytics/team-information/teamTerritoryHover'
 import { clientToFlowPosition } from '../../lib/mapFlowGeometry'
+import type { PlayerNames } from '../../lib/playerNames'
 import { flowCenterToPlanet } from '../../lib/planetSpatialGrid'
 import type { MapInteractionContributor } from '../mapInteractionContributorTypes'
 import { useMapInteractionContributor } from '../useMapInteractionContributor'
@@ -15,13 +16,13 @@ import { useMapInteractionContributor } from '../useMapInteractionContributor'
 export function TeamTerritoryMapInteractionContributor({
   regionOverlays,
   namesByLeagueTeamId,
-  usernamesByPlayerId,
+  playerNames,
   byTeam,
   enabled,
 }: {
   regionOverlays: readonly MapRegionOverlay[]
   namesByLeagueTeamId: ReadonlyMap<number, string | null>
-  usernamesByPlayerId: ReadonlyMap<number, string>
+  playerNames: PlayerNames
   byTeam: boolean
   enabled: boolean
 }) {
@@ -46,7 +47,7 @@ export function TeamTerritoryMapInteractionContributor({
           py,
           partition,
           namesByLeagueTeamId,
-          usernamesByPlayerId
+          playerNames
         )
         if (lines.length === 0) return null
         return {
@@ -59,12 +60,12 @@ export function TeamTerritoryMapInteractionContributor({
         }
       },
     }
-  }, [enabled, namesByLeagueTeamId, partition, regionOverlays, usernamesByPlayerId])
+  }, [enabled, namesByLeagueTeamId, partition, regionOverlays, playerNames])
 
   useMapInteractionContributor(contributor, [
     regionOverlays,
     namesByLeagueTeamId,
-    usernamesByPlayerId,
+    playerNames,
     partition,
     enabled,
   ])

@@ -4,6 +4,7 @@ import {
   fetchTerritoryMovie,
   publishTerritoryMoviePage,
 } from '../../api/bff'
+import type { PlayerNames } from '../../lib/playerNames'
 import { buildTerritoryMovieDocument } from './territoryMovieDocument'
 import { moviePalette } from './territoryMoviePalette'
 import { createTerritoryMovieRuntime } from './territoryMovieRuntime'
@@ -27,6 +28,8 @@ export type PrepareTerritoryMovieInput = {
   /** `GameInfo.game.turn`. Not the shell's selected turn. */
   gameTurn: number
   username: string
+  /** Names the players for whom the stored turns hold no real username. */
+  names: PlayerNames
 }
 
 /**
@@ -49,7 +52,8 @@ export async function prepareTerritoryMovie(input: PrepareTerritoryMovieInput): 
   await assertReadableRings(payload.rings, payload.turn)
   const ownerCount = Math.max(payload.players.length, payload.teams.length)
   const palette = await moviePalette(ownerCount)
-  return buildTerritoryMovieDocument({ ...payload, palette })
+  const players = payload.players.map(({ id, name }) => ({ id, name: name ?? input.names.short(id) }))
+  return buildTerritoryMovieDocument({ ...payload, players, palette })
 }
 
 /**

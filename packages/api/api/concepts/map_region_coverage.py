@@ -213,7 +213,6 @@ class MapRegionPossibleOwner:
 
     owner_slot: int
     provenance_kinds: tuple[str, ...]
-    player_label: str | None = None
     provenance_kind_counts: tuple[tuple[str, int], ...] | None = None
 
 
@@ -224,7 +223,7 @@ class MapRegionOverlay:
     Geometry is discriminated: ``coverage`` (disks+patches) or ``boundary``
     (ordered vertices + line|arc edges, optional envelope disks). Optional
     annotations are shared domain/machine facts (``is_pinned``, ``status``,
-    ``candidate_count``, ``player_label``, ownership evidence) -- not UI copy.
+    ``candidate_count``, ownership evidence) -- not UI copy.
     Clients format hover/display strings. Analytics that do not use annotations
     omit them.
     """
@@ -237,7 +236,6 @@ class MapRegionOverlay:
     is_pinned: bool | None = None
     status: str | None = None
     candidate_count: int | None = None
-    player_label: str | None = None
     # Ownership-evidence members after overlay projection (ADR 0010).
     possible_owners: tuple[MapRegionPossibleOwner, ...] | None = None
     # Max-strength class for projected possible_owners (weak|strong|asserted).
@@ -541,8 +539,6 @@ def map_region_overlay_to_wire(overlay: MapRegionOverlay) -> dict:
         wire["status"] = overlay.status
     if overlay.candidate_count is not None:
         wire["candidateCount"] = overlay.candidate_count
-    if overlay.player_label is not None:
-        wire["playerLabel"] = overlay.player_label
     if overlay.possible_owners is not None:
         wire["possibleOwners"] = []
         for owner in overlay.possible_owners:
@@ -550,8 +546,6 @@ def map_region_overlay_to_wire(overlay: MapRegionOverlay) -> dict:
                 "ownerSlot": owner.owner_slot,
                 "provenanceKinds": list(owner.provenance_kinds),
             }
-            if owner.player_label is not None:
-                entry["playerLabel"] = owner.player_label
             if owner.provenance_kind_counts is not None:
                 entry["provenanceKindCounts"] = dict(owner.provenance_kind_counts)
             wire["possibleOwners"].append(entry)
@@ -593,7 +587,6 @@ def boundary_to_overlay(
     is_pinned: bool | None = None,
     status: str | None = None,
     candidate_count: int | None = None,
-    player_label: str | None = None,
     possible_owners: Sequence[MapRegionPossibleOwner] | None = None,
     ownership_winning_strength: str | None = None,
     fill_pattern: str | None = None,
@@ -624,7 +617,6 @@ def boundary_to_overlay(
         is_pinned=is_pinned,
         status=status,
         candidate_count=candidate_count,
-        player_label=player_label,
         possible_owners=None if possible_owners is None else tuple(possible_owners),
         ownership_winning_strength=ownership_winning_strength,
         fill_pattern=fill_pattern,
@@ -641,7 +633,6 @@ def disks_to_boundary_overlay(
     is_pinned: bool | None = None,
     status: str | None = None,
     candidate_count: int | None = None,
-    player_label: str | None = None,
     possible_owners: Sequence[MapRegionPossibleOwner] | None = None,
     ownership_winning_strength: str | None = None,
 ) -> MapRegionOverlay:
@@ -666,7 +657,6 @@ def disks_to_boundary_overlay(
         is_pinned=is_pinned,
         status=status,
         candidate_count=candidate_count,
-        player_label=player_label,
         possible_owners=None if possible_owners is None else tuple(possible_owners),
         ownership_winning_strength=ownership_winning_strength,
     )

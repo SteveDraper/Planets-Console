@@ -22,12 +22,10 @@ from api.analytics.fleet.fleet_table_stream_scheduler import FleetTableStreamSch
 from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
 from api.analytics.fleet.injected_services import FleetComputeServices
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
+from api.exceptions import INTERNAL_ERROR_DETAIL, client_error_detail
 from api.streaming.table_stream.connect import AdmissionDispatch
 from api.streaming.table_stream.controller_base import RowReschedule, TableStreamControllerBase
-from api.transport.fleet_table_stream import (
-    fleet_error_event,
-    fleet_table_stream_error_detail,
-)
+from api.transport.fleet_table_stream import fleet_error_event
 
 
 @dataclass(kw_only=True)
@@ -99,7 +97,7 @@ class FleetTableStreamController(
         """The error terminal; it names no run, since the base closes the installed drain."""
         return (
             tag_fleet_table_stream_event(
-                fleet_error_event(fleet_table_stream_error_detail(error)),
+                fleet_error_event(client_error_detail(error, INTERNAL_ERROR_DETAIL)),
                 player_id=player_id,
             ),
         )

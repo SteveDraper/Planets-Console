@@ -18,7 +18,8 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Protocol
 
-from api.errors import CoreAPIError
+from api.exceptions import CoreAPIError
+from api.storage.client_details import DATA_NOT_SAVED_CLIENT_DETAIL
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,6 +88,8 @@ class RowsSupersededPartially(CoreAPIError):
 
     ``cause`` is the failure, also chained as ``__cause__``.
     """
+
+    client_detail = DATA_NOT_SAVED_CLIENT_DETAIL
 
     def __init__(self, report: RowsSuperseded, cause: Exception) -> None:
         super().__init__(f"stored scores row mutation failed partway: {cause}")

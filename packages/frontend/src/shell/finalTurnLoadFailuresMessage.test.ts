@@ -3,21 +3,27 @@ import { formatFinalTurnLoadFailuresMessage } from './finalTurnLoadFailuresMessa
 import { perspectiveRow } from '../lib/perspectiveRowTestFixtures'
 
 const perspectives = [
-  perspectiveRow(1, 'Alice'),
-  perspectiveRow(2, 'Bob'),
-  perspectiveRow(3, 'Carol'),
+  perspectiveRow(1, 'Alice', { playerId: 11, raceAdjective: 'Fed' }),
+  perspectiveRow(2, 'Bob', { playerId: 1, raceAdjective: 'Lizard' }),
+  perspectiveRow(3, 'Carol', { playerId: 2 }),
 ]
 
 describe('formatFinalTurnLoadFailuresMessage', () => {
-  it('names a single failed perspective with player label', () => {
+  it('gives the full name of a single failed player', () => {
     expect(formatFinalTurnLoadFailuresMessage([2], perspectives)).toBe(
-      'Load-all finished but the final turn could not be fetched for Bob (perspective 2). Retry Load all turns or change turn to load the latest turn manually.'
+      'Load-all finished but the final turn could not be fetched for Bob (Lizard). Retry Load all turns or change turn to load the latest turn manually.'
     )
   })
 
   it('lists multiple failed perspectives', () => {
     expect(formatFinalTurnLoadFailuresMessage([1, 3], perspectives)).toBe(
-      'Load-all finished but the final turn could not be fetched for Alice (perspective 1) and Carol (perspective 3). Retry Load all turns or change turn to load the latest turn manually.'
+      'Load-all finished but the final turn could not be fetched for Alice (Fed) and Carol. Retry Load all turns or change turn to load the latest turn manually.'
+    )
+  })
+
+  it('labels the spectator slot', () => {
+    expect(formatFinalTurnLoadFailuresMessage([0], perspectives)).toContain(
+      'could not be fetched for <Spectator>. '
     )
   })
 

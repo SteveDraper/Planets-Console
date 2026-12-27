@@ -1,16 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import type { TableDataResponse } from '../../api/bff'
 import { scoresDiagnosticsFromTable } from './diagnosticsFromTable'
+import { scoresPlayerNames } from './scoresPlayerNamesTestFixture'
 
 describe('scoresDiagnosticsFromTable', () => {
   it('returns null when build inference is disabled', () => {
     const data: TableDataResponse = {
       analyticId: 'scores',
-      columns: ['Race (player)'],
+      columns: ['Player (race)'],
       rows: [['koshling']],
     }
     expect(
-      scoresDiagnosticsFromTable(data, { gameId: '628580', turn: 111, perspective: 1 })
+      scoresDiagnosticsFromTable(data, { gameId: '628580', turn: 111, perspective: 1 }, scoresPlayerNames)
     ).toBeNull()
   })
 
@@ -18,7 +19,7 @@ describe('scoresDiagnosticsFromTable', () => {
     const data: TableDataResponse = {
       analyticId: 'scores',
       includeBuildInference: true,
-      columns: ['Race (player)', 'Build inference'],
+      columns: ['Player (race)', 'Build inference'],
       rows: [['koshling', '']],
       inferenceByRow: [
         {
@@ -39,16 +40,16 @@ describe('scoresDiagnosticsFromTable', () => {
       ],
     }
 
-    const snapshot = scoresDiagnosticsFromTable(data, {
-      gameId: '628580',
-      turn: 111,
-      perspective: 1,
-    })
+    const snapshot = scoresDiagnosticsFromTable(
+      data,
+      { gameId: '628580', turn: 111, perspective: 1 },
+      scoresPlayerNames
+    )
 
     expect(snapshot?.players).toHaveLength(1)
     expect(snapshot?.players[0]).toMatchObject({
       playerId: 8,
-      racePlayer: 'koshling',
+      playerLabel: 'koshling',
       turn: 111,
       status: 'no_exact_solution',
       constraints: { playerId: 8, militaryDelta2x: -107738 },
@@ -61,7 +62,7 @@ describe('scoresDiagnosticsFromTable', () => {
     const data: TableDataResponse = {
       analyticId: 'scores',
       includeBuildInference: true,
-      columns: ['Race (player)', 'Build inference'],
+      columns: ['Player (race)', 'Build inference'],
       rows: [['cyborg', ''], ['colonies', '']],
       inferenceByRow: [
         {
@@ -92,11 +93,11 @@ describe('scoresDiagnosticsFromTable', () => {
       ],
     }
 
-    const snapshot = scoresDiagnosticsFromTable(data, {
-      gameId: '628580',
-      turn: 3,
-      perspective: 1,
-    })
+    const snapshot = scoresDiagnosticsFromTable(
+      data,
+      { gameId: '628580', turn: 3, perspective: 1 },
+      scoresPlayerNames
+    )
 
     expect(snapshot?.players).toEqual([])
   })
@@ -105,7 +106,7 @@ describe('scoresDiagnosticsFromTable', () => {
     const data: TableDataResponse = {
       analyticId: 'scores',
       includeBuildInference: true,
-      columns: ['Race (player)', 'Build inference'],
+      columns: ['Player (race)', 'Build inference'],
       rows: [['koshling', '']],
       inferenceByRow: [
         {
@@ -125,13 +126,54 @@ describe('scoresDiagnosticsFromTable', () => {
       ],
     }
 
-    const snapshot = scoresDiagnosticsFromTable(data, {
-      gameId: '628580',
-      turn: 111,
-      perspective: 1,
-    })
+    const snapshot = scoresDiagnosticsFromTable(
+      data,
+      { gameId: '628580', turn: 111, perspective: 1 },
+      scoresPlayerNames
+    )
 
     expect(snapshot?.players[0]?.playerId).toBe(8)
     expect(snapshot?.players[0]?.constraints?.militaryDelta2x).toBe(-107738)
+  })
+
+  it('summarizes a solved row by its best solution', () => {
+    const data: TableDataResponse = {
+      analyticId: 'scores',
+      includeBuildInference: true,
+      columns: ['Player (race)', 'Build inference'],
+      rows: [['koshling', '']],
+      inferenceByRow: [
+        {
+          playerId: 8,
+          displayStatus: 'success',
+          status: 'exact',
+          summary: 'Best: Trade warship with player 3',
+          solutionCount: 1,
+          isComplete: true,
+          solutions: [
+            {
+              objectiveValue: 1,
+              actions: [
+                {
+                  actionId: 'trade:warship:with:3:point:40',
+                  label: 'Trade warship with player 3',
+                  count: 1,
+                  counterpartyPlayerId: 3,
+                },
+              ],
+            },
+          ],
+          diagnostics: { turn: 111 },
+        },
+      ],
+    }
+
+    const snapshot = scoresDiagnosticsFromTable(
+      data,
+      { gameId: '628580', turn: 111, perspective: 1 },
+      scoresPlayerNames
+    )
+
+    expect(snapshot?.players[0]?.summary).toBe('Best: Trade warship with Fred')
   })
 })

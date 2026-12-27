@@ -104,7 +104,6 @@ def test_scores_table_returns_scoreboard_columns_and_deltas():
     assert data["analyticId"] == "scores"
     assert data["buildInferenceAvailable"] is True
     assert data["columns"] == [
-        "Race (player)",
         "Planets",
         "Starbases",
         "War Ships",
@@ -113,7 +112,6 @@ def test_scores_table_returns_scoreboard_columns_and_deltas():
         "Priority Points",
     ]
     assert data["rows"][0] == [
-        "koshling",
         "171 (-4)",
         "121 (-2)",
         "130 (+1)",
@@ -181,7 +179,7 @@ def test_base_map_returns_planets_and_no_edges():
     assert all(isinstance(n["y"], (int, float)) for n in nodes)
     first = nodes[0]
     assert "planet" in first and isinstance(first["planet"], dict)
-    assert "ownerName" in first
+    assert "ownerName" not in first
     assert "normalWellCells" in first
     assert len(first["normalWellCells"]) == 29
 
@@ -403,7 +401,7 @@ def test_fleet_table_returns_players_with_observed_records():
     assert isinstance(data.get("componentCatalog"), dict)
     players = data["players"]
     assert len(players) == 4
-    assert players[0]["playerName"] == "koshling"
+    assert all("playerName" not in player for player in players)
     koshling = next(player for player in players if player["playerId"] == 8)
     observed = [
         record for record in koshling["records"] if record["fields"]["shipId"]["kind"] == "known"

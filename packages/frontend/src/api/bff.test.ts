@@ -1,6 +1,13 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import {
+  BffHttpError,
   fetchGames,
+  fetchLoadAllTurnsStatus,
+  fetchStellarCartographySample,
+  fetchStellarCartographyTurnSummary,
+  fetchStoredGameInfo,
+  fetchStoredTurnPerspectives,
+  fetchTerritoryMovie,
   isBffNotFoundError,
   isGenericServerErrorMessage,
   normalizeMapDataResponse,
@@ -37,25 +44,15 @@ describe('withEndpointIfGeneric', () => {
 })
 
 describe('isBffNotFoundError', () => {
-  it('returns true for leading 404 status in message', () => {
-    expect(isBffNotFoundError(new Error('404'))).toBe(true)
-    expect(isBffNotFoundError(new Error('404 (GET /bff/games/1/info)'))).toBe(true)
+  it('is true for an HTTP 404, whatever its message says', () => {
+    const label = 'GET /bff/games/1/info'
+    expect(isBffNotFoundError(new BffHttpError(404, 'Stored data was not found.', label))).toBe(true)
   })
 
-  it('returns true for Core store not-found detail text', () => {
-    expect(isBffNotFoundError(new Error("Document not found: 'games/1/info'"))).toBe(true)
-    expect(isBffNotFoundError(new Error("Path does not exist: 'games/1/info'"))).toBe(true)
-  })
-
-  it('returns false for server and network failures', () => {
-    expect(isBffNotFoundError(new Error('Internal Server Error (GET /bff/games/1/info)'))).toBe(
-      false
-    )
-    expect(
-      isBffNotFoundError(
-        new Error('TypeError: Failed to fetch — GET /bff/games/1/info (request: /bff/games/1/info).')
-      )
-    ).toBe(false)
+  it('is false for other statuses and for errors with no HTTP response', () => {
+    const label = 'GET /bff/games/1/info'
+    expect(isBffNotFoundError(new BffHttpError(500, 'Not Found', label))).toBe(false)
+    expect(isBffNotFoundError(new Error('404 (GET /bff/games/1/info)'))).toBe(false)
   })
 })
 
@@ -93,9 +90,60 @@ describe('bffRequest (network failure)', () => {
       expect(thrown).toBeInstanceOf(Error)
       const m = (thrown as Error).message
       expect(m).toMatch(/GET \/bff\/games/)
-      expect(m).toMatch(/request: \/bff\/games/)
       return true
     })
+  })
+})
+
+describe('stored-data requests that fail', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it.each([
+    ['stored game info', () => fetchStoredGameInfo('1')],
+    ['stored turn perspectives', () => fetchStoredTurnPerspectives('1', 5)],
+    ['load-all status', () => fetchLoadAllTurnsStatus('1', 'alice')],
+  ])('%s keeps the HTTP status and the detail', async (_name, send) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve(
+          new Response(JSON.stringify({ detail: 'Stored data was not found.' }), { status: 404 })
+        )
+      )
+    )
+    const failure = await send().catch((err: unknown) => err)
+    expect(isBffNotFoundError(failure)).toBe(true)
+    expect((failure as Error).message).toBe('Stored data was not found.')
+  })
+})
+
+describe('requests whose path holds a perspective', () => {
+  const scope = { gameId: '1', turn: 5, perspective: 97 }
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it.each([
+    ['territory movie', () => fetchTerritoryMovie('1', 97)],
+    ['cartography sample', () => fetchStellarCartographySample(scope, 10, 20)],
+    ['cartography summary', () => fetchStellarCartographyTurnSummary(scope)],
+  ])('%s shows no perspective when the server or the network fails', async (_name, send) => {
+    const fetchMock = vi.fn<typeof fetch>()
+    vi.stubGlobal('fetch', fetchMock)
+
+    fetchMock.mockResolvedValueOnce(new Response('', { status: 500 }))
+    const serverFailure = await send().catch((err: unknown) => err)
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    const networkFailure = await send().catch((err: unknown) => err)
+
+    for (const failure of [serverFailure, networkFailure]) {
+      expect((failure as Error).message).toContain('GET /bff/games/1/')
+      expect((failure as Error).message).not.toContain('97')
+    }
+    expect(fetchMock.mock.calls[0]?.[0]).toContain('/97/')
   })
 })
 
@@ -110,7 +158,6 @@ describe('normalizeMapDataResponse', () => {
           x: 10,
           y: 20,
           planet: { id: 1, name: 'Homeworld' },
-          ownerName: null,
         },
       ],
       edges: [],
@@ -134,22 +181,6 @@ describe('normalizeMapDataResponse', () => {
     const out = normalizeMapDataResponse(raw)
     expect(out.nodes).toHaveLength(1)
     expect(out.nodes[0]).toMatchObject({ id: 'b', x: 12, y: -3 })
-  })
-
-  it('parses ownerName only when string or null on the wire', () => {
-    const raw = {
-      analyticId: 'base-map',
-      nodes: [
-        { id: 'p1', label: 'p1', x: 1, y: 2, ownerName: 'Alice' },
-        { id: 'p2', label: 'p2', x: 3, y: 4, ownerName: null },
-        { id: 'p3', label: 'p3', x: 5, y: 6, ownerName: 42 },
-      ],
-      edges: [],
-    }
-    const out = normalizeMapDataResponse(raw)
-    expect(out.nodes[0].ownerName).toBe('Alice')
-    expect(out.nodes[1].ownerName).toBe(null)
-    expect(out.nodes[2]).not.toHaveProperty('ownerName')
   })
 
   it('preserves normalWellCells on base-map nodes', () => {

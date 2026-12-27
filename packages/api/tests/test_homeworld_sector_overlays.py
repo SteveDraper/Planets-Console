@@ -207,7 +207,6 @@ def test_build_overlays_sector_count_band_and_pin(template_planet) -> None:
         race_id_by_owner_slot={},
         nebulas=(),
         sector_owner_sets={0: (_owner_member(1),)},
-        possible_owner_label_by_slot={1: "koshling (The Lizard Alliance)"},
     )
     assert len(overlays) == player_count
     # isPinned = unique projected owner after settled-sector elimination.
@@ -216,7 +215,7 @@ def test_build_overlays_sector_count_band_and_pin(template_planet) -> None:
     assert pinned[0].id == "homeworld-sector-0"
     assert pinned[0].status == STATUS_OK
     assert pinned[0].candidate_count == 1
-    assert pinned[0].player_label == "koshling (The Lizard Alliance)"
+    assert [owner.owner_slot for owner in pinned[0].possible_owners] == [1]
     assert pinned[0].geometry.type == "boundary"
     assert len(pinned[0].geometry.disks) == 2
     assert {disk.radius for disk in pinned[0].geometry.disks} == set(ENVELOPE_RADII_LY)
@@ -258,7 +257,6 @@ def test_fully_observed_zero_candidates_error_no_disks(template_planet) -> None:
         race_id_by_owner_slot={},
         nebulas=(),
         sector_owner_sets={0: (_owner_member(1),)},
-        possible_owner_label_by_slot={1: "koshling (The Lizard Alliance)"},
     )
     assert len(overlays) == 4
     pinned = next(overlay for overlay in overlays if overlay.is_pinned)
@@ -270,7 +268,6 @@ def test_fully_observed_zero_candidates_error_no_disks(template_planet) -> None:
     for overlay in errors:
         assert overlay.geometry.disks == ()
         assert overlay.candidate_count == 0
-        assert overlay.player_label is None
         assert overlay.fill_color.startswith("#ef")
         assert overlay.fill_opacity == 0.0
     assert all(overlay.fill_opacity == 0.0 for overlay in overlays)
@@ -679,8 +676,7 @@ def test_for_turn_emits_when_gate_passes_and_empty_without_pin(
     )
     assert len(overlays) == 11
     pinned = next(overlay for overlay in overlays if overlay.is_pinned)
-    assert pinned.player_label is not None
-    assert turn.player.username in pinned.player_label
+    assert [owner.owner_slot for owner in pinned.possible_owners] == [1]
     assert pinned.candidate_count == 1
     assert sum(1 for overlay in overlays if overlay.is_pinned) == 1
 
@@ -828,7 +824,6 @@ def test_possible_owners_emit_provenance_kind_counts(template_planet) -> None:
         race_id_by_owner_slot={},
         nebulas=(),
         sector_owner_sets={sector_index: members},
-        possible_owner_label_by_slot={3: "enlar (The Privateers)"},
     )
     target = next(
         overlay for overlay in overlays if overlay.id == f"homeworld-sector-{sector_index}"
@@ -841,7 +836,6 @@ def test_possible_owners_emit_provenance_kind_counts(template_planet) -> None:
                 PROVENANCE_NEARBY_PLANET_OWNERSHIP,
                 PROVENANCE_SHIP_TRAVEL_ENVELOPE,
             ],
-            "playerLabel": "enlar (The Privateers)",
             "provenanceKindCounts": {
                 PROVENANCE_NEARBY_PLANET_OWNERSHIP: 1,
                 PROVENANCE_SHIP_TRAVEL_ENVELOPE: 2,
@@ -901,7 +895,6 @@ def test_sector_overlay_omits_ownership_winning_strength_when_ambiguous(
         race_id_by_owner_slot={},
         nebulas=(),
         sector_owner_sets={sector_index: members},
-        possible_owner_label_by_slot={3: "enlar (The Privateers)", 7: "koshling (Lizards)"},
     )
     target = next(
         overlay for overlay in overlays if overlay.id == f"homeworld-sector-{sector_index}"
@@ -980,10 +973,6 @@ def test_cross_sector_trim_applied_through_overlay_builder(template_planet) -> N
                 ),
             ),
         },
-        possible_owner_label_by_slot={
-            3: "enlar (The Privateers)",
-            5: "koshling (Lizards)",
-        },
     )
     settled = next(
         overlay for overlay in overlays if overlay.id == f"homeworld-sector-{settled_sector}"
@@ -996,11 +985,9 @@ def test_cross_sector_trim_applied_through_overlay_builder(template_planet) -> N
     assert [owner["ownerSlot"] for owner in settled_wire["possibleOwners"]] == [3]
     assert settled_wire["ownershipWinningStrength"] == "strong"
     assert settled.is_pinned is True
-    assert settled.player_label == "enlar (The Privateers)"
     assert [owner["ownerSlot"] for owner in weaker_wire["possibleOwners"]] == [5]
     assert weaker_wire["ownershipWinningStrength"] == "weak"
     assert weaker.is_pinned is True
-    assert weaker.player_label == "koshling (Lizards)"
 
 
 def test_possible_owners_emit_asserted_winning_strength(template_planet) -> None:
@@ -1034,7 +1021,6 @@ def test_possible_owners_emit_asserted_winning_strength(template_planet) -> None
                 ),
             ),
         },
-        possible_owner_label_by_slot={3: "enlar (The Privateers)"},
     )
     target = next(
         overlay for overlay in overlays if overlay.id == f"homeworld-sector-{sector_index}"
@@ -1082,7 +1068,6 @@ def test_possible_owners_emit_weak_winning_strength(template_planet) -> None:
                 ),
             ),
         },
-        possible_owner_label_by_slot={3: "enlar (The Privateers)"},
     )
     target = next(
         overlay for overlay in overlays if overlay.id == f"homeworld-sector-{sector_index}"

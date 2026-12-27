@@ -7,7 +7,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from api.errors import ValidationError
+from api.exceptions import ValidationError
+from api.storage.client_details import DATA_NOT_ACCESSED_CLIENT_DETAIL
 
 # One fleet ledger. Longer than ``…/analytics/*``, so the player id is
 # the document, not a suffix of the shared turn fleet file.
@@ -66,7 +67,9 @@ BreakpointPatterns = tuple[tuple[str, ...], ...]
 def _validate_path_segment(segment: str) -> None:
     """Reject segments that could escape ``storage_root`` when joined as paths."""
     if segment in (".", ".."):
-        raise ValidationError(f"Invalid path segment: {segment!r}")
+        raise ValidationError(
+            f"Invalid path segment: {segment!r}", client_detail=DATA_NOT_ACCESSED_CLIENT_DETAIL
+        )
     if "\\" in segment:
         raise ValidationError("Store path must use forward slashes only")
     if segment == "":
@@ -129,7 +132,9 @@ def resolve_breakpoint(
                 best_pattern = pattern
 
     if best_pattern is None:
-        raise ValidationError(f"Unregistered store path: {path!r}")
+        raise ValidationError(
+            f"Unregistered store path: {path!r}", client_detail=DATA_NOT_ACCESSED_CLIENT_DETAIL
+        )
 
     breakpoint_path = "/".join(segments[: len(best_pattern)])
     suffix_segments = segments[len(best_pattern) :]

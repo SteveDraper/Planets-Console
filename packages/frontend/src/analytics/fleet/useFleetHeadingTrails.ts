@@ -37,10 +37,7 @@ export function useFleetHeadingTrails(
     }
     return collectFleetHeadingTrails(
       mapPlayersById,
-      visiblePlayers.map((player) => ({
-        playerId: player.playerId,
-        name: player.name,
-      })),
+      visiblePlayers,
       analyticScope.turn,
       extendTurns,
       planets

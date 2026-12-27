@@ -1,12 +1,8 @@
 import { useSyncExternalStore } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import type { AnalyticShellScope } from '../../api/bff'
-import { turnEnsureQueryKey } from '../../shell/shellContext'
-import { useSessionStore } from '../../stores/session'
-
-type TurnEnsureCache = {
-  turnUsernamesByPlayerId: ReadonlyMap<number, string>
-}
+import type { AnalyticShellScope } from '../api/bff'
+import { useSessionStore } from '../stores/session'
+import { turnEnsureQueryKey, type TurnEnsureResult } from './shellContext'
 
 /**
  * Read usernames already cached by the shell turn-ensure query.
@@ -22,6 +18,6 @@ export function useTurnRosterUsernames(
 
   return useSyncExternalStore(
     (onStoreChange) => queryClient.getQueryCache().subscribe(onStoreChange),
-    () => queryClient.getQueryData<TurnEnsureCache>(queryKey)?.turnUsernamesByPlayerId ?? null
+    () => queryClient.getQueryData<TurnEnsureResult>(queryKey)?.turnUsernamesByPlayerId ?? null
   )
 }

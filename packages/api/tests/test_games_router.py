@@ -225,7 +225,7 @@ class TestGetTurnAnalyticsScores:
         assert data["analyticId"] == "scores"
         assert len(data["rows"]) == 3
         first = data["rows"][0]
-        assert first["racePlayer"] == "koshling"
+        assert first["playerId"] == 8
         assert first["planets"] == {"value": 171, "change": -4}
         assert first["military"] == {"value": 2509092, "change": -53869}
         assert first["priorityPoints"] == {"value": 217, "change": 54}

@@ -359,6 +359,7 @@ def test_pp_gap_catalog_reserves_one_acquired_warship_not_sum_of_peers(
     acquired = [
         action for action in fragment.actions if action.id.startswith(ACQUIRED_SHIP_ACTION_PREFIX)
     ]
+    assert {action.label for action in acquired} == {"Acquired warship"}
     counterparties = {action.counterparty_player_id for action in acquired}
     assert counterparties == {FEDERATION_PLAYER_ID, BIRDS_PLAYER_ID}
     assert all(action.warship_delta == 1 for action in acquired)

@@ -55,8 +55,6 @@ import {
   territoryOverlaysForHighlight,
 } from '../analytics/team-information/teamTerritoryPaint'
 import { useLeagueTeamNames } from '../analytics/team-information/useLeagueTeamNames'
-import { useTurnRosterUsernames } from '../analytics/team-information/useTurnRosterUsernames'
-import { rosterUsernames } from '../analytics/team-information/rosterUsernames'
 import { applyVisibilityRegionPreferences } from '../analytics/visibility/visibilityRegionPreferences'
 import { homeworldOverlaysReadyForMaterialize } from '../lib/homeworldRegionSelection'
 import { isHomeworldSectorOverlay } from '../lib/homeworldSectorIndex'
@@ -71,6 +69,7 @@ import {
 import { usePlayerColorsStore } from '../stores/playerColors'
 import { useVisibilityPreferencesStore } from '../stores/visibilityPreferences'
 import type { PerspectiveRow } from '../lib/gameInfoShell'
+import { usePlayerNames } from '../shell/usePlayerNames'
 import { useWormholeLineRevealStore } from '../stores/wormholeLineReveal'
 import { FixedSizeDotsOverlay } from './map-graph/FixedSizeDotsOverlay'
 import { buildLabelSourceByNodeId } from './map-graph/mapNodeLabelSource'
@@ -112,7 +111,7 @@ type MapGraphProps = {
   displayMapFrameIsLive?: boolean
   /** Shell-owned scope; required for homeworld map context menu asserts. */
   analyticScope: AnalyticShellScope
-  /** Shell-owned roster for homeworld ownership menu labels. */
+  /** Shell-owned roster for homeworld owner labels in menus and hovers. */
   roster: readonly PerspectiveRow[]
   /** Turns beyond latest stored game turn for ion storm overlay extrapolation. */
   futureTurnOffset?: number
@@ -274,11 +273,7 @@ function MapGraphFlow({
     analyticScope.gameId,
     teamInformationEnabled
   )
-  const turnUsernames = useTurnRosterUsernames(analyticScope)
-  const usernamesByPlayerId = useMemo(
-    () => rosterUsernames(roster, turnUsernames),
-    [roster, turnUsernames]
-  )
+  const playerNames = usePlayerNames(analyticScope)
   const fleetStacks = useFleetLocationRingStacks(analyticScope, fleetEnabled)
   const { emphasisedPlayerIds, temporaryStacks } = useFleetLocationRingEmphasis(
     analyticScope,
@@ -407,6 +402,7 @@ function MapGraphFlow({
         <PlanetMapInteraction
           planetGrid={planetGrid}
           planetLabelOptions={planetLabelOptions}
+          playerNames={playerNames}
           labelSourceByNodeId={labelSourceByNodeId}
           mapNodes={planetMapNodes}
           waypointGrid={waypointGrid}
@@ -418,20 +414,25 @@ function MapGraphFlow({
         </PlanetMapInteraction>
         <FleetMapInteractionContributor
           stacks={fleetStacks}
+          playerNames={playerNames}
           analyticScope={analyticScope}
           enabled={fleetEnabled}
         />
         <MinefieldMapInteractionContributor
           minefields={data.minefields}
-          roster={roster}
+          playerNames={playerNames}
           shellTurn={analyticScope.turn}
           enabled={minefieldsEnabled}
         />
-        <RegionMapInteractionContributor regionOverlays={regionOverlays} />
+        <RegionMapInteractionContributor
+          regionOverlays={regionOverlays}
+          roster={roster}
+          playerNames={playerNames}
+        />
         <TeamTerritoryMapInteractionContributor
           regionOverlays={regionOverlays}
           namesByLeagueTeamId={teamNamesByLeagueTeamId}
-          usernamesByPlayerId={usernamesByPlayerId}
+          playerNames={playerNames}
           byTeam={byTeam}
           enabled={teamInformationEnabled}
         />
@@ -451,6 +452,7 @@ function MapGraphFlow({
         planetGrid={planetGrid}
         planetMapNodes={planetMapNodes}
         roster={roster}
+        playerNames={playerNames}
       />
     </ReactFlow>
   )

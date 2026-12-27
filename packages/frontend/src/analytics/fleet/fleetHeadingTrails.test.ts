@@ -562,7 +562,6 @@ describe('collectFleetHeadingTrails', () => {
       [
         1,
         {
-          playerName: 'Alice',
           records: [
             record({
               recordId: 'a-ok',
@@ -602,7 +601,6 @@ describe('collectFleetHeadingTrails', () => {
       [
         2,
         {
-          playerName: 'Bob',
           records: [
             record({
               recordId: 'b-hidden',
@@ -626,7 +624,7 @@ describe('collectFleetHeadingTrails', () => {
       ],
     ])
 
-    const trails = collectFleetHeadingTrails(byId, [{ playerId: 1, name: 'Alice' }], 9, 0)
+    const trails = collectFleetHeadingTrails(byId, [{ playerId: 1 }], 9, 0)
     expect(trails).toHaveLength(1)
     expect(trails[0]!.recordId).toBe('a-ok')
     expect(trails[0]!.playerId).toBe(1)

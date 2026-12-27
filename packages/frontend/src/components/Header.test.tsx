@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Header } from './Header'
 import { getAppVersionDisplayString } from '../lib/appVersion'
 import { LAST_LOGIN_USERNAME_STORAGE_KEY } from '../lib/rememberedLoginUsername'
+import { perspectiveRow } from '../lib/perspectiveRowTestFixtures'
 import { useDisplayPreferencesStore } from '../stores/displayPreferences'
 import { useSessionStore } from '../stores/session'
 
@@ -182,8 +183,8 @@ describe('Header', () => {
           setTurn={() => {}}
           stepTurn={() => {}}
           shellViewpoints={[
-            { ordinal: 1, displayName: 'Alpha', raceName: null, disabled: false },
-            { ordinal: 2, displayName: 'Beta', raceName: null, disabled: false },
+            { ordinal: 1, player: perspectiveRow(1, 'Alpha'), disabled: false },
+            { ordinal: 2, player: perspectiveRow(2, 'Beta'), disabled: false },
           ]}
           shellSelectedViewpointOrdinal={1}
           onShellViewpointChange={onViewpoint}
@@ -216,8 +217,8 @@ describe('Header', () => {
           setTurn={() => {}}
           stepTurn={() => {}}
           shellViewpoints={[
-            { ordinal: 1, displayName: 'Alpha', raceName: null, disabled: false },
-            { ordinal: 2, displayName: 'Beta', raceName: null, disabled: true },
+            { ordinal: 1, player: perspectiveRow(1, 'Alpha'), disabled: false },
+            { ordinal: 2, player: perspectiveRow(2, 'Beta'), disabled: true },
           ]}
           shellSelectedViewpointOrdinal={1}
           onShellViewpointChange={onViewpoint}

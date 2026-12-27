@@ -10,6 +10,7 @@ import type { MapRegionOverlay } from '../../api/mapRegionOverlayTypes'
 import { errorDetailFromUnknown } from '../../lib/queryRetry'
 import { analyticQueryKey } from '../../lib/analyticScopeKey'
 import type { PerspectiveRow } from '../../lib/gameInfoShell'
+import type { PlayerNames } from '../../lib/playerNames'
 import { fetchHomeworldLocatorTable } from './api'
 import {
   HOMEWORLD_LOCATOR_ANALYTIC_ID,
@@ -28,6 +29,7 @@ export type HomeworldLocatorPanelProps = {
   analyticScope: AnalyticShellScope | null
   fetchEnabled: boolean
   roster: readonly PerspectiveRow[]
+  playerNames: PlayerNames
   onSelectPlanet: (planetId: number) => void
   /** Region selection from Tile (single selection-API owner under the sidebar). */
   selectedSectorIndexes: ReadonlySet<number>
@@ -55,6 +57,7 @@ export function HomeworldLocatorPanel({
   analyticScope,
   fetchEnabled,
   roster,
+  playerNames,
   onSelectPlanet,
   selectedSectorIndexes,
   onToggleSectorIndex,
@@ -91,13 +94,14 @@ export function HomeworldLocatorPanel({
   const panelModel = useMemo(() => {
     if (awaitingPanelModel) return null
     const rows: readonly HomeworldCandidateRecord[] = tableQuery.data?.rows ?? []
-    return buildHomeworldLocatorPanelModel(rows, overlays, planetPositions, roster)
+    return buildHomeworldLocatorPanelModel(rows, overlays, planetPositions, roster, playerNames)
   }, [
     tableQuery.data?.rows,
     awaitingPanelModel,
     overlays,
     planetPositions,
     roster,
+    playerNames,
   ])
 
   const refreshMutation = useHomeworldLocatorRefreshMutation(analyticScope)
@@ -170,6 +174,7 @@ export function HomeworldLocatorPanel({
           baselineDegraded={data.baselineDegraded}
           baselineTurn={data.baselineTurn}
           roster={roster}
+          playerNames={playerNames}
           onSelectPlanet={onSelectPlanet}
           compact
           selectedSectorIndexes={selectedSectorIndexes}
@@ -181,6 +186,7 @@ export function HomeworldLocatorPanel({
           baselineDegraded={data.baselineDegraded}
           baselineTurn={data.baselineTurn}
           roster={roster}
+          playerNames={playerNames}
           onSelectPlanet={onSelectPlanet}
           compact
         />

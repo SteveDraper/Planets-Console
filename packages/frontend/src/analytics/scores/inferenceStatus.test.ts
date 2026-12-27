@@ -6,6 +6,7 @@ import {
   isActivelySearchingInference,
   isIncompleteInferenceRow,
 } from './inferenceStatus'
+import { scoresPlayerNames } from './scoresPlayerNamesTestFixture'
 
 function detail(
   overrides: Partial<ScoresInferenceRowDetail> = {}
@@ -24,24 +25,44 @@ function detail(
 
 describe('inferenceAccessibleLabel', () => {
   it('uses summary text for each display status', () => {
-    expect(inferenceAccessibleLabel(detail({ summary: 'Best: built one ship' }))).toBe(
-      'Best: built one ship'
+    expect(
+      inferenceAccessibleLabel(detail({ summary: 'Build inference failed' }), scoresPlayerNames)
+    ).toBe('Build inference failed')
+  })
+
+  it('says the search continues after the best solution of an unfinished row', () => {
+    const unfinished = detail({
+      displayStatus: 'success',
+      status: 'time_limited',
+      summary: 'Feasible build explanation found',
+      solutionCount: 1,
+      isComplete: false,
+      solutions: [{ objectiveValue: 1, actions: [] }],
+    })
+    expect(inferenceAccessibleLabel(unfinished, scoresPlayerNames)).toBe(
+      'Best: no actions; search continuing'
     )
   })
 
   it('appends fleet torp context for non-not_applicable statuses', () => {
     const base = detail({ summary: 'Best: one build' })
     expect(
-      inferenceAccessibleLabel({
-        ...base,
-        fleetTorpInputStatus: 'pending',
-      })
+      inferenceAccessibleLabel(
+        {
+          ...base,
+          fleetTorpInputStatus: 'pending',
+        },
+        scoresPlayerNames
+      )
     ).toContain('pending')
     expect(
-      inferenceAccessibleLabel({
-        ...base,
-        fleetTorpInputStatus: 'not_applicable',
-      })
+      inferenceAccessibleLabel(
+        {
+          ...base,
+          fleetTorpInputStatus: 'not_applicable',
+        },
+        scoresPlayerNames
+      )
     ).toBe('Best: one build')
   })
 
@@ -58,7 +79,8 @@ describe('inferenceAccessibleLabel', () => {
             { objectiveValue: 10, actions: [], shipFirstFamily: 'mine_overshoot' },
           ],
           unexplainedMilitaryDelta2x: 54,
-        })
+        }),
+        scoresPlayerNames
       )
     ).toBe('1 probable build. Leftover 27.')
   })
@@ -71,7 +93,8 @@ describe('inferenceAccessibleLabel', () => {
           status: 'uncharacterized_roster',
           summary: 'Uncharacterized roster',
           leftover: { kind: 'unknown_loss_bound', lowerBound2x: 800 },
-        })
+        }),
+        scoresPlayerNames
       )
     ).toBe(
       'Uncharacterized roster. Military leftover at least 400. Includes unknown lost-ship contribution.'

@@ -14,9 +14,10 @@ import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from api.errors import NotFoundError, ValidationError
+from api.exceptions import NotFoundError, ValidationError
 from api.storage.base import JSONValue
 from api.storage.breakpoint_backend import BreakpointDocumentBackend, resolve_storage_format
+from api.storage.client_details import DATA_NOT_FOUND_CLIENT_DETAIL
 from api.storage.documents import child_names_for_prefix, partition_logical_tree
 from api.storage.migrations import STORAGE_VERSION_KEY, StorageFormat, stamp_version
 from api.storage.path_utils import deep_copy_value, validate_no_reserved_at_keys
@@ -76,7 +77,10 @@ class MemoryDocumentStore:
             try:
                 del self._documents[breakpoint_path]
             except KeyError:
-                raise NotFoundError(f"Document not found: {breakpoint_path!r}") from None
+                raise NotFoundError(
+                    f"Document not found: {breakpoint_path!r}",
+                    client_detail=DATA_NOT_FOUND_CLIENT_DETAIL,
+                ) from None
 
     def child_names(self, prefix: str) -> list[str]:
         with self._lock:
@@ -87,7 +91,10 @@ class MemoryDocumentStore:
         try:
             return self._documents[breakpoint_path]
         except KeyError:
-            raise NotFoundError(f"Document not found: {breakpoint_path!r}") from None
+            raise NotFoundError(
+                f"Document not found: {breakpoint_path!r}",
+                client_detail=DATA_NOT_FOUND_CLIENT_DETAIL,
+            ) from None
 
 
 def _reject_seed_meta(root: dict[str, JSONValue]) -> None:

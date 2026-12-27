@@ -11,6 +11,15 @@ import {
   pointHitsMapRegionOverlay,
 } from './mapRegionOverlayHitTest'
 import { formatHomeworldSectorHoverLine } from '../analytics/homeworld-locator/formatHomeworldSectorHover'
+import { perspectiveRow } from './perspectiveRowTestFixtures'
+import { playerNamesFrom } from './playerNames'
+
+const roster = [perspectiveRow(1, 'alice')]
+const playerNames = playerNamesFrom(roster, null, null)
+
+function formatLine(overlay: MapRegionOverlay): string | null {
+  return formatHomeworldSectorHoverLine(overlay, roster, playerNames)
+}
 
 /** Quarter wedge in +X/+Y: angles 0 → π/2, r_inner=100, r_outer=200, center origin. */
 function annularSectorGeometry(
@@ -149,7 +158,7 @@ describe('mapRegionOverlayHitTest', () => {
       id: 'hit',
       isPinned: true,
       candidateCount: 1,
-      playerLabel: 'alice',
+      possibleOwners: [{ ownerSlot: 1, provenanceKinds: ['asserted'] }],
     })
     const miss = annularSectorOverlay({
       id: 'miss',
@@ -183,9 +192,9 @@ describe('mapRegionOverlayHitTest', () => {
         [hit, miss, noHover],
         150,
         50,
-        formatHomeworldSectorHoverLine
+        formatLine
       )
-    ).toEqual(['player: alice · definite · 1 candidate homeworld'])
+    ).toEqual(['player: alice · asserted · 1 candidate homeworld'])
     expect(pointHitsMapRegionOverlay(150, 50, hit)).toBe(true)
     expect(pointHitsMapRegionOverlay(150, 50, miss)).toBe(false)
   })
@@ -217,7 +226,7 @@ describe('mapRegionOverlayHitTest', () => {
         [overlay],
         -50,
         -50,
-        formatHomeworldSectorHoverLine
+        formatLine
       )
     ).toEqual(['incomplete scan · 0 candidate homeworlds'])
   })

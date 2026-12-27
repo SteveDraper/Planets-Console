@@ -106,8 +106,6 @@ def _homeworld_locator_wire_from_view(
         ctx.turn,
         view,
         shell_perspective=services.perspective,
-        game_info=services.game_info,
-        game_id=services.game_id,
         sector_owner_sets=sector_owner_sets,
     )
     # No sector wedges (suppressed, ineligible, or non-circular): planet envelopes

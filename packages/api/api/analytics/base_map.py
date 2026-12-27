@@ -14,12 +14,6 @@ ANALYTIC_ID = "base-map"
 def compute_base_map(ctx: AnalyticComputeContext) -> dict:
     """Return planet nodes for the fixed map base layer."""
     turn = ctx.turn
-    players_by_id = {pl.id: pl for pl in turn.players}
-
-    def owner_name(owner_id: int) -> str | None:
-        pl = players_by_id.get(owner_id)
-        return pl.username if pl else None
-
     nodes = []
     for planet in turn.planets:
         pid = f"p{planet.id}"
@@ -34,7 +28,6 @@ def compute_base_map(ctx: AnalyticComputeContext) -> dict:
                 "x": planet.x,
                 "y": planet.y,
                 "planet": planet_to_public_json(planet),
-                "ownerName": owner_name(planet.ownerid),
                 "normalWellCells": normal_well_cells,
             }
         )

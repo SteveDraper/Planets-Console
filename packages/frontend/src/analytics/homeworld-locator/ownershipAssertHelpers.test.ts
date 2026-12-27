@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { perspectiveRow } from '../../lib/perspectiveRowTestFixtures'
 import { buildPlanetOwnershipTargets } from './buildPlanetOwnershipTargets'
-import { formatHomeworldOwnershipPickLabel } from './ownershipPickLabel'
 import { buildOwnershipAssertionBody } from './ownershipAssertionBody'
 import {
   homeworldSectorsPresentOnMap,
@@ -37,18 +36,6 @@ function sectorOverlay(index: number): MapRegionOverlay {
     },
   }
 }
-
-describe('formatHomeworldOwnershipPickLabel', () => {
-  it('formats name (race) for the ownership pick-list', () => {
-    expect(formatHomeworldOwnershipPickLabel('alice', 'The Federation')).toBe(
-      'alice (The Federation)'
-    )
-  })
-
-  it('omits race parentheses when race is missing', () => {
-    expect(formatHomeworldOwnershipPickLabel('bob', null)).toBe('bob')
-  })
-})
 
 describe('parseHomeworldSectorIndex', () => {
   it('parses homeworld-sector-{n} ids', () => {

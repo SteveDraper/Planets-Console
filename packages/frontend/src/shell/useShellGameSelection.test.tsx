@@ -318,7 +318,7 @@ describe('useShellGameSelection', () => {
 
     await waitFor(() => {
       expect(reportShellError).toHaveBeenCalledWith(
-        'Load-all finished but the final turn could not be fetched for Bob (perspective 2). Retry Load all turns or change turn to load the latest turn manually.'
+        'Load-all finished but the final turn could not be fetched for Bob. Retry Load all turns or change turn to load the latest turn manually.'
       )
     })
   })

@@ -140,7 +140,6 @@ describe('homeworldRegionStyle', () => {
           {
             ownerSlot: 2,
             provenanceKinds: ['asserted'],
-            playerLabel: 'alice (The Federation)',
           },
         ],
       })
@@ -157,7 +156,6 @@ describe('homeworldRegionStyle', () => {
           {
             ownerSlot: 2,
             provenanceKinds: ['asserted'],
-            playerLabel: 'alice (The Federation)',
           },
         ],
       })

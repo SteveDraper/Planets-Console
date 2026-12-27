@@ -10,6 +10,8 @@ import { useFleetPlayerVisibilityStore } from '../../stores/fleetPlayerVisibilit
 import { useShellStore } from '../../stores/shell'
 import type { FleetComponentCatalog, FleetTableRecord } from './fleetTableWireSchema'
 import { gameInfoShellContextFixture } from '../../lib/gameInfoShellContextTestFixtures'
+import { perspectiveRow } from '../../lib/perspectiveRowTestFixtures'
+import { playerNamesFrom, type PlayerNames } from '../../lib/playerNames'
 
 const testComponentCatalog: FleetComponentCatalog = {
   hulls: { '13': 'Cruiser A', '14': 'Cruiser B' },
@@ -76,6 +78,11 @@ const lostRecord: FleetTableRecord = {
     location: { kind: 'unknown' },
   },
   buildOptionSets: [],
+}
+
+/** Game-info names of the seeded shell players. */
+function shellPlayerNames(): PlayerNames {
+  return playerNamesFrom(useShellStore.getState().gameInfoContext?.perspectives ?? [], null, null)
 }
 
 describe('FleetPlayerTableTile', () => {
@@ -320,7 +327,7 @@ describe('FleetTableView', () => {
         isBackfillOn={false}
         componentCatalog={testComponentCatalog}
         streamPlayersById={streamPlayersById}
-        racePlayerLabels={new Map()}
+        playerNames={shellPlayerNames()}
       />
     )
 
@@ -330,46 +337,13 @@ describe('FleetTableView', () => {
     expect(within(tiles[1]).getByRole('heading', { level: 3 })).toHaveTextContent('Alice')
   })
 
-  it('prefers turn-scoped scoreboard labels over shell game-info names', () => {
+  it('shows player and race name in tile headings when race is known', () => {
     useShellStore.setState({
       selectedGameId: '628580',
       gameInfoContext: gameInfoShellContextFixture({
         perspectives: [
-          { ordinal: 1, playerId: 8, name: 'dead', raceName: 'The Solar Federation', eliminationTurn: 49 },
-        ],
-        sectorDisplayName: 'Test Sector',
-      }),
-      selectedTurn: 8,
-      perspectiveOverrideOrdinal: 1,
-      storageOnlyLoad: false,
-      storageAvailablePerspectives: null,
-    })
-    useFleetPlayerVisibilityStore.getState().setFleetPlayerVisible(8, true)
-
-    const streamPlayersById = new Map([[8, pendingFleetPlayerStreamSlice()]])
-    const racePlayerLabels = new Map([[8, 'The Solar Federation (dougp314)']])
-
-    renderTable(
-      <FleetTableView
-        isBackfillOn={false}
-        componentCatalog={testComponentCatalog}
-        streamPlayersById={streamPlayersById}
-        racePlayerLabels={racePlayerLabels}
-      />
-    )
-
-    expect(
-      screen.getByRole('region', { name: 'The Solar Federation (dougp314) fleet table' })
-    ).toBeInTheDocument()
-  })
-
-  it('shows race and player name in tile headings when race is known', () => {
-    useShellStore.setState({
-      selectedGameId: '628580',
-      gameInfoContext: gameInfoShellContextFixture({
-        perspectives: [
-          { ordinal: 1, playerId: 8, name: 'Alice', raceName: 'The Feds', eliminationTurn: null },
-          { ordinal: 2, playerId: 9, name: 'Bob', raceName: 'The Evil Empire', eliminationTurn: null },
+          perspectiveRow(1, 'Alice', { playerId: 8, raceAdjective: 'Fed' }),
+          perspectiveRow(2, 'Bob', { playerId: 9, raceAdjective: 'Empire' }),
         ],
         sectorDisplayName: 'Test Sector',
       }),
@@ -389,12 +363,12 @@ describe('FleetTableView', () => {
         isBackfillOn={false}
         componentCatalog={testComponentCatalog}
         streamPlayersById={streamPlayersById}
-        racePlayerLabels={new Map()}
+        playerNames={shellPlayerNames()}
       />
     )
 
-    expect(screen.getByRole('region', { name: 'The Evil Empire (Bob) fleet table' })).toBeInTheDocument()
-    expect(screen.getByRole('region', { name: 'The Feds (Alice) fleet table' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Bob (Empire) fleet table' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Alice (Fed) fleet table' })).toBeInTheDocument()
   })
 
   it('renders painted roster rows from the stream slice', () => {
@@ -404,7 +378,6 @@ describe('FleetTableView', () => {
         8,
         {
           ...pendingFleetPlayerStreamSlice(),
-          playerName: 'Alice',
           records: [activeRecord],
           rosterPaint: 'sightings' as const,
         },
@@ -416,7 +389,7 @@ describe('FleetTableView', () => {
         isBackfillOn={false}
         componentCatalog={testComponentCatalog}
         streamPlayersById={streamPlayersById}
-        racePlayerLabels={new Map()}
+        playerNames={shellPlayerNames()}
       />
     )
 
@@ -442,7 +415,7 @@ describe('FleetTableView', () => {
         isBackfillOn={false}
         componentCatalog={testComponentCatalog}
         streamPlayersById={streamPlayersById}
-        racePlayerLabels={new Map()}
+        playerNames={shellPlayerNames()}
       />
     )
 
@@ -470,7 +443,7 @@ describe('FleetTableView', () => {
         isBackfillOn={false}
         componentCatalog={testComponentCatalog}
         streamPlayersById={streamPlayersById}
-        racePlayerLabels={new Map()}
+        playerNames={shellPlayerNames()}
       />
     )
 
@@ -492,7 +465,7 @@ describe('FleetTableView', () => {
         isBackfillOn={false}
         componentCatalog={testComponentCatalog}
         streamPlayersById={streamPlayersById}
-        racePlayerLabels={new Map()}
+        playerNames={shellPlayerNames()}
       />
     )
 

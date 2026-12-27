@@ -94,8 +94,6 @@ export type MapRegionOverlayPaint = {
 export type MapRegionPossibleOwner = {
   ownerSlot: number
   provenanceKinds: string[]
-  /** Roster identity ``username (race)`` when Core resolved the slot. */
-  playerLabel?: string
   /**
    * Per-kind ownership observation multiplicity (machine tags → counts).
    * Clients format hover copy; Core emits structured facts only.
@@ -139,8 +137,6 @@ export type MapRegionOverlay = {
   status?: string
   /** Domain fact: candidate planets in this region (homeworld sectors). */
   candidateCount?: number
-  /** Roster identity for a pinned owner (e.g. ``username (race)``), not UI prose. */
-  playerLabel?: string
   /** Ownership-evidence possible homeworld owners for this sector. */
   possibleOwners?: MapRegionPossibleOwner[]
   /**

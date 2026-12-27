@@ -1,6 +1,8 @@
 import type { AnalyticShellScope, ScoresInferenceRowDetail, TableDataResponse } from '../../api/bff'
 import { isScoresInferenceRowDetail } from '../../api/bff'
+import type { PlayerNames } from '../../lib/playerNames'
 import type { ScoresAnalyticDiagnostics } from '../../stores/analyticDiagnostics'
+import { inferenceRowSummary } from './inferenceRowSummary'
 import { isRecord } from './scoresWireParsers'
 
 function readTurn(diagnostics: Record<string, unknown>): number | null {
@@ -26,9 +28,10 @@ function readSection(
 }
 
 function playerDiagnosticsFromRow(
-  racePlayer: string,
+  playerLabel: string,
   detail: ScoresInferenceRowDetail,
-  rowIndex: number
+  rowIndex: number,
+  playerNames: PlayerNames
 ): ScoresAnalyticDiagnostics['players'][number] | null {
   const diagnostics = isRecord(detail.diagnostics) ? detail.diagnostics : {}
   const turn = readTurn(diagnostics)
@@ -45,9 +48,9 @@ function playerDiagnosticsFromRow(
 
   return {
     playerId,
-    racePlayer,
+    playerLabel,
     status: detail.status,
-    summary: detail.summary,
+    summary: inferenceRowSummary(detail, playerNames),
     turn,
     constraints: readSection(diagnostics, 'constraints'),
     actionCatalog: readSection(diagnostics, 'actionCatalog'),
@@ -60,7 +63,8 @@ function playerDiagnosticsFromRow(
 
 export function scoresDiagnosticsFromTable(
   data: TableDataResponse,
-  scope: AnalyticShellScope
+  scope: AnalyticShellScope,
+  playerNames: PlayerNames
 ): ScoresAnalyticDiagnostics | null {
   if (data.analyticId !== 'scores' || data.includeBuildInference !== true) {
     return null
@@ -75,7 +79,7 @@ export function scoresDiagnosticsFromTable(
     if (detail == null || !isScoresInferenceRowDetail(detail)) {
       return []
     }
-    const parsed = playerDiagnosticsFromRow(String(row[0] ?? ''), detail, rowIndex)
+    const parsed = playerDiagnosticsFromRow(String(row[0] ?? ''), detail, rowIndex, playerNames)
     return parsed != null ? [parsed] : []
   })
 

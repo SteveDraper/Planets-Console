@@ -26,7 +26,7 @@ const GAME_SCOPED_REQUESTS = [
   },
   {
     namesGameIn: 'query',
-    send: (gameId: string) => fetchAnalyticTable('fleet', scopeFor(gameId), () => {}),
+    send: (gameId: string) => fetchAnalyticTable('fleet', scopeFor(gameId)),
   },
   {
     namesGameIn: 'body',

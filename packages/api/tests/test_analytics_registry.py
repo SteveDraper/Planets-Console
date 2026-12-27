@@ -32,7 +32,7 @@ def test_base_map_module_returns_nodes(sample_turn):
 def test_scores_module_returns_structured_score_rows(sample_turn):
     data = get_scores_table(sample_turn)
     assert data["analyticId"] == "scores"
-    assert data["rows"][0]["racePlayer"] == "koshling"
+    assert data["rows"][0]["playerId"] == 8
     assert data["rows"][0]["military"] == {"value": 2509092, "change": -53869}
     assert "inference" not in data["rows"][0]
 

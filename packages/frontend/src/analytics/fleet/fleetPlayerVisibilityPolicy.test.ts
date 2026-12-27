@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { PerspectiveRow } from '../../lib/gameInfoShell'
+import { perspectiveRow } from '../../lib/perspectiveRowTestFixtures'
 import {
   defaultFleetPlayerVisible,
   orderFleetSidebarPlayers,
@@ -7,10 +7,10 @@ import {
   visibleFleetPlayerIds,
 } from './fleetPlayerVisibilityPolicy'
 
-const players: PerspectiveRow[] = [
-  { ordinal: 1, playerId: 8, name: 'Alice', raceName: null, eliminationTurn: null },
-  { ordinal: 2, playerId: 9, name: 'Bob', raceName: null, eliminationTurn: null },
-  { ordinal: 3, playerId: 10, name: 'Carol', raceName: null, eliminationTurn: null },
+const players = [
+  perspectiveRow(1, 'Alice', { playerId: 8 }),
+  perspectiveRow(2, 'Bob', { playerId: 9 }),
+  perspectiveRow(3, 'Carol', { playerId: 10 }),
 ]
 
 describe('fleetPlayerVisibilityPolicy', () => {
@@ -27,7 +27,7 @@ describe('fleetPlayerVisibilityPolicy', () => {
   })
 
   it('orders viewpoint player first in the sidebar', () => {
-    expect(orderFleetSidebarPlayers(players, 9).map((player) => player.name)).toEqual([
+    expect(orderFleetSidebarPlayers(players, 9).map((player) => player.username)).toEqual([
       'Bob',
       'Alice',
       'Carol',

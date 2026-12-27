@@ -271,14 +271,6 @@ export function normalizeMapRegionOverlay(raw: unknown): MapRegionOverlay | null
     return null
   }
   if (candidateCount !== undefined) overlay.candidateCount = candidateCount
-  const playerLabel = normalizeOptionalString(o.playerLabel ?? o.player_label)
-  if (
-    (o.playerLabel !== undefined || o.player_label !== undefined) &&
-    playerLabel === undefined
-  ) {
-    return null
-  }
-  if (playerLabel !== undefined) overlay.playerLabel = playerLabel
   const possibleOwners = normalizePossibleOwners(o.possibleOwners ?? o.possible_owners)
   if (
     (o.possibleOwners !== undefined || o.possible_owners !== undefined) &&
@@ -342,14 +334,6 @@ function normalizePossibleOwners(raw: unknown): MapRegionPossibleOwner[] | undef
       provenanceKinds.push(kind)
     }
     const owner: MapRegionPossibleOwner = { ownerSlot, provenanceKinds }
-    const label = normalizeOptionalString(row.playerLabel ?? row.player_label)
-    if (
-      (row.playerLabel !== undefined || row.player_label !== undefined) &&
-      label === undefined
-    ) {
-      return undefined
-    }
-    if (label !== undefined) owner.playerLabel = label
     const counts = normalizeProvenanceKindCounts(
       row.provenanceKindCounts ?? row.provenance_kind_counts
     )

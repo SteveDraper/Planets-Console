@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AnalyticShellScope } from '../../api/bff'
+import { scoresTableResponse } from './scoresInferenceStreamTestFixtures'
 import { ScoresAnalyticTableTile } from './ScoresAnalyticTableTile'
 import { ScoresShellStreamProvider } from './ScoresShellStreamContext'
 import { useScoresShellStream } from './useScoresShellStream'
@@ -23,6 +24,9 @@ vi.mock('../../lib/usePersistStoreHydrated', () => ({
 }))
 
 import { fetchAnalyticTable } from '../../api/bff'
+import { gameInfoShellContextFixture } from '../../lib/gameInfoShellContextTestFixtures'
+import { perspectiveRow } from '../../lib/perspectiveRowTestFixtures'
+import { useShellStore } from '../../stores/shell'
 
 const sampleScope = { gameId: '628580', turn: 111, perspective: 1 }
 
@@ -51,11 +55,11 @@ function renderTile(ui: ReactNode) {
 describe('ScoresAnalyticTableTile', () => {
   beforeEach(() => {
     vi.mocked(fetchAnalyticTable).mockReset()
-    vi.mocked(fetchAnalyticTable).mockResolvedValue({
-      analyticId: 'scores',
-      columns: ['Race / Player'],
-      rows: [['The Birds (1)']],
-      buildInferenceAvailable: true,
+    vi.mocked(fetchAnalyticTable).mockResolvedValue(scoresTableResponse({ buildInferenceAvailable: true }))
+    useShellStore.setState({
+      gameInfoContext: gameInfoShellContextFixture({
+        perspectives: [perspectiveRow(1, 'Fred', { raceAdjective: 'Lizard' })],
+      }),
     })
     useScoresTablePreferencesStore.setState({
       scoresTableParams: { includeBuildInference: false },
@@ -71,7 +75,7 @@ describe('ScoresAnalyticTableTile', () => {
       />
     )
 
-    expect(await screen.findByRole('cell', { name: 'The Birds (1)' })).toBeInTheDocument()
+    expect(await screen.findByRole('cell', { name: 'Fred (Lizard)' })).toBeInTheDocument()
     await waitFor(() => {
       expect(fetchAnalyticTable).toHaveBeenCalledTimes(1)
     })
@@ -87,7 +91,7 @@ describe('ScoresAnalyticTableTile', () => {
       />
     )
 
-    expect(await screen.findByRole('columnheader', { name: 'Race / Player' })).toBeInTheDocument()
+    expect(await screen.findByRole('columnheader', { name: 'Player (race)' })).toBeInTheDocument()
     expect(screen.queryByLabelText('Build inference in progress')).toBeNull()
     await waitFor(() => {
       expect(fetchAnalyticTable).toHaveBeenCalledTimes(1)
@@ -98,14 +102,16 @@ describe('ScoresAnalyticTableTile', () => {
     useScoresTablePreferencesStore.setState({
       scoresTableParams: { includeBuildInference: true },
     })
-    vi.mocked(fetchAnalyticTable).mockResolvedValue({
-      analyticId: 'scores',
-      columns: [...SCORES_TABLE_DATA_COLUMNS, BUILD_INFERENCE_COLUMN],
-      rows: [['The Birds (1)', '12', '1', '44', '17', '9001', '3']],
-      includeBuildInference: true,
-      buildInferenceAvailable: true,
-      inferenceByRow: [{ playerId: 1 }],
-    })
+    vi.mocked(fetchAnalyticTable).mockResolvedValue(
+      scoresTableResponse({
+        columns: [...SCORES_TABLE_DATA_COLUMNS.slice(1), BUILD_INFERENCE_COLUMN],
+        rowPlayerIds: [1],
+        rows: [['12', '1', '44', '17', '9001', '3']],
+        includeBuildInference: true,
+        buildInferenceAvailable: true,
+        inferenceByRow: [{ playerId: 1 }],
+      })
+    )
 
     renderTile(
       <ScoresAnalyticTableTile
@@ -115,7 +121,8 @@ describe('ScoresAnalyticTableTile', () => {
       />
     )
 
-    expect(await screen.findByRole('columnheader', { name: 'Planets' })).toBeInTheDocument()
+    expect(await screen.findByRole('cell', { name: 'Fred (Lizard)' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'Planets' })).toBeInTheDocument()
     expect(screen.getByRole('cell', { name: '12' })).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: 'War Ships' })).toBeInTheDocument()
     expect(screen.getByRole('cell', { name: '44' })).toBeInTheDocument()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 import weakref
 from collections.abc import Callable
@@ -31,7 +32,8 @@ from api.compute.orchestrator import ComputeOrchestrator, ComputeRequest
 from api.compute.orchestrator_observers import ScopeLifecycleSnapshot
 from api.compute.persistence import defers_to_persistence
 from api.compute.runtime import get_compute_orchestrator
-from api.compute.scope import ComputeScope
+from api.compute.scope import ComputeScope, format_compute_scope_key
+from api.exceptions import client_error_detail, log_withheld_error
 from api.off_lock_runner import OffLockRunner
 from api.streaming.table_stream.connect import AdmissionSubmit
 from api.streaming.table_stream.scheduler_orchestrator_attachment import (
@@ -51,6 +53,10 @@ __all__ = [
     "publish_saved_host_turn_ledger",
     "reset_fleet_table_stream_scheduler_for_tests",
 ]
+
+logger = logging.getLogger(__name__)
+
+_MATERIALIZATION_FAILED_DETAIL = "Fleet ledger materialization failed"
 
 
 @dataclass(frozen=True)
@@ -394,18 +400,23 @@ class FleetTableStreamScheduler:
                 and scope.turn <= run.host_turn_number
             ]
 
+        if snapshot.state == "failed" and matching_runs:
+            detail = client_error_detail(snapshot.error, _MATERIALIZATION_FAILED_DETAIL)
+            if snapshot.error is not None:
+                log_withheld_error(
+                    logger,
+                    snapshot.error,
+                    detail,
+                    context=f"Fleet compute {format_compute_scope_key(scope)} failed",
+                )
+            for run in matching_runs:
+                _emit_fleet_materialization_error(run.session, detail=detail)
+            return
+        if snapshot.state != "complete":
+            return
+
         for run in matching_runs:
             session = run.session
-            if snapshot.state == "failed":
-                detail = (
-                    str(snapshot.error)
-                    if snapshot.error is not None
-                    else "Fleet ledger materialization failed"
-                )
-                _emit_fleet_materialization_error(session, detail=detail)
-                continue
-            if snapshot.state != "complete":
-                continue
             paint = _persisted_ledger_from_result_wire_or_storage(
                 scope,
                 snapshot.result_wire,
@@ -418,7 +429,7 @@ class FleetTableStreamScheduler:
                     continue
                 _emit_fleet_materialization_error(
                     session,
-                    detail="Fleet ledger materialization failed",
+                    detail=_MATERIALIZATION_FAILED_DETAIL,
                 )
                 continue
             stream_events = _node_complete_stream_events(

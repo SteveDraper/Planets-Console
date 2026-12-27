@@ -21,12 +21,8 @@ function record(partial: Partial<FleetTableRecord> & Pick<FleetTableRecord, 'rec
   }
 }
 
-function streamSlice(
-  playerName: string,
-  records: FleetTableRecord[]
-): FleetPlayerStreamSlice {
+function streamSlice(records: FleetTableRecord[]): FleetPlayerStreamSlice {
   return {
-    playerName,
     records,
     discrepancyOverlay: 'inherit',
     isComplete: true,
@@ -43,7 +39,7 @@ describe('visibleActiveOnTurnFleetRecords', () => {
     const byId = new Map<number, FleetPlayerStreamSlice>([
       [
         1,
-        streamSlice('Alice', [
+        streamSlice([
           record({
             recordId: 'a-on-turn',
             lastSeen: { turn: 9, x: 10, y: 20 },
@@ -62,7 +58,7 @@ describe('visibleActiveOnTurnFleetRecords', () => {
       ],
       [
         2,
-        streamSlice('Bob', [
+        streamSlice([
           record({
             recordId: 'b-hidden',
             lastSeen: { turn: 9, x: 30, y: 40 },
@@ -72,12 +68,11 @@ describe('visibleActiveOnTurnFleetRecords', () => {
     ])
 
     const entries = [
-      ...visibleActiveOnTurnFleetRecords(byId, [{ playerId: 1, name: 'Alice shell' }], 9),
+      ...visibleActiveOnTurnFleetRecords(byId, [{ playerId: 1 }], 9),
     ]
     expect(entries).toHaveLength(1)
     expect(entries[0]).toMatchObject({
       playerId: 1,
-      playerName: 'Alice',
       lastSeen: { turn: 9, x: 10, y: 20 },
     })
     expect(entries[0]!.record.recordId).toBe('a-on-turn')
@@ -85,7 +80,7 @@ describe('visibleActiveOnTurnFleetRecords', () => {
 
   it('yields nothing when the stream slice is missing', () => {
     const entries = [
-      ...visibleActiveOnTurnFleetRecords(new Map(), [{ playerId: 3, name: 'Carol' }], 9),
+      ...visibleActiveOnTurnFleetRecords(new Map(), [{ playerId: 3 }], 9),
     ]
     expect(entries).toEqual([])
   })

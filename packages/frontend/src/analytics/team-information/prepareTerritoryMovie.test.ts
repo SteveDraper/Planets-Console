@@ -7,6 +7,8 @@ import {
   publishTerritoryMoviePage,
 } from '../../api/bff'
 import { turnEnsureResponseFixture } from '../../lib/gameInfoTestFixtures'
+import { perspectiveRow } from '../../lib/perspectiveRowTestFixtures'
+import { playerNamesFrom } from '../../lib/playerNames'
 import {
   closeTerritoryMovieWindow,
   prepareTerritoryMovie,
@@ -41,6 +43,15 @@ const payload = {
   teams: [{ id: 4, name: null }],
 }
 
+const names = playerNamesFrom(
+  [
+    perspectiveRow(1, 'Shell name', { playerId: 1 }),
+    perspectiveRow(2, 'dead', { playerId: 2, raceAdjective: 'Lizard' }),
+  ],
+  null,
+  null
+)
+
 describe('prepareTerritoryMovie', () => {
   afterEach(() => {
     vi.mocked(ensureTurnData).mockReset()
@@ -55,6 +66,7 @@ describe('prepareTerritoryMovie', () => {
       perspective: 2,
       gameTurn: 3,
       username: ' ada ',
+      names,
     })
     expect(vi.mocked(ensureTurnData).mock.calls.map((call) => call[1])).toEqual([
       { turn: 1, perspective: 2, username: 'ada' },
@@ -71,6 +83,26 @@ describe('prepareTerritoryMovie', () => {
     expect(html).toContain('#ab8700')
   })
 
+  it('names a player the stored turns could not name, and leaves teams alone', async () => {
+    vi.mocked(ensureTurnData).mockResolvedValue(turnEnsureResponseFixture())
+    vi.mocked(fetchTerritoryMovie).mockResolvedValue({
+      ...payload,
+      players: [
+        { id: 1, name: 'Ada' },
+        { id: 2, name: null },
+      ],
+    })
+    const html = await prepareTerritoryMovie({
+      gameId: '628580',
+      perspective: 1,
+      gameTurn: 3,
+      username: 'ada',
+      names,
+    })
+    expect(html).toContain('"players":[{"id":1,"name":"Ada"},{"id":2,"name":"dead (Lizard)"}]')
+    expect(html).toContain('"teams":[{"id":4,"name":null}]')
+  })
+
   it('stops before the payload when an ensure fails', async () => {
     vi.mocked(ensureTurnData)
       .mockResolvedValueOnce(turnEnsureResponseFixture())
@@ -81,6 +113,7 @@ describe('prepareTerritoryMovie', () => {
         perspective: 1,
         gameTurn: 4,
         username: 'ada',
+        names,
       })
     ).rejects.toThrow('missing turn 2')
     expect(fetchTerritoryMovie).not.toHaveBeenCalled()
@@ -96,6 +129,7 @@ describe('prepareTerritoryMovie', () => {
         perspective: 1,
         gameTurn: 1,
         username: 'ada',
+        names,
       })
     ).rejects.toThrow('payload failed')
   })
@@ -115,6 +149,7 @@ describe('prepareTerritoryMovie', () => {
           perspective: 1,
           gameTurn: 3,
           username: 'ada',
+          names,
         })
       ).rejects.toThrow('The Territory movie could not be read.')
       expect(publishTerritoryMoviePage).not.toHaveBeenCalled()
@@ -128,6 +163,7 @@ describe('prepareTerritoryMovie', () => {
         perspective: 1,
         gameTurn: 0,
         username: 'ada',
+        names,
       })
     ).rejects.toThrow(/current turn/)
     expect(ensureTurnData).not.toHaveBeenCalled()

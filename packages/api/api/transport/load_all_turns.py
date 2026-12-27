@@ -7,12 +7,15 @@ from typing import Any, Literal, TypeAlias
 
 from pydantic import BaseModel, Field
 
-from api.errors import PlanetsConsoleError
+from api.exceptions import (
+    INTERNAL_ERROR_DETAIL,
+    PlanetsConsoleError,
+    client_error_detail,
+    log_withheld_error,
+)
 from api.transport.game_info_update import RefreshGameInfoParams
 
 logger = logging.getLogger(__name__)
-
-_LOAD_ALL_STREAM_UNEXPECTED_ERROR_DETAIL = "Internal server error"
 
 LoadAllTurnsRequest = RefreshGameInfoParams
 
@@ -77,17 +80,6 @@ def iter_load_all_ndjson_lines(iterator: Iterator[LoadAllStreamItem]) -> Iterato
         yield json.dumps(load_all_stream_event_to_dict(item)) + "\n"
 
 
-def _load_all_stream_error_payload(exc: BaseException) -> dict[str, Any]:
-    if isinstance(exc, PlanetsConsoleError):
-        detail = str(exc) or _LOAD_ALL_STREAM_UNEXPECTED_ERROR_DETAIL
-        return {"type": "error", "detail": detail, "http_error": exc.http_error}
-    return {
-        "type": "error",
-        "detail": _LOAD_ALL_STREAM_UNEXPECTED_ERROR_DETAIL,
-        "http_error": 500,
-    }
-
-
 def stream_load_all_turns(
     load_iterator: Callable[[], Iterator[LoadAllStreamItem]],
 ) -> Iterator[str]:
@@ -95,12 +87,13 @@ def stream_load_all_turns(
 
     Failures while iterating are not propagated to FastAPI; callers always get HTTP 200
     with a final ``{"type": "error", "detail": ..., "http_error": ...}`` line (after any
-    progress lines). ``PlanetsConsoleError`` uses the exception message and ``http_error``;
-    other exceptions are logged and surfaced with a generic detail and status 500.
+    progress lines). ``PlanetsConsoleError`` uses its client detail and ``http_error``;
+    other exceptions use a generic detail and status 500. A withheld message is logged.
     """
     try:
         yield from iter_load_all_ndjson_lines(load_iterator())
     except Exception as exc:
-        if not isinstance(exc, PlanetsConsoleError):
-            logger.exception("Load-all NDJSON stream failed")
-        yield json.dumps(_load_all_stream_error_payload(exc)) + "\n"
+        detail = client_error_detail(exc, INTERNAL_ERROR_DETAIL)
+        log_withheld_error(logger, exc, detail, context="Load-all NDJSON stream failed")
+        http_error = exc.http_error if isinstance(exc, PlanetsConsoleError) else 500
+        yield json.dumps({"type": "error", "detail": detail, "http_error": http_error}) + "\n"

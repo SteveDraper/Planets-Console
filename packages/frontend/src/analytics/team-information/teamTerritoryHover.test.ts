@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { MapRegionOverlay } from '../../api/mapRegionOverlayTypes'
+import { perspectiveRow } from '../../lib/perspectiveRowTestFixtures'
+import { playerNamesFrom } from '../../lib/playerNames'
 import { territoryHoverLinesAtMapPoint } from './teamTerritoryHover'
 
 function territory(leagueTeamId: number, vertices: { x: number; y: number }[]): MapRegionOverlay {
@@ -24,7 +26,8 @@ const triangle = territory(4, [
 ])
 
 const noNames = new Map<number, string | null>()
-const noUsernames = new Map<number, string>()
+const emptyRoster = playerNamesFrom([], null, null)
+const aliceRoster = playerNamesFrom([perspectiveRow(1, 'alice')], null, null)
 
 describe('territoryHoverLinesAtMapPoint', () => {
   it('names the league team whose territory contains the point', () => {
@@ -35,14 +38,14 @@ describe('territoryHoverLinesAtMapPoint', () => {
         2,
         'team',
         new Map([[4, 'Alpha']]),
-        noUsernames
+        emptyRoster
       )
     ).toEqual(['Alpha'])
   })
 
   it('uses the numeric id when the directory name is null', () => {
     expect(
-      territoryHoverLinesAtMapPoint([triangle], 2, 2, 'team', new Map([[4, null]]), noUsernames)
+      territoryHoverLinesAtMapPoint([triangle], 2, 2, 'team', new Map([[4, null]]), emptyRoster)
     ).toEqual(['4'])
   })
 
@@ -54,7 +57,7 @@ describe('territoryHoverLinesAtMapPoint', () => {
         9,
         'team',
         new Map([[4, 'Alpha']]),
-        noUsernames
+        emptyRoster
       )
     ).toEqual([])
   })
@@ -72,7 +75,7 @@ describe('territoryHoverLinesAtMapPoint', () => {
         2,
         'team',
         new Map([[4, 'Alpha']]),
-        noUsernames
+        emptyRoster
       )
     ).toEqual([])
   })
@@ -91,7 +94,7 @@ describe('territoryHoverLinesAtMapPoint', () => {
         1,
         'team',
         new Map([[4, 'Alpha']]),
-        noUsernames
+        emptyRoster
       )
     ).toEqual(['Alpha'])
   })
@@ -114,31 +117,30 @@ describe('territoryHoverLinesAtMapPoint', () => {
         2,
         'player',
         noNames,
-        new Map([[1, 'alice']])
+        aliceRoster
       )
     ).toEqual(['alice'])
   })
 
-  it('uses the numeric id when the username is missing', () => {
+  it('gives Player N for an owner outside the roster', () => {
     expect(
-      territoryHoverLinesAtMapPoint([playerRegion], 2, 2, 'player', noNames, noUsernames)
-    ).toEqual(['1'])
+      territoryHoverLinesAtMapPoint([playerRegion], 2, 2, 'player', noNames, emptyRoster)
+    ).toEqual(['Player 1'])
   })
 
   it('ignores league-team territory while the player partition is active', () => {
     expect(
-      territoryHoverLinesAtMapPoint([triangle], 2, 2, 'player', noNames, new Map([[1, 'alice']]))
+      territoryHoverLinesAtMapPoint([triangle], 2, 2, 'player', noNames, aliceRoster)
     ).toEqual([])
   })
 
   it('labels only the active partition when both unions contain the point', () => {
     const names = new Map<number, string | null>([[4, 'Alpha']])
-    const usernames = new Map([[1, 'alice']])
     expect(
-      territoryHoverLinesAtMapPoint([triangle, playerRegion], 2, 2, 'team', names, usernames)
+      territoryHoverLinesAtMapPoint([triangle, playerRegion], 2, 2, 'team', names, aliceRoster)
     ).toEqual(['Alpha'])
     expect(
-      territoryHoverLinesAtMapPoint([triangle, playerRegion], 2, 2, 'player', names, usernames)
+      territoryHoverLinesAtMapPoint([triangle, playerRegion], 2, 2, 'player', names, aliceRoster)
     ).toEqual(['alice'])
   })
 })
