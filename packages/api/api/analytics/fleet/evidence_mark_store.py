@@ -127,6 +127,19 @@ class FleetEvidenceMarkStore:
             self._replace(key, current, updated)
             return updated
 
+    def reopen_from(self, game_id: int, perspective: int, player_id: int, turn: int) -> None:
+        """Move the mark back to cover ``turn``, creating the first one when none is stored.
+
+        The generation of a stored mark is kept. A mark that already covers
+        ``turn`` is not written again.
+        """
+        key = (game_id, perspective, player_id)
+        with self._lock:
+            current = self._cached_or_read(key)
+            reopened = current.reopened_from(turn)
+            if reopened != current:
+                self._replace(key, current, reopened)
+
     def advance_after_boundary_write(
         self,
         game_id: int,

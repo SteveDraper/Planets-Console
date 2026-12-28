@@ -1,11 +1,14 @@
-"""A durable evidence bump's settle policy, watched turns and wake targets."""
+"""What a durable evidence bump and a changed re-run settle, and what a bump wakes."""
 
 from __future__ import annotations
+
+from dataclasses import replace
 
 import pytest
 from api.analytics.fleet.constants import ANALYTIC_ID as FLEET_ANALYTIC_ID
 from api.analytics.fleet.fleet_table_stream_registry import get_fleet_table_stream_registry
 from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
+from api.analytics.fleet.types import RerunAffectedTurns
 from api.analytics.military_score_inference.inference_stream_scope import InferenceStreamScope
 from api.analytics.military_score_inference.inference_table_stream_registry import (
     get_inference_table_stream_registry,
@@ -29,8 +32,10 @@ from api.services.evidence_bump import (
     FleetScopeWake,
     HeldRecompute,
     LiveRowWake,
+    RerunSettlePolicy,
     bump_watched_turns,
     player_live_walk_rows,
+    rerun_affected_turns,
 )
 
 from tests.on_walk_live_helpers import attach_stream
@@ -54,9 +59,11 @@ def _scope(turn: int, analytic_id: str = FLEET_ANALYTIC_ID, player_id: int = PLA
     )
 
 
-def _candidate(turn: int, *, on_walk: bool) -> InFlightCandidate:
+def _candidate(
+    turn: int, *, on_walk: bool, analytic_id: str = FLEET_ANALYTIC_ID
+) -> InFlightCandidate:
     return InFlightCandidate(
-        scope=_scope(turn),
+        scope=_scope(turn, analytic_id),
         submission_open=SubmissionOpen(
             open_turn=turn, backfill_earlier_turns=on_walk, on_walk=on_walk
         ),
@@ -146,6 +153,56 @@ def _put_fleet(
     if state == "ready":
         orchestrator._ready_queue.append(scope)
     return scope
+
+
+# --- A changed re-run ---
+
+
+@pytest.mark.parametrize(
+    ("accelerated_turns", "turn", "affected"),
+    [
+        pytest.param(0, 1, RerunAffectedTurns(1, None, mark_reopens_from=1), id="opening-turn"),
+        pytest.param(0, 40, RerunAffectedTurns(40, None, mark_reopens_from=40), id="ordinary"),
+        pytest.param(5, 2, RerunAffectedTurns(2, 4, mark_reopens_from=None), id="before-n"),
+        pytest.param(5, 4, RerunAffectedTurns(4, 4, mark_reopens_from=None), id="just-before-n"),
+        pytest.param(5, 5, RerunAffectedTurns(2, None, mark_reopens_from=5), id="at-n"),
+        pytest.param(5, 6, RerunAffectedTurns(6, None, mark_reopens_from=6), id="after-n"),
+        pytest.param(2, 2, RerunAffectedTurns(2, None, mark_reopens_from=2), id="n-is-two"),
+        pytest.param(1, 1, RerunAffectedTurns(1, None, mark_reopens_from=1), id="n-is-one"),
+    ],
+)
+def test_the_turns_a_changed_rerun_affects(sample_turn, accelerated_turns, turn, affected):
+    settings = replace(sample_turn.settings, acceleratedturns=accelerated_turns)
+
+    assert rerun_affected_turns(settings, turn) == affected
+
+
+@pytest.mark.parametrize(("last", "included"), [(None, {40, 41, 99}), (41, {40, 41}), (40, {40})])
+def test_the_affected_turns_include_both_ends(last, included):
+    affected = RerunAffectedTurns(first=40, last=last, mark_reopens_from=None)
+
+    assert {turn for turn in (38, 39, 40, 41, 99) if affected.includes(turn)} == included
+
+
+@pytest.mark.parametrize("on_walk", [False, True])
+def test_a_changed_rerun_stops_affected_work_except_its_own_node(on_walk):
+    own = _candidate(40, on_walk=on_walk, analytic_id=SCORES_ANALYTIC_ID)
+    policy = RerunSettlePolicy(
+        kept_scope=own.scope,
+        affected=RerunAffectedTurns(first=39, last=41, mark_reopens_from=None),
+    )
+    outside = [_candidate(turn, on_walk=on_walk) for turn in (38, 42)]
+    inside = [
+        *(_candidate(turn, on_walk=on_walk) for turn in (39, 40, 41)),
+        _candidate(41, on_walk=on_walk, analytic_id=SCORES_ANALYTIC_ID),
+    ]
+
+    for candidate in (own, *outside):
+        assert policy.unstarted(candidate) is UnstartedDisposition.KEEP
+        assert policy.running(candidate) is RunningDisposition.KEEP
+    for candidate in inside:
+        assert policy.unstarted(candidate) is UnstartedDisposition.ABORT
+        assert policy.running(candidate) is RunningDisposition.ABORT
 
 
 # --- Watched turns and the player's live rows ---

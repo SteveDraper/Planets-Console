@@ -42,6 +42,11 @@ INFERENCE_ROW_PERSISTENCE_VERSION = 3
 # The first version whose rows record their own search effort.
 _SEARCH_EFFORT_VERSION = 3
 
+# Keys of a stored row that say how it was produced or how it reads, not what it found.
+_BOOKKEEPING_KEYS = frozenset(
+    {"evidenceGeneration", "persistence_version", "searchEffort", "summary", "tierEmissions"}
+)
+
 
 @dataclass
 class PersistedInferenceRow:
@@ -215,6 +220,25 @@ def persisted_inference_row_to_json(row: PersistedInferenceRow) -> dict:
             for target in row.host_turn_targets
         ]
     return payload
+
+
+def is_same_turn_evidence(stored: PersistedInferenceRow, new: PersistedInferenceRow) -> bool:
+    """Whether ``new`` tells later turns exactly what ``stored`` does.
+
+    Both rows are compared as stored JSON without the bookkeeping keys, so any other
+    field counts as evidence, one added later included. ``status`` does too: the same
+    solutions under another status are new evidence. ``stored`` is an upgraded row, as
+    a storage read gives it.
+    """
+    return _evidence_json(stored) == _evidence_json(new)
+
+
+def _evidence_json(row: PersistedInferenceRow) -> dict[str, object]:
+    return {
+        key: value
+        for key, value in persisted_inference_row_to_json(row).items()
+        if key not in _BOOKKEEPING_KEYS
+    }
 
 
 def upgrade_persisted_inference_row(

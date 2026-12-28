@@ -362,7 +362,7 @@ class FleetEvidenceMark:
 
     @classmethod
     def first_at(cls, baseline_turn: int) -> FleetEvidenceMark:
-        """The first mark an on-walk establishes: generation 1 at ``baseline_turn``."""
+        """A player's first mark: generation 1 from ``baseline_turn``."""
         return cls(evidence_generation=1, applies_from_turn=baseline_turn)
 
     def widened_to(self, turn: int) -> FleetEvidenceMark:
@@ -373,6 +373,18 @@ class FleetEvidenceMark:
         if self.applies_from_turn is not None and turn >= self.applies_from_turn:
             return self
         return replace(self, applies_from_turn=turn)
+
+    def reopened_from(self, turn: int) -> FleetEvidenceMark:
+        """This mark once fleet from ``turn`` on must be built again, generation unchanged.
+
+        An absent mark becomes the first mark at ``turn``. A mark with no
+        ``appliesFromTurn`` already covers every turn and stays as it is.
+        """
+        if self.is_absent:
+            return FleetEvidenceMark.first_at(turn)
+        if self.applies_from_turn is None:
+            return self
+        return self.widened_to(turn)
 
     def asks_for_more_than(self, earlier: FleetEvidenceMark) -> bool:
         """Whether fleet that is on ``earlier`` can be off this mark.
@@ -386,6 +398,23 @@ class FleetEvidenceMark:
         if earlier.applies_from_turn is None:
             return False
         return self.applies_from_turn is None or self.applies_from_turn < earlier.applies_from_turn
+
+
+@dataclass(frozen=True)
+class RerunAffectedTurns:
+    """The turns whose fleet a scores re-run with a changed answer makes stale.
+
+    ``first`` and ``last`` are both included; a ``last`` of None has no end.
+    ``mark_reopens_from`` is the turn the player's evidence mark reopens from, which
+    can be later than ``first``, or None when the mark stays as it is.
+    """
+
+    first: int
+    last: int | None
+    mark_reopens_from: int | None
+
+    def includes(self, turn: int) -> bool:
+        return self.first <= turn and (self.last is None or turn <= self.last)
 
 
 @dataclass(frozen=True)
