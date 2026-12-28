@@ -58,6 +58,8 @@ class NearBestStructuralSearchOutcome:
     restricted_objective: int | None = None
     # Share of ``deterministic_time`` the restricted maximize spent; ``None`` when none ran.
     restricted_effort: float | None = None
+    # The restricted maximize reached its effort limit before it found or ruled out a solution.
+    restricted_ran_out: bool = False
 
 
 @dataclass(frozen=True)
@@ -672,11 +674,16 @@ def collect_near_best_structural_hits(
 
     incumbent: ObjectiveIncumbent | None = None
     restricted_effort: float | None = None
+    restricted_ran_out = False
     if restricted is not None:
         incumbent = _maximize_restricted(
             problem, restricted, built, progress, clock, cancel_token=cancel_token
         )
         restricted_effort = progress.effort_spent
+        # A limit reached with a hit or a proof of infeasibility is still an answer.
+        restricted_ran_out = (
+            progress.time_limited and progress.last_solver_status == cp_model.UNKNOWN
+        )
         # Only the charges carry over. The search of ``built`` meets a cancel or a
         # spent allowance or fuse again before it solves, and records its own stop.
         progress = StructuralSearchProgress(
@@ -725,4 +732,5 @@ def collect_near_best_structural_hits(
         top_solution_bucket_counts=progress.top_solution_bucket_counts,
         restricted_objective=incumbent.objective if incumbent is not None else None,
         restricted_effort=restricted_effort,
+        restricted_ran_out=restricted_ran_out,
     )

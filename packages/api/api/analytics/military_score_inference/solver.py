@@ -577,6 +577,7 @@ def solve_inference_problem(
     seed_no_good_solutions: Sequence[InferenceSolution] = (),
     tier_solve: TierSolve | None = None,
     search_mode: StructuralSearchMode = StructuralSearchMode.BAND_ENUMERATION,
+    skip_torpedo_free_pass: bool = False,
 ) -> InferenceResult:
     """Return up to max_solutions ranked feasible explanations for one player turn.
 
@@ -588,7 +589,9 @@ def solve_inference_problem(
     the model comes from a cache that lasts for this call.
 
     A ``BAND_ENUMERATION`` solve that can load torpedoes maximizes the
-    torpedo-free problem first, to bound the full maximize.
+    torpedo-free problem first, to bound the full maximize, unless
+    ``skip_torpedo_free_pass`` is set. The ``restrictedRanOut`` diagnostic marks a
+    pass that reached its effort limit with nothing.
     """
     validation_error = _validate_problem(problem)
     if validation_error is not None:
@@ -645,7 +648,7 @@ def solve_inference_problem(
     )
     torpedo_free = (
         torpedo_free_problem(problem)
-        if search_mode is StructuralSearchMode.BAND_ENUMERATION
+        if search_mode is StructuralSearchMode.BAND_ENUMERATION and not skip_torpedo_free_pass
         else None
     )
     torpedo_free_model: BuiltModel | None = None
@@ -701,6 +704,8 @@ def solve_inference_problem(
         diagnostics["restrictedObjective"] = search.restricted_objective
     if search.restricted_effort is not None:
         diagnostics["restrictedEffort"] = search.restricted_effort
+    if search.restricted_ran_out:
+        diagnostics["restrictedRanOut"] = True
     if seed_no_good_solutions:
         diagnostics["seedNoGoodCount"] = seed_no_goods_applied
         diagnostics["seedNoGoodSkippedCount"] = seed_no_goods_skipped

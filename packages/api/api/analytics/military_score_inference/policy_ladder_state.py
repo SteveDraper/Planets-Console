@@ -78,6 +78,9 @@ class PolicyLadderState:
     hull_collision_twins_loaded: bool = False
     hopeless_context: HopelessRowFacts | None = None
     ship_first_overshoot: ShipFirstOvershootPlan | None = None
+    # A torpedo-free pass of this ladder reached its effort limit with nothing. Later passes
+    # nearly always do too, and would leave the full search of their step no allowance.
+    torpedo_free_pass_ran_out: bool = False
 
     @property
     def departure_receivers(self) -> tuple[DepartureReceiver, ...] | None:

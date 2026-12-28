@@ -1,4 +1,4 @@
-"""The torpedo-free pass speeds up one solve without changing what it finds."""
+"""The torpedo-free pass: one solve finds the same with it, and a row drops it once it runs out."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from collections.abc import Callable
 from dataclasses import replace
 
 import pytest
-from api.analytics.military_score_inference import clipped_solve
+from api.analytics.military_score_inference import clipped_solve, policy_ladder_tier_step
 from api.analytics.military_score_inference import solver as inference_solver
 from api.analytics.military_score_inference.catalog_model import build_catalog_merge_plan
 from api.analytics.military_score_inference.inference_cancel import InferenceCancelToken
@@ -27,7 +27,9 @@ from api.analytics.military_score_inference.models import (
     WallSolveClip,
 )
 from api.analytics.military_score_inference.near_best_structural_search import StructuralSearchMode
+from api.analytics.military_score_inference.policy_ladder import solve_with_policy_ladder
 from api.analytics.military_score_inference.ranked_solution_buffer import solution_signature
+from api.analytics.military_score_inference.search_effort import SearchEffortLevel
 from api.analytics.military_score_inference.ship_first_family import classify_ship_first_family
 from api.analytics.military_score_inference.ship_first_overshoot import CatalogScoreLookups
 from api.analytics.military_score_inference.solver import (
@@ -43,6 +45,8 @@ from api.exceptions import InferenceSearchInvariantError
 from ortools.sat.python import cp_model
 
 from tests.fixtures.military_score_inference import _observation
+from tests.scores_exports_helpers import inference_target_player_id
+from tests.scores_ladder_helpers import ladder_session
 
 _OBSERVED_2X = 1000
 _LIGHT_TORP = "ship_torps_loaded_1"
@@ -259,7 +263,70 @@ def test_pass_that_spends_the_allowance_keeps_its_incumbent(
     result = solve_inference_problem(_problem())
 
     _assert_incumbent_is_the_one_hit(result)
+    assert "restrictedRanOut" not in result.diagnostics
     assert len(statuses) == 1
+
+
+def test_pass_that_runs_out_with_nothing_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(clipped_solve, "_solver_effort", lambda _solver: 100.0)
+    monkeypatch.setattr(
+        clipped_solve,
+        "invoke_cp_sat_solve",
+        lambda _solver, _model, _callback=None: cp_model.UNKNOWN,
+    )
+
+    result = solve_inference_problem(_problem())
+
+    assert result.status == STATUS_TIME_LIMITED
+    assert result.solutions == ()
+    assert result.diagnostics["restrictedRanOut"] is True
+
+
+@pytest.mark.parametrize("pass_effort", [0.0, 100.0], ids=["within_the_limit", "at_the_limit"])
+def test_pass_that_disproves_every_solution_has_not_run_out(
+    monkeypatch: pytest.MonkeyPatch, pass_effort: float
+) -> None:
+    monkeypatch.setattr(clipped_solve, "_solver_effort", lambda _solver: pass_effort)
+
+    diagnostics = solve_inference_problem(_problem(_HOLLOW)).diagnostics
+
+    assert diagnostics["restrictedEffort"] == pass_effort
+    assert "restrictedRanOut" not in diagnostics
+
+
+def test_skipped_pass_leaves_the_same_solutions() -> None:
+    problem = _problem()
+
+    skipped = solve_inference_problem(problem, skip_torpedo_free_pass=True)
+
+    assert "restrictedEffort" not in skipped.diagnostics
+    assert _ranked(skipped) == _ranked(solve_inference_problem(problem))
+
+
+def test_a_row_skips_the_pass_after_one_runs_out(
+    monkeypatch: pytest.MonkeyPatch, sample_turn
+) -> None:
+    session = ladder_session(sample_turn, inference_target_player_id(sample_turn))
+    skips: list[bool] = []
+
+    def solve(_problem, *, skip_torpedo_free_pass: bool, **_kwargs) -> InferenceResult:
+        skips.append(skip_torpedo_free_pass)
+        ran_out = {"restrictedRanOut": True} if len(skips) == 3 else {}
+        return InferenceResult(status=STATUS_TIME_LIMITED, solutions=(), diagnostics=ran_out)
+
+    monkeypatch.setattr(policy_ladder_tier_step, "solve_inference_problem", solve)
+
+    def solve_row() -> list[bool]:
+        skips.clear()
+        solve_with_policy_ladder(
+            session.observation, sample_turn, search_effort_level=SearchEffortLevel.BALANCED
+        )
+        return list(skips)
+
+    first_row = solve_row()
+    assert len(first_row) > 4
+    assert first_row == [False] * 3 + [True] * (len(first_row) - 3)
+    assert solve_row() == first_row, "the next row starts with the pass again"
 
 
 def _assert_incumbent_is_the_one_hit(result: InferenceResult) -> None:
