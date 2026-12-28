@@ -384,8 +384,11 @@ class OrchestratorStepExecutionMixin:
     ) -> bool:
         """Complete ``node`` without running when durable satisfaction already holds.
 
+        A ``runs_when_satisfied`` node is never short-circuited, at any step.
         Returns True when the node was short-circuited (caller must not execute).
         """
+        if node.runs_when_satisfied:
+            return False
         ctx = self._ctx_for_node(node)
         if not registration.persistence_policy.is_satisfied(ctx, node.scope):
             return False

@@ -63,6 +63,11 @@ class ComputeRequest:
     # when force_fresh. Called under the orchestrator lock, so it must only
     # read the wire and take no lock.
     reuses_completed_result: Callable[[object | None], bool] | None = None
+    # Run the root's steps even when its scope already has a saved result.
+    # Dependencies do not inherit it. It does not replace a finished node
+    # (``force_fresh`` does) or force the root's walk: name an entry step, so
+    # that the dependencies of a satisfied scope are planned.
+    runs_when_satisfied: bool = False
 
     def __post_init__(self) -> None:
         if self.priority_band not in _REQUEST_BANDS:
@@ -260,6 +265,9 @@ class ComputeNodeRun(NodeExecutionBinding):
     # ``superseded`` execution as not there, and the recovery bound compares a
     # new deferral against it.
     last_persist_deferral: PersistDeferral | None = None
+    # Dispatch runs every step of this node without asking whether its scope
+    # already has a saved result. Read and written under the orchestrator lock.
+    runs_when_satisfied: bool = False
     _: KW_ONLY
     # Root turn and backfill choice of the submission that planned this node.
     # A later submission that roots at this scope replaces the open turn and
@@ -274,6 +282,10 @@ class ComputeNodeRun(NodeExecutionBinding):
     def raise_standing_band(self, band: ComputeRequestBand) -> None:
         """Keep the higher of the current standing band and ``band``."""
         self.standing_band = highest_band(self.standing_band, band)
+
+    def raise_runs_when_satisfied(self, is_requested: bool) -> None:
+        """Set ``runs_when_satisfied`` when ``is_requested``; never clear it."""
+        self.runs_when_satisfied = self.runs_when_satisfied or is_requested
 
     @property
     def execution_ref(self) -> ExecutionRef:
