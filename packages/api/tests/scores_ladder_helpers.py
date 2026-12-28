@@ -286,6 +286,7 @@ class ShellLadder:
         *,
         force_fresh: bool = False,
         submission_open: SubmissionOpen | None = None,
+        runs_when_satisfied: bool = False,
     ) -> None:
         self.orchestrator.submit(
             ComputeRequest(
@@ -294,6 +295,7 @@ class ShellLadder:
                 step_kind=SCORES_TIER_SOLVE,
                 force_fresh=force_fresh,
                 submission_open=submission_open,
+                runs_when_satisfied=runs_when_satisfied,
             )
         )
         assert self.orchestrator.nodes[self.scope].state == "running"

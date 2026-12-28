@@ -53,6 +53,7 @@ from api.analytics.military_score_inference.tier_ladder_registration import (
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute.orchestrator import ComputeNodeRun, ComputeOrchestrator, ComputeRequest
 from api.compute.scope import ComputeScope
+from api.compute.submission_open import SubmissionOpen
 from api.errors import ValidationError
 from api.off_lock_runner import OffLockRunner
 from api.streaming.table_stream.connect import AdmissionSubmit
@@ -588,7 +589,7 @@ class InferenceRowScheduler(
                 if session.run_id not in self._runs or session.cancel_token.is_cancelled():
                     return
             self._orchestrator_attachment.ensure_registered()
-            self._submit_tier_solve(binding, root_scope, run_id=session.run_id)
+            self._submit_tier_solve(binding, root_scope, session=session)
 
         return accept
 
@@ -657,13 +658,17 @@ class InferenceRowScheduler(
         """Deliver an admitted solution's held top-K, then announce the inference evidence.
 
         A solution admitted while another accelerated segment solves changes nothing
-        the row shows, so it does neither.
+        the row shows, so it does neither. A re-run announces nothing while its old
+        row is stored: fleet reads that row until the new one is saved.
         """
         row_run = self._adapter_row_run(session.run_id)
         if row_run is None or not row_run.ladder.is_solving_shown_turn:
             return
-        if self.deliver_held_solutions_to_stream(session) and (
+        if not self.deliver_held_solutions_to_stream(session):
+            return
+        if (
             self._on_held_solutions_updated is not None
+            and not session.is_stored_row_still_evidence()
         ):
             self._on_held_solutions_updated(session)
 
@@ -749,13 +754,17 @@ class InferenceRowScheduler(
         binding: InferenceStreamOrchestratorBinding,
         root_scope: ComputeScope,
         *,
-        run_id: str,
+        session: InferenceRowStreamSession,
     ) -> None:
-        """Submit/wake tier_solve for ``root_scope`` on behalf of run ``run_id``.
+        """Submit/wake tier_solve for ``root_scope`` on behalf of ``session``'s run.
 
         Caller must not hold ``_lock``. The run's liveness was read before
         this submit, so the run may have completed since: a completed node at
-        the scope whose result names ``run_id`` is joined rather than replaced.
+        the scope whose result names the run is joined rather than replaced.
+
+        A re-run solves past its stored row. It is submitted with no Backfill walk
+        whatever the game's setting, so planning it neither assumes nor moves the
+        evidence mark before its answer is known.
         """
         if self._defer_orchestrator_submit:
             return
@@ -771,8 +780,14 @@ class InferenceRowScheduler(
                 force_fresh=True,
                 ctx=binding.query_context,
                 reuses_completed_result=lambda result_wire: (
-                    self._run_id_from_result_wire(result_wire) == run_id
+                    self._run_id_from_result_wire(result_wire) == session.run_id
                 ),
+                submission_open=(
+                    SubmissionOpen(open_turn=session.turn_number, backfill_earlier_turns=False)
+                    if session.improves_stored_row
+                    else None
+                ),
+                runs_when_satisfied=session.improves_stored_row,
             )
         )
         self._remember_execution_generation_for_scope(

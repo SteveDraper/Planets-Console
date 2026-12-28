@@ -45,7 +45,7 @@ from types import TracebackType
 from typing import TYPE_CHECKING, Generic, NoReturn, Protocol, TypeVar
 
 from api.callback_containment import run_contained
-from api.exceptions import INTERNAL_ERROR_DETAIL, client_error_detail, log_withheld_error
+from api.exceptions import log_withheld_error
 from api.streaming.table_stream import stream_drain
 from api.streaming.table_stream.connect import AdmissionAttempt, AdmissionDispatch
 
@@ -247,7 +247,7 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
         error: Exception,
         installed: ScheduledT | None,
     ) -> tuple[dict[str, object], ...]:
-        """The error terminal a failed re-admit shows on the player's row.
+        """The terminal a failed re-admit shows on the player's row: its error, or a result.
 
         ``installed`` is the attempt's installed row, or None when the attempt
         failed before installing one. Called under ``stream_lock``.
@@ -338,18 +338,20 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
         log_withheld_error(
             logger,
             error,
-            client_error_detail(error, INTERNAL_ERROR_DETAIL),
+            self.close_failed_readmit(attempt, error, run_id),
             context=f"Table stream submit for player {attempt.player_id} failed on the lane",
         )
-        self.close_failed_readmit(attempt, error, run_id)
 
     def close_failed_readmit(
         self,
         attempt: AdmissionAttempt,
         error: Exception,
         run_id: str | None,
-    ) -> None:
+    ) -> str | None:
         """Close a failed attempt's row with its error; release the run it dispatched.
+
+        Returns the error text the row was shown, or None when it was shown none:
+        it was not closed, or the analytic showed a result in the error's place.
 
         Under ``stream_lock`` the row is closed only while ``attempt`` is still
         the player's latest and, when a row is installed, the analytic admits the
@@ -358,22 +360,25 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
         or None when it failed before dispatching one; it is released outside
         the lock whether or not the row was closed.
         """
-        is_closed = False
+        wires: tuple[dict[str, object], ...] = ()
         with self.stream_lock:
             if self._is_latest_attempt_locked(attempt):
                 installed = self.scheduled_rows.get(attempt.player_id)
                 if installed is None or self.admit_readmit_failure(installed):
+                    wires = self.readmit_failure_wire_events(attempt.player_id, error, installed)
                     self._push_pending_terminal_locked(
-                        self.readmit_failure_wire_events(attempt.player_id, error, installed),
+                        wires,
                         close_run_ids=()
                         if installed is None
                         else (self._run_id_for_scheduled_row(installed),),
                     )
-                    is_closed = True
-        if is_closed:
+        if wires:
             self.wake_multiplex.set()
         if run_id is not None:
             self._release_contained(run_id)
+        return next(
+            (str(wire.get("detail")) for wire in wires if wire.get("type") == "error"), None
+        )
 
     def reschedule_one(
         self,

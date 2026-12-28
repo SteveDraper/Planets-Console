@@ -10,6 +10,9 @@ from api.analytics.military_score_inference.inference_scheduler import Inference
 from api.analytics.military_score_inference.inference_stream_domain_events import (
     InferenceStreamDomainEvent,
 )
+from api.analytics.military_score_inference.inference_stream_resolution import (
+    stored_row_for_failed_rerun,
+)
 from api.analytics.military_score_inference.inference_stream_rows import (
     _TERMINAL_EVENT_TYPES,
     CachedCompleteRowAdmission,
@@ -239,9 +242,12 @@ class InferenceTableStreamController(
         error: Exception,
         installed: ScheduledInferenceRow | None,
     ) -> tuple[dict[str, object], ...]:
+        """The stored row when the failed attempt installed a re-run, else the error."""
+        stored_row = None if installed is None else stored_row_for_failed_rerun(installed.session)
         return (
             tag_inference_stream_event(
-                inference_error_event(client_error_detail(error, INTERNAL_ERROR_DETAIL)),
+                stored_row
+                or inference_error_event(client_error_detail(error, INTERNAL_ERROR_DETAIL)),
                 player_id=player_id,
                 run_id=None if installed is None else installed.session.run_id,
             ),
@@ -251,7 +257,8 @@ class InferenceTableStreamController(
         """Record the failed row ``SOFT_PROVISIONAL``, so a later durable outcome repaints it.
 
         A cancelled or hard-terminal row stays silent. An already-soft row was
-        painted by an orphan's empty completion, so the error is suppressed.
+        painted by an orphan's empty completion or a failed re-run's stored row,
+        so the error is suppressed.
         """
         return transition_soft_provisional(installed.session.run_id) is SoftTransition.DELIVER
 
@@ -314,16 +321,25 @@ class InferenceTableStreamController(
         admission = self.resolve_row_admission(session.player_id)
         if isinstance(admission, ScheduleRowAdmission):
             return False
-        wires = [
-            tag_inference_stream_event(wire, player_id=session.player_id, run_id=session.run_id)
-            for wire in self.dispatch_admission(session.player_id, admission).wire_events
-        ]
+        wires = self.dispatch_admission(session.player_id, admission).wire_events
         if not wires:
             return False
-        with self.stream_lock:
-            self._push_pending_terminal_locked(wires, close_run_ids=(session.run_id,))
-        self.wake_multiplex.set()
+        self.push_row_terminal_wire(session, wires)
         return True
+
+    def push_row_terminal_wire(
+        self,
+        session: InferenceRowStreamSession,
+        wires: tuple[dict[str, object], ...],
+    ) -> None:
+        """Push ``session``'s terminal wire onto pending, tagged with its run; close its drain."""
+        tagged = [
+            tag_inference_stream_event(wire, player_id=session.player_id, run_id=session.run_id)
+            for wire in wires
+        ]
+        with self.stream_lock:
+            self._push_pending_terminal_locked(tagged, close_run_ids=(session.run_id,))
+        self.wake_multiplex.set()
 
     def push_domain_event_pending_wire(
         self,

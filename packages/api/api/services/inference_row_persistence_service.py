@@ -276,6 +276,10 @@ class InferenceRowPersistenceService:
             self._storage, self._host_turn_rows_prefix(game_id, perspective, host_turn)
         )
 
+    def has_row(self, game_id: int, perspective: int, host_turn: int, player_id: int) -> bool:
+        """Whether the player has a stored row at this host turn, from a listing; reads no row."""
+        return player_id in self.host_turn_player_ids(game_id, perspective, host_turn)
+
     def delete_host_turn_document(
         self,
         game_id: int,
@@ -385,7 +389,7 @@ class InferenceRowPersistenceService:
         )
         location = ScoresRowLocation(perspective, host_turn, player_id)
         with guard.admitted():
-            is_overwrite = player_id in self.host_turn_player_ids(game_id, perspective, host_turn)
+            is_overwrite = self.has_row(game_id, perspective, host_turn, player_id)
             row = stamp_scoreboard_row_for_context(
                 unstamped_row,
                 query_context,

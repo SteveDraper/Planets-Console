@@ -168,6 +168,9 @@ def build_scores_tier_solve_job_wire(
     replaces ``session.prior_fleet`` on the claimed run, which is what its tier
     step reads. The ladder is not touched.
 
+    A claimed re-run whose stored row its level can no longer improve gets the
+    evidence-closed sentinel too, so the better row is never solved over.
+
     A claim for an execution that ended while its wire was being built raises
     ``ComputeExecutionEndedError`` and changes nothing; the orchestrator
     ignores the failed build of an ended execution.
@@ -220,6 +223,8 @@ def build_scores_tier_solve_job_wire(
     run = claim.run
     scheduler = resolve_scores_services(ctx).scheduler
     scheduler.forget_runs(claim.retired_run_ids)
+    if _is_rerun_overtaken(ctx, scope, run):
+        return _evidence_closed_skip_wire(scope)
     if claim.ladder_handed_over:
         scheduler.deliver_held_solutions_to_stream(run.session)
 
@@ -251,6 +256,22 @@ def build_scores_tier_solve_job_wire(
         ON_WALK_WIRE_FIELD: submission_open.on_walk,
         CLAIM_EPOCH_WIRE_FIELD: claim_epoch,
     }
+
+
+def _is_rerun_overtaken(ctx: AnalyticQueryContext, scope: ComputeScope, run: RowRun) -> bool:
+    """Whether ``run`` is a re-run whose stored row has nothing to gain from the run's level.
+
+    Another run can save the row between the re-run's admission and its claim. A
+    row deleted meanwhile leaves the re-run to solve like any first solve.
+    """
+    persistence = resolve_scores_services(ctx).persistence
+    if not run.session.improves_stored_row or persistence is None:
+        return False
+    stored = persistence.get_row(scope.game_id, scope.perspective, scope.turn, scope.player_id)
+    if stored is None:
+        return False
+    effort = stored.search_effort
+    return effort is None or not effort.can_gain_from(run.search_effort_level)
 
 
 def _evidence_closed_skip_wire(scope: ComputeScope) -> dict[str, Any]:

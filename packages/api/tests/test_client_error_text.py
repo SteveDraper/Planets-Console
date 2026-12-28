@@ -751,7 +751,7 @@ def test_a_failed_scores_node_tells_the_open_row_and_logs_once(
 ):
     caplog.set_level(logging.INFO)
     scheduler = make_inference_scheduler(worker_count=0)
-    session = SimpleNamespace(run_id="run")
+    session = SimpleNamespace(run_id="run", improves_stored_row=False)
     monkeypatch.setattr(scheduler, "_open_stream_session_for_scope", lambda _scope: session)
     monkeypatch.setattr(scheduler, "_controller_for_compute_scope", lambda _scope: MagicMock())
     monkeypatch.setattr(
