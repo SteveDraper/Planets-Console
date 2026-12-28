@@ -26,6 +26,7 @@ from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
     PriorTurnFleetTorpResolution,
 )
 from api.analytics.military_score_inference.row_run import RowRun
+from api.analytics.military_score_inference.search_effort import RowSearchEffort
 from api.analytics.military_score_inference.tier_ladder import LadderRebuild, rebuild_tier_ladder
 from api.analytics.off_mode_wire import (
     ON_WALK_WIRE_FIELD,
@@ -358,7 +359,8 @@ def run_scores_tier_solve(job_wire: dict[str, Any]) -> StepResult:
         if rebuild is not None:
             run.ladder = rebuild_tier_ladder(run.session, run.ladder, rebuild)
         outcome = run_inference_tier_job(run, callbacks)
-    return tier_job_outcome_to_step_result(run, outcome, job_wire)
+        # Still under the lock: a row's payload reads the ladder that solved it.
+        return tier_job_outcome_to_step_result(run, outcome, job_wire)
 
 
 def _tier_persist_payload(
@@ -366,12 +368,16 @@ def _tier_persist_payload(
     row_complete: RowComplete,
     job_wire: Mapping[str, Any],
 ) -> dict[str, object]:
-    """Build the persist payload for a row complete from its job wire.
+    """Build the persist payload for a row complete from its job wire and its run's ladder.
 
     A wire without a claim epoch (the tier-solve probe never claims) leaves it
     off the payload, so persist rejects it.
     """
-    payload: dict[str, object] = {"runId": run.run_id, "rowComplete": row_complete}
+    payload: dict[str, object] = {
+        "runId": run.run_id,
+        "rowComplete": row_complete,
+        "searchEffort": run.ladder.ladder_state.row_search_effort(),
+    }
     if CLAIM_EPOCH_WIRE_FIELD in job_wire:
         payload[CLAIM_EPOCH_WIRE_FIELD] = job_wire[CLAIM_EPOCH_WIRE_FIELD]
     copy_submission_open_fields(job_wire, payload)
@@ -425,6 +431,9 @@ class ScoresPersistencePolicy:
         row_complete = result_wire.get("rowComplete")
         if not isinstance(row_complete, RowComplete):
             raise TypeError("scores persist result wire missing RowComplete payload")
+        search_effort = result_wire.get("searchEffort")
+        if not isinstance(search_effort, RowSearchEffort):
+            raise TypeError("scores persist result wire missing RowSearchEffort")
         # Walk membership of the producing execution, carried from its job wire.
         on_walk = parse_off_mode_wire(result_wire).on_walk
         if on_walk is None:
@@ -470,6 +479,7 @@ class ScoresPersistencePolicy:
             player_id=export_scope.player_id,
             query_context=ctx,
             on_walk=on_walk,
+            search_effort=search_effort,
         )
         if decision.retire_after_write:
             apply_scores_row_lifecycle(RowLifecycleOp.RETIRE, run_id)

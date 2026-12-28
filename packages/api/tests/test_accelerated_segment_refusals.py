@@ -73,7 +73,7 @@ from tests.fixtures.military_score_inference import (
     without_player_minefields,
 )
 from tests.fixtures.ship_transfer_families import _singleton_unknown_hull_warship
-from tests.scores_exports_helpers import ADMIT_EVERY_WRITE, GAME_ID
+from tests.scores_exports_helpers import ADMIT_EVERY_WRITE, FINISHED_SEARCH_EFFORT, GAME_ID
 
 _WINDOW, _REPORTED = TWO_SEGMENTS
 _SOLVED_WINDOW = replace(_WINDOW, military_delta_2x=0, warship_delta=0, freighter_delta=0)
@@ -453,6 +453,7 @@ def test_row_n_is_stored_with_its_own_status_when_the_window_ran_out_of_time(
         host_turn=3,
         player_id=score.ownerid,
         on_walk=False,
+        search_effort=FINISHED_SEARCH_EFFORT,
     )
     stored = persistence.get_row(GAME_ID, turn.player.id, 3, score.ownerid)
     assert stored is not None

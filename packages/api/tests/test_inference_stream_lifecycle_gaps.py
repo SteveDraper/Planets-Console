@@ -46,7 +46,11 @@ from api.storage.memory_asset import MemoryAssetBackend
 from api.streaming.table_stream import iter_multiplexed_stream_events
 
 from tests.inference_observation_helpers import reported_row_observation
-from tests.scores_exports_helpers import ADMIT_EVERY_WRITE, schedule_connect_row
+from tests.scores_exports_helpers import (
+    ADMIT_EVERY_WRITE,
+    FINISHED_SEARCH_EFFORT,
+    schedule_connect_row,
+)
 from tests.table_stream_multiplex_helpers import SCORES_WIRE_ARGUMENTS, read_until_drains_close
 from tests.table_stream_test_helpers import end_stream_inline
 
@@ -135,6 +139,7 @@ def _persist_session_row(
         player_id=session.player_id,
         query_context=session.query_context,
         on_walk=False,
+        search_effort=FINISHED_SEARCH_EFFORT,
     )
 
 

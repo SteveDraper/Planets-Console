@@ -35,6 +35,7 @@ from api.analytics.military_score_inference.models import (
 from api.analytics.military_score_inference.policy_ladder_state import PolicyLadderState
 from api.analytics.military_score_inference.search_effort import (
     DEFAULT_SEARCH_EFFORT_LEVEL,
+    RowSearchEffort,
 )
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.military_score_inference.tier_ladder_registration import (
@@ -79,6 +80,9 @@ class AdmitEveryWrite:
 
 
 ADMIT_EVERY_WRITE = AdmitEveryWrite()
+
+# What a persisted row records in a test that is not about its search effort.
+FINISHED_SEARCH_EFFORT = RowSearchEffort(DEFAULT_SEARCH_EFFORT_LEVEL, is_cut_off=False)
 
 # The step a direct ``admit_scores_export_work`` call admits from: execution 1, always live.
 LIVE_STEP = StepAdmission(execution_generation=1, is_execution_live=live_execution)

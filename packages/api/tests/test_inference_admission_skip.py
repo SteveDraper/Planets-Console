@@ -56,6 +56,7 @@ from api.serialization.inference_row_persistence import PersistedInferenceRow
 
 from tests.scores_exports_helpers import (
     ADMIT_EVERY_WRITE,
+    FINISHED_SEARCH_EFFORT,
     GAME_ID,
     LIVE_STEP,
     scores_query_context,
@@ -478,6 +479,7 @@ def test_persist_admits_functional_and_skip_statuses(status, persistence) -> Non
         host_turn=111,
         player_id=3,
         on_walk=False,
+        search_effort=FINISHED_SEARCH_EFFORT,
     )
     stored = persistence.get_row(GAME_ID, 8, 111, 3)
     assert stored is not None
@@ -502,6 +504,7 @@ def test_persist_rejects_non_durable_statuses(status, persistence) -> None:
         host_turn=111,
         player_id=3,
         on_walk=False,
+        search_effort=FINISHED_SEARCH_EFFORT,
     )
     assert persistence.get_row(GAME_ID, 8, 111, 3) is None
 

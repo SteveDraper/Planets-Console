@@ -21,6 +21,7 @@ from api.analytics.military_score_inference.models import (
     InferenceSolutionAction,
 )
 from api.analytics.military_score_inference.row_complete_factory import row_complete_with_summary
+from api.analytics.military_score_inference.search_effort import RowSearchEffort, SearchEffortLevel
 from api.analytics.military_score_inference.uncharacterized_roster_types import (
     DepartureReceiver,
     DonorLedgerCoverage,
@@ -135,6 +136,7 @@ def test_product_fields_survive_storage_stream_bff_and_export(result_fields, exp
         host_turn=host_turn,
         player_id=player_id,
         on_walk=False,
+        search_effort=RowSearchEffort(SearchEffortLevel.BALANCED, is_cut_off=False),
     )
 
     row = persistence.get_row(game_id, perspective, host_turn, player_id)

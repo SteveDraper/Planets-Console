@@ -17,10 +17,13 @@ from api.analytics.military_score_inference.host_turn_targets import (
 from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
     FleetTorpInputStatus,
 )
+from api.analytics.military_score_inference.search_effort import RowSearchEffort, SearchEffortLevel
+from api.analytics.military_score_inference.solver import STATUS_TIME_LIMITED
 from api.analytics.military_score_inference.tier_emission_ledger import (
     compact_tier_emissions_from_step_diagnostics,
     tier_emissions_from_wire_complete,
 )
+from api.exceptions import ValidationError
 from api.serialization.codecs import DACITE_CONFIG, dataclass_to_json, object_entries
 from api.serialization.uncharacterized_roster import (
     departure_pins_from_json,
@@ -34,7 +37,10 @@ from api.serialization.uncharacterized_roster import (
 )
 from api.transport.inference_stream import inference_complete_functional_fields
 
-INFERENCE_ROW_PERSISTENCE_VERSION = 2
+INFERENCE_ROW_PERSISTENCE_VERSION = 3
+
+# The first version whose rows record their own search effort.
+_SEARCH_EFFORT_VERSION = 3
 
 
 @dataclass
@@ -44,8 +50,9 @@ class PersistedInferenceRow:
     Durable storage keeps functional row state: status, summary, solutions,
     ``placeholders``, leftover (point ``unexplainedMilitaryDelta2x`` or tagged
     unknown-loss leftover), ``latticeSignatures``, exact-set ``departurePins``,
-    ``departureReceivers``, ``donorLedgers``, ``host_turn_targets``, and a compact
-    ``tier_emissions`` ledger. Solver ``diagnostics`` (including full action catalogs)
+    ``departureReceivers``, ``donorLedgers``, ``host_turn_targets``, a compact
+    ``tier_emissions`` ledger, and the ``searchEffort`` the row was solved with, which
+    is None when no search ran. Solver ``diagnostics`` (including full action catalogs)
     are wire/live-only and must not be written to storage.
     """
 
@@ -67,6 +74,7 @@ class PersistedInferenceRow:
     donor_ledgers: list[dict[str, object]] | None = None
     persistence_version: int | None = None
     evidence_generation: int | None = None
+    search_effort: RowSearchEffort | None = None
 
 
 def persisted_inference_row_from_json(data: dict) -> PersistedInferenceRow:
@@ -100,6 +108,7 @@ def persisted_inference_row_from_json(data: dict) -> PersistedInferenceRow:
         "evidenceGeneration",
         payload.pop("evidence_generation", None),
     )
+    raw_search_effort = payload.pop("searchEffort", None)
     row = from_dict(
         data_class=PersistedInferenceRow,
         data=payload,
@@ -110,6 +119,8 @@ def persisted_inference_row_from_json(data: dict) -> PersistedInferenceRow:
     # JSON true is a Python int, and it is not a generation: such a row is unstamped.
     if isinstance(raw_evidence_generation, int) and not isinstance(raw_evidence_generation, bool):
         row = replace(row, evidence_generation=raw_evidence_generation)
+    if raw_search_effort is not None:
+        row = replace(row, search_effort=_row_search_effort_from_json(raw_search_effort))
     if isinstance(raw_tier_emissions, list):
         compact = compact_tier_emissions_from_step_diagnostics(raw_tier_emissions)
         row = replace(row, tier_emissions=compact or None)
@@ -167,8 +178,11 @@ def persisted_inference_row_to_json(row: PersistedInferenceRow) -> dict:
     payload.pop("departure_receivers", None)
     payload.pop("donor_ledgers", None)
     payload.pop("evidence_generation", None)
+    payload.pop("search_effort", None)
     if row.evidence_generation is not None:
         payload["evidenceGeneration"] = row.evidence_generation
+    if row.search_effort is not None:
+        payload["searchEffort"] = _row_search_effort_to_json(row.search_effort)
     if row.fleet_torp_input_status is not None:
         payload["fleetTorpInputStatus"] = row.fleet_torp_input_status
     if row.tier_emissions is not None:
@@ -212,6 +226,10 @@ def upgrade_persisted_inference_row(
     when targets are missing, then clears diagnostics so action catalogs are never
     written or left on the in-memory row after upgrade. Compact ``tier_emissions``
     are preserved when already present; fat step diagnostics are not reconstructed.
+
+    A row saved before rows recorded their search effort reads as solved at
+    Balanced, whatever its limits were, and as cut off when any stored tier, host
+    turn or the row itself was time-limited. A row with no version counts as one.
     """
     host_turn_targets = row.host_turn_targets
     tier_emissions = row.tier_emissions
@@ -227,11 +245,18 @@ def upgrade_persisted_inference_row(
             compact = compact_tier_emissions_from_step_diagnostics(attempts)
             if compact:
                 tier_emissions = compact
+    search_effort = row.search_effort
+    if row.persistence_version is None or row.persistence_version < _SEARCH_EFFORT_VERSION:
+        search_effort = RowSearchEffort(
+            level=SearchEffortLevel.BALANCED,
+            is_cut_off=_has_time_limited_part(row.status, host_turn_targets, tier_emissions),
+        )
 
     upgraded = replace(
         row,
         host_turn_targets=host_turn_targets,
         tier_emissions=tier_emissions,
+        search_effort=search_effort,
         diagnostics=None,
         persistence_version=INFERENCE_ROW_PERSISTENCE_VERSION,
     )
@@ -244,7 +269,8 @@ def persisted_inference_row_from_wire_complete(
     """Build a durable row from a wire ``complete`` event.
 
     Solutions, host-turn targets, fleet torp input status, and compact tier
-    emissions are kept; solver diagnostics are omitted.
+    emissions are kept; solver diagnostics are omitted. The event does not carry the
+    row's search effort, so a caller that ran a search sets it on the result.
     """
     wire_solutions = wire_event.get("solutions")
     host_turn_targets = list(host_turn_targets_from_wire_event(wire_event))
@@ -322,6 +348,39 @@ def wire_complete_from_persisted_row(row: PersistedInferenceRow) -> dict[str, ob
     if row.evidence_generation is not None:
         payload["evidenceGeneration"] = row.evidence_generation
     return payload
+
+
+def _has_time_limited_part(
+    status: str,
+    host_turn_targets: list[HostTurnFunctionalTarget] | None,
+    tier_emissions: list[dict[str, object]] | None,
+) -> bool:
+    """Whether the row, one of its host turns or one of its tiers ended on a limit."""
+    return (
+        status == STATUS_TIME_LIMITED
+        or any(target.status == STATUS_TIME_LIMITED for target in host_turn_targets or ())
+        or any(emission.get("timeLimited") is True for emission in tier_emissions or ())
+    )
+
+
+def _row_search_effort_to_json(search_effort: RowSearchEffort) -> dict[str, object]:
+    return {"level": search_effort.level.value, "isCutOff": search_effort.is_cut_off}
+
+
+def _row_search_effort_from_json(raw_search_effort: object) -> RowSearchEffort:
+    if not isinstance(raw_search_effort, dict):
+        raise ValidationError("stored inference row searchEffort must be a JSON object")
+    raw_level = raw_search_effort.get("level")
+    try:
+        level = SearchEffortLevel(raw_level)
+    except ValueError as error:
+        raise ValidationError(
+            f"stored inference row searchEffort.level is not a search effort level: {raw_level!r}"
+        ) from error
+    is_cut_off = raw_search_effort.get("isCutOff")
+    if not isinstance(is_cut_off, bool):
+        raise ValidationError("stored inference row searchEffort.isCutOff must be a boolean")
+    return RowSearchEffort(level=level, is_cut_off=is_cut_off)
 
 
 def _durable_leftover_fields(

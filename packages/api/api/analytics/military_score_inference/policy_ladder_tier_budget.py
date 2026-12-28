@@ -273,13 +273,22 @@ class TierStepRun:
             )
         return WallSolveClip(max_time_in_seconds=0.0)
 
-    def charge_search(self, *, deterministic_time: float, wall_seconds: float) -> None:
-        """Spend effort and search wall. Inter-continue delay is not passed here."""
+    def charge_search(
+        self, *, deterministic_time: float, wall_seconds: float, reached_allowance: bool
+    ) -> None:
+        """Spend effort and search wall. Inter-continue delay is not passed here.
+
+        ``reached_allowance`` says the tier's allowance stopped this solve. The row's
+        search is then cut off. It is also cut off when the solve finished but left no
+        allowance, because the tier's next solve is skipped.
+        """
         budget = self._budget
         if isinstance(budget, _EffortBudget):
             budget.effort_spent_this_step += deterministic_time
             self.state.search_effort_spent += deterministic_time
             self.state.search_wall_seconds += wall_seconds
+            if reached_allowance or self.is_clip_exhausted():
+                self.state.search_cut_off = True
 
     def peek_stop(self) -> TierStopKind | None:
         """Return why the step should stop, without mutating ladder state."""
@@ -295,7 +304,8 @@ class TierStepRun:
         """Apply stop side effects once.
 
         Cancel completes the ladder. Tier clip exhaustion marks ``time_limited``
-        and does not complete the ladder. A hang fuse fails closed.
+        and ``search_cut_off``, and does not complete the ladder. A hang fuse
+        fails closed.
         """
         self.stop_kind = kind
         if kind is TierStopKind.CANCEL:
@@ -303,6 +313,7 @@ class TierStepRun:
             self.state.ladder_complete = True
         elif kind is TierStopKind.TIER_TIME:
             self.state.time_limited = True
+            self.state.search_cut_off = True
         elif kind is TierStopKind.HANG_FUSE:
             raise InferenceSearchHangFuse(
                 "inference search hang fuse exceeded; row will not persist"

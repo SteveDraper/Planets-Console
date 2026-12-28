@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from contextlib import AbstractContextManager
+from dataclasses import replace
 from typing import Protocol
 
 from api.analytics.export_context import AnalyticQueryContext
@@ -11,6 +12,7 @@ from api.analytics.military_score_inference.durable_turn_evidence import (
     is_durable_turn_evidence_row_status,
 )
 from api.analytics.military_score_inference.inference_stream_domain_events import RowComplete
+from api.analytics.military_score_inference.search_effort import RowSearchEffort
 from api.analytics.persistence_paths import (
     game_storage_prefix,
     perspective_turns_prefix,
@@ -355,8 +357,11 @@ class InferenceRowPersistenceService:
         player_id: int,
         query_context: AnalyticQueryContext | None = None,
         on_walk: bool,
+        search_effort: RowSearchEffort,
     ) -> None:
         """Write durable turn evidence from a RowComplete payload, inside ``guard``'s hold.
+
+        The row records ``search_effort``, the effort of the ladder that solved it.
 
         ``guard`` refuses a write whose producing work is no longer current
         (raising ``DiscardedWorkRefused``), and otherwise holds what keeps it
@@ -374,8 +379,9 @@ class InferenceRowPersistenceService:
         status = event.wire_payload.status
         if not is_durable_turn_evidence_row_status(status):
             return
-        unstamped_row = persisted_inference_row_from_wire_complete(
-            row_complete_to_complete_wire_event(event)
+        unstamped_row = replace(
+            persisted_inference_row_from_wire_complete(row_complete_to_complete_wire_event(event)),
+            search_effort=search_effort,
         )
         location = ScoresRowLocation(perspective, host_turn, player_id)
         with guard.admitted():

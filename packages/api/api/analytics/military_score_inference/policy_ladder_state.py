@@ -22,7 +22,10 @@ from api.analytics.military_score_inference.public_scoreboard_pairing import (
     PublicScoreboardPairing,
     departure_receivers,
 )
-from api.analytics.military_score_inference.search_effort import SearchEffortLimits
+from api.analytics.military_score_inference.search_effort import (
+    RowSearchEffort,
+    SearchEffortLimits,
+)
 from api.analytics.military_score_inference.ship_first_overshoot import ShipFirstOvershootPlan
 from api.analytics.military_score_inference.solver import STATUS_NO_EXACT_SOLUTION
 from api.analytics.military_score_inference.tier_policy import InferenceTierPolicyStep
@@ -30,6 +33,7 @@ from api.analytics.military_score_inference.uncharacterized_roster_types import 
     DepartureReceiver,
     DonorLedgerCoverage,
 )
+from api.exceptions import InferenceSearchInvariantError
 
 
 @dataclass
@@ -55,6 +59,9 @@ class PolicyLadderState:
     scoreboard_pairing: PublicScoreboardPairing | None = None
     resolved_max_solutions: int = 20
     time_limited: bool = False
+    # Whether an effort limit stopped any search of this row so far. Unlike
+    # ``time_limited`` it covers every solve and is never cleared.
+    search_cut_off: bool = False
     band_seeds: list[InferenceSolution] = field(default_factory=list)
     best_band_residual_2x: int | None = None
     prior_combo_ids: frozenset[str] | None = None
@@ -78,6 +85,14 @@ class PolicyLadderState:
     hull_collision_twins_loaded: bool = False
     hopeless_context: HopelessRowFacts | None = None
     ship_first_overshoot: ShipFirstOvershootPlan | None = None
+
+    def row_search_effort(self) -> RowSearchEffort:
+        """What the finished row records: its ladder's level, and whether that cut it off."""
+        if self.search_effort is None:
+            raise InferenceSearchInvariantError(
+                "a finished row's ladder has no search effort limits"
+            )
+        return RowSearchEffort(level=self.search_effort.level, is_cut_off=self.search_cut_off)
 
     @property
     def departure_receivers(self) -> tuple[DepartureReceiver, ...] | None:

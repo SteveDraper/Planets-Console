@@ -60,7 +60,11 @@ from api.storage.memory_asset import MemoryAssetBackend
 from api.streaming.table_stream.row_run_admission import RowLifecycleOp
 from api_test_support.export_chain_test_fixtures import fixed_turn_settings, scores_export_context
 
-from tests.scores_exports_helpers import accept_stream_bound, schedule_connect_row
+from tests.scores_exports_helpers import (
+    FINISHED_SEARCH_EFFORT,
+    accept_stream_bound,
+    schedule_connect_row,
+)
 from tests.scores_held_worker_helpers import (
     WorkerGate,
     hold_first_ladder_claim,
@@ -127,6 +131,7 @@ class SupersededCancel:
                 ),
                 "onWalk": False,
                 "claimEpoch": 0,
+                "searchEffort": FINISHED_SEARCH_EFFORT,
             },
         )
 

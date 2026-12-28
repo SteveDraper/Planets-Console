@@ -185,6 +185,7 @@ def _charge_effort_budget(run: TierStepRun | None, result: InferenceResult) -> N
     run.charge_search(
         deterministic_time=_diagnostic_float(diagnostics, "deterministicTime"),
         wall_seconds=_diagnostic_float(diagnostics, "solveWallSeconds"),
+        reached_allowance=diagnostics.get("time_limited") is True,
     )
     if diagnostics.get("hangFuseHit") or run.hang_fuse_exceeded():
         raise InferenceSearchHangFuse("inference search hang fuse exceeded; row will not persist")

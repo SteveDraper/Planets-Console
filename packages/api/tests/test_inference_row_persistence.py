@@ -43,7 +43,11 @@ from api_test_support.export_chain_test_fixtures import (
 )
 
 from tests.file_storage_helpers import open_file_storage_backend
-from tests.scores_exports_helpers import cached_inference_row, scores_export_context
+from tests.scores_exports_helpers import (
+    FINISHED_SEARCH_EFFORT,
+    cached_inference_row,
+    scores_export_context,
+)
 from tests.scores_ladder_helpers import stamp_run_ladder
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
@@ -701,7 +705,13 @@ def test_scores_persistence_policy_persists_exact_terminal_row(sample_turn, memo
             turn=sample_turn.settings.turn,
             player_id=score.ownerid,
         ),
-        {"runId": run.run_id, "rowComplete": row_complete, "onWalk": False, "claimEpoch": 0},
+        {
+            "runId": run.run_id,
+            "rowComplete": row_complete,
+            "onWalk": False,
+            "claimEpoch": 0,
+            "searchEffort": FINISHED_SEARCH_EFFORT,
+        },
     )
 
     stored = persistence.get_row(628580, 1, sample_turn.settings.turn, score.ownerid)
@@ -873,7 +883,13 @@ def test_scores_persistence_policy_persists_when_rowrun_detached(
                 turn=sample_turn.settings.turn,
                 player_id=score.ownerid,
             ),
-            {"runId": run_id, "rowComplete": row_complete, "onWalk": False, "claimEpoch": 0},
+            {
+                "runId": run_id,
+                "rowComplete": row_complete,
+                "onWalk": False,
+                "claimEpoch": 0,
+                "searchEffort": FINISHED_SEARCH_EFFORT,
+            },
         )
         stored = persistence.get_row(628580, 1, sample_turn.settings.turn, score.ownerid)
         assert stored is not None

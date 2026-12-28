@@ -32,7 +32,7 @@ from api_test_support.export_chain_test_fixtures import SettingsOnlyTurnFacts, f
 
 from tests.compute_orchestrator_fixtures import BACKGROUND_LANE_WAIT_SECONDS
 from tests.on_walk_helpers import fleet_persistence
-from tests.scores_exports_helpers import GAME_ID
+from tests.scores_exports_helpers import FINISHED_SEARCH_EFFORT, GAME_ID
 from tests.scores_ladder_helpers import ShellLadder, durable_row_complete
 
 pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
@@ -73,6 +73,7 @@ def _persist(persistence: InferenceRowPersistenceService, guard) -> None:
         host_turn=HOST_TURN,
         player_id=PLAYER_ID,
         on_walk=True,
+        search_effort=FINISHED_SEARCH_EFFORT,
     )
 
 
