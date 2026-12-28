@@ -149,6 +149,12 @@ def _solve_catalog(
     tier_solve_cache: TierSolveCache,
     search_mode: StructuralSearchMode = StructuralSearchMode.BAND_ENUMERATION,
 ) -> tuple[InferenceResult, InferenceProblem]:
+    """Solve one catalog and charge ``budget_run``.
+
+    Once a torpedo-free pass of the row's ladder runs out with nothing, its later
+    solves skip the pass.
+    """
+    ladder = None if budget_run is None else budget_run.state
     problem = build_inference_problem(
         observation,
         catalog,
@@ -165,7 +171,10 @@ def _solve_catalog(
         seed_no_good_solutions=seed_no_good_solutions,
         tier_solve=TierSolve(cache=tier_solve_cache, pins=pins),
         search_mode=search_mode,
+        skip_torpedo_free_pass=ladder is not None and ladder.torpedo_free_pass_ran_out,
     )
+    if ladder is not None and result.diagnostics.get("restrictedRanOut") is True:
+        ladder.torpedo_free_pass_ran_out = True
     _charge_effort_budget(budget_run, result)
     return result, problem
 

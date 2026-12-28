@@ -162,7 +162,7 @@ All rows include the phase 1 changes. "Hulls" compares ship types only, not engi
 - Rows already running finish at the level they started with.
 - Effort is counted in solver steps, not seconds, so a level should give the same answers packaged or not, on fast and slow machines. Only the wait differs. ADR 0032's rule that hosts must agree then applies per level.
 
-**A lead worth testing for every level:** after an empty torpedo-free pass, the row's next search was another one in 284 cases, and 282 of those were empty too. They used about a quarter of all solver effort. Stopping after the first might save much of that, but I have not tried it.
+**Repeated torpedo-free passes (done):** after an empty torpedo-free pass, the row's next search was another one in 284 cases, and 282 of those were empty too. They used about a quarter of all solver effort. Stopping after the first saves about 5-7% of the time at every level; the row's later steps now skip the pass and still run their full search ([883](https://github.com/SteveDraper/Planets-Console/issues/883)).
 
 ## Phase 3: delete what nothing uses
 

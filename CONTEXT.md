@@ -1127,7 +1127,7 @@ A wall-clock bound that stops a search which will not return. It does not decide
 _Avoid_: time limit (as the search allowance), soft-global budget
 
 **Torpedo-free pass**:
-The extra maximize that opens a free catalog solve whose tier admits torpedo loads: the same problem with every `ship_torps_loaded_*` count capped at 0. Its best **inference solution rank weight** is a lower bound on the best of the full problem, and only the full maximize uses it. The near-best band is enumerated without the bound, so a search that completes holds the same rank weights as one without the pass, and **ship-first stratified hold** chooses from the same candidates of both families. It spends the tier's own **inference search effort**. At that limit the pass's best solution may be the only one the tier finds.
+The extra maximize that opens a free catalog solve whose tier admits torpedo loads: the same problem with every `ship_torps_loaded_*` count capped at 0. Its best **inference solution rank weight** is a lower bound on the best of the full problem, and only the full maximize uses it. The near-best band is enumerated without the bound, so a search that completes holds the same rank weights as one without the pass, and **ship-first stratified hold** chooses from the same candidates of both families. It spends the tier's own **inference search effort**. At that limit the pass's best solution may be the only one the tier finds. Once a pass reaches the limit with nothing, the row's later tiers skip it and spend their effort on the full search.
 _Avoid_: warm start, extra tier, objective floor carried between tiers, removing the torpedo actions (an unused type can still cost rank weight)
 
 **Fine-grained slack action**:

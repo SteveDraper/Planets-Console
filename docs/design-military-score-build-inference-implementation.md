@@ -661,7 +661,9 @@ The pass is **lossless for a search that completes**: it holds the same objectiv
 
 **At the effort limit** a step can hold a different set, and occasionally a worse best solution, than it would without the pass, because the pass spends the step's own allowance. If the allowance ends before the full maximize finds a hit, the pass's solution is the step's one hit and the step is `time_limited`. A cancel or hang fuse in either maximize discards it. A full maximize that is proven infeasible above `Z0` breaks the contract and fails the step (`InferenceSearchInvariantError`).
 
-Only `BAND_ENUMERATION` solves run the pass; seed passes and the successive comparison walk do not. Diagnostics record `restrictedObjective` (`Z0`, when found) and `restrictedEffort`. The search itself (`near_best_structural_search.py`) takes any `restricted` model that meets this contract and does not know about torpedoes.
+**A row stops running the pass once one runs out.** A pass that reaches its effort limit before it finds or rules out a solution leaves the full maximize no allowance, and the row's later passes nearly always end the same way. From then on the row's ladder skips the pass (`PolicyLadderState.torpedo_free_pass_ran_out`), and each later step spends its allowance on the full search. A pass that proves the torpedo-free problem infeasible does not count, even at the limit. On a wall-clock budget the rule never applies, because a pass that runs out there leaves the row no time for later steps. The flag belongs to one ladder: a rebuilt ladder and the next accelerated segment start with the pass again.
+
+Only `BAND_ENUMERATION` solves run the pass; seed passes and the successive comparison walk do not. Diagnostics record `restrictedObjective` (`Z0`, when found), `restrictedEffort`, and `restrictedRanOut` on a pass that ran out of effort with nothing. The search itself (`near_best_structural_search.py`) takes any `restricted` model that meets this contract and does not know about torpedoes.
 
 #### 8.5.3a Homogeneous per-axis degrade → aggregate probe
 
