@@ -1,7 +1,7 @@
 """Real fleet and scores table streams on the production DAG (``production_dag_harness``).
 
-``open_stream`` connects one for the harness player, at the stream turn unless
-told another, read on its own thread. ``settle`` runs queued compute on the test
+``open_stream`` connects one for the harness player at the stream turn, unless told
+other players or another turn, read on its own thread. ``settle`` runs queued compute on the test
 thread until the stream's work has settled (``is_settled``), and
 ``OpenStream.settled_row`` is what its client then shows.
 """
@@ -47,7 +47,7 @@ type _TableStreamScope = InferenceStreamScope | FleetTableStreamScope
 class StreamKind:
     """How a test opens, finds and ends one analytic's table stream at a turn."""
 
-    open_events: Callable[[ProductionDag, int], Iterator[dict[str, object]]]
+    open_events: Callable[[ProductionDag, int, tuple[int, ...]], Iterator[dict[str, object]]]
     scope_at: Callable[[int], _TableStreamScope]
     scheduler: Callable[[ProductionDag], TableStreamScheduler]
     controller_for_scope: Callable[[_TableStreamScope], TableStreamControllerBase | None]
@@ -56,8 +56,10 @@ class StreamKind:
 
 STREAM_KINDS = {
     SCORES_ANALYTIC_ID: StreamKind(
-        open_events=lambda dag, turn: dag.game.stack.analytics.iter_scores_table_inference_stream(
-            GAME_ID, PERSPECTIVE, turn, (dag.player_id,), username=USERNAME
+        open_events=lambda dag, turn, player_ids: (
+            dag.game.stack.analytics.iter_scores_table_inference_stream(
+                GAME_ID, PERSPECTIVE, turn, player_ids, username=USERNAME
+            )
         ),
         scope_at=lambda turn: InferenceStreamScope(GAME_ID, PERSPECTIVE, turn),
         scheduler=lambda dag: dag.scores_scheduler,
@@ -65,8 +67,8 @@ STREAM_KINDS = {
         terminal_fields=("type", "status", "summary"),
     ),
     FLEET_ANALYTIC_ID: StreamKind(
-        open_events=lambda dag, turn: dag.game.stack.analytics.iter_fleet_table_stream(
-            GAME_ID, PERSPECTIVE, turn, (dag.player_id,), username=USERNAME
+        open_events=lambda dag, turn, player_ids: dag.game.stack.analytics.iter_fleet_table_stream(
+            GAME_ID, PERSPECTIVE, turn, player_ids, username=USERNAME
         ),
         scope_at=lambda turn: FleetTableStreamScope(GAME_ID, PERSPECTIVE, turn),
         scheduler=lambda _dag: get_fleet_table_stream_scheduler(),
@@ -98,7 +100,7 @@ class SettledRow:
 
 @dataclass
 class OpenStream:
-    """A real table stream for the harness player, consumed on its own thread."""
+    """A real table stream, consumed on its own thread."""
 
     kind: StreamKind
     scope: _TableStreamScope
@@ -145,11 +147,20 @@ class OpenStream:
         assert self.has_ended(), "the stream consumer did not end with the stream"
 
 
-def open_stream(dag: ProductionDag, analytic_id: str, *, turn: int = STREAM_TURN) -> OpenStream:
-    """Connect a stream as the SPA does; return once its controller is attached."""
+def open_stream(
+    dag: ProductionDag,
+    analytic_id: str,
+    *,
+    turn: int = STREAM_TURN,
+    player_ids: tuple[int, ...] | None = None,
+) -> OpenStream:
+    """Connect a stream as the SPA does; return once its controller is attached.
+
+    It shows the harness player's row alone unless ``player_ids`` names the rows.
+    """
     kind = STREAM_KINDS[analytic_id]
     stream = OpenStream(kind=kind, scope=kind.scope_at(turn))
-    events = kind.open_events(dag, turn)
+    events = kind.open_events(dag, turn, player_ids or (dag.player_id,))
 
     def consume() -> None:
         try:

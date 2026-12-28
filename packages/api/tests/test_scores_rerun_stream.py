@@ -1,8 +1,7 @@
 """How a scoreboard stream submits a run that improves a stored row, and shows it failing.
 
 Real scores streams on the production DAG. The row is solved once, then marked as
-cut off. The next stream schedules it with the session's ``improves_stored_row``
-set directly.
+cut off below the game's level, so the next stream solves it again.
 """
 
 from __future__ import annotations
@@ -69,11 +68,9 @@ def test_a_rerun_is_submitted_past_its_stored_row_and_outside_the_walk(
             FleetEvidenceMarkStore.key(GAME_ID, PERSPECTIVE, row.dag.player_id)
         )
     mark = row.mark()
-    row.schedule_stored_row(improves_stored_row=True)
 
     row.open_and_hold()
 
-    assert row.node.runs_when_satisfied is True
     assert row.node.submission_open == SubmissionOpen(
         open_turn=STREAM_TURN, backfill_earlier_turns=False, on_walk=False
     )
@@ -83,22 +80,17 @@ def test_a_rerun_is_submitted_past_its_stored_row_and_outside_the_walk(
 
 
 def test_an_ordinary_run_keeps_the_games_backfill_choice(row) -> None:
-    row.schedule_stored_row(improves_stored_row=False)
     row.delete_row()
 
-    row.open_and_hold()
+    row.open_and_hold(is_rerun=False)
 
-    assert row.node.runs_when_satisfied is False
     assert row.node.submission_open.backfill_earlier_turns is True
 
 
 def test_a_rerun_overtaken_by_a_better_row_paints_that_row_without_solving(row) -> None:
     row.fail_the_solve(AssertionError("the re-run solved"))
-    row.schedule_stored_row(improves_stored_row=True)
     row.open_and_hold()
     row.store_row("saved at a higher level", FINISHED)
-    # Admission finishes a row that no level can improve from storage.
-    row.is_schedule_forced = False
 
     terminals = row.finish()
 
@@ -118,7 +110,6 @@ def test_a_rerun_overtaken_by_a_better_row_paints_that_row_without_solving(row) 
 )
 def test_a_failed_rerun_repaints_the_stored_row_and_logs_once(row, caplog, error) -> None:
     row.fail_the_solve(error)
-    row.schedule_stored_row(improves_stored_row=True)
     row.open_and_hold()
 
     terminals = row.finish()
@@ -130,16 +121,17 @@ def test_a_failed_rerun_repaints_the_stored_row_and_logs_once(row, caplog, error
     assert len(_log_records_of(caplog, error)) == 1
 
 
-@pytest.mark.parametrize("improves_stored_row", [True, False], ids=["row-deleted", "ordinary-run"])
-def test_a_failure_with_nothing_to_repaint_shows_its_error(
-    row, caplog, improves_stored_row
-) -> None:
+@pytest.mark.parametrize("is_rerun", [True, False], ids=["row-deleted", "ordinary-run"])
+def test_a_failure_with_nothing_to_repaint_shows_its_error(row, caplog, is_rerun) -> None:
     """A re-run whose stored row is gone, and any run that is not a re-run."""
     error = _SolveFailed("solver broke")
     row.fail_the_solve(error)
-    row.schedule_stored_row(improves_stored_row=improves_stored_row)
-    row.delete_row()
-    row.open_and_hold()
+    if is_rerun:
+        row.open_and_hold()
+        row.delete_row()
+    else:
+        row.delete_row()
+        row.open_and_hold(is_rerun=False)
 
     terminals = row.finish()
 
@@ -151,7 +143,6 @@ def test_a_failure_with_nothing_to_repaint_shows_its_error(
 
 def test_a_failed_rerun_whose_stored_row_cannot_be_read_shows_its_error(row) -> None:
     row.fail_the_solve(_SolveFailed("solver broke"))
-    row.schedule_stored_row(improves_stored_row=True)
     row.open_and_hold()
     rows = row.dag.scores_rows
     key = rows.row_store_key(GAME_ID, PERSPECTIVE, STREAM_TURN, row.dag.player_id)
@@ -175,7 +166,6 @@ def test_a_failed_rerun_whose_stored_row_cannot_be_read_shows_its_error(row) -> 
 def test_a_rerun_whose_submit_fails_repaints_the_stored_row_and_logs_once(
     row, caplog, fails_on_the_lane, error
 ) -> None:
-    row.schedule_stored_row(improves_stored_row=True)
     stream = row.open_and_hold()
 
     def fail_submit(_scheduler, binding, _root_scope, **_kwargs) -> None:
@@ -199,7 +189,6 @@ def test_a_rerun_whose_submit_fails_repaints_the_stored_row_and_logs_once(
 
 
 def test_a_cancelled_rerun_paints_no_error_and_keeps_the_stored_row(row) -> None:
-    row.schedule_stored_row(improves_stored_row=True)
     stream = row.open_and_hold()
 
     row.dag.controller.cancel_player_row(row.dag.player_id)

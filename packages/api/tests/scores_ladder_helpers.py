@@ -49,6 +49,7 @@ from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
 )
 from api.analytics.military_score_inference.row_complete_factory import row_complete_with_summary
 from api.analytics.military_score_inference.row_run import RowRun
+from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.military_score_inference.tier_ladder import LadderRebuild
 from api.analytics.scores import REGISTRATION as SCORES_REGISTRATION
@@ -489,6 +490,7 @@ def solve_stream_row(
         game_id=game_id,
         perspective=perspective,
         prior_fleet=prior_fleet,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     run = new_tier_row_run(plan.session, orchestration=plan.orchestration)
     register_row_run(run, precedence=ClaimPrecedence.BACKGROUND)

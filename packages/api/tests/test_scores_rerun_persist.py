@@ -1,7 +1,8 @@
 """What saving a re-run of one scores row does to the player's fleet and later turns.
 
 Real streams on the production DAG. Every turn's row is solved and every ledger is
-final first; then one stored row is marked as cut off and solved again. The first
+final first; then one stored row is marked as cut off below the game's level, so the
+next scoreboard opened on its turn solves it again. The first
 reliable turn of the game is 3 unless a test says otherwise, so row 3 also closes the
 ledger of backfill turn 2.
 """
@@ -15,12 +16,12 @@ from dataclasses import dataclass, replace
 import pytest
 from api.analytics.fleet.constants import ANALYTIC_ID as FLEET_ANALYTIC_ID
 from api.analytics.fleet.types import FleetEvidenceMark
+from api.analytics.military_score_inference.search_effort import SearchEffortLevel
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.scores import compute_orchestration
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute.errors import ComputeScopeAbortedError
 from api.compute.submission_open import SubmissionOpen
-from api.services.inference_row_persistence_service import RerunPersist
 
 from tests.fleet_fixtures import final_fleet_ledger, unobserved_placeholder
 from tests.production_dag_harness import (
@@ -36,7 +37,7 @@ from tests.production_dag_streams import (
     run_until,
     settle,
 )
-from tests.scores_rerun_helpers import CUT_OFF, StoredRowStream
+from tests.scores_rerun_helpers import CUT_OFF, SavedRow, StoredRowStream, record_saves
 from tests.turn_stored_harness_helpers import GAME_ID, PERSPECTIVE
 
 BACKFILL_TURN = 2
@@ -58,12 +59,12 @@ class Rerun:
     """A stored row to solve again, and what happened since the history was built.
 
     ``changes`` are the storage writes and deletes. ``saves`` are the rows saved by a
-    solve: each one's turn, and how its persist was reported.
+    solve.
     """
 
     row: StoredRowStream
     changes: list[StorageChange]
-    saves: list[tuple[int, RerunPersist | None]]
+    saves: list[SavedRow]
     mark: FleetEvidenceMark
 
     @property
@@ -76,10 +77,7 @@ class Rerun:
         A changed answer is made by storing another status than the solve will find.
         """
         self.row.store_row("cut off", CUT_OFF, **({"status": STATUS_EXACT} if is_changed else {}))
-        self.row.schedule_stored_row(improves_stored_row=True)
         stream = self.row.open_and_hold()
-        assert self.row.node.runs_when_satisfied is True
-        self.row.is_schedule_forced = False
         self.forget_changes()
         return stream
 
@@ -94,7 +92,7 @@ class Rerun:
         The row must have been saved once, by the re-run and not by a run that replaced it.
         """
         terminals = self.row.finish()
-        reruns = [rerun for turn, rerun in self.saves if turn == self.row.turn]
+        reruns = [saved.rerun for saved in self.saves if saved.turn == self.row.turn]
         assert [rerun and rerun.is_new_evidence for rerun in reruns] == [is_changed]
         return terminals
 
@@ -138,7 +136,7 @@ class Rerun:
         return [change.value for change in self.changes if change.key == key]
 
     def solved_turns(self) -> list[int]:
-        return [turn for turn, _rerun in self.saves]
+        return [saved.turn for saved in self.saves]
 
 
 @pytest.fixture
@@ -213,19 +211,6 @@ def _record_changes(dag: ProductionDag, monkeypatch) -> list[StorageChange]:
     return changes
 
 
-def _record_saves(dag: ProductionDag, monkeypatch) -> list[tuple[int, RerunPersist | None]]:
-    follow_up = dag.scores_rows.on_row_persisted
-    assert follow_up is not None
-    saves: list[tuple[int, RerunPersist | None]] = []
-
-    def on_row_persisted(game_id, perspective, host_turn, player_id, *, rerun, **report) -> None:
-        saves.append((host_turn, rerun))
-        follow_up(game_id, perspective, host_turn, player_id, rerun=rerun, **report)
-
-    monkeypatch.setattr(dag.scores_rows, "on_row_persisted", on_row_persisted)
-    return saves
-
-
 @pytest.fixture
 def rerun_at(
     dag, monkeypatch, first_reliable_turn, backfill_enabled, has_mark
@@ -238,7 +223,7 @@ def rerun_at(
     mark = dag.fleet.stored_evidence_mark(GAME_ID, PERSPECTIVE, dag.player_id)
     assert mark.is_absent is not has_mark
     changes = _record_changes(dag, monkeypatch)
-    saves = _record_saves(dag, monkeypatch)
+    saves = record_saves(dag, monkeypatch)
 
     def rerun_of(turn: int) -> Rerun:
         rerun = Rerun(StoredRowStream(dag, monkeypatch, turn=turn), changes, saves, mark)
@@ -302,14 +287,16 @@ def test_a_changed_answer_rebuilds_its_turn_and_drops_only_later_ledgers(rerun_a
 
 @BOTH_SETTINGS
 @BOTH_MARKS
-def test_the_turn_after_a_changed_answer_solves_again_when_opened(rerun_at) -> None:
+@pytest.mark.parametrize("opened_table", [SCORES_ANALYTIC_ID, FLEET_ANALYTIC_ID])
+def test_the_turn_after_a_changed_answer_solves_again_when_opened(rerun_at, opened_table) -> None:
     rerun = rerun_at(ORDINARY_TURN)
     rerun.run(is_changed=True)
     rerun.forget_changes()
 
-    later = open_stream(rerun.dag, FLEET_ANALYTIC_ID, turn=ORDINARY_TURN + 1)
+    later = open_stream(rerun.dag, opened_table, turn=ORDINARY_TURN + 1)
     settle(rerun.dag, later)
     later.end(rerun.dag)
+    _open_and_settle_fleet(rerun.dag, ORDINARY_TURN + 1)
 
     assert rerun.solved_turns() == [ORDINARY_TURN + 1]
     assert rerun.final_turns() == {1, 2, 3, 4, 5}
@@ -461,7 +448,8 @@ def test_a_later_turns_walk_that_makes_the_first_mark_replaces_the_rerun(rerun_a
     fleet.end(rerun.dag)
     rerun.row.finish()
 
-    assert rerun.saves == [(ORDINARY_TURN, None), (ORDINARY_TURN + 1, None), (STREAM_TURN, None)]
+    assert rerun.solved_turns() == [ORDINARY_TURN, ORDINARY_TURN + 1, STREAM_TURN]
+    assert all(saved.rerun is None for saved in rerun.saves)
     assert rerun.final_turns() == LEDGER_TURNS
 
 
@@ -656,10 +644,10 @@ def test_the_wake_submits_the_turns_own_fleet_before_it_restarts_a_later_row(
 
 @BOTH_SETTINGS
 @BOTH_MARKS
-def test_a_scoreboard_reopened_without_the_run_repaints_from_the_new_row(
+def test_a_scoreboard_reopened_at_a_lower_level_repaints_from_the_new_row(
     rerun_at, monkeypatch
 ) -> None:
-    """The scoreboard is opened again during the solve, and paints the stored row as finished."""
+    """Opened again during the solve, it paints the stored row as finished, then the new one."""
     rerun = rerun_at(ORDINARY_TURN)
     dag = rerun.dag
     first = rerun.start(is_changed=True)
@@ -669,6 +657,7 @@ def test_a_scoreboard_reopened_without_the_run_repaints_from_the_new_row(
     def reopen_then_solve(run, callbacks):
         if not reopened:
             first.end(dag)
+            dag.search_effort_level = SearchEffortLevel.FAST
             reopened.append(open_stream(dag, SCORES_ANALYTIC_ID, turn=ORDINARY_TURN))
             wait_until(lambda: reopened[0].has_terminal_after(0))
         return solve(run, callbacks)

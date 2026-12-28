@@ -41,6 +41,7 @@ if TYPE_CHECKING:
     from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
         PriorTurnFleetTorpResolution,
     )
+    from api.analytics.military_score_inference.search_effort import SearchEffortLevel
 
 
 def _score_cells(score: Score) -> dict[str, dict[str, int | None]]:
@@ -94,6 +95,7 @@ def iter_scores_table_inference_stream(
     game_id: int,
     perspective: int,
     reload_host_turn: Callable[[], TurnInfo],
+    search_effort_level: SearchEffortLevel,
     load_scoreboard_turn: Callable[[int], TurnInfo | None] | None = None,
     resolve_fleet_torp_resolution_for_player: Callable[[int], PriorTurnFleetTorpResolution]
     | None = None,
@@ -113,6 +115,7 @@ def iter_scores_table_inference_stream(
         game_id=game_id,
         perspective=perspective,
         reload_host_turn=reload_host_turn,
+        search_effort_level=search_effort_level,
         load_scoreboard_turn=load_scoreboard_turn,
         resolve_fleet_torp_resolution_for_player=resolve_fleet_torp_resolution_for_player,
         export_services=export_services,

@@ -20,6 +20,7 @@ from api.analytics.military_score_inference.inference_table_stream_controller im
 from api.analytics.military_score_inference.inference_table_stream_registry import (
     reset_inference_table_stream_registry_for_tests,
 )
+from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.scores.tier_row_run_registry import (
     get_row_run,
     retained_row_run_ids_for_tests,
@@ -94,6 +95,7 @@ def test_a_stale_connect_run_that_wins_the_claim_delivers_bound_to_the_reschedul
         game_id=628580,
         perspective=1,
         query_context=minimal_stream_query_context(sample_turn),
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     controller.attach()
 

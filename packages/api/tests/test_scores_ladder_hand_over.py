@@ -53,6 +53,7 @@ from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
     PriorTurnFleetTorpResolution,
 )
 from api.analytics.military_score_inference.row_complete_factory import row_complete_with_summary
+from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.scores import exports, tier_row_run_registry
 from api.analytics.scores.compute_orchestration import SCORES_PERSISTENCE_POLICY
 from api.analytics.scores.persist_decision import PersistDecision
@@ -239,6 +240,7 @@ def test_a_reopen_during_the_last_tier_gets_the_terminal_through_orphan_delivery
         scheduler=ladder.scheduler,
         game_id=GAME_ID,
         perspective=ladder.stream_scope.perspective,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     install_scheduled_row(
         controller,
@@ -481,6 +483,7 @@ def _lose_a_connect_admission_to_a_successor_at_the_same_scope(ladder: ShellLadd
         perspective=ladder.stream_scope.perspective,
         resolve_fleet_torp_resolution_for_player=toggle_back_then_resolve,
         query_context=ladder.ctx,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     predecessor.schedule_player_row(
         ladder.player_id, schedule_row_admission(ladder.sample_turn, ladder.player_id)

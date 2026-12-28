@@ -81,6 +81,10 @@ class PersistedInferenceRow:
     evidence_generation: int | None = None
     search_effort: RowSearchEffort | None = None
 
+    def can_gain_from(self, level: SearchEffortLevel) -> bool:
+        """Whether solving the row again at ``level`` could find more; never when no search ran."""
+        return self.search_effort is not None and self.search_effort.can_gain_from(level)
+
 
 def persisted_inference_row_from_json(data: dict) -> PersistedInferenceRow:
     payload = dict(data)

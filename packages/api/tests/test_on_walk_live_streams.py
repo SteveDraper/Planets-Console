@@ -48,6 +48,7 @@ from api.analytics.military_score_inference.inference_table_stream_registry impo
     get_inference_table_stream_registry,
     reset_inference_table_stream_registry_for_tests,
 )
+from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.on_walk_live import submit_on_walks_for_live_streams
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute.orchestrator import ComputeNodeRun
@@ -442,6 +443,7 @@ def open_scores_row(sample_turn):
             load_scoreboard_turn=ctx.load_turn,
             query_context=ctx,
             persistence=rows,
+            search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
         )
         controller.attach()
         opened.append(controller)
@@ -801,6 +803,7 @@ def test_an_off_setting_scoreboard_walk_then_a_toggle_registers_one_on_setting_w
         load_scoreboard_turn=ctx.load_turn,
         query_context=ctx,
         persistence=ctx.export_services[SCORES_ANALYTIC_ID].persistence,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     controller.attach()
 

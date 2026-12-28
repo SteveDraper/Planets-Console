@@ -16,6 +16,7 @@ from api.analytics.military_score_inference.inference_stream_scope import Infere
 from api.analytics.military_score_inference.inference_table_stream_registry import (
     controller_for_scope,
 )
+from api.analytics.military_score_inference.search_effort import SearchEffortLevel
 from api.analytics.scores.hull_mask_overrides import HullMaskOverrides
 from api.analytics.scores_assets import ANALYTIC_ID
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
@@ -52,11 +53,15 @@ class ScoresExportContext:
     ``turn_settings`` reads a stored turn's settings through the stack's one
     stored-turn reader, the same reader ``InferenceInvalidationService``
     holds, so both see a turn write's settings as soon as it is stored.
+
+    ``search_effort_level`` reads a game's level. A scoreboard stream reads it once,
+    when it opens; an export ensure reads it for each row it admits.
     """
 
     mask_overrides: HullMaskOverrides = field(kw_only=True)
     fleet_term: ScoresFleetTermReader = field(kw_only=True)
     turn_settings: TurnSettingsReader = field(kw_only=True)
+    search_effort_level: Callable[[int], SearchEffortLevel] = field(kw_only=True)
     scheduler: InferenceRowScheduler = field(default_factory=get_inference_row_scheduler)
     resolve_stream_token: Callable[[InferenceStreamScope], str | None] = field(
         default_factory=lambda: _default_stream_token_resolver

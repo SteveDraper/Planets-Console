@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from api.analytics.export_context import TurnFetchOutcome
+from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.compute.orchestrator import ComputeOrchestrator
 from api.compute.runtime import peek_compute_orchestrator
 from api.compute.scope import ComputeScope
@@ -160,6 +161,7 @@ class TestTurnAnalytics:
             game_id=628580,
             perspective=1,
             export_services=export_services,
+            search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
         )
 
         assert next(stream) == {"type": "globalPause", "paused": False}
@@ -240,6 +242,7 @@ class TestTurnAnalytics:
             628580, 1, 111, (8,), username="captain"
         )
         assert next(stream) == {"type": "globalPause", "paused": False}
+        assert captured["search_effort_level"] is DEFAULT_SEARCH_EFFORT_LEVEL
         query_ctx = captured["query_context"]
         assert query_ctx is not None
         assert query_ctx.ensure_turn is not None

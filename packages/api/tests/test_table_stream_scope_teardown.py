@@ -23,6 +23,7 @@ from api.analytics.military_score_inference.inference_stream_scope import Infere
 from api.analytics.military_score_inference.inference_table_stream_controller import (
     InferenceTableStreamController,
 )
+from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.streaming.table_stream.connect import AdmissionDispatch
 from api.streaming.table_stream.scoped_connect import iter_table_stream_connect_with_scope
 from api_test_support.export_chain_test_fixtures import (
@@ -109,6 +110,7 @@ def test_scores_empty_player_ids_releases_scope_for_reconnect(
         game_id=628580,
         perspective=1,
         scheduler=scheduler,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     assert next(first) == {"type": "globalPause", "paused": False}
     first.close()
@@ -123,6 +125,7 @@ def test_scores_empty_player_ids_releases_scope_for_reconnect(
         game_id=628580,
         perspective=1,
         scheduler=scheduler,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     try:
         event = next(second)
@@ -157,6 +160,7 @@ def test_scores_schedule_failed_releases_scope_for_reconnect(
         game_id=628580,
         perspective=1,
         scheduler=scheduler,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     events = list(stream)
     assert events[0] == {"type": "globalPause", "paused": False}
@@ -170,6 +174,7 @@ def test_scores_schedule_failed_releases_scope_for_reconnect(
         game_id=628580,
         perspective=1,
         scheduler=scheduler,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     try:
         next(replacement)
@@ -202,6 +207,7 @@ def test_scores_lost_ownership_mid_connect_releases_scope_for_reconnect(
                 game_id=628580,
                 perspective=1,
                 scheduler=scheduler,
+                search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
             )
             next(preempting_stream)
         return original_resolve(self, player_id, force_schedule=force_schedule)
@@ -219,6 +225,7 @@ def test_scores_lost_ownership_mid_connect_releases_scope_for_reconnect(
         game_id=628580,
         perspective=1,
         scheduler=scheduler,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     list(stream)
 
@@ -235,6 +242,7 @@ def test_scores_lost_ownership_mid_connect_releases_scope_for_reconnect(
         game_id=628580,
         perspective=1,
         scheduler=scheduler,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     try:
         next(replacement)
@@ -471,6 +479,7 @@ def test_scores_policy_factory_failure_releases_scope_for_reconnect(
         game_id=628580,
         perspective=1,
         scheduler=scheduler,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     try:
         assert next(replacement) == {"type": "globalPause", "paused": False}

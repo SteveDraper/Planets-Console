@@ -39,9 +39,11 @@ from api.analytics.military_score_inference.prior_fleet_walk import row_awaits_i
 from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
     PriorTurnFleetTorpResolution,
 )
+from api.analytics.military_score_inference.search_effort import SearchEffortLevel
 from api.analytics.scoreboard_evidence import annotate_scoreboard_paint
 from api.exceptions import SCORES_FAILURE_CLIENT_DETAIL, CoreAPIError
 from api.models.game import Score, TurnInfo
+from api.serialization.inference_row_persistence import wire_complete_from_persisted_row
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.streaming.table_stream.scoped_connect import iter_table_stream_connect_with_scope
 from api.transport.inference_stream_wire import domain_event_to_wire_events
@@ -129,10 +131,15 @@ class CachedCompleteRowAdmission:
 
 @dataclass(frozen=True)
 class ScheduleRowAdmission:
-    """A row that must solve: the score row admission resolved, at the turn it read."""
+    """A row that must solve: the score row admission resolved, at the turn it read.
+
+    ``improves_stored_row`` marks a re-run: a finished row is stored, and it is
+    solved again because the stream's level can find more than that row holds.
+    """
 
     score: Score
     turn: TurnInfo
+    improves_stored_row: bool
     kind: Literal["schedule"] = "schedule"
 
 
@@ -150,16 +157,25 @@ def resolve_row_stream_admission(
     persistence: InferenceRowPersistenceService | None = None,
     force_schedule: bool = False,
     query_context: AnalyticQueryContext | None = None,
+    rerun_below: SearchEffortLevel | None = None,
 ) -> RowStreamAdmission:
     """Decide whether a table-stream row is immediate, cached-complete, or tier-scheduled.
 
-    A stored row is cached-complete unless ``force_schedule`` is set or the
-    row awaits its walk (``row_awaits_its_walk``, read only when
-    ``query_context`` is given): with Backfill earlier turns on, a row whose
-    prior fleet is not ensure-final schedules, so its walk is submitted
-    instead of the stored row standing in for it. A table stream passes its
-    context; the export snapshot does not, so export precedence and the
-    ensure probe still read a stored row as terminal.
+    A stored row is cached-complete unless one of these schedules it:
+
+    - ``force_schedule`` is set.
+    - The row awaits its walk (``row_awaits_its_walk``, read only when
+      ``query_context`` is given): with Backfill earlier turns on, a row whose
+      prior fleet is not ensure-final schedules, so its walk is submitted
+      instead of the stored row standing in for it.
+    - The row can gain from ``rerun_below``, the stream's search effort level: a
+      re-run (``improves_stored_row``). It is one under ``force_schedule`` too, so
+      a cancelled re-run is admitted again as a re-run. A row that awaits its walk
+      is not: the walk replaces its prior fleet, and with it the row.
+
+    A table stream passes its context and level; the export snapshot passes
+    neither, so export precedence and the ensure probe still read a stored row
+    as terminal.
     """
     resolved = resolve_inference_admission(
         turn,
@@ -170,23 +186,28 @@ def resolve_row_stream_admission(
     if isinstance(resolved, InferenceAdmissionSkip):
         return ImmediateRowAdmission(events=_admission_skip_events(resolved))
 
-    if not force_schedule and persistence is not None:
-        cached = persistence.wire_complete_for_row(
-            game_id,
-            perspective,
-            turn_number,
-            player_id,
-        )
-        if cached is not None and not row_awaits_its_walk(
-            query_context,
-            turn,
-            game_id=game_id,
-            perspective=perspective,
-            player_id=player_id,
-        ):
-            return CachedCompleteRowAdmission(event=cached)
+    stored = (
+        None
+        if persistence is None
+        else persistence.get_row(game_id, perspective, turn_number, player_id)
+    )
+    if stored is None:
+        return ScheduleRowAdmission(score=resolved, turn=turn, improves_stored_row=False)
 
-    return ScheduleRowAdmission(score=resolved, turn=turn)
+    can_gain = rerun_below is not None and stored.can_gain_from(rerun_below)
+    # Under force_schedule the walk matters only to a row that could be a re-run.
+    awaits_its_walk = (can_gain or not force_schedule) and row_awaits_its_walk(
+        query_context,
+        turn,
+        game_id=game_id,
+        perspective=perspective,
+        player_id=player_id,
+    )
+    if force_schedule or can_gain or awaits_its_walk:
+        return ScheduleRowAdmission(
+            score=resolved, turn=turn, improves_stored_row=can_gain and not awaits_its_walk
+        )
+    return CachedCompleteRowAdmission(event=wire_complete_from_persisted_row(stored))
 
 
 def tag_inference_stream_event(
@@ -236,11 +257,13 @@ def build_inference_row_plan(
     player_id: int,
     game_id: int,
     perspective: int,
+    search_effort_level: SearchEffortLevel,
     load_scoreboard_turn: Callable[[int], TurnInfo | None] | None = None,
     prior_fleet: PriorTurnFleetTorpResolution | None = None,
     export_services: Mapping[str, object] | None = None,
     query_context: AnalyticQueryContext | None = None,
     persistence: InferenceRowPersistenceService | None = None,
+    improves_stored_row: bool = False,
 ) -> InferenceRowPlan:
     """Build one inference row's session and ladder orchestration; register nothing.
 
@@ -286,6 +309,8 @@ def build_inference_row_plan(
         export_services=export_services if export_services is not None else {},
         query_context=query_context,
         prior_fleet=prior_fleet,
+        search_effort_level=search_effort_level,
+        improves_stored_row=improves_stored_row,
         persistence=persistence,
     )
     return InferenceRowPlan(session=session, orchestration=orchestration)
@@ -305,6 +330,7 @@ def iter_scores_table_inference_events(
     game_id: int,
     perspective: int,
     reload_host_turn: Callable[[], TurnInfo],
+    search_effort_level: SearchEffortLevel,
     load_scoreboard_turn: Callable[[int], TurnInfo | None] | None = None,
     resolve_fleet_torp_resolution_for_player: Callable[[int], PriorTurnFleetTorpResolution]
     | None = None,
@@ -313,7 +339,10 @@ def iter_scores_table_inference_events(
     scheduler: InferenceRowScheduler | None = None,
     query_context: AnalyticQueryContext | None = None,
 ) -> Iterator[dict[str, object]]:
-    """Yield tagged inference events for all scoreboard rows on one NDJSON stream."""
+    """Yield tagged inference events for all scoreboard rows on one NDJSON stream.
+
+    The stream keeps ``search_effort_level`` until it ends.
+    """
     from api.analytics.military_score_inference.inference_table_stream_controller import (
         InferenceTableStreamController,
     )
@@ -342,6 +371,7 @@ def iter_scores_table_inference_events(
             scheduler=resolved_scheduler,
             game_id=game_id,
             perspective=perspective,
+            search_effort_level=search_effort_level,
             load_scoreboard_turn=load_scoreboard_turn,
             reload_host_turn=reload_host_turn,
             resolve_fleet_torp_resolution_for_player=resolve_fleet_torp_resolution_for_player,

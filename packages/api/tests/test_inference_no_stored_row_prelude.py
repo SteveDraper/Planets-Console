@@ -25,6 +25,7 @@ from api.analytics.military_score_inference.inference_table_stream_controller im
 from api.analytics.military_score_inference.inference_table_stream_registry import (
     reset_inference_table_stream_registry_for_tests,
 )
+from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.options import TurnAnalyticsOptions
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.streaming.table_stream import stream_drain
@@ -93,6 +94,7 @@ def test_schedule_admission_yields_no_stored_row_before_deferred_submit(
         game_id=628580,
         perspective=1,
         query_context=minimal_stream_query_context(sample_turn),
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
 
     scheduled = controller.dispatch_admission(
@@ -248,6 +250,7 @@ def test_force_schedule_while_a_row_is_stored_paints_that_row_and_keeps_the_run(
             mark=4,
             persistence=persistence,
         ),
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
 
     skip_admission = controller.resolve_row_admission(skip_player, force_schedule=True)

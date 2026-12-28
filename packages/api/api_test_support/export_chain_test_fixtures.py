@@ -28,6 +28,10 @@ from api.analytics.fleet.serialization import (
     persisted_fleet_ledger_to_json,
 )
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
+from api.analytics.military_score_inference.search_effort import (
+    DEFAULT_SEARCH_EFFORT_LEVEL,
+    SearchEffortLevel,
+)
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.options import TurnAnalyticsOptions
 from api.analytics.scores.export_services import ScoresExportContext
@@ -161,6 +165,7 @@ def scores_export_context(
     fleet_persistence: FleetSnapshotPersistenceService | None,
     turn_settings: TurnSettingsReader,
     storage: StorageBackend | None = None,
+    search_effort_level: SearchEffortLevel = DEFAULT_SEARCH_EFFORT_LEVEL,
     **fields: Any,
 ) -> ScoresExportContext:
     """A scores export bundle with its own hull mask overrides over ``storage``.
@@ -174,7 +179,7 @@ def scores_export_context(
     The epoch's fleet term reads ``fleet_persistence``'s turn generations. A
     test with fleet services passes their persistence; a test with none passes
     ``None`` and the fleet term is always 0. ``turn_settings`` reads the
-    test's own turn settings.
+    test's own turn settings. Every game reads as ``search_effort_level``.
     """
     backend = storage if storage is not None else MemoryAssetBackend(initial={})
     fleet_term = (
@@ -185,6 +190,7 @@ def scores_export_context(
         mask_overrides=HullMaskOverrides(backend, stored_rows=stored_rows),
         fleet_term=fleet_term,
         turn_settings=turn_settings,
+        search_effort_level=lambda _game_id: search_effort_level,
         **fields,
     )
 

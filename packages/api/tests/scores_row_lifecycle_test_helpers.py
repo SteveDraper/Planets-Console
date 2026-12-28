@@ -25,6 +25,7 @@ from api.analytics.military_score_inference.inference_stream_session import (
 from api.analytics.military_score_inference.inference_table_stream_controller import (
     InferenceTableStreamController,
 )
+from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.military_score_inference.tier_ladder_registration import (
     StreamBoundRegistration,
 )
@@ -46,7 +47,9 @@ def score_for_player(turn: TurnInfo, player_id: int) -> Score:
 
 def schedule_row_admission(turn: TurnInfo, player_id: int) -> ScheduleRowAdmission:
     """The admission ``resolve_row_stream_admission`` gives a row that must solve at ``turn``."""
-    return ScheduleRowAdmission(score=score_for_player(turn, player_id), turn=turn)
+    return ScheduleRowAdmission(
+        score=score_for_player(turn, player_id), turn=turn, improves_stored_row=False
+    )
 
 
 def _session_for_player(
@@ -127,6 +130,7 @@ def open_table_stream_controller(
         perspective=1,
         persistence=persistence,
         query_context=minimal_stream_query_context(sample_turn),
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
 
 

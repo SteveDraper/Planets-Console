@@ -96,10 +96,10 @@ def schedule_connect_row(
 ) -> tuple[InferenceRowPlan, TierLadderRegistration]:
     """Register a row as a table-stream connect does: plan, then ``enqueue_tier_ladder``.
 
-    ``plan_fields`` are ``build_inference_row_plan``'s arguments. Nothing is
+    ``plan_fields`` are ``build_inference_row_plan``'s other arguments. Nothing is
     accepted: a stream-bound caller runs ``accept_stream_bound`` itself.
     """
-    plan = build_inference_row_plan(**plan_fields)
+    plan = build_inference_row_plan(search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL, **plan_fields)
     registration = scheduler.enqueue_tier_ladder(
         plan.session, orchestration=plan.orchestration, stream_token=stream_token
     )

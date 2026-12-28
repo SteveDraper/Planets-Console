@@ -431,6 +431,7 @@ def _ensure_admit_inference_row(
         player_id=inputs.player_id,
         game_id=scope.game_id,
         perspective=scope.perspective,
+        search_effort_level=services.search_effort_level(scope.game_id),
         load_scoreboard_turn=ctx.load_turn,
         prior_fleet=fleet_resolution,
         export_services=ctx.export_services,

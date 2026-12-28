@@ -5,7 +5,8 @@ client, the stack's turn-stored hook) on the process orchestrator, whose pool
 has no workers: ``run_recorded`` runs the queued steps on the test thread in
 pick order, each completion draining there. Backfill earlier turns is on, so
 fleet and scores scopes ensure the prior final fleet. ``open_stream`` opens a
-real scores table stream at the stream turn for one player.
+real scores table stream at the stream turn for one player. ``search_effort_level`` is
+the game's level as the service reads it, so a test sets it before it opens a stream.
 """
 
 from __future__ import annotations
@@ -28,6 +29,10 @@ from api.analytics.military_score_inference.inference_table_stream_controller im
 from api.analytics.military_score_inference.inference_table_stream_registry import (
     controller_for_scope,
     reset_inference_table_stream_registry_for_tests,
+)
+from api.analytics.military_score_inference.search_effort import (
+    DEFAULT_SEARCH_EFFORT_LEVEL,
+    SearchEffortLevel,
 )
 from api.compute import ComputeOrchestrator, ComputeRequest
 from api.compute.pools import ComputeWorkerPool, reset_compute_worker_pool_for_tests
@@ -76,6 +81,7 @@ class ProductionDag:
     pool: ComputeWorkerPool
     orchestrator: ComputeOrchestrator
     player_id: int
+    search_effort_level: SearchEffortLevel = DEFAULT_SEARCH_EFFORT_LEVEL
     stream: ScoresStream = field(default_factory=ScoresStream)
     executed_steps: list[tuple[ComputeScope, str]] = field(default_factory=list)
 
@@ -246,6 +252,9 @@ def build_production_dag(
         pool=pool,
         orchestrator=orchestrator,
         player_id=inference_target_player_id(turns.turn_at(STREAM_TURN)),
+    )
+    monkeypatch.setattr(
+        game.stack.analytics, "_search_effort_level", lambda _game_id: built.search_effort_level
     )
     built.set_backfill_earlier_turns(True)
     yield built

@@ -268,10 +268,7 @@ def _is_rerun_overtaken(ctx: AnalyticQueryContext, scope: ComputeScope, run: Row
     if not run.session.improves_stored_row or persistence is None:
         return False
     stored = persistence.get_row(scope.game_id, scope.perspective, scope.turn, scope.player_id)
-    if stored is None:
-        return False
-    effort = stored.search_effort
-    return effort is None or not effort.can_gain_from(run.search_effort_level)
+    return stored is not None and not stored.can_gain_from(run.search_effort_level)
 
 
 def _evidence_closed_skip_wire(scope: ComputeScope) -> dict[str, Any]:

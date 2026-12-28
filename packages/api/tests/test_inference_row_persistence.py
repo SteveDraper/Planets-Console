@@ -19,6 +19,7 @@ from api.analytics.military_score_inference.inference_table_stream_registry impo
     reschedule_inference_row,
     reset_inference_table_stream_registry_for_tests,
 )
+from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.scores.tier_row_run_registry import new_tier_row_run
 from api.errors import NotFoundError
@@ -428,6 +429,7 @@ def test_stream_replays_persisted_row_without_scheduler_work(sample_turn, persis
         game_id=628580,
         perspective=1,
         persistence=persistence,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     events = [next(stream), next(stream)]
     stream.close()

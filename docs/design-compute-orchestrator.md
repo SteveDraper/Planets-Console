@@ -179,7 +179,10 @@ run live before it submits, outside the orchestrator lock, so the run can
 complete in between (an admit that registered the node at connect, say). Its
 request therefore carries `reuses_completed_result` naming its run: in the
 submit's lock hold, a `complete` node whose result wire carries that `runId`
-is joined rather than replaced, and any other terminal is still superseded. A row admitted
+is joined rather than replaced, and any other terminal is still superseded. A
+re-run (a stored row solved again at a higher search effort level) submits with
+`runs_when_satisfied` and with its own submission open, outside the Backfill walk
+under either setting. A row admitted
 from inside a scores node's own step (the `materialize` and `tier_solve` wire
 builds, `enqueue_step_tier_ladder`) submits nothing: the admitting node is at the
 row's root scope and runs the ladder itself, so the admit emits no

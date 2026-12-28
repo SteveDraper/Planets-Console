@@ -1,7 +1,7 @@
 """A stored scores row that a real scoreboard stream solves again (a re-run).
 
-Production DAG (``production_dag_harness``) helpers. The test sets the session's
-``improves_stored_row`` itself, on the runs its turn's streams start.
+Production DAG (``production_dag_harness``) helpers. The harness solves at the
+default level, so a stream re-runs a row stored as ``CUT_OFF``, below that level.
 """
 
 from __future__ import annotations
@@ -9,14 +9,11 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 import pytest
-from api.analytics.military_score_inference import inference_table_stream_controller
-from api.analytics.military_score_inference.inference_table_stream_controller import (
-    InferenceTableStreamController,
-)
 from api.analytics.military_score_inference.search_effort import RowSearchEffort, SearchEffortLevel
 from api.analytics.scores import compute_orchestration
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.serialization.inference_row_persistence import PersistedInferenceRow
+from api.services.inference_row_persistence_service import RerunPersist
 
 from tests.production_dag_harness import STREAM_TURN, ProductionDag
 from tests.production_dag_streams import OpenStream, open_stream, run_until, settle
@@ -27,13 +24,12 @@ CUT_OFF = RowSearchEffort(SearchEffortLevel.FAST, is_cut_off=True)
 
 @dataclass
 class StoredRowStream:
-    """The production DAG with a stored row that its turn's new streams schedule anyway."""
+    """The production DAG with a stored row, and the scoreboard stream opened on its turn."""
 
     dag: ProductionDag
     monkeypatch: pytest.MonkeyPatch
     turn: int = STREAM_TURN
     stream: OpenStream | None = None
-    is_schedule_forced: bool = False
 
     @property
     def scope(self):
@@ -64,44 +60,18 @@ class StoredRowStream:
     def mark(self):
         return self.dag.fleet.evidence_mark(GAME_ID, PERSPECTIVE, self.dag.player_id)
 
-    def schedule_stored_row(self, *, improves_stored_row: bool) -> None:
-        """Make the turn's streams schedule the stored row, with its session's flag set as given.
+    def open_and_hold(self, *, is_rerun: bool = True) -> OpenStream:
+        """Open a stream and run everything but the row's own solve, which stays queued.
 
-        Clear ``is_schedule_forced`` to give later admissions back their own decision.
+        The stream must have admitted the row as a re-run, or not, as ``is_rerun`` says.
         """
-        self.is_schedule_forced = True
-        real_resolve = InferenceTableStreamController.resolve_row_admission
-        real_plan = inference_table_stream_controller.build_inference_row_plan
-
-        def build_plan(**fields):
-            plan = real_plan(**fields)
-            if self._is_forced_at(plan.session.turn_number):
-                plan.session.improves_stored_row = improves_stored_row
-            return plan
-
-        def resolve(controller, player_id, *, force_schedule=False):
-            return real_resolve(
-                controller,
-                player_id,
-                force_schedule=force_schedule or self._is_forced_at(controller.scope.turn_number),
-            )
-
-        self.monkeypatch.setattr(
-            inference_table_stream_controller, "build_inference_row_plan", build_plan
-        )
-        self.monkeypatch.setattr(InferenceTableStreamController, "resolve_row_admission", resolve)
-
-    def _is_forced_at(self, turn: int) -> bool:
-        return self.is_schedule_forced and turn == self.turn
-
-    def open_and_hold(self) -> OpenStream:
-        """Open a stream and run everything but the row's own solve, which stays queued."""
         self.stream = open_stream(self.dag, SCORES_ANALYTIC_ID, turn=self.turn)
         run_until(
             self.dag,
             lambda: self.node.state == "running",
             hold=lambda scope, _step: scope == self.scope,
         )
+        assert self.node.runs_when_satisfied is is_rerun
         return self.stream
 
     def fail_the_solve(self, error: Exception) -> None:
@@ -120,3 +90,26 @@ class StoredRowStream:
     def terminals(self) -> list[dict[str, object]]:
         assert self.stream is not None
         return [event for event in self.stream.events if event.get("type") in {"complete", "error"}]
+
+
+@dataclass(frozen=True)
+class SavedRow:
+    """A row one solve saved, and how its persist was reported."""
+
+    turn: int
+    player_id: int
+    rerun: RerunPersist | None
+
+
+def record_saves(dag: ProductionDag, monkeypatch) -> list[SavedRow]:
+    """Record each row a solve saves from now on, in order."""
+    follow_up = dag.scores_rows.on_row_persisted
+    assert follow_up is not None
+    saves: list[SavedRow] = []
+
+    def on_row_persisted(game_id, perspective, host_turn, player_id, *, rerun, **report) -> None:
+        saves.append(SavedRow(host_turn, player_id, rerun))
+        follow_up(game_id, perspective, host_turn, player_id, rerun=rerun, **report)
+
+    monkeypatch.setattr(dag.scores_rows, "on_row_persisted", on_row_persisted)
+    return saves

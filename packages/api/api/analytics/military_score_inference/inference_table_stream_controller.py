@@ -37,6 +37,7 @@ from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
     UNAVAILABLE_PRIOR_FLEET,
     PriorTurnFleetTorpResolution,
 )
+from api.analytics.military_score_inference.search_effort import SearchEffortLevel
 from api.analytics.military_score_inference.tier_ladder_registration import (
     BackgroundRegistration,
     StreamBoundRegistration,
@@ -74,10 +75,18 @@ class RegisteredInferenceRow:
 class InferenceTableStreamController(
     TableStreamControllerBase[ScheduledInferenceRow, RowStreamAdmission]
 ):
+    """One open scores table stream.
+
+    ``search_effort_level`` is the game's level when the stream opened. Every
+    admission and run of the stream uses it, so a later change of the level applies
+    to the next stream.
+    """
+
     scope: InferenceStreamScope
     scheduler: InferenceRowScheduler
     game_id: int
     perspective: int
+    search_effort_level: SearchEffortLevel
     load_scoreboard_turn: Callable[[int], TurnInfo | None] | None = None
     resolve_fleet_torp_resolution_for_player: (
         Callable[[int], PriorTurnFleetTorpResolution] | None
@@ -91,7 +100,13 @@ class InferenceTableStreamController(
         player_id: int,
         *,
         force_schedule: bool = False,
+        allows_rerun: bool = True,
     ) -> RowStreamAdmission:
+        """The row's admission on the stream's turn.
+
+        With ``allows_rerun`` false, a stored row that the stream's level could
+        improve is finished like any other stored row.
+        """
         return resolve_row_stream_admission(
             self.turn,
             player_id,
@@ -102,6 +117,7 @@ class InferenceTableStreamController(
             persistence=self.persistence,
             force_schedule=force_schedule,
             query_context=self.query_context,
+            rerun_below=self.search_effort_level if allows_rerun else None,
         )
 
     def schedule_player_row(
@@ -127,11 +143,13 @@ class InferenceTableStreamController(
             player_id=player_id,
             game_id=self.game_id,
             perspective=self.perspective,
+            search_effort_level=self.search_effort_level,
             load_scoreboard_turn=self.load_scoreboard_turn,
             prior_fleet=fleet_resolution,
             export_services=self.export_services,
             query_context=self.query_context,
             persistence=self.persistence,
+            improves_stored_row=admission.improves_stored_row,
         )
         registration = self.scheduler.enqueue_tier_ladder(
             plan.session,
@@ -316,9 +334,11 @@ class InferenceTableStreamController(
 
         Used when ``tier_solve`` completes without a ``rowComplete`` payload but
         admission can still finish the multiplex row (skip / cached / immediate).
+        The run has already ended, so a stored row finishes it even when the
+        stream's level could improve that row.
         Returns True when client-visible terminal wire was delivered.
         """
-        admission = self.resolve_row_admission(session.player_id)
+        admission = self.resolve_row_admission(session.player_id, allows_rerun=False)
         if isinstance(admission, ScheduleRowAdmission):
             return False
         wires = self.dispatch_admission(session.player_id, admission).wire_events
