@@ -102,6 +102,10 @@ class OnWalkStreamController(Protocol):
         """
         ...
 
+    def scheduled_run_ids(self) -> tuple[str, ...]:
+        """Run ids of the stream's scheduled rows; a finished run stays until it is replaced."""
+        ...
+
     @property
     def turn(self) -> TurnInfo: ...
 

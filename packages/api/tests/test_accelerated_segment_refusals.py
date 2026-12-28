@@ -454,6 +454,8 @@ def test_row_n_is_stored_with_its_own_status_when_the_window_ran_out_of_time(
         player_id=score.ownerid,
         on_walk=False,
         search_effort=FINISHED_SEARCH_EFFORT,
+        run_id="run",
+        improves_stored_row=False,
     )
     stored = persistence.get_row(GAME_ID, turn.player.id, 3, score.ownerid)
     assert stored is not None

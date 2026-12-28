@@ -290,6 +290,7 @@ def test_cancel_after_detach_blocks_persist_via_cancel_deny(sample_turn):
                 "onWalk": False,
                 "claimEpoch": 0,
                 "searchEffort": FINISHED_SEARCH_EFFORT,
+                "improvesStoredRow": False,
             },
         )
         assert persistence.get_row(628580, 1, turn_number, player_id) is None
@@ -385,6 +386,7 @@ def test_cancel_deny_blocks_late_persist_under_churn(sample_turn):
                 "onWalk": False,
                 "claimEpoch": 0,
                 "searchEffort": FINISHED_SEARCH_EFFORT,
+                "improvesStoredRow": False,
             },
         )
         assert persistence.get_row(628580, 1, turn_number, player_id) is None

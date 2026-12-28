@@ -84,6 +84,7 @@ def test_on_walk_scoreboard_persist_stamps_and_a_stray_persist_bumps(
         player_id,
         on_walk=True,
         superseded=RowsSuperseded.empty(ctx.game_id),
+        rerun=None,
     )
 
     assert (
@@ -98,6 +99,7 @@ def test_on_walk_scoreboard_persist_stamps_and_a_stray_persist_bumps(
         player_id,
         on_walk=False,
         superseded=RowsSuperseded.empty(ctx.game_id),
+        rerun=None,
     )
 
     assert (
@@ -112,6 +114,7 @@ def test_on_walk_scoreboard_persist_stamps_and_a_stray_persist_bumps(
         player_id,
         on_walk=True,
         superseded=RowsSuperseded.empty(ctx.game_id),
+        rerun=None,
     )
 
     assert (
@@ -142,6 +145,7 @@ def test_scoreboard_persist_produced_off_the_walk_bumps_while_an_on_walk_node_is
         player_id,
         on_walk=False,
         superseded=RowsSuperseded.empty(ctx.game_id),
+        rerun=None,
     )
 
     assert (
@@ -174,6 +178,7 @@ def test_two_open_turns_stamp_without_discarding_each_other(sample_turn):
         player_id,
         on_walk=True,
         superseded=RowsSuperseded.empty(ctx.game_id),
+        rerun=None,
     )
     invalidation.on_scores_row_persisted(
         ctx.game_id,
@@ -182,6 +187,7 @@ def test_two_open_turns_stamp_without_discarding_each_other(sample_turn):
         player_id,
         on_walk=True,
         superseded=RowsSuperseded.empty(ctx.game_id),
+        rerun=None,
     )
 
     assert (
@@ -209,6 +215,7 @@ def test_backfill_scoreboard_persist_that_opened_no_walk_bumps(
         player_id,
         on_walk=False,
         superseded=RowsSuperseded.empty(ctx.game_id),
+        rerun=None,
     )
 
     assert (

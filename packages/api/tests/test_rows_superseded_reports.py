@@ -176,13 +176,15 @@ def _persist_guarded(persistence: InferenceRowPersistenceService, guard) -> None
         player_id=8,
         on_walk=False,
         search_effort=FINISHED_SEARCH_EFFORT,
+        run_id="run",
+        improves_stored_row=False,
     )
 
 
 def _record_persists(persistence: InferenceRowPersistenceService) -> list[RowsSuperseded]:
     reports: list[RowsSuperseded] = []
 
-    def on_row_persisted(game_id, perspective, host_turn, player_id, *, on_walk, superseded):
+    def on_row_persisted(game_id, perspective, host_turn, player_id, *, on_walk, superseded, rerun):
         reports.append(superseded)
 
     persistence.on_row_persisted = on_row_persisted

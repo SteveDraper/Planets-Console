@@ -218,10 +218,13 @@ def wait_until_scheduled_rows_are_read(controller: TableStreamControllerBase) ->
     )
 
 
-def build_production_dag(sample_turn, monkeypatch) -> Iterator[ProductionDag]:
+def build_production_dag(
+    sample_turn, monkeypatch, *, accelerated_turns: int | None = None
+) -> Iterator[ProductionDag]:
     """Yield the harness at the stream turn with Backfill earlier turns on; tear it down after.
 
-    A test module's ``dag`` fixture yields from it.
+    A test module's ``dag`` fixture yields from it. ``accelerated_turns`` replaces the
+    sample game's accelerated start, whose last turn is the first reliable one.
     """
     reset_inference_table_stream_registry_for_tests()
     reset_fleet_table_stream_registry_for_tests()
@@ -229,7 +232,11 @@ def build_production_dag(sample_turn, monkeypatch) -> Iterator[ProductionDag]:
     orchestrator = get_compute_orchestrator(worker_pool=pool)
     turns = TurnSource(
         sample_turn,
-        accelerated_turns=sample_turn.settings.acceleratedturns,
+        accelerated_turns=(
+            sample_turn.settings.acceleratedturns
+            if accelerated_turns is None
+            else accelerated_turns
+        ),
         quiet_scoreboard=True,
     )
     game = build_stored_game(turns, monkeypatch)

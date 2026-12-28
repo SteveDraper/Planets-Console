@@ -102,6 +102,8 @@ def _complete_event(run: RowRun, persistence: InferenceRowPersistenceService) ->
         player_id=session.player_id,
         on_walk=False,
         search_effort=FINISHED_SEARCH_EFFORT,
+        run_id="run",
+        improves_stored_row=False,
     )
     stored = persistence.get_row(
         session.game_id, session.perspective, session.turn_number, session.player_id

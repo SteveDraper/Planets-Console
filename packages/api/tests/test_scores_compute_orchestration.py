@@ -1309,6 +1309,7 @@ def test_scores_persistence_policy_persist_delegates_to_inference_service(
             "onWalk": False,
             "claimEpoch": 0,
             "searchEffort": FINISHED_SEARCH_EFFORT,
+            "improvesStoredRow": False,
         },
     )
 

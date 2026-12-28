@@ -8,21 +8,14 @@ set directly.
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass, replace
 
 import pytest
 from api.analytics.fleet.evidence_mark_store import FleetEvidenceMarkStore
-from api.analytics.military_score_inference import inference_table_stream_controller
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
-from api.analytics.military_score_inference.inference_table_stream_controller import (
-    InferenceTableStreamController,
-)
 from api.analytics.military_score_inference.search_effort import RowSearchEffort, SearchEffortLevel
-from api.analytics.scores import compute_orchestration
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute.submission_open import SubmissionOpen
 from api.exceptions import CoreAPIError
-from api.serialization.inference_row_persistence import PersistedInferenceRow
 
 from tests.production_dag_harness import (
     STREAM_TURN,
@@ -30,10 +23,10 @@ from tests.production_dag_harness import (
     build_production_dag,
     wait_until,
 )
-from tests.production_dag_streams import OpenStream, open_stream, run_until, settle
+from tests.production_dag_streams import open_stream, settle
+from tests.scores_rerun_helpers import CUT_OFF, StoredRowStream
 from tests.turn_stored_harness_helpers import GAME_ID, PERSPECTIVE
 
-CUT_OFF = RowSearchEffort(SearchEffortLevel.FAST, is_cut_off=True)
 FINISHED = RowSearchEffort(SearchEffortLevel.THOROUGH, is_cut_off=False)
 
 
@@ -44,92 +37,6 @@ class _SolveFailed(RuntimeError):
 @pytest.fixture
 def dag(sample_turn, monkeypatch) -> Iterator[ProductionDag]:
     yield from build_production_dag(sample_turn, monkeypatch)
-
-
-@dataclass
-class StoredRowStream:
-    """The production DAG with a stored row that every new stream schedules anyway."""
-
-    dag: ProductionDag
-    monkeypatch: pytest.MonkeyPatch
-    stream: OpenStream | None = None
-    is_schedule_forced: bool = False
-
-    @property
-    def scope(self):
-        return self.dag.scope(SCORES_ANALYTIC_ID, STREAM_TURN)
-
-    @property
-    def node(self):
-        return self.dag.orchestrator.nodes[self.scope]
-
-    def stored_row(self) -> PersistedInferenceRow | None:
-        return self.dag.scores_rows.get_row(GAME_ID, PERSPECTIVE, STREAM_TURN, self.dag.player_id)
-
-    def store_row(self, summary: str, effort: RowSearchEffort) -> None:
-        stored = self.stored_row()
-        assert stored is not None
-        self.dag.scores_rows.put_row_without_notify(
-            GAME_ID,
-            PERSPECTIVE,
-            STREAM_TURN,
-            self.dag.player_id,
-            replace(stored, summary=summary, search_effort=effort),
-        )
-
-    def delete_row(self) -> None:
-        self.dag.scores_rows.delete_row(GAME_ID, PERSPECTIVE, STREAM_TURN, self.dag.player_id)
-
-    def mark(self):
-        return self.dag.fleet.evidence_mark(GAME_ID, PERSPECTIVE, self.dag.player_id)
-
-    def schedule_stored_row(self, *, improves_stored_row: bool) -> None:
-        """Make each stream schedule the stored row, with its session's flag set as given."""
-        self.is_schedule_forced = True
-        real_resolve = InferenceTableStreamController.resolve_row_admission
-        real_plan = inference_table_stream_controller.build_inference_row_plan
-
-        def build_plan(**fields):
-            plan = real_plan(**fields)
-            plan.session.improves_stored_row = improves_stored_row
-            return plan
-
-        def resolve(controller, player_id, *, force_schedule=False):
-            return real_resolve(
-                controller, player_id, force_schedule=force_schedule or self.is_schedule_forced
-            )
-
-        self.monkeypatch.setattr(
-            inference_table_stream_controller, "build_inference_row_plan", build_plan
-        )
-        self.monkeypatch.setattr(InferenceTableStreamController, "resolve_row_admission", resolve)
-
-    def open_and_hold(self) -> OpenStream:
-        """Open a stream and run everything but the row's own solve, which stays queued."""
-        self.stream = open_stream(self.dag, SCORES_ANALYTIC_ID)
-        run_until(
-            self.dag,
-            lambda: self.node.state == "running",
-            hold=lambda scope, _step: scope == self.scope,
-        )
-        return self.stream
-
-    def fail_the_solve(self, error: Exception) -> None:
-        def fail(*_args, **_kwargs):
-            raise error
-
-        self.monkeypatch.setattr(compute_orchestration, "run_inference_tier_job", fail)
-
-    def finish(self) -> list[dict[str, object]]:
-        """Settle the stream, end it, and return its terminals."""
-        assert self.stream is not None
-        settle(self.dag, self.stream)
-        self.stream.end(self.dag)
-        return self.terminals()
-
-    def terminals(self) -> list[dict[str, object]]:
-        assert self.stream is not None
-        return [event for event in self.stream.events if event.get("type") in {"complete", "error"}]
 
 
 @pytest.fixture

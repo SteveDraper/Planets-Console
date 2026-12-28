@@ -115,6 +115,8 @@ class _Cascade:
             player_id=PLAYER_ID,
             on_walk=False,
             search_effort=FINISHED_SEARCH_EFFORT,
+            run_id="run",
+            improves_stored_row=False,
         )
 
 

@@ -74,6 +74,8 @@ def _persist(persistence: InferenceRowPersistenceService, guard) -> None:
         player_id=PLAYER_ID,
         on_walk=True,
         search_effort=FINISHED_SEARCH_EFFORT,
+        run_id="run",
+        improves_stored_row=False,
     )
 
 
@@ -95,7 +97,7 @@ def test_an_admitted_write_lands_inside_the_hold_and_notifies_after_it():
     guard = _RecordingGuard(admits=True)
     notified: list[tuple[int, int, int, int, bool]] = []
 
-    def on_row_persisted(game_id, perspective, host_turn, player_id, *, on_walk, superseded):
+    def on_row_persisted(game_id, perspective, host_turn, player_id, *, on_walk, superseded, rerun):
         guard.events.append("notify")
         notified.append((game_id, perspective, host_turn, player_id, on_walk))
 
@@ -337,6 +339,18 @@ def test_a_final_prior_fleet_write_during_the_scores_write_waits_then_drops_the_
     assert ladder.persisted_summary() is None
     assert rescheduled == [(ladder.scope.turn, ladder.player_id)]
     assert node.state != "failed", node.error
+
+
+@pytest.mark.parametrize("flag", [{}, {"improvesStoredRow": "yes"}], ids=["missing", "not-a-bool"])
+def test_a_persist_wire_without_its_rerun_flag_is_rejected(ladder, flag):
+    ladder.submit()
+    result_wire = ladder.execute_tier(durable_row_complete("no re-run flag"))
+    payload = dict(result_wire.payload)
+    assert payload.pop("improvesStoredRow") is False
+
+    with pytest.raises(TypeError, match="improvesStoredRow"):
+        SCORES_PERSISTENCE_POLICY.persist(ladder.ctx, ladder.scope, {**payload, **flag})
+    assert ladder.persisted_summary() is None
 
 
 def test_a_persist_wire_without_a_claim_epoch_is_rejected(ladder):

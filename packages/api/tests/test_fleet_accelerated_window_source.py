@@ -160,6 +160,7 @@ class _Game:
             self.player_id,
             on_walk=on_walk,
             superseded=RowsSuperseded.empty(GAME_ID),
+            rerun=None,
         )
 
     def hold_backfill_row_mid_solve(self) -> None:

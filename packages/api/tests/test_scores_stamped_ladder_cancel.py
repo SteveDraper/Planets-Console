@@ -281,6 +281,7 @@ def test_cancelling_the_stamped_run_leaves_the_listener_only_its_stamp(ladder, m
             "onWalk": False,
             "claimEpoch": 0,
             "searchEffort": FINISHED_SEARCH_EFFORT,
+            "improvesStoredRow": False,
         },
     )
 

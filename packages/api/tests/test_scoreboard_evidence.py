@@ -263,6 +263,8 @@ def test_both_write_paths_call_the_persist_stamp(
         query_context=context,
         on_walk=False,
         search_effort=FINISHED_SEARCH_EFFORT,
+        run_id="run",
+        improves_stored_row=False,
     )
     _persist_immediate_row_admission(
         persistence,
@@ -320,6 +322,8 @@ def test_live_durable_complete_reads_the_generation_persist_just_wrote(
         query_context=context,
         on_walk=False,
         search_effort=FINISHED_SEARCH_EFFORT,
+        run_id="run",
+        improves_stored_row=False,
     )
     session = InferenceRowStreamSession(
         player_id=player_id,
@@ -687,6 +691,8 @@ def test_a_row_that_bumps_the_mark_reads_its_own_bump(
         ),
         on_walk=False,
         search_effort=FINISHED_SEARCH_EFFORT,
+        run_id="run",
+        improves_stored_row=False,
     )
 
     mark = fleet_persistence.evidence_mark(GAME_ID, 1, player_id)

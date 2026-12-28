@@ -140,6 +140,8 @@ def _persist_session_row(
         query_context=session.query_context,
         on_walk=False,
         search_effort=FINISHED_SEARCH_EFFORT,
+        run_id="run",
+        improves_stored_row=False,
     )
 
 

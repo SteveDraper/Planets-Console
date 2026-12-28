@@ -57,8 +57,12 @@ from api.services.in_flight_orchestrator import (
     OrchestratorResolver,
     in_flight_orchestrator,
 )
-from api.services.inference_row_persistence_service import InferenceRowPersistenceService
+from api.services.inference_row_persistence_service import (
+    InferenceRowPersistenceService,
+    RerunPersist,
+)
 from api.services.player_scores_row_sweep import RowsSuperseded, RowsSupersededTally
+from api.services.scores_rerun import SavedRerun
 from api.services.stored_turn_info_reader import StoredTurnFacts
 
 
@@ -634,8 +638,12 @@ class InferenceInvalidationService:
         *,
         on_walk: bool,
         superseded: RowsSuperseded,
+        rerun: RerunPersist | None,
     ) -> None:
         """Durable scores evidence: cascade what the write overwrote, then stamp or bump the mark.
+
+        A re-run (``rerun``) does neither: it consumes the open root at its turn, and
+        :class:`SavedRerun` does the rest.
 
         :meth:`cascade_superseded` runs first, on ``superseded`` (the stored row
         the persist overwrote), so the bump's wake plans against the cascade's
@@ -648,6 +656,9 @@ class InferenceInvalidationService:
         even when the classification raises. The first contained failure, the
         cascade's or the bump's mark write, is raised after the post.
         """
+        if rerun is not None:
+            self._follow_up_rerun(game_id, perspective, host_turn, player_id, rerun)
+            return
         failures = FailureCollector()
         cascade_wake = self.cascade_superseded(superseded, failures)
         evidence_wake: tuple[WakeTarget, ...] = ()
@@ -662,6 +673,30 @@ class InferenceInvalidationService:
             )
         if failures.first_error is not None:
             raise failures.first_error
+
+    def _follow_up_rerun(
+        self, game_id: int, perspective: int, host_turn: int, player_id: int, rerun: RerunPersist
+    ) -> None:
+        orchestrator = self._current_orchestrator()
+        claim_player_open_roots(
+            orchestrator,
+            game_id=game_id,
+            perspective=perspective,
+            player_id=player_id,
+            open_turn=host_turn,
+        )
+        if self._fleet_persistence is None:
+            return
+        SavedRerun(
+            game_id=game_id,
+            perspective=perspective,
+            host_turn=host_turn,
+            player_id=player_id,
+            persist=rerun,
+            fleet=self._fleet_persistence,
+            orchestrator=orchestrator,
+            settings_for=self._stored_turn_facts.settings,
+        ).follow_up()
 
     def _stamp_or_bump(
         self,

@@ -2,7 +2,8 @@
 
 Services read, settle and drain in-flight work through it, query one scope's
 node view, hand it work that must wait until no root plan is open on their
-thread, and hand it work that must run on the orchestrator's background lane.
+thread, hand it work that must run on the orchestrator's background lane, and
+submit a scope no row shows.
 
 ``ComputeOrchestrator`` satisfies :class:`InFlightOrchestrator` structurally.
 When this process has not created an orchestrator, :func:`in_flight_orchestrator`
@@ -23,13 +24,14 @@ from api.callback_containment import run_contained
 from api.compute.in_flight_settle import InFlightSettlePolicy, InFlightWork
 from api.compute.orchestrator import ComputeOrchestrator, OpenTurnRoot
 from api.compute.orchestrator_background_lane import BACKGROUND_LANE_LABEL
+from api.compute.orchestrator_state import ComputeRequest
 from api.compute.runtime import peek_compute_orchestrator
 from api.compute.scope import ComputeScope
 from api.compute.scope_node_view import ScopeNodeView, ScopeNodeViews
 
 
 class InFlightOrchestrator(ScopeNodeViews, Protocol):
-    """The orchestrator queries, settle, drain, after-root-plans and lane runs that services use.
+    """The orchestrator queries, settle, drain, submit and deferred runs that services use.
 
     The absent-process stand-in subclasses it, so its signatures are checked
     against this one.
@@ -59,6 +61,8 @@ class InFlightOrchestrator(ScopeNodeViews, Protocol):
 
     def run_in_background_lane(self, work: Callable[[], None]) -> None: ...
 
+    def submit_deferring_turn_fetch(self, request: ComputeRequest) -> None: ...
+
 
 class _AbsentProcessOrchestrator(InFlightOrchestrator):
     """Stand-in when this process has not created an orchestrator.
@@ -70,7 +74,8 @@ class _AbsentProcessOrchestrator(InFlightOrchestrator):
     be open without an orchestrator, so after-root-plans work runs at once,
     contained. Lane work runs at once too, contained: with no orchestrator
     no stream bound one, so there is no live row whose re-admission a
-    request thread must not run.
+    request thread must not run. A submit does nothing: with no orchestrator
+    nothing runs compute, and the scope is planned when something opens it.
     """
 
     def claim_open_turn_roots(
@@ -106,6 +111,9 @@ class _AbsentProcessOrchestrator(InFlightOrchestrator):
 
     def run_in_background_lane(self, work: Callable[[], None]) -> None:
         run_contained(work, BACKGROUND_LANE_LABEL)
+
+    def submit_deferring_turn_fetch(self, request: ComputeRequest) -> None:
+        return
 
 
 _ABSENT_PROCESS_ORCHESTRATOR = _AbsentProcessOrchestrator()

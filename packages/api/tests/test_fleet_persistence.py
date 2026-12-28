@@ -451,7 +451,7 @@ def test_inference_evidence_updated_preserves_other_players_ledgers(memory_backe
         ),
     )
     inference_persistence.on_row_persisted(
-        628580, 1, 111, 8, on_walk=False, superseded=RowsSuperseded.empty(628580)
+        628580, 1, 111, 8, on_walk=False, superseded=RowsSuperseded.empty(628580), rerun=None
     )
     assert fleet_persistence.get_ledger(628580, 1, 111, 8) is not None
     assert fleet_persistence.get_ledger(628580, 1, 112, 8) is not None
@@ -693,7 +693,7 @@ def test_inference_row_persisted_invalidates_cached_fleet_for_refinement(
         ),
     )
     inference_persistence.on_row_persisted(
-        628580, 1, 111, 8, on_walk=False, superseded=RowsSuperseded.empty(628580)
+        628580, 1, 111, 8, on_walk=False, superseded=RowsSuperseded.empty(628580), rerun=None
     )
     assert fleet_persistence.get_ledger(628580, 1, 111, 8) is not None
     assert not fleet_persistence.has_final_ledger(628580, 1, 111, 8)

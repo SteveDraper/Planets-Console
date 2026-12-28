@@ -119,6 +119,7 @@ def test_a_same_scope_preempt_leaves_the_row_registered_to_persist(
                 "onWalk": False,
                 "claimEpoch": 0,
                 "searchEffort": FINISHED_SEARCH_EFFORT,
+                "improvesStoredRow": False,
             },
         )
 
@@ -152,6 +153,7 @@ def test_a_same_scope_preempt_leaves_the_row_registered_to_persist(
                 "onWalk": False,
                 "claimEpoch": 0,
                 "searchEffort": FINISHED_SEARCH_EFFORT,
+                "improvesStoredRow": False,
             },
         )
         assert persistence.get_row(628580, 1, turn_number, player_id) is None
@@ -287,6 +289,7 @@ def test_stream_disconnect_detaches_without_cancel_and_allows_persist(sample_tur
                 "onWalk": False,
                 "claimEpoch": 0,
                 "searchEffort": FINISHED_SEARCH_EFFORT,
+                "improvesStoredRow": False,
             },
         )
         stored = persistence.get_row(628580, 1, turn_number, player_id)
@@ -354,6 +357,7 @@ def test_unknown_run_id_without_rowrun_or_resolution_refuses_persist(sample_turn
                 "onWalk": False,
                 "claimEpoch": 0,
                 "searchEffort": FINISHED_SEARCH_EFFORT,
+                "improvesStoredRow": False,
             },
         )
         assert persistence.get_row(628580, 1, turn_number, player_id) is None

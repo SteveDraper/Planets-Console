@@ -173,8 +173,8 @@ def test_get_row_upgrades_a_legacy_row_in_memory_and_writes_nothing(tmp_path):
 def test_put_row_without_notify_skips_on_row_persisted(persistence):
     notified: list[tuple[int, int, int, int, bool]] = []
     persistence.on_row_persisted = (
-        lambda game_id, perspective, host_turn, player_id, *, on_walk, superseded: notified.append(
-            (game_id, perspective, host_turn, player_id, on_walk)
+        lambda game_id, perspective, host_turn, player_id, *, on_walk, superseded, rerun: (
+            notified.append((game_id, perspective, host_turn, player_id, on_walk))
         )
     )
     row = PersistedInferenceRow(
@@ -711,6 +711,7 @@ def test_scores_persistence_policy_persists_exact_terminal_row(sample_turn, memo
             "onWalk": False,
             "claimEpoch": 0,
             "searchEffort": FINISHED_SEARCH_EFFORT,
+            "improvesStoredRow": False,
         },
     )
 
@@ -889,6 +890,7 @@ def test_scores_persistence_policy_persists_when_rowrun_detached(
                 "onWalk": False,
                 "claimEpoch": 0,
                 "searchEffort": FINISHED_SEARCH_EFFORT,
+                "improvesStoredRow": False,
             },
         )
         stored = persistence.get_row(628580, 1, sample_turn.settings.turn, score.ownerid)

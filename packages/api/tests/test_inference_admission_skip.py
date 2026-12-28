@@ -480,6 +480,8 @@ def test_persist_admits_functional_and_skip_statuses(status, persistence) -> Non
         player_id=3,
         on_walk=False,
         search_effort=FINISHED_SEARCH_EFFORT,
+        run_id="run",
+        improves_stored_row=False,
     )
     stored = persistence.get_row(GAME_ID, 8, 111, 3)
     assert stored is not None
@@ -505,6 +507,8 @@ def test_persist_rejects_non_durable_statuses(status, persistence) -> None:
         player_id=3,
         on_walk=False,
         search_effort=FINISHED_SEARCH_EFFORT,
+        run_id="run",
+        improves_stored_row=False,
     )
     assert persistence.get_row(GAME_ID, 8, 111, 3) is None
 

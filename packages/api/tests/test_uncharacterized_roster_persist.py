@@ -72,6 +72,8 @@ def _persist_refusal(
         player_id=player_id,
         on_walk=False,
         search_effort=FINISHED_SEARCH_EFFORT,
+        run_id="run",
+        improves_stored_row=False,
     )
     stored = persistence.get_row(GAME_ID, 8, host_turn, player_id)
     assert stored is not None
@@ -179,6 +181,8 @@ def test_uncharacterized_roster_does_not_start_mine_residual_sticky_prior(persis
         player_id=3,
         on_walk=False,
         search_effort=FINISHED_SEARCH_EFFORT,
+        run_id="run",
+        improves_stored_row=False,
     )
     assert persistence.has_mine_residual_sticky_prior(GAME_ID, 8, 111, 3) is False
 
@@ -202,6 +206,8 @@ def test_export_exposes_roster_status_tagged_leftover_placeholders_and_signature
         player_id=player_id,
         on_walk=False,
         search_effort=FINISHED_SEARCH_EFFORT,
+        run_id="run",
+        improves_stored_row=False,
     )
     queried = scores_query_context(sample_turn, persistence=persistence).query(
         "scores",
@@ -470,6 +476,8 @@ def test_exact_persist_round_trips_departure_pins(persistence):
         player_id=3,
         on_walk=False,
         search_effort=FINISHED_SEARCH_EFFORT,
+        run_id="run",
+        improves_stored_row=False,
     )
     replayed = persistence.wire_complete_for_row(GAME_ID, 8, 111, 3)
     assert replayed is not None
@@ -492,6 +500,8 @@ def test_spec_only_exact_persist_omits_departure_pins(persistence):
         player_id=3,
         on_walk=False,
         search_effort=FINISHED_SEARCH_EFFORT,
+        run_id="run",
+        improves_stored_row=False,
     )
     replayed = persistence.wire_complete_for_row(GAME_ID, 8, 111, 3)
     assert replayed is not None
@@ -582,6 +592,8 @@ def test_exact_finalize_persists_admission_pins_without_readmitting(
         player_id=3,
         on_walk=False,
         search_effort=FINISHED_SEARCH_EFFORT,
+        run_id="run",
+        improves_stored_row=False,
     )
     replayed = persistence.wire_complete_for_row(GAME_ID, 8, 111, 3)
     assert replayed is not None

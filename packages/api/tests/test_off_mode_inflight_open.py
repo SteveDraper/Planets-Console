@@ -124,6 +124,7 @@ def _assert_scoreboard_stamps(orchestrator, ctx, persistence, player_id: int, tu
         player_id,
         on_walk=False,
         superseded=RowsSuperseded.empty(ctx.game_id),
+        rerun=None,
     )
     assert persistence.evidence_mark(ctx.game_id, ctx.perspective, player_id) == _MARK
 

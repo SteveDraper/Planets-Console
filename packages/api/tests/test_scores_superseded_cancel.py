@@ -132,6 +132,7 @@ class SupersededCancel:
                 "onWalk": False,
                 "claimEpoch": 0,
                 "searchEffort": FINISHED_SEARCH_EFFORT,
+                "improvesStoredRow": False,
             },
         )
 

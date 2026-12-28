@@ -137,6 +137,8 @@ def test_product_fields_survive_storage_stream_bff_and_export(result_fields, exp
         player_id=player_id,
         on_walk=False,
         search_effort=RowSearchEffort(SearchEffortLevel.BALANCED, is_cut_off=False),
+        run_id="run",
+        improves_stored_row=False,
     )
 
     row = persistence.get_row(game_id, perspective, host_turn, player_id)

@@ -398,6 +398,7 @@ def _tier_persist_payload(
         "runId": run.run_id,
         "rowComplete": row_complete,
         "searchEffort": run.ladder.ladder_state.row_search_effort(),
+        "improvesStoredRow": run.session.improves_stored_row,
     }
     if CLAIM_EPOCH_WIRE_FIELD in job_wire:
         payload[CLAIM_EPOCH_WIRE_FIELD] = job_wire[CLAIM_EPOCH_WIRE_FIELD]
@@ -455,6 +456,9 @@ class ScoresPersistencePolicy:
         search_effort = result_wire.get("searchEffort")
         if not isinstance(search_effort, RowSearchEffort):
             raise TypeError("scores persist result wire missing RowSearchEffort")
+        improves_stored_row = result_wire.get("improvesStoredRow")
+        if not isinstance(improves_stored_row, bool):
+            raise TypeError("scores persist result wire missing boolean improvesStoredRow")
         # Walk membership of the producing execution, carried from its job wire.
         on_walk = parse_off_mode_wire(result_wire).on_walk
         if on_walk is None:
@@ -501,6 +505,8 @@ class ScoresPersistencePolicy:
             query_context=ctx,
             on_walk=on_walk,
             search_effort=search_effort,
+            run_id=run_id,
+            improves_stored_row=improves_stored_row,
         )
         if decision.retire_after_write:
             apply_scores_row_lifecycle(RowLifecycleOp.RETIRE, run_id)
