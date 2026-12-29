@@ -27,7 +27,7 @@ from api.analytics.exports.catalog import AnalyticExportCatalog
 from api.analytics.exports.jsonpath import parse_jsonpath, resolve_jsonpath
 from api.analytics.options import TurnAnalyticsOptions
 from api.models.game import TurnInfo
-from api.serialization.backfill_earlier_turns import backfill_earlier_turns_reader
+from api.serialization.per_game_settings import BACKFILL_EARLIER_TURNS
 from api.services.opening_turn_attempts import OpeningTurnAttempts
 from api.storage.base import StorageBackend
 
@@ -561,7 +561,7 @@ def make_analytic_query_context(
     if read_backfill_earlier_turns is not None:
         resolved_backfill_reader = read_backfill_earlier_turns
     elif storage is not None:
-        resolved_backfill_reader = backfill_earlier_turns_reader(storage)
+        resolved_backfill_reader = BACKFILL_EARLIER_TURNS.reader(storage)
     else:
         resolved_backfill_reader = _missing_backfill_earlier_turns_reader
 

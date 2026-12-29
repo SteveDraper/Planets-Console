@@ -9,10 +9,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from api.compute.orchestrator_submission import OrchestratorSubmissionMixin
 from api.errors import NotFoundError
-from api.serialization.backfill_earlier_turns import (
-    BACKFILL_EARLIER_TURNS_FIELD,
-    backfill_earlier_turns_store_key,
-)
+from api.serialization.per_game_settings import BACKFILL_EARLIER_TURNS
 from api.services.game_service import GameService
 from api.services.turn_load_service import TurnLoadService
 from api.services.viewpoint_eligibility import ViewpointEligibilityService
@@ -68,8 +65,8 @@ def test_tool_reads_the_stored_boolean_and_submits_no_walk(monkeypatch):
         result = _call(mcp, GET_BACKFILL_EARLIER_TURNS_TOOL, {"game_id": _GAME_ID})
 
     assert result.is_error is False
-    assert result.structured_content == {BACKFILL_EARLIER_TURNS_FIELD: True}
-    assert set(result.structured_content) == {BACKFILL_EARLIER_TURNS_FIELD}
+    assert result.structured_content == {BACKFILL_EARLIER_TURNS.field: True}
+    assert set(result.structured_content) == {BACKFILL_EARLIER_TURNS.field}
     eligibility.assert_not_called()
     turns.ensure_turn_loaded.assert_not_called()
     turns.is_turn_stored.assert_not_called()
@@ -77,7 +74,7 @@ def test_tool_reads_the_stored_boolean_and_submits_no_walk(monkeypatch):
 
     info = _call(mcp, GET_GAME_INFO_TOOL, {"game_id": _GAME_ID})
     assert info.is_error is False
-    assert BACKFILL_EARLIER_TURNS_FIELD not in json.dumps(info.structured_content)
+    assert BACKFILL_EARLIER_TURNS.field not in json.dumps(info.structured_content)
 
 
 def test_tool_reads_off_when_the_setting_record_is_absent():
@@ -87,9 +84,9 @@ def test_tool_reads_off_when_the_setting_record_is_absent():
     result = _call(mcp, GET_BACKFILL_EARLIER_TURNS_TOOL, {"game_id": _GAME_ID})
 
     assert result.is_error is False
-    assert result.structured_content == {BACKFILL_EARLIER_TURNS_FIELD: False}
+    assert result.structured_content == {BACKFILL_EARLIER_TURNS.field: False}
     with pytest.raises(NotFoundError):
-        storage.get(backfill_earlier_turns_store_key(_GAME_ID))
+        storage.get(BACKFILL_EARLIER_TURNS.store_key(_GAME_ID))
 
 
 def test_missing_game_fails_like_get_game_info():

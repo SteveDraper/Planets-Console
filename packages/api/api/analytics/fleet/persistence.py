@@ -47,7 +47,7 @@ from api.analytics.persistence_paths import (
 )
 from api.evidence_losses import EvidenceLosses
 from api.exceptions import FLEET_FAILURE_CLIENT_DETAIL, DiscardedWorkRefused, ValidationError
-from api.serialization.backfill_earlier_turns import read_backfill_earlier_turns
+from api.serialization.per_game_settings import BACKFILL_EARLIER_TURNS
 from api.storage.base import StorageBackend
 from api.storage.operations import delete_if_present, list_int_segments
 
@@ -613,7 +613,7 @@ class FleetSnapshotPersistenceService:
 
     def backfill_earlier_turns_enabled(self, game_id: int) -> bool:
         """Read Backfill earlier turns through the storage this service holds."""
-        return read_backfill_earlier_turns(self._storage, game_id)
+        return BACKFILL_EARLIER_TURNS.read(self._storage, game_id)
 
     def evidence_mark(
         self,

@@ -257,10 +257,7 @@ class TestTurnAnalytics:
         from api.analytics.export_turn_fill import prepare_dependency_chain_turns
         from api.analytics.export_types import ExportScope
         from api.analytics.turn_roster import iter_turn_players
-        from api.serialization.backfill_earlier_turns import (
-            backfill_earlier_turns_document,
-            backfill_earlier_turns_store_key,
-        )
+        from api.serialization.per_game_settings import BACKFILL_EARLIER_TURNS
         from api.storage.memory_asset import MemoryAssetBackend
 
         from tests.fixtures.export_framework.harness import clone_turn_at
@@ -271,7 +268,7 @@ class TestTurnAnalytics:
         }
         fetched: list[int] = []
         storage = MemoryAssetBackend(initial={})
-        storage.put(backfill_earlier_turns_store_key(628580), backfill_earlier_turns_document(True))
+        BACKFILL_EARLIER_TURNS.write(storage, 628580, True)
 
         class _FetchingTurns(_StoredTurns):
             def ensure_turn_stored(self, game_id, perspective, turn_number, params, planets):

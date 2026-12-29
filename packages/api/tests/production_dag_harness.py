@@ -36,10 +36,7 @@ from api.compute.runtime import get_compute_orchestrator
 from api.compute.scope import ComputeScope
 from api.errors import NotFoundError
 from api.models.search_effort_level import DEFAULT_SEARCH_EFFORT_LEVEL, SearchEffortLevel
-from api.serialization.backfill_earlier_turns import (
-    backfill_earlier_turns_document,
-    backfill_earlier_turns_store_key,
-)
+from api.serialization.per_game_settings import BACKFILL_EARLIER_TURNS
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.streaming.table_stream import stream_drain
 from api.streaming.table_stream.controller_base import TableStreamControllerBase
@@ -95,9 +92,7 @@ class ProductionDag:
         return self.game.query_context(STREAM_TURN).export_services["scores"].persistence
 
     def set_backfill_earlier_turns(self, enabled: bool) -> None:
-        self.game.storage.put(
-            backfill_earlier_turns_store_key(GAME_ID), backfill_earlier_turns_document(enabled)
-        )
+        BACKFILL_EARLIER_TURNS.write(self.game.storage, GAME_ID, enabled)
 
     def scope(self, analytic_id: str, turn: int) -> ComputeScope:
         return ComputeScope(

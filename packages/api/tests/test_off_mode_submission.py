@@ -30,10 +30,7 @@ from api.compute.scope import ComputeScope
 from api.compute.submission_open import SubmissionOpen
 from api.compute.wire import DependencyOutputs
 from api.exceptions import FleetScoresEvidenceOpenError
-from api.serialization.backfill_earlier_turns import (
-    backfill_earlier_turns_document,
-    backfill_earlier_turns_store_key,
-)
+from api.serialization.per_game_settings import BACKFILL_EARLIER_TURNS
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.services.player_scores_row_sweep import RowsSuperseded
@@ -370,10 +367,7 @@ def test_submission_reads_backfill_setting_once_and_carries_it(sample_turn):
     assert hop["openTurn"] == 10
     assert hop["catchUp"] is True
 
-    persistence._storage.put(
-        backfill_earlier_turns_store_key(ctx.game_id),
-        backfill_earlier_turns_document(True),
-    )
+    BACKFILL_EARLIER_TURNS.write(persistence._storage, ctx.game_id, True)
     assert orchestrator.nodes[scope].submission_open.backfill_earlier_turns is False
     assert reads == [ctx.game_id]
 

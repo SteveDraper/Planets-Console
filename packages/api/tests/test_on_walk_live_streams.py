@@ -57,10 +57,7 @@ from api.compute.scope import ComputeScope
 from api.compute.submission_open import SubmissionOpen
 from api.models.enums import PlayerStatus
 from api.models.search_effort_level import DEFAULT_SEARCH_EFFORT_LEVEL
-from api.serialization.backfill_earlier_turns import (
-    backfill_earlier_turns_document,
-    backfill_earlier_turns_store_key,
-)
+from api.serialization.per_game_settings import BACKFILL_EARLIER_TURNS
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.memory_asset import MemoryAssetBackend
 from api.streaming.table_stream.connect import AdmissionDispatch
@@ -264,10 +261,7 @@ def test_deferred_readmit_skips_a_closed_stream_or_a_setting_that_turned_off(sam
     orchestrator.nodes[node.scope] = node
     try:
         started = submit_on_walks_for_live_streams(ctx.game_id, orchestrator=orchestrator)
-        fleet_persistence(ctx)._storage.put(
-            backfill_earlier_turns_store_key(ctx.game_id),
-            backfill_earlier_turns_document(False),
-        )
+        BACKFILL_EARLIER_TURNS.write(fleet_persistence(ctx)._storage, ctx.game_id, False)
         _notify(orchestrator, node, "complete")
         wait_for_readmits(started)
         assert stream.readmitted_player_ids == []

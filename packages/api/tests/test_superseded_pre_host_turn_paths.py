@@ -22,10 +22,7 @@ from api.errors import NotFoundError
 from api.models.game import TurnInfo
 from api.models.player import Score
 from api.models.turn_write import TurnWrite
-from api.serialization.backfill_earlier_turns import (
-    backfill_earlier_turns_document,
-    backfill_earlier_turns_store_key,
-)
+from api.serialization.per_game_settings import BACKFILL_EARLIER_TURNS
 from api.serialization.turn import turn_info_to_json
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
@@ -148,9 +145,7 @@ def test_chain_fill_on_a_hidden_n_refetches_it_through_ensure(sample_turn, monke
         turn_store_key(GAME_ID, PERSPECTIVE, accelerated_turns),
         turn_info_to_json(_pre_host(game.turns.turn_at(accelerated_turns))),
     )
-    game.storage.put(
-        backfill_earlier_turns_store_key(GAME_ID), backfill_earlier_turns_document(True)
-    )
+    BACKFILL_EARLIER_TURNS.write(game.storage, GAME_ID, True)
     game.drop_cached_turns()
     scope_turn = accelerated_turns + 1
     ctx = game.query_context(scope_turn)

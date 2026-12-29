@@ -26,10 +26,7 @@ from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute.orchestrator import ComputeNodeRun, ComputeOrchestrator
 from api.compute.scope import ComputeScope
 from api.compute.submission_open import SubmissionOpen
-from api.serialization.backfill_earlier_turns import (
-    backfill_earlier_turns_document,
-    backfill_earlier_turns_store_key,
-)
+from api.serialization.per_game_settings import BACKFILL_EARLIER_TURNS
 from api_test_support.export_chain_test_fixtures import enable_backfill_earlier_turns
 
 from tests.off_mode_catch_up_helpers import context_at_turn
@@ -45,9 +42,8 @@ from tests.scores_exports_helpers import first_player_id
 
 
 def _store_backfill(ctx, enabled: bool) -> None:
-    ctx.export_services[FLEET_ANALYTIC_ID].persistence._storage.put(
-        backfill_earlier_turns_store_key(ctx.game_id),
-        backfill_earlier_turns_document(enabled),
+    BACKFILL_EARLIER_TURNS.write(
+        ctx.export_services[FLEET_ANALYTIC_ID].persistence._storage, ctx.game_id, enabled
     )
 
 
