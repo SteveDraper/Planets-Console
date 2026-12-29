@@ -254,7 +254,6 @@ def test_a_reopen_during_the_last_tier_gets_the_terminal_through_orphan_delivery
     assert node.state == "complete"
     assert ladder.tier_runs == [stamped_id, stamped_id]
     assert ladder.persisted_summary() == "finished before the reopen saw it"
-    assert get_row_run(stamped_id) is None
 
     ladder.scheduler._on_orchestrator_scope_outcome(
         ScopeLifecycleSnapshot(
@@ -271,6 +270,7 @@ def test_a_reopen_during_the_last_tier_gets_the_terminal_through_orphan_delivery
         "finished before the reopen saw it"
     ]
     assert reopened.run_id not in ladder.scheduler._runs
+    assert get_row_run(stamped_id) is None
 
 
 def test_a_reopen_after_a_non_durable_terminal_starts_a_fresh_ladder(ladder):

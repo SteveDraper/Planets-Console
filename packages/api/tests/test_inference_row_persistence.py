@@ -679,6 +679,7 @@ def test_scores_persistence_policy_persists_exact_terminal_row(sample_turn, memo
     )
     run = new_tier_row_run(session)
     register_row_run(run, precedence=ClaimPrecedence.STREAM)
+    ladder_stamp = stamp_run_ladder(run)
     persistence = InferenceRowPersistenceService(memory_backend)
     ctx = make_analytic_query_context(
         sample_turn,
@@ -711,7 +712,7 @@ def test_scores_persistence_policy_persists_exact_terminal_row(sample_turn, memo
             "runId": run.run_id,
             "rowComplete": row_complete,
             "onWalk": False,
-            "claimEpoch": 0,
+            "ladderStamp": ladder_stamp,
             "searchEffort": FINISHED_SEARCH_EFFORT,
             "improvesStoredRow": False,
         },
@@ -773,7 +774,7 @@ def test_scores_persistence_policy_persists_stopped_terminal_row(
                 summary="stopped",
             ),
         ),
-        {"runId": run.run_id, "onWalk": False, "claimEpoch": 0},
+        {"runId": run.run_id, "onWalk": False, "ladderStamp": stamp_run_ladder(run)},
     )
     assert step_result.outcome == "persist"
 
@@ -853,7 +854,7 @@ def test_scores_persistence_policy_persists_when_rowrun_detached(
     )
     run = new_tier_row_run(session)
     register_row_run(run, precedence=ClaimPrecedence.STREAM)
-    stamp_run_ladder(run)
+    ladder_stamp = stamp_run_ladder(run)
     run_id = run.run_id
     _detach_row_run(run_id)
     assert get_row_run_phase(run_id) is RowRunPhase.DETACHED
@@ -890,7 +891,7 @@ def test_scores_persistence_policy_persists_when_rowrun_detached(
                 "runId": run_id,
                 "rowComplete": row_complete,
                 "onWalk": False,
-                "claimEpoch": 0,
+                "ladderStamp": ladder_stamp,
                 "searchEffort": FINISHED_SEARCH_EFFORT,
                 "improvesStoredRow": False,
             },
@@ -899,7 +900,8 @@ def test_scores_persistence_policy_persists_when_rowrun_detached(
         assert stored is not None
         assert stored.status == STATUS_EXACT
         assert stored.summary == "orphan persist"
-        assert get_row_run_phase(run_id) is None
+        # The node's end retires the shell, not the write.
+        assert get_row_run_phase(run_id) is RowRunPhase.DETACHED
     finally:
         reset_tier_row_run_registry_for_tests()
         reset_stream_resolution_registry_for_tests()

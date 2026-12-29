@@ -23,7 +23,7 @@ from api.analytics.military_score_inference.inference_row_runner import TierJobC
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 from api.analytics.military_score_inference.row_run import RowRun
 from api.analytics.scores.compute_orchestration import (
-    CLAIM_EPOCH_WIRE_FIELD,
+    LADDER_STAMP_WIRE_FIELD,
     SCORES_PERSISTENCE_POLICY,
     SCORES_TIER_SOLVE,
 )
@@ -135,7 +135,7 @@ def test_the_wire_build_the_guard_and_the_orchestrator_share_one_epoch(ladder):
     ladder.submit()
     wire = ladder.build_wire()
 
-    assert wire[CLAIM_EPOCH_WIRE_FIELD] == epoch
+    assert wire[LADDER_STAMP_WIRE_FIELD].scores_epoch == epoch
     assert SCORES_PERSISTENCE_POLICY.invalidation_generation(ladder.ctx, ladder.scope) == epoch
     with ScoresEpochPersistGuard(ctx=ladder.ctx, scope=ladder.scope, epoch=epoch).admitted():
         pass

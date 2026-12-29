@@ -33,11 +33,16 @@ reads the published snapshot, and a key's first read loads from storage and
 publishes with ``setdefault``, returning whatever is published, so a late
 first load never replaces a change and the revision never moves backwards.
 :meth:`HullMaskOverrides.revision` never loads, so the orchestrator, which
-reads epochs under its own lock, does no storage reads there. The scores
-persist guard (``ScoresEpochPersistGuard``) takes fleet persistence's
-generation lock under a key lock and holds both across a scores row write;
-nothing takes a key lock while holding the orchestrator's lock or fleet's
-generation lock.
+reads epochs under its own lock, does no storage reads there.
+
+A key lock also serialises the player's guarded scores row saves
+(``scores.epoch.player_row_saves_held``). A tier step's save
+(``TierRowPersistGuard``) takes, in order: the key lock; the tier row-run
+registry's lock, released once it has answered whether the save's ladder claim
+is current; and fleet persistence's generation lock
+(``ScoresEpochPersistGuard``). It holds the first and the last across the row
+write. Nothing takes a key lock while holding the orchestrator's lock, the
+registry's lock or fleet's generation lock.
 """
 
 from __future__ import annotations

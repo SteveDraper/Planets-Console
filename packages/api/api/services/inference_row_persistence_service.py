@@ -86,7 +86,12 @@ class ScoresPersistGuard(Protocol):
     """Decides whether one scores row write is still current, and keeps it so while it lands."""
 
     def admitted(self) -> AbstractContextManager[None]:
-        """Hold for the whole write; raise ``DiscardedWorkRefused`` on entry when stale."""
+        """Hold for the whole write; raise on entry when the producing work is not current.
+
+        ``DiscardedWorkRefused`` says its inputs are stale, so a live producer
+        runs again. The scores tier guard's ``RowRunPersistRefused`` says its
+        run no longer holds the row, so the save ends there.
+        """
         ...
 
 
@@ -390,12 +395,14 @@ class InferenceRowPersistenceService:
         ``query_context`` is the producing run's: it stamps the row. ``rerun_run_id``
         is that run's id when it was a re-run, and None for any other persist.
 
-        ``guard`` refuses a write whose producing work is no longer current
-        (raising ``DiscardedWorkRefused``), and otherwise holds what keeps it
-        current until the row is written. The row is built from the wire
-        before the hold, so only its scoreboard stamp, one listing of the host
-        turn's row files, a re-run's read of the stored row and the storage
-        write run inside it. The listing, never a read of a row, tells an
+        ``guard`` refuses a write whose producing work is no longer current,
+        raising ``DiscardedWorkRefused`` for stale inputs or the tier guard's
+        ``RowRunPersistRefused`` for a run that no longer holds the row. A
+        refused write changes nothing and notifies no one. Otherwise the guard
+        holds what keeps the work current until the row is written. The row is
+        built from the wire before the hold, so only its scoreboard stamp, one
+        listing of the host turn's row files, a re-run's read of the stored row
+        and the storage write run inside it. The listing, never a read of a row, tells an
         overwrite from a first write. An overwrite is recorded as an evidence
         loss right after the hold.
         ``on_row_persisted`` runs after the hold, with the producing

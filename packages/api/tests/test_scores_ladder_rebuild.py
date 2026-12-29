@@ -61,7 +61,7 @@ def test_a_hand_over_moves_the_holders_ladder_and_its_pending_rebuild(ladder):
 
     winner = get_row_run(winner_id)
     assert winner.ladder is held_ladder
-    assert winner.ladder.scores_epoch == wire["claimEpoch"]
+    assert winner.ladder.scores_epoch == wire["ladderStamp"].scores_epoch
     assert winner.pending_rebuild is LEFTOVER
 
 
@@ -77,7 +77,7 @@ def test_an_indexed_background_winner_with_no_serving_stamp_gets_a_rebuild(ladde
     winner = get_row_run(background.run_id)
     assert wire["runId"] == background.run_id
     assert winner.pending_rebuild == LadderRebuild(
-        user_override=ladder.changed_override, scores_epoch=wire["claimEpoch"]
+        user_override=ladder.changed_override, scores_epoch=wire["ladderStamp"].scores_epoch
     )
 
 
@@ -89,7 +89,9 @@ def test_a_new_execution_at_the_same_epoch_rebuilds_the_streams_own_ladder(ladde
 
     wire = ladder.build_wire(generation_offset=1)
 
-    assert run.pending_rebuild == LadderRebuild(user_override=None, scores_epoch=wire["claimEpoch"])
+    assert run.pending_rebuild == LadderRebuild(
+        user_override=None, scores_epoch=wire["ladderStamp"].scores_epoch
+    )
 
 
 def test_a_mask_change_rebuilds_a_registered_runs_own_stamped_ladder_in_the_same_execution(
@@ -145,7 +147,7 @@ def test_the_claim_epoch_comes_from_the_snapshot_read_before_it(ladder):
     with patch.object(overrides, "snapshot", side_effect=snapshot_then_change):
         wire = ladder.build_wire()
 
-    assert wire["claimEpoch"] == epoch_at_snapshot
+    assert wire["ladderStamp"].scores_epoch == epoch_at_snapshot
     assert get_row_run(wire["runId"]).pending_rebuild == LadderRebuild(
         user_override=None, scores_epoch=epoch_at_snapshot
     )
@@ -190,7 +192,7 @@ def test_a_pending_rebuild_is_applied_before_the_tier_job_runs(ladder):
     seen: list = []
 
     with _tier_job_spy(seen):
-        run_scores_tier_solve({"runId": run.run_id, "claimEpoch": 7})
+        run_scores_tier_solve({"runId": run.run_id})
 
     ((ladder_seen, mask_seen, pending_seen),) = seen
     assert ladder_seen is not old_ladder
@@ -211,7 +213,7 @@ def test_a_rebuild_replaces_a_write_back_made_by_an_older_step_holding_the_lock(
     with _tier_job_spy(seen):
         with run.tier_lock:
             newer_step = threading.Thread(
-                target=run_scores_tier_solve, args=({"runId": run.run_id, "claimEpoch": 0},)
+                target=run_scores_tier_solve, args=({"runId": run.run_id},)
             )
             newer_step.start()
             newer_step.join(timeout=0.2)

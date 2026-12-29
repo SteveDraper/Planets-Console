@@ -151,6 +151,7 @@ def test_a_scoreboard_step_executing_at_the_switch_persists(
     ladder, aborted_scopes, switch, finally_before_persist
 ):
     run_id = ladder.session.run_id
+    ladder.listen_for_scope_outcomes()
     ladder.submit()
     result_wire = ladder.execute_tier(durable_row_complete("persisted through the switch"))
 
@@ -170,15 +171,12 @@ def test_a_scoreboard_step_executing_at_the_switch_persists(
     ladder.complete_tier(result_wire)
     if not finally_before_persist:
         ladder.close_stream()
-        assert get_row_run_phase(run_id) is RowRunPhase.DETACHED
 
     assert ladder.orchestrator.nodes[ladder.scope].state == "complete"
     assert ladder.persisted_summary() == "persisted through the switch"
     assert not ladder.session.cancel_token.is_cancelled()
     assert aborted_scopes == []
-    if finally_before_persist:
-        # ALLOW + DETACHED retires the shell after the write.
-        assert get_row_run(run_id) is None
+    assert get_row_run(run_id) is None
 
 
 # --- T4 and T5: a shell that watches the walk again brings it back ---

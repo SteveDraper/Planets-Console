@@ -78,13 +78,26 @@ def scores_epoch_held(services: ScoresExportContext, scope: ComputeScope) -> Ite
         yield scores_epoch(term, mask_revision)
 
 
+def player_row_saves_held(
+    services: ScoresExportContext, scope: ComputeScope
+) -> AbstractContextManager[None]:
+    """Hold what serialises the scope's player's scores row saves, for the block.
+
+    It is the player's hull mask key lock, so every guarded save of the
+    player's rows and every mask change lands either before the block or after
+    it. The hold is reentrant. Do not enter it while holding the
+    orchestrator's lock or fleet's generation lock.
+    """
+    return services.mask_overrides.hold(scope.game_id, scores_player_id(scope))
+
+
 @dataclass(frozen=True)
 class ScoresEpochPersistGuard:
     """Admits a scores row write only while the scope's scores epoch is still ``epoch``.
 
-    The tier persist passes its ladder's claim epoch; an admission-skip write
-    passes the epoch it took before loading its turn. The guard checks under
-    the player's hull mask key lock and then fleet's generation lock for the
+    The tier persist guard passes its ladder claim's epoch; an admission-skip
+    write passes the epoch it took before loading its turn. The guard checks
+    inside ``player_row_saves_held`` and then fleet's generation lock for the
     prior chain turn (``scores_epoch_held``), and holds both across the
     write, so a mask change or a fleet bump at that turn lands either before
     the check (and the write is refused with ``DiscardedWorkRefused``) or
@@ -99,7 +112,7 @@ class ScoresEpochPersistGuard:
     def admitted(self) -> Iterator[None]:
         services = resolve_scores_services(self.ctx)
         with (
-            services.mask_overrides.hold(self.scope.game_id, scores_player_id(self.scope)),
+            player_row_saves_held(services, self.scope),
             scores_epoch_held(services, self.scope) as current,
         ):
             if current != self.epoch:

@@ -109,7 +109,7 @@ def test_a_reopen_after_a_mask_change_does_not_inherit_the_old_ladder(ladder):
     assert winner.ladder.ladder_state is fresh_ladder
     assert fresh_ladder.next_step_index == 0
     assert winner.pending_rebuild == LadderRebuild(
-        user_override=ladder.changed_override, scores_epoch=wire["claimEpoch"]
+        user_override=ladder.changed_override, scores_epoch=wire["ladderStamp"].scores_epoch
     )
 
     seen: list = []

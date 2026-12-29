@@ -38,6 +38,7 @@ from tests.scores_exports_helpers import (
     live_ladder_state,
     scores_export_context,
 )
+from tests.scores_ladder_helpers import stamp_run_ladder
 from tests.scores_row_lifecycle_test_helpers import (
     _patch_scores_dag_without_fleet_deps,
     _session_for_player,
@@ -252,6 +253,7 @@ def test_cancel_after_detach_blocks_persist_via_cancel_deny(sample_turn):
                 None,
             )
 
+        ladder_stamp = stamp_run_ladder(row_run)
         scheduler.cancel_run(session.run_id)
         assert get_row_run(session.run_id) is None
         assert get_row_run_phase(session.run_id) is None
@@ -288,13 +290,12 @@ def test_cancel_after_detach_blocks_persist_via_cancel_deny(sample_turn):
                 "runId": session.run_id,
                 "rowComplete": row_complete,
                 "onWalk": False,
-                "claimEpoch": 0,
+                "ladderStamp": ladder_stamp,
                 "searchEffort": FINISHED_SEARCH_EFFORT,
                 "improvesStoredRow": False,
             },
         )
         assert persistence.get_row(628580, 1, turn_number, player_id) is None
-        assert get_persist_admission(session.run_id) is PersistAdmission.ABSENT
     finally:
         reset_tier_row_run_registry_for_tests()
 
@@ -350,6 +351,7 @@ def test_cancel_deny_blocks_late_persist_under_churn(sample_turn):
                 None,
             )
 
+        ladder_stamp = stamp_run_ladder(row_run)
         scheduler.cancel_run(session.run_id)
         assert reg.get_row_run_phase(session.run_id) is None
         assert reg.get_persist_admission(session.run_id) is PersistAdmission.CANCEL_DENY
@@ -384,7 +386,7 @@ def test_cancel_deny_blocks_late_persist_under_churn(sample_turn):
                 "runId": session.run_id,
                 "rowComplete": row_complete,
                 "onWalk": False,
-                "claimEpoch": 0,
+                "ladderStamp": ladder_stamp,
                 "searchEffort": FINISHED_SEARCH_EFFORT,
                 "improvesStoredRow": False,
             },

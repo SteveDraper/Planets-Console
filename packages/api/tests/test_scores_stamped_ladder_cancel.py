@@ -3,8 +3,8 @@
 When a scores node execution ends by abort (``ComputeScopeAbortedError``), the
 scope-outcome listener applies ``CANCEL`` to the run the scope's ladder stamp
 names for that execution, in place of the plain stamp release: the session
-token is cancelled, so a running solver stops, and ``CANCEL_DENY`` refuses the
-run's late persist. A stamp written for a newer execution is left alone, and a
+token is cancelled, so a running solver stops, and the stamp goes, which refuses
+the run's late persist. A stamp written for a newer execution is left alone, and a
 tier wire build for an execution that has already ended claims nothing.
 
 The orchestrator tests run the real scores ``tier_solve`` wire builder on a
@@ -155,13 +155,6 @@ def test_a_stamped_target_takes_only_cancel(registry_run):
 # --- A scores execution aborted on the orchestrator ---
 
 
-def _listen(ladder: ShellLadder) -> None:
-    """Attach the scores scope-outcome listener to the ladder's orchestrator."""
-    ladder.orchestrator.observers.register_scope_outcome_listener(
-        ladder.scheduler._on_orchestrator_scope_outcome
-    )
-
-
 def _abort(ladder: ShellLadder) -> int:
     generation = ladder.orchestrator.nodes[ladder.scope].execution_generation
     assert ladder.orchestrator.abort_scope(
@@ -192,7 +185,7 @@ def _record_row_terminals(ladder: ShellLadder, monkeypatch) -> list[dict[str, ob
 
 @pytest.mark.parametrize("stream_closed", [False, True], ids=["stream-open", "stream-closed"])
 def test_aborting_a_running_tier_step_cancels_its_stamped_run(ladder, monkeypatch, stream_closed):
-    _listen(ladder)
+    ladder.listen_for_scope_outcomes()
     delivered = _record_row_terminals(ladder, monkeypatch)
     ladder.submit()
     ladder.run_tier(CONTINUE)
@@ -224,7 +217,7 @@ def test_aborting_a_running_tier_step_cancels_its_stamped_run(ladder, monkeypatc
 
 
 def test_a_wire_build_for_an_aborted_execution_claims_nothing(ladder):
-    _listen(ladder)
+    ladder.listen_for_scope_outcomes()
     ladder.submit()
     ladder.run_tier(CONTINUE)
     stamped_id = ladder.session.run_id
@@ -259,11 +252,11 @@ def _cancel_run(ladder: ShellLadder, run_id: str, monkeypatch) -> None:
 
 
 def test_cancelling_the_stamped_run_leaves_the_listener_only_its_stamp(ladder, monkeypatch):
-    _listen(ladder)
+    ladder.listen_for_scope_outcomes()
     ladder.submit()
     ladder.run_tier(CONTINUE)
     stamped = ladder.session
-    ladder.submitted_work[-1].job_wire_for(ladder.scope)
+    wire = ladder.submitted_work[-1].job_wire_for(ladder.scope)
 
     _cancel_run(ladder, stamped.run_id, monkeypatch)
 
@@ -279,7 +272,7 @@ def test_cancelling_the_stamped_run_leaves_the_listener_only_its_stamp(ladder, m
             "runId": stamped.run_id,
             "rowComplete": durable_row_complete("late persist after cancel").row_complete,
             "onWalk": False,
-            "claimEpoch": 0,
+            "ladderStamp": wire["ladderStamp"],
             "searchEffort": FINISHED_SEARCH_EFFORT,
             "improvesStoredRow": False,
         },
@@ -289,7 +282,7 @@ def test_cancelling_the_stamped_run_leaves_the_listener_only_its_stamp(ladder, m
 
 
 def test_cancelling_a_reopened_run_cancels_the_resumable_detached_shell(ladder, monkeypatch):
-    _listen(ladder)
+    ladder.listen_for_scope_outcomes()
     ladder.submit()
     ladder.run_tier(CONTINUE)
     detached = ladder.session

@@ -13,13 +13,21 @@ from api.analytics.military_score_inference.row_complete_factory import row_comp
 from api.analytics.military_score_inference.solver import (
     STATUS_EXACT,
 )
-from api.analytics.scores.tier_row_run_registry import get_row_run, new_tier_row_run
+from api.analytics.scores.tier_row_run_registry import (
+    TierLadderStamp,
+    get_row_run,
+    new_tier_row_run,
+)
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.memory_asset import MemoryAssetBackend
 from api_test_support.export_chain_test_fixtures import fixed_turn_settings
 
 from tests.scores_exports_helpers import FINISHED_SEARCH_EFFORT, scores_export_context
-from tests.scores_ladder_helpers import stamp_run_ladder
+from tests.scores_ladder_helpers import (
+    CLAIM_EXECUTION_GENERATION,
+    CLAIM_SCORES_EPOCH,
+    stamp_run_ladder,
+)
 from tests.scores_row_lifecycle_test_helpers import (
     _session_for_player,
 )
@@ -30,8 +38,7 @@ def test_a_same_scope_preempt_leaves_the_row_registered_to_persist(
 ):
     """A preempt must not cancel or detach the preempted stream's row; it still persists.
 
-    Fingerprint: cancel-on-detach raced with ScoresPersistencePolicy, which skips
-    cancelled runs -- durable evidence dropped even though the worker finished a
+    A cancel would drop durable evidence although the worker finished a
     RowComplete. The row stays ``REGISTERED`` until its own stream ends.
     """
     from api.analytics.export_context import make_analytic_query_context
@@ -77,6 +84,7 @@ def test_a_same_scope_preempt_leaves_the_row_registered_to_persist(
                 first_token,
             )
 
+        ladder_stamp = stamp_run_ladder(row_run)
         second_token = scheduler.begin_scope(scope)
         assert second_token != first_token
         assert not scheduler.owns_table_stream(first_token)
@@ -117,7 +125,7 @@ def test_a_same_scope_preempt_leaves_the_row_registered_to_persist(
                 "runId": session.run_id,
                 "rowComplete": row_complete,
                 "onWalk": False,
-                "claimEpoch": 0,
+                "ladderStamp": ladder_stamp,
                 "searchEffort": FINISHED_SEARCH_EFFORT,
                 "improvesStoredRow": False,
             },
@@ -128,12 +136,13 @@ def test_a_same_scope_preempt_leaves_the_row_registered_to_persist(
         assert stored.summary == "a preempt must not block persist"
         assert get_row_run_phase(session.run_id) is RowRunPhase.REGISTERED
 
-        # Compact cancel admission still refuses a late persist.
+        # A cancel refuses the run's late persist.
         persistence.delete_row(628580, 1, turn_number, player_id)
         cancelled = new_tier_row_run(_session_for_player(sample_turn, player_id=player_id))
         register_row_run(cancelled, precedence=ClaimPrecedence.STREAM)
         from api.analytics.scores.tier_row_run_registry import _mark_row_run_cancelled
 
+        cancelled_stamp = stamp_run_ladder(cancelled)
         _mark_row_run_cancelled(cancelled.run_id)
         assert decide_scores_row_persist(cancelled.run_id) == PersistDecision.refuse(
             should_retire=True
@@ -151,7 +160,7 @@ def test_a_same_scope_preempt_leaves_the_row_registered_to_persist(
                 "runId": cancelled.run_id,
                 "rowComplete": row_complete,
                 "onWalk": False,
-                "claimEpoch": 0,
+                "ladderStamp": cancelled_stamp,
                 "searchEffort": FINISHED_SEARCH_EFFORT,
                 "improvesStoredRow": False,
             },
@@ -248,7 +257,7 @@ def test_stream_disconnect_detaches_without_cancel_and_allows_persist(sample_tur
                 stream_token,
             )
 
-        stamp_run_ladder(row_run)
+        ladder_stamp = stamp_run_ladder(row_run)
         scheduler.detach_inference_stream(scope, stream_token=stream_token)
         assert get_row_run(session.run_id) is row_run
         assert get_row_run_phase(session.run_id) is RowRunPhase.DETACHED
@@ -287,7 +296,7 @@ def test_stream_disconnect_detaches_without_cancel_and_allows_persist(sample_tur
                 "runId": session.run_id,
                 "rowComplete": row_complete,
                 "onWalk": False,
-                "claimEpoch": 0,
+                "ladderStamp": ladder_stamp,
                 "searchEffort": FINISHED_SEARCH_EFFORT,
                 "improvesStoredRow": False,
             },
@@ -300,7 +309,7 @@ def test_stream_disconnect_detaches_without_cancel_and_allows_persist(sample_tur
 
 
 def test_unknown_run_id_without_rowrun_or_resolution_refuses_persist(sample_turn):
-    """Missing retained RowRun must not write (silent refuse, not raise)."""
+    """A save whose run holds no ladder claim must not write (silent refuse, not raise)."""
     from api.analytics.export_context import make_analytic_query_context
     from api.analytics.options import TurnAnalyticsOptions
     from api.analytics.scores.compute_orchestration import ScoresPersistencePolicy
@@ -355,7 +364,9 @@ def test_unknown_run_id_without_rowrun_or_resolution_refuses_persist(sample_turn
                 "runId": unknown_run_id,
                 "rowComplete": row_complete,
                 "onWalk": False,
-                "claimEpoch": 0,
+                "ladderStamp": TierLadderStamp(
+                    unknown_run_id, CLAIM_EXECUTION_GENERATION, CLAIM_SCORES_EPOCH
+                ),
                 "searchEffort": FINISHED_SEARCH_EFFORT,
                 "improvesStoredRow": False,
             },

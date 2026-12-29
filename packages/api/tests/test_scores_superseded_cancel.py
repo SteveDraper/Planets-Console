@@ -1,11 +1,9 @@
-"""A cancel that a later registration supersedes leaves the old run's persist ``ABSENT``.
+"""A cancelled run whose scope a later registration has taken cannot save its row.
 
-Scores keeps one compact cancelled admission per scope, and a later
-``REGISTERED`` run at that scope supersedes it (ADR 0006 §1). Run A is
-cancelled while a sibling background run C still holds the scope, so the
+Run A is cancelled while a sibling background run C still holds the scope, so the
 cancel does not abort the scope's node, and the stream re-admits the row as
-run B. A's late persist finds no shell and no cancel memory: it is refused
-with nothing to retire and writes nothing, and B's row reaches a terminal.
+run B. A's ladder claim is no longer the scope's, so A's late persist is refused
+and writes nothing, and B's row reaches a terminal.
 
 Two orderings: the worker is held before the scope's ladder claim (A never
 claimed), or inside A's tier step (A's step in flight).
@@ -44,17 +42,18 @@ from api.analytics.military_score_inference.row_complete_factory import row_comp
 from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.options import TurnAnalyticsOptions
-from api.analytics.scores import compute_orchestration
+from api.analytics.scores import persist_guard
 from api.analytics.scores.compute_orchestration import ScoresPersistencePolicy
-from api.analytics.scores.persist_decision import PersistDecision
 from api.analytics.scores.row_lifecycle import apply_scores_row_lifecycle
 from api.analytics.scores.tier_row_run_registry import (
+    TierLadderStamp,
     get_row_run,
     retained_row_run_ids_for_tests,
 )
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute.pools import reset_compute_worker_pool_for_tests
 from api.compute.runtime import get_compute_orchestrator, reset_orchestrators_for_tests
+from api.compute.scope import ComputeScope
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.memory_asset import MemoryAssetBackend
@@ -71,6 +70,7 @@ from tests.scores_held_worker_helpers import (
     hold_first_ladder_claim,
     patch_tier_step_that_completes_the_ladder,
 )
+from tests.scores_ladder_helpers import CLAIM_SCORES_EPOCH
 from tests.scores_row_lifecycle_test_helpers import (
     _patch_scores_dag_without_fleet_deps,
     _wait_until,
@@ -82,7 +82,6 @@ from tests.table_stream_test_helpers import end_stream_inline, install_scheduled
 
 GAME_ID = 628580
 PERSPECTIVE = 1
-REFUSED_WITH_NOTHING_TO_RETIRE = PersistDecision.refuse(should_retire=False)
 
 pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
 
@@ -96,7 +95,11 @@ class HeldAt(enum.Enum):
 
 @dataclass(frozen=True, slots=True)
 class SupersededCancel:
-    """A superseded cancel at one scope, with the worker still held."""
+    """A superseded cancel at one scope, with the worker still held.
+
+    ``claim_answers`` holds, per save that asked whether its ladder claim is
+    current, the saving run's id and the answer.
+    """
 
     scheduler: InferenceRowScheduler
     controller: InferenceTableStreamController
@@ -104,7 +107,7 @@ class SupersededCancel:
     run_a: InferenceRowStreamSession
     run_b: InferenceRowStreamSession
     sibling_c: InferenceRowStreamSession
-    decisions: list[tuple[str, PersistDecision]]
+    claim_answers: list[tuple[str, bool]]
     release_worker: threading.Event
 
     @property
@@ -116,14 +119,16 @@ class SupersededCancel:
             GAME_ID, PERSPECTIVE, self.run_a.turn_number, self.player_id
         )
 
-    def decisions_for(self, run_id: str) -> list[PersistDecision]:
-        return [decision for decided_run_id, decision in self.decisions if decided_run_id == run_id]
+    def claim_answers_for(self, run_id: str) -> list[bool]:
+        return [answer for saving_run_id, answer in self.claim_answers if saving_run_id == run_id]
 
     def persist_late_for_a(self) -> None:
-        """Run A's persist as its worker would after the cancel."""
+        """Run A's persist as its worker would after the cancel, under A's claim."""
+        scope = scores_root_scope_for_session(self.run_a)
+        generation = get_compute_orchestrator().nodes[scope].execution_generation
         ScoresPersistencePolicy().persist(
             self.controller.query_context,
-            scores_root_scope_for_session(self.run_a),
+            scope,
             {
                 "runId": self.run_a.run_id,
                 "rowComplete": row_complete_with_summary(
@@ -131,7 +136,7 @@ class SupersededCancel:
                     summary="the superseded run must not persist",
                 ),
                 "onWalk": False,
-                "claimEpoch": 0,
+                "ladderStamp": TierLadderStamp(self.run_a.run_id, generation, CLAIM_SCORES_EPOCH),
                 "searchEffort": FINISHED_SEARCH_EFFORT,
                 "improvesStoredRow": False,
             },
@@ -141,19 +146,17 @@ class SupersededCancel:
         end_stream_inline(self.scheduler, self.controller.scope, self.controller.stream_token)
 
 
-def _record_persist_decisions(
-    monkeypatch: pytest.MonkeyPatch,
-) -> list[tuple[str, PersistDecision]]:
-    decisions: list[tuple[str, PersistDecision]] = []
-    real_decide = compute_orchestration.decide_scores_row_persist
+def _record_claim_answers(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, bool]]:
+    answers: list[tuple[str, bool]] = []
+    is_current = persist_guard.is_current_ladder_claim
 
-    def recording_decide(run_id: str) -> PersistDecision:
-        decision = real_decide(run_id)
-        decisions.append((run_id, decision))
-        return decision
+    def recording_is_current(scope: ComputeScope, stamp: TierLadderStamp) -> bool:
+        answer = is_current(scope, stamp)
+        answers.append((stamp.run_id, answer))
+        return answer
 
-    monkeypatch.setattr(compute_orchestration, "decide_scores_row_persist", recording_decide)
-    return decisions
+    monkeypatch.setattr(persist_guard, "is_current_ladder_claim", recording_is_current)
+    return answers
 
 
 @pytest.fixture
@@ -201,7 +204,7 @@ def _supersede_cancel(
     )
     if held_at is HeldAt.LADDER_CLAIM:
         hold_first_ladder_claim(monkeypatch, gate)
-    decisions = _record_persist_decisions(monkeypatch)
+    claim_answers = _record_claim_answers(monkeypatch)
 
     persistence = InferenceRowPersistenceService(MemoryAssetBackend(initial={}))
     query_context = make_analytic_query_context(
@@ -273,7 +276,7 @@ def _supersede_cancel(
         run_a=scheduled_a.session,
         run_b=scheduled_b.session,
         sibling_c=sibling_c,
-        decisions=decisions,
+        claim_answers=claim_answers,
         release_worker=gate.release,
     )
 
@@ -285,7 +288,7 @@ def _assert_a_is_superseded_and_its_late_persist_refused(case: SupersededCancel)
 
     case.persist_late_for_a()
 
-    assert case.decisions_for(case.run_a.run_id) == [REFUSED_WITH_NOTHING_TO_RETIRE]
+    assert case.claim_answers_for(case.run_a.run_id) == [False]
     assert case.stored_row() is None
     assert case.run_a.run_id not in retained_row_run_ids_for_tests()
 
@@ -300,8 +303,8 @@ def test_superseded_cancel_before_the_ladder_claim_refuses_a_and_persists_b(
     case.release_worker.set()
     wait_for_row_complete(case.run_b)
     _wait_until(lambda: case.stored_row() is not None)
-    assert case.decisions_for(case.run_b.run_id) == [PersistDecision.allow()]
-    assert case.decisions_for(case.run_a.run_id) == [REFUSED_WITH_NOTHING_TO_RETIRE]
+    assert case.claim_answers_for(case.run_b.run_id) == [True]
+    assert case.claim_answers_for(case.run_a.run_id) == [False]
 
     case.end_stream()
     _wait_until(lambda: not retained_row_run_ids_for_tests())
@@ -338,8 +341,9 @@ def test_superseded_cancel_mid_step_refuses_a_late_persist(
 
     case.release_worker.set()
     wait_for_row_complete(case.run_b)
-    _wait_until(lambda: len(case.decisions_for(case.run_a.run_id)) == 2)
-    assert case.decisions_for(case.run_a.run_id) == [REFUSED_WITH_NOTHING_TO_RETIRE] * 2
+    _wait_until(lambda: len(case.claim_answers_for(case.run_a.run_id)) == 2)
+    assert case.claim_answers_for(case.run_a.run_id) == [False, False]
+    assert case.stored_row() is None
     assert case.run_a.run_id not in retained_row_run_ids_for_tests()
 
 

@@ -7,16 +7,17 @@ Owns scores ``RowRun`` shells and compact persist admission. Types
 Retained shells use ``RowRunPhase`` (``REGISTERED`` / ``DETACHED`` only). Detach keeps
 a shell, as ``DETACHED``, only while the scope's ladder stamp names it; any
 other run is retired at detach.
-Cancel drops the shell immediately and records compact cancelled admission
-keyed by scores scope so ``PersistAdmission.CANCEL_DENY`` still denies late
-persist. A later ``REGISTERED`` for the same scope supersedes that cancelled
-admission (preempt / re-adopt). Memory is O(scopes with an outstanding
-cancel), not an unbounded UUID FIFO.
+Cancel drops the shell immediately, which releases a ladder stamp that names
+it, and records compact cancelled admission keyed by scores scope. A later
+``REGISTERED`` for the same scope supersedes that cancelled admission
+(preempt / re-adopt). Memory is O(scopes with an outstanding cancel), not an
+unbounded UUID FIFO.
 
 Lifecycle matrix sides (detach / cancel / retire) are applied by
 :func:`api.analytics.scores.row_lifecycle.apply_scores_row_lifecycle`.
-Production persist writers use :func:`decide_scores_row_persist` (admission +
-phase under one lock) -- not :func:`get_persist_admission` directly.
+Whether a tier step's row save may still write is one question,
+:func:`is_current_ladder_claim`: the scope's ladder stamp must equal the one
+the step's claim wrote. Neither admission nor shell phase decides it.
 
 Tier ladder resume and hand-over. Each ``tier_solve`` wire build claims the
 scope's ladder through :func:`claim_tier_ladder`, one atomic registry
@@ -45,9 +46,10 @@ node execution and scores epoch. A winner the serving stamp does not name,
 and that receives no hand-over, gets a pending ladder rebuild instead
 (:func:`take_pending_rebuild`). Every other ``REGISTERED`` or ``DETACHED``
 run for the scope is retired, and their ids are returned so the scheduler
-forgets them. A stamp is also released when its shell is dropped
-(retire-after-write, cancel, retire) and when the scores node completes or
-fails (:func:`release_tier_ladder_for_scope`).
+forgets them. A stamp is also released when its shell is dropped (cancel,
+retire) and when the scores node completes or fails
+(:func:`release_tier_ladder_for_scope`), which also retires a ``DETACHED``
+shell.
 
 A node execution that ends by abort instead cancels the run its stamp names:
 ``CANCEL`` on a :class:`StampedLadderRun` releases the stamp and drops and
@@ -130,6 +132,8 @@ class ClaimPrecedence(Enum):
 class LadderClaim:
     """The RowRun stamped to serve a scope's ladder, and what the claim did to the others.
 
+    ``stamp`` is the stamp the claim wrote, which a save made under this
+    claim must still find (:func:`is_current_ladder_claim`).
     ``retired_run_ids`` names every other run for the scope, now retired; the
     scheduler forgets them. ``ladder_handed_over`` is true when ``run`` took
     over another run's unfinished ladder, so its stream has not yet seen that
@@ -137,6 +141,7 @@ class LadderClaim:
     """
 
     run: RowRun
+    stamp: TierLadderStamp
     retired_run_ids: tuple[str, ...]
     ladder_handed_over: bool
 
@@ -422,14 +427,28 @@ def claim_tier_ladder(
         if stamp is not None:
             scope_run_ids[stamp.run_id] = None
         retired_run_ids = tuple(run_id for run_id in scope_run_ids if run_id != winner.run_id)
-        _ladder_stamp_by_scope_key[scope_key] = TierLadderStamp(
-            winner.run_id, execution_generation, scores_epoch
-        )
+        claimed_stamp = TierLadderStamp(winner.run_id, execution_generation, scores_epoch)
+        _ladder_stamp_by_scope_key[scope_key] = claimed_stamp
         for run_id in retired_run_ids:
             _retire_row_run_locked(run_id)
         return LadderClaim(
-            run=winner, retired_run_ids=retired_run_ids, ladder_handed_over=handed_over
+            run=winner,
+            stamp=claimed_stamp,
+            retired_run_ids=retired_run_ids,
+            ladder_handed_over=handed_over,
         )
+
+
+def is_current_ladder_claim(scope: ComputeScope, stamp: TierLadderStamp) -> bool:
+    """Whether ``stamp``'s ladder claim is still ``scope``'s current one.
+
+    This decides whether a row save made under that claim may write. The whole
+    stamp is compared, so a newer execution's claim ends an older one's also
+    when both name the same run. False once the stamp is released: by a cancel
+    or a retire of its run, or by the end of its node.
+    """
+    with _lock:
+        return _ladder_stamp_by_scope_key.get(InferenceRowScope.from_root(scope)) == stamp
 
 
 def _hand_over_unfinished_ladder_locked(holder: RowRun, winner: RowRun) -> bool:
@@ -479,21 +498,20 @@ def get_row_run_phase(run_id: str) -> RowRunPhase | None:
 def get_persist_admission(run_id: str) -> PersistAdmission:
     """Registry-internal admission lookup (shell vs compact cancel vs absent).
 
-    Not a production persist gate. Public callers use
-    :func:`decide_scores_row_persist`. This probe exists for admission-memory
-    unit tests only.
+    Not a persist gate: :func:`is_current_ladder_claim` decides whether a save
+    may write. This probe exists for admission-memory unit tests only.
     """
     with _lock:
         return _persist_admission_locked(run_id)
 
 
 def decide_scores_row_persist(run_id: str) -> PersistDecision:
-    """Sole production persist gate: atomic admission + phase → ``PersistDecision``.
+    """Atomic admission + phase → ``PersistDecision``. No production caller.
 
-    Holds ``_lock`` for the whole map so callers never compose
+    Not a persist gate: :func:`is_current_ladder_claim` decides whether a save
+    may write. Holds ``_lock`` for the whole map so callers never compose
     :func:`get_persist_admission` and :func:`get_row_run_phase` across two
-    lock acquisitions. Once returned, a later cancel does not revoke the
-    decision for that persist attempt.
+    lock acquisitions.
 
     Mapping (via :func:`persist_decision_from_admission`):
 
@@ -506,8 +524,7 @@ def decide_scores_row_persist(run_id: str) -> PersistDecision:
     ``ABSENT``, not ``CANCEL_DENY``: the scope's compact cancel memory went
     with the supersede, so the refuse has nothing to retire.
 
-    Both refuse outcomes must not write. Persist policy treats them as silent
-    no-ops. Cancel intent must go through
+    Cancel intent must go through
     :func:`api.analytics.scores.row_lifecycle.apply_scores_row_lifecycle`
     (``RowLifecycleOp.CANCEL``); the live cancel token is not a persist gate.
     """
@@ -534,10 +551,10 @@ def _detach_row_run(run_id: str) -> None:
 
     A run the scope's ladder stamp names goes ``REGISTERED`` → ``DETACHED``: it
     stops being one of the scope's candidates and the shell is kept by id, so
-    a late persist still finds it and the scope's next ``tier_solve``
-    continuation can resume or hand over its ladder. The stamp keeps it
-    whether or not the stamp still serves: a stale stamp is released,
-    retiring the shell, at the scope's next claim.
+    the scope's next ``tier_solve`` continuation can resume or hand over its
+    ladder. Its stamp stays too, so its step in flight may still save. The
+    stamp keeps the shell whether or not the stamp still serves: a stale stamp
+    is released, retiring the shell, at the scope's next claim.
 
     Any other run is retired (the RETIRE side). Only a stamped run can have a
     step in flight or a persist to come: the claim stamps a run before its

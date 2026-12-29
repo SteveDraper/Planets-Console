@@ -113,7 +113,7 @@ def test_a_registered_run_wins_over_the_detached_one(sample_turn, registry_run, 
     assert get_row_run(reopened.run_id) is reopened
 
 
-def test_retire_after_write_clears_the_resume_entry(registry_run):
+def test_a_retire_clears_the_resume_entry(registry_run):
     run, scope = registry_run
     _claim_and_detach(run, scope)
 
@@ -169,6 +169,7 @@ def test_the_scope_outcome_listener_retires_the_entry_on_terminal(registry_run, 
 
 
 def test_closing_the_stream_mid_ladder_resumes_the_same_run_to_a_durable_persist(ladder):
+    ladder.listen_for_scope_outcomes()
     ladder.submit()
     stream_run_id = ladder.session.run_id
     ladder.run_tier(TierJobContinue())
@@ -183,7 +184,7 @@ def test_closing_the_stream_mid_ladder_resumes_the_same_run_to_a_durable_persist
     assert node.state == "complete", node.error
     assert ladder.tier_runs == [stream_run_id] * 3
     assert ladder.persisted_summary() == "resumed after close"
-    # ALLOW + DETACHED persists, then retires the shell after the write.
+    # The node's end releases the stamp and retires the shell no stream owns.
     assert get_row_run(stream_run_id) is None
 
 

@@ -63,6 +63,7 @@ from api.analytics.scores.export_services import resolve_scores_services
 from api.analytics.scores.tier_row_run_registry import (
     ClaimPrecedence,
     LadderClaim,
+    TierLadderStamp,
     claim_tier_ladder,
     new_tier_row_run,
     register_row_run,
@@ -121,8 +122,10 @@ def claim_ladder(
 
 def stamp_run_ladder(
     run: RowRun, *, execution_generation: int = CLAIM_EXECUTION_GENERATION
-) -> None:
+) -> TierLadderStamp:
     """Claim ``run``'s ladder for one node execution, as a tier wire build does.
+
+    Returns the claim's stamp, which the run's persist payload carries.
 
     The run must be the scope's top-ranked ``REGISTERED`` run. Stamped, it models a
     row whose ladder is in use, which a stream end keeps ``DETACHED`` for resume
@@ -138,6 +141,7 @@ def stamp_run_ladder(
     )
     claim = claim_ladder(scope, execution_generation=execution_generation)
     assert claim is not None and claim.run is run
+    return claim.stamp
 
 
 def ladder_session(sample_turn, player_id: int) -> InferenceRowStreamSession:
@@ -320,6 +324,12 @@ class ShellLadder:
                 self.orchestrator.nodes[self.scope].execution_generation + generation_offset
             ),
             is_execution_live=live_execution,
+        )
+
+    def listen_for_scope_outcomes(self) -> None:
+        """Attach the scores scope-outcome listener, as a live submit does, to the orchestrator."""
+        self.orchestrator.observers.register_scope_outcome_listener(
+            self.scheduler._on_orchestrator_scope_outcome
         )
 
     def close_stream(self) -> None:
