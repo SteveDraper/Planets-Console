@@ -36,13 +36,13 @@ from api.analytics.military_score_inference.inference_table_stream_controller im
 from api.analytics.military_score_inference.inference_table_stream_registry import (
     reset_inference_table_stream_registry_for_tests,
 )
-from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.military_score_inference.tier_ladder_registration import (
     SubmitDeferredRegistration,
 )
 from api.analytics.scores.tier_row_run_registry import reset_tier_row_run_registry_for_tests
 from api.compute.pools import reset_compute_worker_pool_for_tests
 from api.compute.runtime import reset_orchestrators_for_tests
+from api.models.search_effort_level import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.streaming.table_stream.row_stream_resolution_registry import (
     clear_stream_resolutions,
 )

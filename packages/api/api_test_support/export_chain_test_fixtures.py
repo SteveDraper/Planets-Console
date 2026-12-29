@@ -28,10 +28,6 @@ from api.analytics.fleet.serialization import (
     persisted_fleet_ledger_to_json,
 )
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
-from api.analytics.military_score_inference.search_effort import (
-    DEFAULT_SEARCH_EFFORT_LEVEL,
-    SearchEffortLevel,
-)
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.options import TurnAnalyticsOptions
 from api.analytics.scores.export_services import ScoresExportContext
@@ -42,11 +38,9 @@ from api.compute.scope_node_view import ScopeNodeViews
 from api.concepts.accelerated_scoreboard import accelerated_ensure_floor
 from api.errors import NotFoundError
 from api.models.game import GameSettings, TurnInfo
-from api.serialization.backfill_earlier_turns import (
-    backfill_earlier_turns_document,
-    backfill_earlier_turns_store_key,
-)
+from api.models.search_effort_level import DEFAULT_SEARCH_EFFORT_LEVEL, SearchEffortLevel
 from api.serialization.inference_row_persistence import PersistedInferenceRow
+from api.serialization.per_game_settings import BACKFILL_EARLIER_TURNS
 from api.serialization.turn import turn_info_from_json, turn_info_to_json
 from api.services.credential_service import CredentialService
 from api.services.game_service import GameService
@@ -243,10 +237,7 @@ def enable_backfill_earlier_turns(ctx) -> None:
     The product default is off. Tests of that chain opt in here.
     """
     services = ctx.export_services["fleet"]
-    services.persistence._storage.put(
-        backfill_earlier_turns_store_key(ctx.game_id),
-        backfill_earlier_turns_document(True),
-    )
+    BACKFILL_EARLIER_TURNS.write(services.persistence._storage, ctx.game_id, True)
 
 
 def export_chain_query_context(

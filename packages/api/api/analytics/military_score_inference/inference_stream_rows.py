@@ -38,11 +38,11 @@ from api.analytics.military_score_inference.inference_stream_session import (
 from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
     PriorTurnFleetTorpResolution,
 )
-from api.analytics.military_score_inference.search_effort import SearchEffortLevel
 from api.analytics.military_score_inference.stored_row_use import StoredRowUse, stored_row_use
 from api.analytics.scoreboard_evidence import annotate_scoreboard_paint
 from api.exceptions import SCORES_FAILURE_CLIENT_DETAIL, CoreAPIError
 from api.models.game import Score, TurnInfo
+from api.models.search_effort_level import SearchEffortLevel
 from api.serialization.inference_row_persistence import wire_complete_from_persisted_row
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.streaming.table_stream.scoped_connect import iter_table_stream_connect_with_scope

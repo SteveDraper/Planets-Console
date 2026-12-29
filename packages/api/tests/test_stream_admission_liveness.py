@@ -18,7 +18,6 @@ from api.analytics.military_score_inference.inference_stream_scope import Infere
 from api.analytics.military_score_inference.inference_table_stream_controller import (
     InferenceTableStreamController,
 )
-from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.military_score_inference.tier_ladder_registration import (
     BackgroundRegistration,
     StreamBoundRegistration,
@@ -28,6 +27,7 @@ from api.analytics.military_score_inference.tier_ladder_registration import (
 from api.analytics.scores.tier_row_run_registry import get_row_run, get_row_run_phase
 from api.compute.orchestrator import ComputeOrchestrator
 from api.compute.scope import ComputeScope
+from api.models.search_effort_level import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.streaming.table_stream.connect import AdmissionSubmit
 from api.streaming.table_stream.row_run_lifecycle import RowRunPhase
 from api_test_support.export_chain_test_fixtures import (

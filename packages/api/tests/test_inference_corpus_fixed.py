@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 
 from api.analytics.military_score_inference.analytic import SolvedRun
 from api.analytics.military_score_inference.models import InferenceObservation
-from api.analytics.military_score_inference.search_effort import SearchEffortLevel
+from api.models.search_effort_level import SearchEffortLevel
 
 from tests.inference_corpus import run_fixed_corpus
 from tests.inference_corpus.manifest import load_manifest

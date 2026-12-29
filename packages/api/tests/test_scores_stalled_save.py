@@ -15,10 +15,11 @@ from dataclasses import dataclass, replace
 
 import pytest
 from api.analytics.military_score_inference.inference_row_runner import TierJobRowComplete
-from api.analytics.military_score_inference.search_effort import RowSearchEffort, SearchEffortLevel
+from api.analytics.military_score_inference.search_effort import RowSearchEffort
 from api.analytics.scores import compute_orchestration
 from api.analytics.scores.epoch import ScoresEpochPersistGuard
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
+from api.models.search_effort_level import SearchEffortLevel
 
 from tests.production_dag_harness import (
     STREAM_TURN,

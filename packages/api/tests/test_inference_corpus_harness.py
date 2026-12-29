@@ -5,8 +5,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from api.analytics.military_score_inference.analytic import SkippedRun
-from api.analytics.military_score_inference.search_effort import SearchEffortLevel
 from api.concepts.races import HORWASP_RACE_ID
+from api.models.search_effort_level import SearchEffortLevel
 
 from tests.inference_corpus.fixtures import load_turn_fixture
 from tests.inference_corpus.manifest import load_manifest, resolve_player_id

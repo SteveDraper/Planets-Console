@@ -36,7 +36,6 @@ from api.analytics.homeworld_locator.baseline_ensure import _durable_viewpoint_p
 from api.analytics.military_score_inference.inference_path import NoPriorTurnPath
 from api.analytics.military_score_inference.inference_stream_domain_events import RowFailed
 from api.analytics.military_score_inference.inference_stream_rows import build_inference_row_plan
-from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.scores import exports as scores_exports
 from api.analytics.scores.epoch import ScoresEpochPersistGuard
 from api.compute.errors import ComputeRequesterEndedError, PersistDependencyRecoveryExhaustedError
@@ -59,6 +58,7 @@ from api.exceptions import (
     log_withheld_error,
 )
 from api.models.game import TurnInfo
+from api.models.search_effort_level import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.models.turn_write import TurnWrite
 from api.services.game_service import GameService
 from api.services.homeworld_assertion_service import HomeworldAssertionService

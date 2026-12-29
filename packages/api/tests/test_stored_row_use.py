@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import pytest
-from api.analytics.military_score_inference.search_effort import RowSearchEffort, SearchEffortLevel
+from api.analytics.military_score_inference.search_effort import RowSearchEffort
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.military_score_inference.stored_row_use import StoredRowUse, stored_row_use
+from api.models.search_effort_level import SearchEffortLevel
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api_test_support.export_chain_test_fixtures import enable_backfill_earlier_turns
 

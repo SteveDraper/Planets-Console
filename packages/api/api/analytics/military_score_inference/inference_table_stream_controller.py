@@ -37,7 +37,6 @@ from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
     UNAVAILABLE_PRIOR_FLEET,
     PriorTurnFleetTorpResolution,
 )
-from api.analytics.military_score_inference.search_effort import SearchEffortLevel
 from api.analytics.military_score_inference.tier_ladder_registration import (
     BackgroundRegistration,
     StreamBoundRegistration,
@@ -50,6 +49,7 @@ from api.analytics.scoreboard_evidence import (
 )
 from api.exceptions import INTERNAL_ERROR_DETAIL, client_error_detail
 from api.models.game import TurnInfo
+from api.models.search_effort_level import SearchEffortLevel
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.streaming.table_stream.connect import AdmissionDispatch, AdmissionSubmit
 from api.streaming.table_stream.controller_base import (

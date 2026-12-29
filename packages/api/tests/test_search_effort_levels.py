@@ -17,11 +17,7 @@ from api.analytics.military_score_inference.inference_stream_orchestration impor
     continue_ladder_state,
     new_ladder_state,
 )
-from api.analytics.military_score_inference.search_effort import (
-    DEFAULT_SEARCH_EFFORT_LEVEL,
-    SearchEffortLevel,
-    SearchEffortLimits,
-)
+from api.analytics.military_score_inference.search_effort import SearchEffortLimits
 from api.analytics.military_score_inference.tier_ladder import LadderRebuild, rebuild_tier_ladder
 from api.analytics.military_score_inference.tier_policy import (
     default_tier_policy_path,
@@ -33,6 +29,7 @@ from api.analytics.military_score_inference.tier_policy import (
 )
 from api.analytics.scores.tier_row_run_registry import new_tier_row_run
 from api.exceptions import InferenceSearchInvariantError
+from api.models.search_effort_level import DEFAULT_SEARCH_EFFORT_LEVEL, SearchEffortLevel
 
 from tests import scores_exports_helpers
 from tests.inference_corpus.fixtures import load_turn_fixture

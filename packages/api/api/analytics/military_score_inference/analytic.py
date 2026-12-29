@@ -54,9 +54,9 @@ from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
 from api.analytics.military_score_inference.prior_turn_fleet_torp_overlay import (
     fleet_torp_input_status_diagnostics,
 )
-from api.analytics.military_score_inference.search_effort import SearchEffortLevel
 from api.models.game import TurnInfo
 from api.models.player import Score
+from api.models.search_effort_level import SearchEffortLevel
 
 __all__ = [
     "is_after_ship_limit",

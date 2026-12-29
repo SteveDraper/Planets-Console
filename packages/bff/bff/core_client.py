@@ -23,6 +23,7 @@ from api.handlers.stellar_cartography import (
 )
 from api.handlers.warp_well import coordinate_in_well, warp_well_cells
 from api.models.game import GameInfo, TurnInfo
+from api.models.search_effort_level import SearchEffortLevel
 from api.planets_nu import PlanetsNuClient
 from api.services.backfill_walk_stop import WalkStopFollowUp, stop_backfill_walks
 from api.services.credential_service import CredentialService
@@ -55,6 +56,7 @@ from api.transport.homeworld_assertions import (
 )
 from api.transport.league_teams import LeagueTeamsResponse
 from api.transport.load_all_turns import LoadAllStreamItem
+from api.transport.search_effort_level import SearchEffortLevelBody
 from api.transport.territory_movie import TerritoryMovieResponse
 from api.transport.turn_ensure import TurnEnsureRequest
 from fastapi import HTTPException
@@ -151,6 +153,16 @@ class CoreClient:
     def set_backfill_earlier_turns(self, game_id: int, enabled: bool) -> BackfillEarlierTurnsBody:
         stored = self._invoke(lambda: self._games.set_backfill_earlier_turns(game_id, enabled))
         return BackfillEarlierTurnsBody(backfillEarlierTurns=stored)
+
+    def get_search_effort_level(self, game_id: int) -> SearchEffortLevelBody:
+        level = self._invoke(lambda: self._games.get_search_effort_level(game_id))
+        return SearchEffortLevelBody(searchEffortLevel=level)
+
+    def set_search_effort_level(
+        self, game_id: int, level: SearchEffortLevel
+    ) -> SearchEffortLevelBody:
+        stored = self._invoke(lambda: self._games.set_search_effort_level(game_id, level))
+        return SearchEffortLevelBody(searchEffortLevel=stored)
 
     def stop_backfill_walks(self, game_id: int) -> WalkStopFollowUp:
         """Stop the game's accepted walks and return Core's follow-up for the route to run later.

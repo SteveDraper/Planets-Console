@@ -8,11 +8,12 @@ from api.analytics.military_score_inference.host_turn_targets import (
     host_turn_functional_target_to_persistence_dict,
 )
 from api.analytics.military_score_inference.inference_admission import STATUS_PLAYER_NOT_FOUND
-from api.analytics.military_score_inference.search_effort import RowSearchEffort, SearchEffortLevel
+from api.analytics.military_score_inference.search_effort import RowSearchEffort
 from api.analytics.military_score_inference.solver import STATUS_EXACT, STATUS_TIME_LIMITED
 from api.analytics.scores.compute_orchestration import SCORES_PERSISTENCE_POLICY
 from api.analytics.scores.tier_row_run_registry import TierLadderStamp
 from api.exceptions import ValidationError
+from api.models.search_effort_level import SearchEffortLevel
 from api.serialization.inference_row_persistence import (
     INFERENCE_ROW_PERSISTENCE_VERSION,
     PersistedInferenceRow,

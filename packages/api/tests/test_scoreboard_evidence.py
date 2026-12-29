@@ -28,7 +28,6 @@ from api.analytics.military_score_inference.inference_table_stream_controller im
 )
 from api.analytics.military_score_inference.models import InferenceResult
 from api.analytics.military_score_inference.row_complete_factory import row_complete_with_summary
-from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.options import TurnAnalyticsOptions
 from api.analytics.scoreboard_evidence import (
@@ -38,6 +37,7 @@ from api.analytics.scoreboard_evidence import (
 )
 from api.analytics.scores.exports import _persist_immediate_row_admission
 from api.concepts.accelerated_scoreboard import prior_chain_turn
+from api.models.search_effort_level import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.services.evidence_bump import ledger_deletes_for
 from api.services.inference_invalidation_service import InferenceInvalidationService

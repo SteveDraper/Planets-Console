@@ -6,8 +6,8 @@ from enum import StrEnum
 
 from api.analytics.export_context import AnalyticQueryContext
 from api.analytics.military_score_inference.prior_fleet_walk import row_awaits_its_walk
-from api.analytics.military_score_inference.search_effort import SearchEffortLevel
 from api.models.game import TurnInfo
+from api.models.search_effort_level import SearchEffortLevel
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 
 

@@ -14,14 +14,11 @@ from api.exceptions import NotFoundError, ValidationError
 from api.models.enums import GameStatus
 from api.models.game import GameInfo
 from api.models.game_info_operations import GameInfoUpdateOperation
+from api.models.search_effort_level import SearchEffortLevel
 from api.planets_nu import PlanetsNuClient
-from api.serialization.backfill_earlier_turns import (
-    backfill_earlier_turns_document,
-    backfill_earlier_turns_store_key,
-    read_backfill_earlier_turns,
-)
 from api.serialization.codecs import dataclass_deserialization_detail
 from api.serialization.game import game_info_from_json
+from api.serialization.per_game_settings import BACKFILL_EARLIER_TURNS, SEARCH_EFFORT_LEVEL
 from api.services.credential_service import CredentialService
 from api.services.storage_json import require_dict
 from api.services.stored_game_info import read_stored_game_info
@@ -228,7 +225,7 @@ class GameService:
         read does not submit a walk.
         """
         self.get_game_info(game_id)
-        return read_backfill_earlier_turns(self._storage, game_id)
+        return BACKFILL_EARLIER_TURNS.read(self._storage, game_id)
 
     def set_backfill_earlier_turns(self, game_id: int, enabled: bool) -> bool:
         """Store one Backfill earlier turns choice for ``game_id``.
@@ -242,17 +239,32 @@ class GameService:
         and the call still returns ``enabled``. Turning it off leaves an
         accepted walk running.
         """
-        if not isinstance(enabled, bool):
-            raise ValidationError("backfillEarlierTurns must be a boolean.")
+        BACKFILL_EARLIER_TURNS.parse(enabled)
         self.get_game_info(game_id)
         with self._backfill_earlier_turns_write_lock:
-            was_enabled = read_backfill_earlier_turns(self._storage, game_id)
-            self._storage.put(
-                backfill_earlier_turns_store_key(game_id),
-                backfill_earlier_turns_document(enabled),
-            )
+            was_enabled = BACKFILL_EARLIER_TURNS.read(self._storage, game_id)
+            BACKFILL_EARLIER_TURNS.write(self._storage, game_id, enabled)
         if enabled and not was_enabled and self._on_backfill_enabled is not None:
             run_contained(
                 partial(self._on_backfill_enabled, game_id), "Backfill earlier turns listener"
             )
         return enabled
+
+    def get_search_effort_level(self, game_id: int) -> SearchEffortLevel:
+        """Return the game-wide search effort level.
+
+        A stored game with no setting record reads as the default level. A game id
+        with no stored GameInfo raises the same ``NotFoundError`` as ``get_game_info``.
+        """
+        self.get_game_info(game_id)
+        return SEARCH_EFFORT_LEVEL.read(self._storage, game_id)
+
+    def set_search_effort_level(self, game_id: int, level: SearchEffortLevel) -> SearchEffortLevel:
+        """Store one search effort level for ``game_id``, shared by every perspective.
+
+        Scoreboard streams opened and rows ensured from now on use it. The call
+        starts no work and changes no open stream. It does not read the old record,
+        so it also replaces an unreadable one, and the last of two writers wins.
+        """
+        self.get_game_info(game_id)
+        return SEARCH_EFFORT_LEVEL.write(self._storage, game_id, level)

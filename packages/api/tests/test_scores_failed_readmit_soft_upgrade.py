@@ -24,7 +24,6 @@ from api.analytics.military_score_inference.inference_table_stream_controller im
 from api.analytics.military_score_inference.inference_table_stream_registry import (
     reset_inference_table_stream_registry_for_tests,
 )
-from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.scores.tier_row_run_registry import (
     get_row_run,
     retained_row_run_ids_for_tests,
@@ -33,6 +32,7 @@ from api.compute.orchestrator import ComputeOrchestrator
 from api.compute.pools import reset_compute_worker_pool_for_tests
 from api.compute.runtime import get_compute_orchestrator, reset_orchestrators_for_tests
 from api.compute.scope import ComputeScope
+from api.models.search_effort_level import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.streaming.table_stream import stream_drain
 from api.streaming.table_stream.row_stream_resolution import RowStreamResolutionState
 from api.streaming.table_stream.row_stream_resolution_registry import get_stream_resolution

@@ -29,7 +29,6 @@ from api.analytics.military_score_inference.models import (
 from api.analytics.military_score_inference.near_best_structural_search import StructuralSearchMode
 from api.analytics.military_score_inference.policy_ladder import solve_with_policy_ladder
 from api.analytics.military_score_inference.ranked_solution_buffer import solution_signature
-from api.analytics.military_score_inference.search_effort import SearchEffortLevel
 from api.analytics.military_score_inference.ship_first_family import classify_ship_first_family
 from api.analytics.military_score_inference.ship_first_overshoot import CatalogScoreLookups
 from api.analytics.military_score_inference.solver import (
@@ -42,6 +41,7 @@ from api.analytics.military_score_inference.solver import (
 )
 from api.analytics.military_score_inference.tier_solve_cache import TierSolve, TierSolveCache
 from api.exceptions import InferenceSearchInvariantError
+from api.models.search_effort_level import SearchEffortLevel
 from ortools.sat.python import cp_model
 
 from tests.fixtures.military_score_inference import _observation

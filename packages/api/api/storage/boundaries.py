@@ -45,10 +45,19 @@ BACKFILL_EARLIER_TURNS_PATTERN: tuple[str, ...] = (
     "backfill-earlier-turns",
 )
 
+# One search effort level record per game. Sibling of ``games/*/info`` so a
+# GameInfo refresh does not replace it. Not a split of an existing document.
+SEARCH_EFFORT_LEVEL_PATTERN: tuple[str, ...] = (
+    "games",
+    "*",
+    "search-effort-level",
+)
+
 # V1 patterns aligned with service store paths (ADR 0001).
 BREAKPOINT_PATTERNS: tuple[tuple[str, ...], ...] = (
     ("games", "*", "info"),
     BACKFILL_EARLIER_TURNS_PATTERN,
+    SEARCH_EFFORT_LEVEL_PATTERN,
     ("games", "*", "analytics", "*"),
     ("games", "*", "*", "analytics", "*"),
     ("games", "*", "*", "analytics", "fleet-evidence", "*"),

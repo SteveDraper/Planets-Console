@@ -25,8 +25,8 @@ from api.analytics.military_score_inference.inference_table_stream_controller im
 from api.analytics.military_score_inference.inference_table_stream_registry import (
     reset_inference_table_stream_registry_for_tests,
 )
-from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.options import TurnAnalyticsOptions
+from api.models.search_effort_level import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.streaming.table_stream import stream_drain
 from api.transport.inference_stream import inference_no_stored_row_event

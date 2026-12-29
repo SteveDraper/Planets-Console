@@ -23,7 +23,13 @@ vi.mock('../../lib/usePersistStoreHydrated', () => ({
   usePersistStoreHydrated: vi.fn(() => true),
 }))
 
+vi.mock('../../api/perGameSettingsClient')
+
 import { fetchAnalyticTable } from '../../api/bff'
+import {
+  BACKFILL_EARLIER_TURNS_SETTING,
+  SEARCH_EFFORT_LEVEL_SETTING,
+} from '../../api/perGameSettingsClient'
 import { gameInfoShellContextFixture } from '../../lib/gameInfoShellContextTestFixtures'
 import { perspectiveRow } from '../../lib/perspectiveRowTestFixtures'
 import { useShellStore } from '../../stores/shell'
@@ -54,6 +60,8 @@ function renderTile(ui: ReactNode) {
 
 describe('ScoresAnalyticTableTile', () => {
   beforeEach(() => {
+    vi.mocked(BACKFILL_EARLIER_TURNS_SETTING.fetch).mockResolvedValue(false)
+    vi.mocked(SEARCH_EFFORT_LEVEL_SETTING.fetch).mockResolvedValue('balanced')
     vi.mocked(fetchAnalyticTable).mockReset()
     vi.mocked(fetchAnalyticTable).mockResolvedValue(scoresTableResponse({ buildInferenceAvailable: true }))
     useShellStore.setState({
@@ -121,7 +129,8 @@ describe('ScoresAnalyticTableTile', () => {
       />
     )
 
-    expect(await screen.findByRole('cell', { name: 'Fred (Lizard)' })).toBeInTheDocument()
+    expect(await screen.findByLabelText('Build inference in progress')).toBeInTheDocument()
+    expect(screen.getByRole('cell', { name: 'Fred (Lizard)' })).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: 'Planets' })).toBeInTheDocument()
     expect(screen.getByRole('cell', { name: '12' })).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: 'War Ships' })).toBeInTheDocument()
@@ -131,7 +140,6 @@ describe('ScoresAnalyticTableTile', () => {
     expect(screen.getByRole('columnheader', { name: 'Military' })).toBeInTheDocument()
     expect(screen.getByRole('cell', { name: '9001' })).toBeInTheDocument()
     expect(screen.queryByText('Turn load')).not.toBeInTheDocument()
-    expect(screen.getByLabelText('Build inference in progress')).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: /Build inference/ })).toBeInTheDocument()
     await waitFor(() => {
       expect(fetchAnalyticTable).toHaveBeenCalledTimes(1)

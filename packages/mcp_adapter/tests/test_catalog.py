@@ -11,6 +11,7 @@ from mcp_adapter.server import (
     GAMEPLAY_TOOL_NAMES,
     GAMEPLAY_TOOL_OPTIONAL_PROPERTIES,
     GAMEPLAY_TOOL_REQUIRED_PROPERTIES,
+    GET_SEARCH_EFFORT_LEVEL_TOOL,
     HATCH_TOOL_NAMES,
     HATCH_TOOL_OPTIONAL_PROPERTIES,
     HATCH_TOOL_REQUIRED_PROPERTIES,
@@ -104,6 +105,20 @@ def test_catalog_locks_shell_named_gameplay_and_hatch_tools_and_required_inputs(
             assert client.server_capabilities.tools is not None
             assert client.server_capabilities.prompts is None
             assert client.server_capabilities.resources is None
+
+    run_coro(body())
+
+
+def test_search_effort_level_result_lists_the_three_levels():
+    mcp = build_test_mcp()
+
+    async def body() -> None:
+        async with Client(mcp) as client:
+            listed = await client.list_tools()
+            by_name = {tool.name: tool for tool in listed.tools}
+            schema = by_name[GET_SEARCH_EFFORT_LEVEL_TOOL].output_schema
+            assert set(schema["properties"]) == {"searchEffortLevel"}
+            assert schema["$defs"]["SearchEffortLevel"]["enum"] == ["fast", "balanced", "thorough"]
 
     run_coro(body())
 

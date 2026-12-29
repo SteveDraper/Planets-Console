@@ -549,19 +549,13 @@ def test_gap_fill_stream_emits_incremental_ledger_updates_before_complete(
         FleetInferenceSupport,
     )
     from api.analytics.military_score_inference.solver import STATUS_EXACT
-    from api.serialization.backfill_earlier_turns import (
-        backfill_earlier_turns_document,
-        backfill_earlier_turns_store_key,
-    )
     from api.serialization.inference_row_persistence import PersistedInferenceRow
+    from api.serialization.per_game_settings import BACKFILL_EARLIER_TURNS
     from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 
     from tests.scores_exports_helpers import put_persisted_row
 
-    memory_backend.put(
-        backfill_earlier_turns_store_key(628580),
-        backfill_earlier_turns_document(True),
-    )
+    BACKFILL_EARLIER_TURNS.write(memory_backend, 628580, True)
 
     turn_110 = load_turn(110)
     assert turn_110 is not None

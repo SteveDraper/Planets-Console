@@ -1,4 +1,4 @@
-"""BFF OpenAPI documents the real properties of responses with optional diagnostics."""
+"""BFF OpenAPI documents the real properties of game and shell bodies."""
 
 import pytest
 from bff.app import app
@@ -34,6 +34,13 @@ def test_game_info_documents_latest_turns() -> None:
     latest_turns = schemas["BffGameInfoResponse"]["properties"]["latest_turns"]
     assert latest_turns["items"]["$ref"].endswith("/PerspectiveLatestTurnResponse")
     assert set(schemas["PerspectiveLatestTurnResponse"]["properties"]) == {"perspective", "turn"}
+
+
+def test_search_effort_level_documents_the_three_levels() -> None:
+    schemas = app.openapi()["components"]["schemas"]
+    level = schemas["SearchEffortLevelBody"]["properties"]["searchEffortLevel"]
+    assert level["$ref"].endswith("/SearchEffortLevel")
+    assert schemas["SearchEffortLevel"]["enum"] == ["fast", "balanced", "thorough"]
 
 
 def test_null_diagnostics_is_omitted_and_set_diagnostics_is_kept() -> None:

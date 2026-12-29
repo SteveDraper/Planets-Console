@@ -59,6 +59,8 @@ export type UsePerPlayerAnalyticStreamOptions<
   scope: AnalyticShellScope | null
   enabled: boolean
   playerIdsKey: string
+  /** Part of ``connectionKey``: the stream reconnects when it changes. */
+  reconnectKey?: string
   policy: PerPlayerAnalyticStreamPolicy<TEvent, TRefState, TPublished>
 }
 
@@ -103,7 +105,7 @@ export function usePerPlayerAnalyticStream<
 >(
   options: UsePerPlayerAnalyticStreamOptions<TEvent, TRefState, TPublished>
 ): UsePerPlayerAnalyticStreamResult<TPublished> {
-  const { streamId, scope, enabled, playerIdsKey, policy } = options
+  const { streamId, scope, enabled, playerIdsKey, reconnectKey, policy } = options
 
   const scopeKey = scope != null ? analyticScopeKey(scope) : null
   // The stream reads the scope's stored turn content: a re-stored turn moves the fingerprint once
@@ -112,7 +114,7 @@ export function usePerPlayerAnalyticStream<
   const effectivePlayerIdsKey = enabled && playerIdsKey.length > 0 ? playerIdsKey : ''
   const connectionKey =
     enabled && scopeKey != null && effectivePlayerIdsKey.length > 0
-      ? `${streamId}:${scopeKey}:${turnContentFingerprint ?? ''}:${effectivePlayerIdsKey}`
+      ? `${streamId}:${scopeKey}:${turnContentFingerprint ?? ''}:${reconnectKey ?? ''}:${effectivePlayerIdsKey}`
       : null
 
   // Published rows belong to one connection: a new connection key reseeds them during render,

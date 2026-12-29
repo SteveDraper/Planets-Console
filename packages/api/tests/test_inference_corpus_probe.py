@@ -3,7 +3,7 @@
 import time
 from unittest.mock import MagicMock
 
-from api.analytics.military_score_inference.search_effort import SearchEffortLevel
+from api.models.search_effort_level import SearchEffortLevel
 
 from tests.inference_corpus.models import (
     CaseOutcome,

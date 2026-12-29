@@ -35,7 +35,6 @@ from api.analytics.military_score_inference.policy_ladder_tier_budget import (
 from api.analytics.military_score_inference.scoring import loaded_ship_torpedo_score_delta_2x
 from api.analytics.military_score_inference.search_effort import (
     InferenceSearchHangFuse,
-    SearchEffortLevel,
     SearchEffortLimits,
 )
 from api.analytics.military_score_inference.ship_build_combos import (
@@ -53,6 +52,7 @@ from api.concepts.ship_build_military import (
 )
 from api.models.components import Beam, Engine, Hull, Torpedo
 from api.models.game import TurnInfo
+from api.models.search_effort_level import SearchEffortLevel
 
 from tests.search_clock_helpers import install_search_clock
 

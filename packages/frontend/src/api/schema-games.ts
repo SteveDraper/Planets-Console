@@ -118,6 +118,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/games/{game_id}/search-effort-level": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Search Effort Level
+         * @description Return the game-wide search effort level. A missing record is balanced.
+         */
+        get: operations["get_search_effort_level_games__game_id__search_effort_level_get"];
+        /**
+         * Put Search Effort Level
+         * @description Store one search effort level for this game. This write starts no search.
+         */
+        put: operations["put_search_effort_level_games__game_id__search_effort_level_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/games/{game_id}/backfill-walks/stop": {
         parameters: {
             query?: never;
@@ -1860,6 +1884,20 @@ export interface components {
          * @enum {string}
          */
         ScoreChangeSource: "reported" | "prior_row_total_diff" | "joined_at_baseline" | "unknown";
+        /**
+         * SearchEffortLevel
+         * @description How much effort a row's search aims to spend, in ascending order.
+         * @enum {string}
+         */
+        SearchEffortLevel: "fast" | "balanced" | "thorough";
+        /**
+         * SearchEffortLevelBody
+         * @description The only field on a search effort level read or write.
+         */
+        SearchEffortLevelBody: {
+            /** Search effort level */
+            searchEffortLevel: components["schemas"]["SearchEffortLevel"];
+        };
         /** Ship */
         Ship: {
             /** Id */
@@ -2621,6 +2659,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BackfillEarlierTurnsBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_search_effort_level_games__game_id__search_effort_level_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                game_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchEffortLevelBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_search_effort_level_games__game_id__search_effort_level_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                game_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SearchEffortLevelBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchEffortLevelBody"];
                 };
             };
             /** @description Validation Error */

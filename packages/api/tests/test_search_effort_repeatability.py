@@ -15,12 +15,10 @@ from api.analytics.military_score_inference.fleet_torp_overlay import FleetTorpO
 from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
     PriorTurnFleetTorpResolution,
 )
-from api.analytics.military_score_inference.search_effort import (
-    INFERENCE_SEARCH_HANG_FUSE_SECONDS,
-    SearchEffortLevel,
-)
+from api.analytics.military_score_inference.search_effort import INFERENCE_SEARCH_HANG_FUSE_SECONDS
 from api.analytics.scores.tier_row_run_registry import new_tier_row_run
 from api.models.game import TurnInfo
+from api.models.search_effort_level import SearchEffortLevel
 from api.serialization.inference_row_persistence import (
     PersistedInferenceRow,
     persisted_inference_row_from_wire_complete,

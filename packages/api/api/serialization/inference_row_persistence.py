@@ -17,14 +17,16 @@ from api.analytics.military_score_inference.host_turn_targets import (
 from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
     FleetTorpInputStatus,
 )
-from api.analytics.military_score_inference.search_effort import RowSearchEffort, SearchEffortLevel
+from api.analytics.military_score_inference.search_effort import RowSearchEffort
 from api.analytics.military_score_inference.solver import STATUS_TIME_LIMITED
 from api.analytics.military_score_inference.tier_emission_ledger import (
     compact_tier_emissions_from_step_diagnostics,
     tier_emissions_from_wire_complete,
 )
 from api.exceptions import ValidationError
+from api.models.search_effort_level import SearchEffortLevel
 from api.serialization.codecs import DACITE_CONFIG, dataclass_to_json, object_entries
+from api.serialization.search_effort_level import search_effort_level_from_json
 from api.serialization.uncharacterized_roster import (
     departure_pins_from_json,
     departure_pins_to_json,
@@ -398,13 +400,9 @@ def _row_search_effort_to_json(search_effort: RowSearchEffort) -> dict[str, obje
 def _row_search_effort_from_json(raw_search_effort: object) -> RowSearchEffort:
     if not isinstance(raw_search_effort, dict):
         raise ValidationError("stored inference row searchEffort must be a JSON object")
-    raw_level = raw_search_effort.get("level")
-    try:
-        level = SearchEffortLevel(raw_level)
-    except ValueError as error:
-        raise ValidationError(
-            f"stored inference row searchEffort.level is not a search effort level: {raw_level!r}"
-        ) from error
+    level = search_effort_level_from_json(
+        raw_search_effort.get("level"), "stored inference row searchEffort.level"
+    )
     is_cut_off = raw_search_effort.get("isCutOff")
     if not isinstance(is_cut_off, bool):
         raise ValidationError("stored inference row searchEffort.isCutOff must be a boolean")

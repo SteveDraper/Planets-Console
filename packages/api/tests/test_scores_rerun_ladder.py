@@ -17,9 +17,10 @@ from api.analytics.military_score_inference.inference_row_runner import TierJobC
 from api.analytics.military_score_inference.inference_stream_domain_events import (
     HeldSolutionsUpdated,
 )
-from api.analytics.military_score_inference.search_effort import RowSearchEffort, SearchEffortLevel
+from api.analytics.military_score_inference.search_effort import RowSearchEffort
 from api.analytics.scores.tier_row_run_registry import get_row_run
 from api.compute.errors import ComputeScopeAbortedError
+from api.models.search_effort_level import SearchEffortLevel
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api_test_support.export_chain_test_fixtures import SettingsOnlyTurnFacts, fixed_turn_settings
 

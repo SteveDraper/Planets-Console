@@ -31,6 +31,7 @@ from api.analytics.walk_shell_watch import WALK_SHELL_STREAM_WATCH
 from api.concepts.scoreboard_deltas import ScoreboardRowChanges, scoreboard_row_changes
 from api.models.game import TurnInfo
 from api.models.player import Score
+from api.models.search_effort_level import SearchEffortLevel
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 
 if TYPE_CHECKING:
@@ -41,7 +42,6 @@ if TYPE_CHECKING:
     from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
         PriorTurnFleetTorpResolution,
     )
-    from api.analytics.military_score_inference.search_effort import SearchEffortLevel
 
 
 def _score_cells(score: Score) -> dict[str, dict[str, int | None]]:

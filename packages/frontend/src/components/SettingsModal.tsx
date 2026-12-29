@@ -20,6 +20,11 @@ import {
 import { usePlayerColorsStore } from '../stores/playerColors'
 import { useShellStore } from '../stores/shell'
 import { useBackfillEarlierTurnsSetting } from './useBackfillEarlierTurnsSetting'
+import {
+  isSearchEffortLevel,
+  SEARCH_EFFORT_LEVEL_LABELS,
+  useSearchEffortLevelSetting,
+} from './useSearchEffortLevelSetting'
 
 type SettingsModalProps = {
   isOpen: boolean
@@ -232,13 +237,11 @@ function PlayerColorsSection() {
   )
 }
 
-function BackfillEarlierTurnsSection() {
-  const gameId = useShellStore((s) => s.selectedGameId)
+function BackfillEarlierTurnsControl({ gameId }: { gameId: string | null }) {
   const { isOn, canEdit, error, setOn } = useBackfillEarlierTurnsSetting(gameId)
-  const hasGame = gameId != null && gameId !== ''
 
   return (
-    <div className="flex flex-col gap-2 pt-2">
+    <div className="flex flex-col gap-2">
       <label className="flex items-center gap-2 text-xs text-slate-200">
         <input
           id="settings-backfill-earlier-turns"
@@ -253,12 +256,63 @@ function BackfillEarlierTurnsSection() {
         Backfill earlier turns
       </label>
       <p className="text-xs text-slate-400">
-        {hasGame
-          ? 'One choice for this game, shared by every perspective.'
-          : 'Select a game to change this setting.'}{' '}
         This primarily impacts fleet ledgers and scoreboard inference.
       </p>
       {error ? <p className="text-xs text-red-300">{error}</p> : null}
+    </div>
+  )
+}
+
+function SearchEffortLevelControl({ gameId }: { gameId: string | null }) {
+  const { shownValue, canEdit, error, save } = useSearchEffortLevelSetting(gameId)
+
+  return (
+    <div className="flex flex-col gap-1">
+      <label htmlFor="settings-search-effort-level" className="text-xs text-slate-400">
+        Search effort
+      </label>
+      <select
+        id="settings-search-effort-level"
+        value={shownValue ?? ''}
+        disabled={!canEdit}
+        onChange={(e) => {
+          if (isSearchEffortLevel(e.target.value)) {
+            save(e.target.value)
+          }
+        }}
+        className={selectClassName}
+      >
+        {shownValue == null ? <option value="">—</option> : null}
+        {Object.entries(SEARCH_EFFORT_LEVEL_LABELS).map(([level, label]) => (
+          <option key={level} value={level}>
+            {label}
+          </option>
+        ))}
+      </select>
+      <p className="text-xs text-slate-400">
+        A higher level waits longer and explains more rows. It does not make the top explanation
+        more likely to be right. After you raise it, rows whose search was cut short are searched
+        again when their scoreboard is open or next opened. Lowering it keeps saved rows. Rows
+        already being searched finish at the old level.
+      </p>
+      {error ? <p className="text-xs text-red-300">{error}</p> : null}
+    </div>
+  )
+}
+
+function InferenceSection() {
+  const gameId = useShellStore((s) => s.selectedGameId)
+  const hasGame = gameId != null && gameId !== ''
+
+  return (
+    <div className="flex flex-col gap-3 pt-2">
+      <p className="text-xs text-slate-400">
+        {hasGame
+          ? 'One choice for this game, shared by every perspective.'
+          : 'Select a game to change these settings.'}
+      </p>
+      <BackfillEarlierTurnsControl gameId={gameId} />
+      <SearchEffortLevelControl gameId={gameId} />
     </div>
   )
 }
@@ -271,9 +325,9 @@ type SettingsSectionDef = {
 
 const SETTINGS_SECTIONS: SettingsSectionDef[] = [
   {
-    id: 'backfill-earlier-turns',
+    id: 'inference',
     title: 'Inference',
-    Content: BackfillEarlierTurnsSection,
+    Content: InferenceSection,
   },
   {
     id: 'display-options',

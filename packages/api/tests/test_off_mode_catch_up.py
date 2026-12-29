@@ -31,10 +31,7 @@ from api.compute.scope import ComputeScope
 from api.compute.submission_open import SubmissionOpen
 from api.errors import ValidationError
 from api.exceptions import DiscardedWorkRefused
-from api.serialization.backfill_earlier_turns import (
-    backfill_earlier_turns_document,
-    backfill_earlier_turns_store_key,
-)
+from api.serialization.per_game_settings import BACKFILL_EARLIER_TURNS
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.services.player_scores_row_sweep import RowsSuperseded
@@ -859,10 +856,7 @@ def test_backfill_on_keeps_the_final_prior_dependency(sample_turn):
     host, ctx = context_at_turn(sample_turn, 10)
     player_id = first_player_id(host)
     services = ctx.export_services[FLEET_ANALYTIC_ID]
-    services.persistence._storage.put(
-        backfill_earlier_turns_store_key(ctx.game_id),
-        backfill_earlier_turns_document(True),
-    )
+    BACKFILL_EARLIER_TURNS.write(services.persistence._storage, ctx.game_id, True)
 
     planned = planned_scope_keys(ctx, FLEET_ANALYTIC_ID, 10, player_id)
 

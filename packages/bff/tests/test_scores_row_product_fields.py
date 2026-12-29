@@ -21,12 +21,13 @@ from api.analytics.military_score_inference.models import (
     InferenceSolutionAction,
 )
 from api.analytics.military_score_inference.row_complete_factory import row_complete_with_summary
-from api.analytics.military_score_inference.search_effort import RowSearchEffort, SearchEffortLevel
+from api.analytics.military_score_inference.search_effort import RowSearchEffort
 from api.analytics.military_score_inference.uncharacterized_roster_types import (
     DepartureReceiver,
     DonorLedgerCoverage,
 )
 from api.analytics.options import TurnAnalyticsOptions
+from api.models.search_effort_level import SearchEffortLevel
 from api.serialization.inference_row_persistence import (
     persisted_inference_row_from_json,
     persisted_inference_row_to_json,

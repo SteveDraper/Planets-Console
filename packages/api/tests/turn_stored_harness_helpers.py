@@ -97,10 +97,12 @@ class TurnSource:
             turn, settings=replace(turn.settings, acceleratedturns=self.accelerated_turns)
         )
 
-    def store(self, storage: MemoryAssetBackend, turn_numbers) -> None:
+    def store(
+        self, storage: MemoryAssetBackend, turn_numbers, *, perspective: int = PERSPECTIVE
+    ) -> None:
         for turn_number in turn_numbers:
             storage.put(
-                turn_store_key(GAME_ID, PERSPECTIVE, turn_number),
+                turn_store_key(GAME_ID, perspective, turn_number),
                 turn_info_to_json(self.turn_at(turn_number)),
             )
 

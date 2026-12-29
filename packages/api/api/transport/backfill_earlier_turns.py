@@ -2,7 +2,7 @@
 
 from pydantic import BaseModel, Field
 
-from api.serialization.backfill_earlier_turns import BACKFILL_EARLIER_TURNS_FIELD
+from api.serialization.per_game_settings import BACKFILL_EARLIER_TURNS
 
 
 class BackfillEarlierTurnsBody(BaseModel):
@@ -11,7 +11,7 @@ class BackfillEarlierTurnsBody(BaseModel):
     model_config = {"populate_by_name": True, "extra": "forbid"}
 
     backfill_earlier_turns: bool = Field(
-        alias=BACKFILL_EARLIER_TURNS_FIELD,
+        alias=BACKFILL_EARLIER_TURNS.field,
         strict=True,
         title="Backfill earlier turns",
     )
