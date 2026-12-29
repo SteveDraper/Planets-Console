@@ -413,6 +413,21 @@ def _run_until_with_both_held(rerun: Rerun, fleet_turn: int, predicate: Callable
     run_until(rerun.dag, predicate, hold=lambda scope, _step: scope in held)
 
 
+def _let_the_rerun_abort_running_fleet(rerun: Rerun, fleet_turn: int) -> None:
+    """Hold the running fleet step at ``fleet_turn`` until the re-run has aborted it."""
+    nodes = rerun.dag.orchestrator.nodes
+    fleet_scope = rerun.dag.scope(FLEET_ANALYTIC_ID, fleet_turn)
+    _run_until_with_both_held(rerun, fleet_turn, lambda: nodes[fleet_scope].state == "running")
+    running_fleet = nodes[fleet_scope]
+    rerun_node = rerun.row.node
+    run_until(
+        rerun.dag,
+        lambda: running_fleet.is_terminal or rerun_node.is_terminal,
+        hold=lambda scope, _step: scope == fleet_scope,
+    )
+    assert isinstance(running_fleet.error, ComputeScopeAbortedError)
+
+
 @pytest.mark.parametrize(
     (*IN_FLIGHT_CASE, "backfill_enabled", "has_mark"),
     [
@@ -427,6 +442,7 @@ def test_an_open_fleet_row_in_flight_ends_with_the_players_earlier_ships(
 ) -> None:
     rerun = rerun_at(turn)
     fleet = _start_with_open_fleet_in_flight(rerun, in_flight_turn)
+    _let_the_rerun_abort_running_fleet(rerun, in_flight_turn)
 
     settle(rerun.dag, fleet)
     fleet.end(rerun.dag)
@@ -461,6 +477,7 @@ def test_a_backfill_turns_walk_that_makes_the_first_mark_builds_from_turn_1(
     """The re-run still saves its row; the walk replaces every ledger the ship was in."""
     rerun = rerun_at(turn)
     fleet = _start_with_open_fleet_in_flight(rerun, in_flight_turn)
+    _let_the_rerun_abort_running_fleet(rerun, in_flight_turn)
 
     settle(rerun.dag, fleet)
     fleet.end(rerun.dag)
@@ -480,6 +497,7 @@ def test_with_backfill_off_an_open_backfill_turn_waits_for_a_walk_to_get_its_ear
     rerun = rerun_at(turn)
     dag = rerun.dag
     fleet = _start_with_open_fleet_in_flight(rerun, in_flight_turn)
+    _let_the_rerun_abort_running_fleet(rerun, in_flight_turn)
 
     settle(dag, fleet)
     fleet.end(dag)
