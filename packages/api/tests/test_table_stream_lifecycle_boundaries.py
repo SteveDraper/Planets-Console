@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import ast
 import re
+from importlib.util import resolve_name
 from pathlib import Path
 
 import pytest
@@ -35,10 +37,21 @@ _RETIRED_BARE_NAMES = (
     "row_run_admission",
 )
 
+_LIFECYCLE_MUTATOR_MODULE = "api.analytics.scores.tier_row_run_registry"
+_LIFECYCLE_MUTATORS = frozenset({"_detach_row_run", "_drop_row_run", "_drop_stamped_row_run"})
 _LIFECYCLE_MUTATOR_ALLOW = frozenset(
     {
         "analytics/scores/row_lifecycle.py",
         "analytics/scores/tier_row_run_registry.py",
+    }
+)
+_DRAIN_HELPER_MODULE = "api.streaming.table_stream.row_stream_resolution_registry"
+_DRAIN_HELPERS = frozenset(
+    {
+        "_mark_multiplex_closed",
+        "_seal_canceled_finish",
+        "_is_multiplex_closed",
+        "_clear_multiplex_closed_if_soft",
     }
 )
 _DRAIN_HELPER_ALLOW = frozenset(
@@ -57,6 +70,35 @@ def _rel(path: Path) -> str:
     return path.relative_to(_API_ROOT).as_posix()
 
 
+def _names_imported_from(module: str, source: str, *, importer_package: str) -> set[str]:
+    """Names that ``source`` takes from ``module`` with a from-import, in any layout.
+
+    ``importer_package`` is the package holding the source; relative imports resolve
+    against it.
+    """
+    return {
+        alias.name
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.ImportFrom)
+        and resolve_name("." * node.level + (node.module or ""), importer_package) == module
+        for alias in node.names
+    }
+
+
+def _production_importers(module: str, names: frozenset[str]) -> set[str]:
+    """Production files that from-import any of ``names`` from ``module``."""
+    return {
+        _rel(path)
+        for path in _iter_production_py_files()
+        if names
+        & _names_imported_from(
+            module,
+            path.read_text(encoding="utf-8"),
+            importer_package=".".join(path.relative_to(_API_ROOT.parent).parent.parts),
+        )
+    }
+
+
 @pytest.mark.parametrize("name", _RETIRED_BARE_NAMES)
 def test_retired_thrash_names_absent_from_production(name: str) -> None:
     # Reject bare name but allow underscore-prefixed private helpers.
@@ -71,29 +113,48 @@ def test_retired_thrash_names_absent_from_production(name: str) -> None:
 
 def test_lifecycle_mutators_only_imported_by_row_lifecycle() -> None:
     """Adapters must not call registry-private shell mutators directly."""
-    mutator = re.compile(
-        r"from api\.analytics\.scores\.tier_row_run_registry import[^\n]*"
-        r"(_detach_row_run|_drop_row_run|_drop_stamped_row_run)"
-    )
-    offenders = [
-        _rel(path)
-        for path in _iter_production_py_files()
-        if _rel(path) not in _LIFECYCLE_MUTATOR_ALLOW
-        and mutator.search(path.read_text(encoding="utf-8"))
-    ]
+    importers = _production_importers(_LIFECYCLE_MUTATOR_MODULE, _LIFECYCLE_MUTATORS)
+    offenders = sorted(importers - _LIFECYCLE_MUTATOR_ALLOW)
     assert not offenders, f"lifecycle mutators imported outside allowlist: {offenders}"
 
 
 def test_drain_helpers_only_imported_by_stream_drain() -> None:
     """Adapters must not call registry-private drain helpers directly."""
-    helper = re.compile(
-        r"from api\.streaming\.table_stream\.row_stream_resolution_registry import[^\n]*"
-        r"(_mark_multiplex_closed|_seal_canceled_finish|"
-        r"_is_multiplex_closed|_clear_multiplex_closed_if_soft)"
-    )
-    offenders = [
-        _rel(path)
-        for path in _iter_production_py_files()
-        if _rel(path) not in _DRAIN_HELPER_ALLOW and helper.search(path.read_text(encoding="utf-8"))
-    ]
+    importers = _production_importers(_DRAIN_HELPER_MODULE, _DRAIN_HELPERS)
+    offenders = sorted(importers - _DRAIN_HELPER_ALLOW)
     assert not offenders, f"drain helpers imported outside allowlist: {offenders}"
+
+
+def test_the_scan_sees_the_allowed_importers() -> None:
+    assert "analytics/scores/row_lifecycle.py" in _production_importers(
+        _LIFECYCLE_MUTATOR_MODULE, _LIFECYCLE_MUTATORS
+    )
+    assert "streaming/table_stream/stream_drain.py" in _production_importers(
+        _DRAIN_HELPER_MODULE, _DRAIN_HELPERS
+    )
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from api.streaming.registry import public_name, _private_name",
+        "from api.streaming.registry import (\n    public_name,\n    _private_name,\n)",
+        "from api.streaming.registry import public_name, \\\n    _private_name",
+        "from api.streaming.registry import _private_name as renamed",
+        "def lazy():\n    from api.streaming.registry import _private_name",
+        "from ..streaming.registry import _private_name",
+    ],
+    ids=["single-line", "parenthesised", "backslash", "aliased", "in-function", "relative"],
+)
+def test_the_scan_sees_every_from_import_form(source: str) -> None:
+    assert "_private_name" in _names_imported_from(
+        "api.streaming.registry", source, importer_package="api.analytics"
+    )
+
+
+def test_the_scan_ignores_the_same_name_from_another_module() -> None:
+    assert not _names_imported_from(
+        "api.streaming.registry",
+        "from api.streaming.other import _private_name",
+        importer_package="api.analytics",
+    )
