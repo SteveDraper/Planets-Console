@@ -26,7 +26,10 @@ vi.mock('../../lib/usePersistStoreHydrated', () => ({
 vi.mock('../../api/perGameSettingsClient')
 
 import { fetchAnalyticTable } from '../../api/bff'
-import { BACKFILL_EARLIER_TURNS_SETTING } from '../../api/perGameSettingsClient'
+import {
+  BACKFILL_EARLIER_TURNS_SETTING,
+  SEARCH_EFFORT_LEVEL_SETTING,
+} from '../../api/perGameSettingsClient'
 import { gameInfoShellContextFixture } from '../../lib/gameInfoShellContextTestFixtures'
 import { perspectiveRow } from '../../lib/perspectiveRowTestFixtures'
 import { useShellStore } from '../../stores/shell'
@@ -58,6 +61,7 @@ function renderTile(ui: ReactNode) {
 describe('ScoresAnalyticTableTile', () => {
   beforeEach(() => {
     vi.mocked(BACKFILL_EARLIER_TURNS_SETTING.fetch).mockResolvedValue(false)
+    vi.mocked(SEARCH_EFFORT_LEVEL_SETTING.fetch).mockResolvedValue('balanced')
     vi.mocked(fetchAnalyticTable).mockReset()
     vi.mocked(fetchAnalyticTable).mockResolvedValue(scoresTableResponse({ buildInferenceAvailable: true }))
     useShellStore.setState({

@@ -1,5 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import type { AnalyticShellScope } from '../../api/bff'
+import { SEARCH_EFFORT_LEVEL_SETTING } from '../../api/perGameSettingsClient'
+import { usePerGameSetting } from '../../components/usePerGameSetting'
 import { usePersistStoreHydrated } from '../../lib/usePersistStoreHydrated'
 import { useScoresTablePreferencesStore } from '../../stores/scoresTablePreferences'
 import { scoresAnalyticTableQueryOptions } from './scoresAnalyticTableQueryOptions'
@@ -24,6 +26,10 @@ export function useScoresShellStream(
     ...scoresAnalyticTableQueryOptions(analyticScope, scoresTableParams),
     enabled: streamEnabled && analyticScope != null,
   })
+  const searchEffortLevel = usePerGameSetting(
+    SEARCH_EFFORT_LEVEL_SETTING,
+    streamEnabled && analyticScope != null ? analyticScope.gameId : null,
+  )
   const inferenceEnabled = streamEnabled && data?.buildInferenceAvailable !== false
   const buildInferenceAvailable = data == null ? undefined : data.buildInferenceAvailable !== false
   const globalInferencePause = useGlobalInferencePause(
@@ -35,6 +41,7 @@ export function useScoresShellStream(
     analyticScope,
     inferenceEnabled,
     globalInferencePause,
+    searchEffortLevel,
   )
   return { inferenceByRow, globalInferencePause }
 }

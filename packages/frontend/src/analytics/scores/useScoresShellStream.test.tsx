@@ -1,8 +1,11 @@
-import { renderHook, waitFor } from '@testing-library/react'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as bff from '../../api/bff'
+import { SEARCH_EFFORT_LEVEL_SETTING } from '../../api/perGameSettingsClient'
+import { holdCalls } from '../../components/perGameSettingTestFixtures'
+import { useSearchEffortLevelSetting } from '../../components/useSearchEffortLevelSetting'
 import { useScoresTablePreferencesStore } from '../../stores/scoresTablePreferences'
 import {
   delay,
@@ -13,23 +16,141 @@ import {
 } from './scoresInferenceStreamTestFixtures'
 import { useScoresShellStream } from './useScoresShellStream'
 
-function renderScoresShellStream() {
+vi.mock('../../api/perGameSettingsClient')
+
+const fetchLevel = vi.mocked(SEARCH_EFFORT_LEVEL_SETTING.fetch)
+const saveLevel = vi.mocked(SEARCH_EFFORT_LEVEL_SETTING.save)
+
+function setup() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return renderHook(() => useScoresShellStream(scope, true), {
-    wrapper: ({ children }: { children: ReactNode }) => (
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
-    ),
-  })
+  function wrapper({ children }: { children: ReactNode }) {
+    return <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  }
+  return { client, wrapper }
 }
 
-describe('useScoresShellStream table pause', () => {
-  beforeEach(() => {
-    vi.spyOn(bff, 'fetchAnalyticTable').mockResolvedValue(tableData)
-    useScoresTablePreferencesStore.setState({
-      scoresTableParams: { includeBuildInference: true },
-    })
+function renderScoresShellStream() {
+  return renderHook(() => useScoresShellStream(scope, true), setup())
+}
+
+beforeEach(() => {
+  vi.spyOn(bff, 'fetchAnalyticTable').mockResolvedValue(tableData)
+  fetchLevel.mockReset().mockResolvedValue('balanced')
+  saveLevel.mockReset()
+  useScoresTablePreferencesStore.setState({
+    scoresTableParams: { includeBuildInference: true },
+  })
+})
+
+describe('useScoresShellStream search effort level', () => {
+  /** Every stream stays open until the hook aborts it; the signals are in opening order. */
+  function holdStreamsOpen() {
+    const signals: AbortSignal[] = []
+    vi.spyOn(bff, 'fetchScoresTableInferenceStream').mockImplementation(
+      (_scope, _playerIds, handlers) => {
+        signals.push(handlers.signal!)
+        emitGlobalPause(handlers.onEvent, signals.length === 1)
+        return new Promise(() => {})
+      }
+    )
+    return { openStreams: () => signals.map((signal) => !signal.aborted) }
+  }
+
+  /** The scoreboard beside the Settings control that changes its level. */
+  function renderScoreboardWithSetting() {
+    const { client, wrapper } = setup()
+    const { result } = renderHook(
+      () => ({
+        session: useScoresShellStream(scope, true),
+        setting: useSearchEffortLevelSetting(scope.gameId),
+      }),
+      { wrapper }
+    )
+    return { client, result }
+  }
+
+  it('shows rows in their initial state and opens no stream until the first read ends', async () => {
+    const { openStreams } = holdStreamsOpen()
+    const reads = holdCalls(fetchLevel)
+    const { result } = renderScoresShellStream()
+
+    await waitFor(() => expect(result.current.inferenceByRow).toHaveLength(2))
+    expect(result.current.inferenceByRow?.map((row) => row.displayStatus)).toEqual([
+      'pending',
+      'pending',
+    ])
+    expect(openStreams()).toEqual([])
+
+    reads[0].resolve('fast')
+    await waitFor(() => expect(openStreams()).toEqual([true]))
   })
 
+  it('reopens once when a save succeeds, which ends a pause', async () => {
+    const { openStreams } = holdStreamsOpen()
+    const saves = holdCalls(saveLevel)
+    const { result } = renderScoreboardWithSetting()
+    await waitFor(() =>
+      expect(result.current.session.globalInferencePause.isGloballyPaused).toBe(true)
+    )
+
+    act(() => result.current.setting.save('thorough'))
+    await waitFor(() => expect(result.current.setting.shownValue).toBe('thorough'))
+    expect(openStreams()).toEqual([true])
+
+    saves[0].resolve('thorough')
+    await waitFor(() => expect(result.current.setting.savedValue).toBe('thorough'))
+    expect(openStreams()).toEqual([false, true])
+    expect(result.current.session.globalInferencePause.isGloballyPaused).toBe(false)
+  })
+
+  it('stays open when a save fails', async () => {
+    const { openStreams } = holdStreamsOpen()
+    saveLevel.mockRejectedValue(new Error('Save failed.'))
+    const { result } = renderScoreboardWithSetting()
+    await waitFor(() => expect(openStreams()).toEqual([true]))
+
+    act(() => result.current.setting.save('thorough'))
+    await waitFor(() => expect(result.current.setting.error).toBe('Save failed.'))
+    expect(openStreams()).toEqual([true])
+  })
+
+  it('opens after a failed first read, and reopens once when a later read succeeds', async () => {
+    const { openStreams } = holdStreamsOpen()
+    const reads = holdCalls(fetchLevel)
+    const { client, result } = renderScoreboardWithSetting()
+
+    async function readAgain() {
+      void client.invalidateQueries({ queryKey: [SEARCH_EFFORT_LEVEL_SETTING.queryKeyName] })
+      // A new read clears the error of the last one.
+      await waitFor(() => expect(result.current.setting.error).toBeNull())
+    }
+
+    reads[0].reject(new Error('Read failed.'))
+    await waitFor(() => expect(openStreams()).toEqual([true]))
+
+    await readAgain()
+    expect(openStreams()).toEqual([true])
+    reads[1].reject(new Error('Read failed again.'))
+    await waitFor(() => expect(result.current.setting.error).toBe('Read failed again.'))
+    expect(openStreams()).toEqual([true])
+
+    await readAgain()
+    reads[2].resolve('balanced')
+    await waitFor(() => expect(result.current.setting.savedValue).toBe('balanced'))
+    expect(openStreams()).toEqual([false, true])
+  })
+
+  it('does not read the level while build inference is off', async () => {
+    useScoresTablePreferencesStore.setState({
+      scoresTableParams: { includeBuildInference: false },
+    })
+    renderScoresShellStream()
+    await act(() => delay(0))
+    expect(fetchLevel).not.toHaveBeenCalled()
+  })
+})
+
+describe('useScoresShellStream table pause', () => {
   it('pauses in-progress rows from globalPause stream events', async () => {
     vi.spyOn(bff, 'fetchScoresTableInferenceStream').mockImplementation(
       async (_scope, _playerIds, handlers) => {

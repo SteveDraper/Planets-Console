@@ -356,6 +356,49 @@ describe('usePerPlayerAnalyticStream on a turn-content change', () => {
   })
 })
 
+describe('usePerPlayerAnalyticStream on a reconnect key change', () => {
+  it('reconnects and reseeds its rows once per new key', async () => {
+    const signals: AbortSignal[] = []
+    const connectUntilComplete = vi.fn(
+      (
+        _scope: AnalyticShellScope,
+        _playerIds: number[],
+        handlers: { signal: AbortSignal; onEvent: (event: TestEvent) => void }
+      ) => {
+        signals.push(handlers.signal)
+        if (signals.length === 1) {
+          handlers.onEvent({ type: 'complete', playerId: 3 })
+        }
+        return new Promise<'ok'>(() => {})
+      }
+    )
+    const policy = makePolicy(connectUntilComplete)
+    const { result, rerender } = renderHook(
+      ({ reconnectKey }: { reconnectKey?: string }) =>
+        usePerPlayerAnalyticStream({
+          streamId: 'test',
+          scope,
+          enabled: true,
+          playerIdsKey: '3,7',
+          reconnectKey,
+          policy,
+        }),
+      { initialProps: { reconnectKey: 'first' } }
+    )
+    await waitFor(() => {
+      expect(result.current.publishedByPlayerId.get(3)?.status).toBe('ok')
+    })
+
+    rerender({ reconnectKey: 'first' })
+    expect(connectUntilComplete).toHaveBeenCalledTimes(1)
+
+    rerender({ reconnectKey: 'second' })
+    expect(connectUntilComplete).toHaveBeenCalledTimes(2)
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, false])
+    expect(result.current.publishedByPlayerId.get(3)?.status).toBe('pending')
+  })
+})
+
 describe('usePerPlayerAnalyticStream on a policy change', () => {
   beforeEach(() => {
     useComputeDiagnosticsStore.setState({

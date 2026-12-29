@@ -27,38 +27,54 @@ async function requestSettingBody<TBody>(
   return r.json()
 }
 
-function getSettingBody<TBody>(route: GameRoute, gameId: string): Promise<TBody> {
-  return requestSettingBody('GET', route, gameId)
+/** A setting whose route reads and writes one body, `TBody`, that wraps its value. */
+function perGameSettingSpec<T, TBody>({
+  queryKeyName,
+  route,
+  toBody,
+  toValue,
+}: {
+  queryKeyName: string
+  route: GameRoute
+  toBody: (value: T) => TBody
+  toValue: (body: TBody) => T
+}): PerGameSettingSpec<T> {
+  return {
+    queryKeyName,
+    async fetch(gameId) {
+      return toValue(await requestSettingBody<TBody>('GET', route, gameId))
+    },
+    async save(gameId, value) {
+      const storedBody = await requestSettingBody<TBody>('PUT', route, gameId, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(toBody(value)),
+      })
+      return toValue(storedBody)
+    },
+  }
 }
-
-function putSettingBody<TBody>(route: GameRoute, gameId: string, body: TBody): Promise<TBody> {
-  return requestSettingBody('PUT', route, gameId, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
-}
-
-type BackfillEarlierTurnsBody = components['schemas']['BackfillEarlierTurnsBody']
-
-const BACKFILL_EARLIER_TURNS_ROUTE = '/games/{game_id}/backfill-earlier-turns'
 
 /** Game-wide Backfill earlier turns choice. The server reads a missing record as false. */
-export const BACKFILL_EARLIER_TURNS_SETTING: PerGameSettingSpec<boolean> = {
+export const BACKFILL_EARLIER_TURNS_SETTING = perGameSettingSpec<
+  boolean,
+  components['schemas']['BackfillEarlierTurnsBody']
+>({
   queryKeyName: 'backfillEarlierTurns',
-  async fetch(gameId) {
-    const body = await getSettingBody<BackfillEarlierTurnsBody>(
-      BACKFILL_EARLIER_TURNS_ROUTE,
-      gameId
-    )
-    return body.backfillEarlierTurns
-  },
-  async save(gameId, value) {
-    const body = await putSettingBody<BackfillEarlierTurnsBody>(
-      BACKFILL_EARLIER_TURNS_ROUTE,
-      gameId,
-      { backfillEarlierTurns: value }
-    )
-    return body.backfillEarlierTurns
-  },
-}
+  route: '/games/{game_id}/backfill-earlier-turns',
+  toBody: (backfillEarlierTurns) => ({ backfillEarlierTurns }),
+  toValue: (body) => body.backfillEarlierTurns,
+})
+
+export type SearchEffortLevel = components['schemas']['SearchEffortLevel']
+
+/** Game-wide search effort level. The server reads a missing record as Balanced. */
+export const SEARCH_EFFORT_LEVEL_SETTING = perGameSettingSpec<
+  SearchEffortLevel,
+  components['schemas']['SearchEffortLevelBody']
+>({
+  queryKeyName: 'searchEffortLevel',
+  route: '/games/{game_id}/search-effort-level',
+  toBody: (searchEffortLevel) => ({ searchEffortLevel }),
+  toValue: (body) => body.searchEffortLevel,
+})

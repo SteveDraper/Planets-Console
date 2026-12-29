@@ -1,6 +1,8 @@
 import { useMemo } from 'react'
 import type { AnalyticShellScope, ScoresInferenceRowDetail, TableDataResponse } from '../../api/bff'
 import type { InferenceStreamEvent } from '../../api/inferenceStreamEventSchema'
+import type { SearchEffortLevel } from '../../api/perGameSettingsClient'
+import type { PerGameSetting } from '../../components/usePerGameSetting'
 import {
   usePerPlayerAnalyticStream,
   type PerPlayerAnalyticStreamPolicy,
@@ -80,11 +82,18 @@ function createScoresInferenceStreamPolicy(
   }
 }
 
+/**
+ * Build inference for each scoreboard row, from one table stream. The server reads the game's
+ * search effort level when that stream opens, so the stream waits for the first read of
+ * `searchEffortLevel` to end and reopens when the saved level changes. Until then the rows show
+ * their initial state.
+ */
 export function useScoresInferenceByRow(
   tableData: TableDataResponse | undefined,
   scope: AnalyticShellScope | null,
   enabled: boolean,
-  tablePause: ScoresInferenceTablePause
+  tablePause: ScoresInferenceTablePause,
+  searchEffortLevel: PerGameSetting<SearchEffortLevel>
 ): UseScoresInferenceByRowResult {
   const { isGloballyPaused, syncPausedFromStream } = tablePause
   const inferenceByRowStubs = tableData?.inferenceByRow
@@ -111,8 +120,9 @@ export function useScoresInferenceByRow(
   const { publishedByPlayerId: detailsByPlayerId } = usePerPlayerAnalyticStream({
     streamId: 'scores',
     scope,
-    enabled,
+    enabled: enabled && searchEffortLevel.isFetched,
     playerIdsKey,
+    reconnectKey: searchEffortLevel.savedValue,
     policy,
   })
 

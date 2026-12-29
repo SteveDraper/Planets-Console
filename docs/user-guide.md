@@ -280,6 +280,26 @@ Opening the login flow shows a centered dialog: **Log in to planets.nu**, fields
 
 ---
 
+## Settings
+
+Open the header menu (the three dots at the right end of the header) and choose **Settings...**. The dialog has three sections: **Inference**, **Display Options** and **Player Colors**.
+
+The two **Inference** settings are saved on the server, one choice per game. Every viewpoint of that game shares them, and they are kept when the server restarts. Select a game first; without one they are disabled.
+
+- **Backfill earlier turns** also computes the fleet ledgers and scoreboard inference of the turns before the one you are viewing.
+- **Search effort** sets how much effort the scoreboard spends searching for explanations of each row: **Fast**, **Balanced** (the default) or **Thorough**.
+
+A higher search effort level waits longer and explains more rows. It does not make the top explanation more likely to be right.
+
+A change of level is saved at once and applies to the scoreboard you have open:
+
+- **Raising** the level searches again the saved rows whose search was cut short at a lower level. Each keeps its saved result until the new one is ready. Rows whose search finished are left as they are. Scoreboards of other turns do the same when you next open them.
+- **Lowering** the level keeps every saved row. Only rows that have not been searched yet use the lower level.
+- Rows already being searched finish at the old level.
+- A change of level ends a pause of build inference. Pause it again if you still want it held.
+
+---
+
 ## Quick reference
 
 | Area | What you do |
@@ -293,6 +313,7 @@ Opening the login flow shows a centered dialog: **Log in to planets.nu**, fields
 | Analytics | Enable/disable each analytic (persisted); grey = wrong mode; **Connections** = travel edges; **Stellar Cartography** = hazard overlays and wormholes (map only); **Minefields** = known minefield disks (map only) |
 | Stellar Cartography layers | Expand the analytic row in map mode; per-layer checkboxes gated by game settings; wormholes **Off** / **On hover** / **Always** |
 | Minefields types | Expand the analytic row in map mode; per-type enable + owner/stance color |
+| Settings | Header menu, **Settings...**: per-game inference choices (**Backfill earlier turns**, **Search effort**), label display, player colors |
 | Map options | Planet label content and detail level |
 | Map readout | Bottom-left: map `x`, `y`, and zoom under the pointer |
 | Cartography hover | Stacked tooltip at pointer cell for enabled layers (suppressed when a planet label is active) |

@@ -3,6 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PerGameSettingSpec } from '../api/perGameSettingsClient'
+import { holdCalls } from './perGameSettingTestFixtures'
 import { usePerGameSetting, usePerGameSettingEditor } from './usePerGameSetting'
 
 const GAME_ID = '628580'
@@ -21,17 +22,6 @@ function setup() {
     return <QueryClientProvider client={client}>{children}</QueryClientProvider>
   }
   return { client, wrapper }
-}
-
-type HeldCall = { resolve: (value: string) => void; reject: (error: Error) => void }
-
-/** Each call waits for its own release, so a test decides when and in what order they end. */
-function holdCalls(mock: typeof fetchSetting | typeof saveSetting) {
-  const calls: HeldCall[] = []
-  mock.mockImplementation(
-    () => new Promise((resolve, reject) => calls.push({ resolve, reject }))
-  )
-  return calls
 }
 
 /** Run `release` and let what follows from it reach the hook. */

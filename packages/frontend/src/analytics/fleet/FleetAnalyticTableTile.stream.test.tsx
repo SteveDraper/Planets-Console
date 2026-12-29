@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import type { AnalyticShellScope } from '../../api/bff'
 import * as bff from '../../api/bff'
+import { useSearchEffortLevelSetting } from '../../components/useSearchEffortLevelSetting'
 import {
   bumpScoresInferenceRevision,
   useScoresInferenceRevisionStore,
@@ -29,7 +30,10 @@ vi.mock('../../api/bff', async (importOriginal) => {
 vi.mock('../../api/perGameSettingsClient')
 
 import { fetchFleetComponentCatalog } from '../../api/bff'
-import { BACKFILL_EARLIER_TURNS_SETTING } from '../../api/perGameSettingsClient'
+import {
+  BACKFILL_EARLIER_TURNS_SETTING,
+  SEARCH_EFFORT_LEVEL_SETTING,
+} from '../../api/perGameSettingsClient'
 
 const scope: AnalyticShellScope = {
   gameId: '628580',
@@ -281,6 +285,28 @@ describe('FleetAnalyticTableTile stream integration', () => {
     const bobTile = await screen.findByRole('region', { name: 'Bob fleet table' })
     expect(within(bobTile).getByText('Player 9 materialization failed')).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Alice fleet table' })).toBeInTheDocument()
+  })
+
+  it('stays open when the search effort level changes', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    vi.mocked(SEARCH_EFFORT_LEVEL_SETTING.fetch).mockResolvedValue('balanced')
+    vi.mocked(SEARCH_EFFORT_LEVEL_SETTING.save).mockResolvedValue('thorough')
+    const fetchStream = vi.mocked(bff.fetchFleetTableStream)
+    fetchStream.mockReset().mockImplementation(() => new Promise(() => {}))
+
+    const { result } = renderHook(
+      () => {
+        useFleetTableStream(scope, true)
+        return useSearchEffortLevelSetting(scope.gameId)
+      },
+      { wrapper: createWrapper(client) }
+    )
+    await waitFor(() => expect(result.current.canEdit).toBe(true))
+    expect(fetchStream).toHaveBeenCalledTimes(1)
+
+    act(() => result.current.save('thorough'))
+    await waitFor(() => expect(result.current.savedValue).toBe('thorough'))
+    expect(fetchStream).toHaveBeenCalledTimes(1)
   })
 
   it('does not refetch catalog when scores inference revision bumps', async () => {
