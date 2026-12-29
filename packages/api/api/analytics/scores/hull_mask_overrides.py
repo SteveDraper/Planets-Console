@@ -41,8 +41,10 @@ A key lock also serialises the player's guarded scores row saves
 registry's lock, released once it has answered whether the save's ladder claim
 is current; and fleet persistence's generation lock
 (``ScoresEpochPersistGuard``). It holds the first and the last across the row
-write. Nothing takes a key lock while holding the orchestrator's lock, the
-registry's lock or fleet's generation lock.
+write. A tier step's wire build takes the key lock alone, after its ladder
+claim, to read the stored row once no older save can still land. Nothing takes
+a key lock while holding the orchestrator's lock, the registry's lock or
+fleet's generation lock.
 """
 
 from __future__ import annotations

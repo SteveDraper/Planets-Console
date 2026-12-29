@@ -98,6 +98,18 @@ class StoredRowStream:
         return [event for event in self.stream.events if event.get("type") in {"complete", "error"}]
 
 
+def cut_every_search_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make each solve from now on end as one its limits cut off."""
+    solve = compute_orchestration.run_inference_tier_job
+
+    def solve_and_cut_off(run, callbacks):
+        outcome = solve(run, callbacks)
+        run.ladder.ladder_state.search_cut_off = True
+        return outcome
+
+    monkeypatch.setattr(compute_orchestration, "run_inference_tier_job", solve_and_cut_off)
+
+
 @dataclass(frozen=True)
 class SavedRow:
     """A row one solve saved, and how its persist was reported."""

@@ -1,13 +1,15 @@
 """A save that stalls while a newer run solves and saves the same scores row.
 
-Real scores streams on the production DAG. A row is solved at Balanced, and its save is
-held on a worker thread. The scoreboard is reopened at Thorough and the row's run is
-replaced, so the held save belongs to a run that no longer holds the scope.
+Real scores streams on the production DAG. A row is solved and its save is held on a
+worker thread, before or inside the lock its write takes. The scoreboard is reopened at
+another level and the row's run is replaced, so the held save belongs to a run that no
+longer holds the scope.
 """
 
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 
@@ -15,6 +17,7 @@ import pytest
 from api.analytics.military_score_inference.inference_row_runner import TierJobRowComplete
 from api.analytics.military_score_inference.search_effort import RowSearchEffort, SearchEffortLevel
 from api.analytics.scores import compute_orchestration
+from api.analytics.scores.epoch import ScoresEpochPersistGuard
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 
 from tests.production_dag_harness import (
@@ -26,8 +29,20 @@ from tests.production_dag_harness import (
 )
 from tests.production_dag_streams import OpenStream, open_stream, settle
 from tests.scores_held_worker_helpers import WorkerGate
-from tests.scores_rerun_helpers import CUT_OFF, SavedRow, StoredRowStream, record_saves
+from tests.scores_rerun_helpers import (
+    CUT_OFF,
+    SavedRow,
+    StoredRowStream,
+    cut_every_search_off,
+    record_saves,
+)
 from tests.turn_stored_harness_helpers import GAME_ID, PERSPECTIVE
+
+BALANCED, THOROUGH = SearchEffortLevel.BALANCED, SearchEffortLevel.THOROUGH
+
+# How long a held save waits after the newer run's claim: long enough for a run that does
+# not wait for it to read the stored row first.
+SAVE_LAG_SECONDS = 0.3
 
 
 @pytest.fixture
@@ -94,6 +109,38 @@ def _solve_and_hold_the_save_before_the_lock(row: StoredRowStream, monkeypatch) 
         save(*args, **kwargs)
 
     monkeypatch.setattr(rows, "persist_row_complete_guarded", hold_the_first_save)
+    return _solve_until_held(row, gate)
+
+
+def _solve_and_hold_the_save_inside_the_lock(row: StoredRowStream, monkeypatch) -> HeldSave:
+    """Solve the queued row on a worker, whose save waits inside the lock for the next claim.
+
+    It has asked its claim question and not yet entered the epoch guard, whose
+    hold of fleet's generation lock would stop the newer run before its claim. It
+    goes on ``SAVE_LAG_SECONDS`` after the next ladder claim returns.
+    """
+    gate = WorkerGate(hold_seconds=WAIT_SECONDS)
+    admitted = ScoresEpochPersistGuard.admitted
+    claim_ladder = compute_orchestration.claim_tier_ladder
+
+    def hold_the_first_save(guard):
+        if not gate.held.is_set():
+            gate.hold()
+            time.sleep(SAVE_LAG_SECONDS)
+        return admitted(guard)
+
+    def claim_then_release(*args, **kwargs):
+        claim = claim_ladder(*args, **kwargs)
+        if gate.held.is_set():
+            gate.release.set()
+        return claim
+
+    monkeypatch.setattr(ScoresEpochPersistGuard, "admitted", hold_the_first_save)
+    monkeypatch.setattr(compute_orchestration, "claim_tier_ladder", claim_then_release)
+    return _solve_until_held(row, gate)
+
+
+def _solve_until_held(row: StoredRowStream, gate: WorkerGate) -> HeldSave:
     worker = threading.Thread(target=row.dag.run_recorded, daemon=True)
     worker.start()
     assert gate.held.wait(WAIT_SECONDS)
@@ -128,13 +175,13 @@ def test_a_save_held_before_the_lock_writes_nothing_after_a_newer_run_has_saved(
     row, monkeypatch, is_rerun
 ) -> None:
     dag = row.dag
-    stream = _start_row(row, SearchEffortLevel.BALANCED, is_rerun=is_rerun)
+    stream = _start_row(row, BALANCED, is_rerun=is_rerun)
     saves: list[SavedRow] = record_saves(dag, monkeypatch)
     held = _solve_and_hold_the_save_before_the_lock(row, monkeypatch)
-    reopened = _reopen(row, stream, SearchEffortLevel.THOROUGH)
+    reopened = _reopen(row, stream, THOROUGH)
     settle(dag, reopened)
     saved_row = row.stored_row()
-    assert saved_row is not None and saved_row.search_effort.level is SearchEffortLevel.THOROUGH
+    assert saved_row is not None and saved_row.search_effort.level is THOROUGH
     evidence = _fleet_evidence(row)
 
     held.release()
@@ -147,11 +194,55 @@ def test_a_save_held_before_the_lock_writes_nothing_after_a_newer_run_has_saved(
     assert reopened.settled_row().terminal["summary"] == saved_row.summary == "thorough"
 
 
-@pytest.mark.parametrize("stored_level", [SearchEffortLevel.BALANCED, SearchEffortLevel.FAST])
+def _record_solves(monkeypatch) -> list[SearchEffortLevel]:
+    """Record the level of each tier job from now on, in order."""
+    solve = compute_orchestration.run_inference_tier_job
+    levels: list[SearchEffortLevel] = []
+
+    def solve_and_record(run, callbacks):
+        levels.append(run.search_effort_level)
+        return solve(run, callbacks)
+
+    monkeypatch.setattr(compute_orchestration, "run_inference_tier_job", solve_and_record)
+    return levels
+
+
+@pytest.mark.parametrize("is_rerun", [True, False], ids=["re-run", "first-solve"])
+@pytest.mark.parametrize(
+    ("older_level", "is_older_cut_off", "newer_level", "levels_solved"),
+    [
+        pytest.param(THOROUGH, False, BALANCED, [THOROUGH], id="lowered"),
+        pytest.param(BALANCED, True, THOROUGH, [BALANCED, THOROUGH], id="raised-over-a-cut-off"),
+    ],
+)
+def test_a_newer_run_waits_for_a_save_inside_the_lock_and_solves_only_to_improve_its_row(
+    row, monkeypatch, older_level, is_older_cut_off, newer_level, levels_solved, is_rerun
+) -> None:
+    if is_older_cut_off:
+        cut_every_search_off(monkeypatch)
+    solves = _record_solves(monkeypatch)
+    stream = _start_row(row, older_level, is_rerun=is_rerun)
+    saves = record_saves(row.dag, monkeypatch)
+    held = _solve_and_hold_the_save_inside_the_lock(row, monkeypatch)
+
+    reopened = _reopen(row, stream, newer_level)
+    settle(row.dag, reopened)
+    held.worker.join(timeout=WAIT_SECONDS)
+    reopened.end(row.dag)
+
+    saved_row = row.stored_row()
+    assert saved_row is not None
+    assert saved_row.search_effort == RowSearchEffort(THOROUGH, is_older_cut_off)
+    assert solves == levels_solved
+    assert [saved.turn for saved in saves] == [STREAM_TURN] * len(levels_solved)
+    assert reopened.settled_row().terminal["summary"] == saved_row.summary == "thorough"
+
+
+@pytest.mark.parametrize("stored_level", [BALANCED, SearchEffortLevel.FAST])
 def test_a_rerun_saves_over_a_row_stored_at_its_level_or_lower_while_it_solved(
     row, monkeypatch, stored_level
 ) -> None:
-    _start_row(row, SearchEffortLevel.BALANCED, is_rerun=True)
+    _start_row(row, BALANCED, is_rerun=True)
     saves = record_saves(row.dag, monkeypatch)
     solve = compute_orchestration.run_inference_tier_job
 

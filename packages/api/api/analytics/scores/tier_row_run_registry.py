@@ -128,6 +128,18 @@ class ClaimPrecedence(Enum):
     BACKGROUND = "background"
 
 
+class LadderSource(Enum):
+    """Where the ladder a claimed run solves next came from."""
+
+    # The run's own ladder, which this node execution had claimed already.
+    CONTINUED = "continued"
+    # Another run's unfinished ladder. The claimed run's stream has not yet
+    # seen its held solutions.
+    HANDED_OVER = "handed_over"
+    # A fresh ladder, which the run's next tier step builds from the claim's rebuild.
+    REBUILT = "rebuilt"
+
+
 @dataclass(frozen=True, slots=True)
 class LadderClaim:
     """The RowRun stamped to serve a scope's ladder, and what the claim did to the others.
@@ -135,15 +147,14 @@ class LadderClaim:
     ``stamp`` is the stamp the claim wrote, which a save made under this
     claim must still find (:func:`is_current_ladder_claim`).
     ``retired_run_ids`` names every other run for the scope, now retired; the
-    scheduler forgets them. ``ladder_handed_over`` is true when ``run`` took
-    over another run's unfinished ladder, so its stream has not yet seen that
-    ladder's held solutions.
+    scheduler forgets them. ``source`` says where the ladder ``run`` solves
+    next came from.
     """
 
     run: RowRun
     stamp: TierLadderStamp
     retired_run_ids: tuple[str, ...]
-    ladder_handed_over: bool
+    source: LadderSource
 
 
 _lock = threading.Lock()
@@ -416,11 +427,11 @@ def claim_tier_ladder(
                 _release_ladder_stamp_locked(scope_key)
             return None
         if winner is serving_run:
-            handed_over = False
+            source = LadderSource.CONTINUED
         elif serving_run is not None and _hand_over_unfinished_ladder_locked(serving_run, winner):
-            handed_over = True
+            source = LadderSource.HANDED_OVER
         else:
-            handed_over = False
+            source = LadderSource.REBUILT
             winner.pending_rebuild = rebuild
         # The stamped shell is the scope's only run outside its candidates.
         scope_run_ids = dict.fromkeys(_registered_by_scope_key.get(scope_key, {}))
@@ -435,7 +446,7 @@ def claim_tier_ladder(
             run=winner,
             stamp=claimed_stamp,
             retired_run_ids=retired_run_ids,
-            ladder_handed_over=handed_over,
+            source=source,
         )
 
 

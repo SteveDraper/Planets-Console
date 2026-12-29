@@ -13,6 +13,7 @@ from api.analytics.scores.persist_decision import PersistDecision
 from api.analytics.scores.row_lifecycle import apply_scores_row_lifecycle
 from api.analytics.scores.tier_row_run_registry import (
     ClaimPrecedence,
+    LadderSource,
     StampedLadderRun,
     decide_scores_row_persist,
     get_row_run,
@@ -64,7 +65,7 @@ def test_a_claim_keeps_the_background_run_that_survives_its_stream_runs_cancel(
     assert claim is not None
     assert claim.run is background
     assert claim.retired_run_ids == ()
-    assert claim.ladder_handed_over is False
+    assert claim.source is LadderSource.REBUILT
     assert background.pending_rebuild == NO_OVERRIDE_REBUILD
 
 

@@ -27,18 +27,24 @@ from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
 )
 from api.analytics.military_score_inference.row_run import RowRun
 from api.analytics.military_score_inference.search_effort import RowSearchEffort
+from api.analytics.military_score_inference.stored_row_use import StoredRowUse, stored_row_use
 from api.analytics.military_score_inference.tier_ladder import LadderRebuild, rebuild_tier_ladder
 from api.analytics.off_mode_wire import (
     ON_WALK_WIRE_FIELD,
     copy_submission_open_fields,
     parse_off_mode_wire,
 )
-from api.analytics.scores.epoch import current_scores_epoch, scores_epoch_from
+from api.analytics.scores.epoch import (
+    current_scores_epoch,
+    player_row_saves_held,
+    scores_epoch_from,
+)
 from api.analytics.scores.export_services import ScoresExportContext, resolve_scores_services
 from api.analytics.scores.exports import stored_closed_horwasp_skip
 from api.analytics.scores.persist_guard import RowRunPersistRefused, TierRowPersistGuard
 from api.analytics.scores.prior_fleet_resolution import resolve_prior_fleet_for_scores
 from api.analytics.scores.tier_row_run_registry import (
+    LadderSource,
     TierLadderStamp,
     claim_tier_ladder,
     get_row_run,
@@ -163,8 +169,11 @@ def build_scores_tier_solve_job_wire(
     replaces ``session.prior_fleet`` on the claimed run, which is what its tier
     step reads. The ladder is not touched.
 
-    A claimed re-run whose stored row its level can no longer improve gets the
-    evidence-closed sentinel too, so the better row is never solved over.
+    A claimed run gets the evidence-closed sentinel too when the row stored for
+    its scope is one it should show (``stored_row_use``), so a better row is
+    never solved over. The question waits for a save already past its own claim
+    question. A run that continues its own ladder is not asked: no other run can
+    have saved since its first claim.
 
     A claim for an execution that ended while its wire was being built raises
     ``ComputeExecutionEndedError`` and changes nothing; the orchestrator
@@ -218,9 +227,9 @@ def build_scores_tier_solve_job_wire(
     run = claim.run
     scheduler = resolve_scores_services(ctx).scheduler
     scheduler.forget_runs(claim.retired_run_ids)
-    if _is_rerun_overtaken(ctx, scope, run):
+    if claim.source is not LadderSource.CONTINUED and _is_run_overtaken(ctx, scope, run):
         return _evidence_closed_skip_wire(scope)
-    if claim.ladder_handed_over:
+    if claim.source is LadderSource.HANDED_OVER:
         scheduler.deliver_held_solutions_to_stream(run.session)
 
     turn = ctx.load_turn(export_scope.turn)
@@ -253,17 +262,33 @@ def build_scores_tier_solve_job_wire(
     }
 
 
-def _is_rerun_overtaken(ctx: AnalyticQueryContext, scope: ComputeScope, run: RowRun) -> bool:
-    """Whether ``run`` is a re-run whose stored row has nothing to gain from the run's level.
+def _is_run_overtaken(ctx: AnalyticQueryContext, scope: ComputeScope, run: RowRun) -> bool:
+    """Whether the row stored for ``scope`` is one ``run`` should show instead of solving.
 
-    Another run can save the row between the re-run's admission and its claim. A
-    row deleted meanwhile leaves the re-run to solve like any first solve.
+    Asked after ``run``'s claim, which refuses every save that has not yet
+    asked its claim question. The stored row is read under the hold such a save
+    writes in, so one already past that question is waited for and no older save
+    can land after the read.
     """
-    persistence = resolve_scores_services(ctx).persistence
-    if not run.session.improves_stored_row or persistence is None:
+    services = resolve_scores_services(ctx)
+    if services.persistence is None:
         return False
-    stored = persistence.get_row(scope.game_id, scope.perspective, scope.turn, scope.player_id)
-    return stored is not None and not stored.can_gain_from(run.search_effort_level)
+    with player_row_saves_held(services, scope):
+        stored = services.persistence.get_row(
+            scope.game_id, scope.perspective, scope.turn, scope.player_id
+        )
+    if stored is None:
+        return False
+    use = stored_row_use(
+        stored,
+        run.search_effort_level,
+        ctx,
+        run.session.turn,
+        game_id=scope.game_id,
+        perspective=scope.perspective,
+        player_id=scope.player_id,
+    )
+    return use is StoredRowUse.SHOW
 
 
 def _evidence_closed_skip_wire(scope: ComputeScope) -> dict[str, Any]:

@@ -13,6 +13,7 @@ from api.analytics.military_score_inference.row_run import RowRun
 from api.analytics.scores.row_lifecycle import apply_scores_row_lifecycle
 from api.analytics.scores.tier_row_run_registry import (
     ClaimPrecedence,
+    LadderSource,
     get_row_run,
     get_row_run_for_scope,
     new_tier_row_run,
@@ -203,7 +204,7 @@ def test_a_detached_stamped_run_resumes_its_finished_ladder_over_a_background_ru
 
     assert claim is not None
     assert claim.run is stamped
-    assert claim.ladder_handed_over is False
+    assert claim.source is LadderSource.CONTINUED
     assert stamped.pending_rebuild is None
     assert claim.retired_run_ids == (background.run_id,)
 
