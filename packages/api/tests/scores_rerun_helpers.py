@@ -63,16 +63,22 @@ class StoredRowStream:
     def open_and_hold(self, *, is_rerun: bool = True) -> OpenStream:
         """Open a stream and run everything but the row's own solve, which stays queued.
 
-        The stream must have admitted the row as a re-run, or not, as ``is_rerun`` says.
+        Returns once the stream has submitted its row. A running node alone does not
+        show that: it can be running for an earlier stream. The stream must have admitted
+        the row as a re-run, or not, as ``is_rerun`` says.
         """
-        self.stream = open_stream(self.dag, SCORES_ANALYTIC_ID, turn=self.turn)
+        stream = open_stream(self.dag, SCORES_ANALYTIC_ID, turn=self.turn)
+        self.stream = stream
         run_until(
             self.dag,
-            lambda: self.node.state == "running",
+            lambda: (
+                any(event.get("type") == "work_accepted" for event in stream.events)
+                and self.node.state == "running"
+            ),
             hold=lambda scope, _step: scope == self.scope,
         )
         assert self.node.runs_when_satisfied is is_rerun
-        return self.stream
+        return stream
 
     def fail_the_solve(self, error: Exception) -> None:
         def fail(*_args, **_kwargs):
