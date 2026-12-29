@@ -282,7 +282,7 @@ Opening the login flow shows a centered dialog: **Log in to planets.nu**, fields
 
 ## Settings
 
-Open the header menu (the three dots at the right end of the header) and choose **Settings...**. The dialog has three sections: **Inference**, **Display Options** and **Player Colors**.
+Open the header menu (the three dots at the right end of the header) and choose **Settings...**. The dialog has three sections: **Display Options**, **Inference** and **Player Colors**.
 
 The two **Inference** settings are saved on the server, one choice per game. Every viewpoint of that game shares them, and they are kept when the server restarts. Select a game first; without one they are disabled.
 
@@ -294,7 +294,7 @@ A higher search effort level waits longer and explains more rows. It does not ma
 A change of level is saved at once and applies to the scoreboard you have open:
 
 - **Raising** the level searches again the saved rows whose search was cut short at a lower level. Each keeps its saved result until the new one is ready. Rows whose search finished are left as they are. Scoreboards of other turns do the same when you next open them.
-- **Lowering** the level keeps every saved row. Only rows that have not been searched yet use the lower level.
+- **Lowering** the level keeps every saved row. The lower level is used for rows that have not been searched yet, and for saved rows that have to be worked out again later, for example because the turn's data changed.
 - Rows already being searched finish at the old level.
 - A change of level ends a pause of build inference. Pause it again if you still want it held.
 
