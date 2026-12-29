@@ -32,6 +32,7 @@ from api.analytics.military_score_inference.inference_stream_rows import (
     NoPriorTurnRowPlanError,
     build_inference_row_plan,
 )
+from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.military_score_inference.ship_transfer_families import (
     public_scoreboard_rows_from_scores,
 )
@@ -134,6 +135,7 @@ def test_a_row_plan_for_an_unknown_row_raises(sample_turn, source):
             player_id=TARGET_ID,
             game_id=turn.game.id,
             perspective=PEER_ID,
+            search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
         )
 
 

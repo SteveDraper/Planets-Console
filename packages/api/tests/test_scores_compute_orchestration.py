@@ -91,6 +91,7 @@ from tests.fleet_chain_test_turns import HOST_TURN
 from tests.fleet_exports_helpers import host_turn_at
 from tests.inference_observation_helpers import reported_row_observation
 from tests.scores_exports_helpers import (
+    FINISHED_SEARCH_EFFORT,
     LIVE_STEP,
     minimal_stream_query_context,
     schedule_connect_row,
@@ -1302,7 +1303,14 @@ def test_scores_persistence_policy_persist_delegates_to_inference_service(
     policy.persist(
         ctx,
         _scores_scope(sample_turn, run.session.player_id),
-        {"runId": run.run_id, "rowComplete": row_complete, "onWalk": False, "claimEpoch": 0},
+        {
+            "runId": run.run_id,
+            "rowComplete": row_complete,
+            "onWalk": False,
+            "claimEpoch": 0,
+            "searchEffort": FINISHED_SEARCH_EFFORT,
+            "improvesStoredRow": False,
+        },
     )
 
     stored = row_persistence.get_row(

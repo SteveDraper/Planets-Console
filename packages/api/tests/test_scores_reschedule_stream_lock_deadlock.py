@@ -36,6 +36,7 @@ from api.analytics.military_score_inference.inference_table_stream_controller im
 from api.analytics.military_score_inference.inference_table_stream_registry import (
     reset_inference_table_stream_registry_for_tests,
 )
+from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.military_score_inference.tier_ladder_registration import (
     SubmitDeferredRegistration,
 )
@@ -109,6 +110,7 @@ def test_reschedule_row_does_not_hold_stream_lock_across_schedule(
         scheduler=scheduler,
         game_id=stream_scope.game_id,
         perspective=stream_scope.perspective,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     controller.attach()
 
@@ -184,6 +186,7 @@ def test_readmit_player_does_not_hold_stream_lock_across_its_decision_or_schedul
         game_id=stream_scope.game_id,
         perspective=stream_scope.perspective,
         reload_host_turn=lambda: sample_turn,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     controller.attach()
     monkeypatch.setattr(

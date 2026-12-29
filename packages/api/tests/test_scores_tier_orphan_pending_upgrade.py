@@ -23,6 +23,7 @@ from api.analytics.military_score_inference.inference_table_stream_controller im
 )
 from api.analytics.military_score_inference.models import InferenceResult
 from api.analytics.military_score_inference.row_complete_factory import row_complete_with_summary
+from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.scores.compute_orchestration import run_scores_tier_solve
 from api.analytics.scores.tier_row_run_registry import (
@@ -152,6 +153,7 @@ def test_orphan_empty_node_complete_delivers_terminal_to_open_stream(sample_turn
         scheduler=scheduler,
         game_id=session.game_id,
         perspective=session.perspective,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     install_scheduled_row(
         controller,
@@ -232,6 +234,7 @@ def test_late_peer_empty_complete_does_not_clobber_prior_row_complete(sample_tur
         scheduler=scheduler,
         game_id=session.game_id,
         perspective=session.perspective,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     install_scheduled_row(
         controller,
@@ -311,6 +314,7 @@ def test_empty_complete_delivers_to_stream_session_not_ensure_session(sample_tur
         scheduler=scheduler,
         game_id=stream_session.game_id,
         perspective=stream_session.perspective,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     install_scheduled_row(
         controller,
@@ -376,6 +380,7 @@ def test_stale_scheduler_run_without_registry_still_finishes_stream(sample_turn)
         scheduler=scheduler,
         game_id=session.game_id,
         perspective=session.perspective,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     install_scheduled_row(
         controller,
@@ -437,6 +442,7 @@ def test_matching_run_empty_complete_uses_admission_before_row_failed(
         scheduler=scheduler,
         game_id=session.game_id,
         perspective=session.perspective,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     install_scheduled_row(
         controller,
@@ -509,6 +515,7 @@ def test_orphan_terminal_reaches_pending_wire_when_finished_without_client_event
         scheduler=scheduler,
         game_id=session.game_id,
         perspective=session.perspective,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     install_scheduled_row(
         controller,
@@ -572,6 +579,7 @@ def test_row_complete_upgrades_prior_empty_admission_terminal(sample_turn, monke
         scheduler=scheduler,
         game_id=session.game_id,
         perspective=session.perspective,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     install_scheduled_row(
         controller,
@@ -681,6 +689,7 @@ def test_cancelled_table_row_still_receives_durable_complete(sample_turn) -> Non
         scheduler=scheduler,
         game_id=ui_session.game_id,
         perspective=ui_session.perspective,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     install_scheduled_row(
         controller,

@@ -38,6 +38,7 @@ from api.analytics.fleet.types import (
     PersistedFleetLedger,
     PersistedLedgerMetadata,
     PersistedLedgerPaint,
+    RerunAffectedTurns,
     StampCurrentEvidenceMark,
 )
 from api.analytics.persistence_paths import (
@@ -504,6 +505,34 @@ class FleetSnapshotPersistenceService:
                 game_id, perspective, player_id, removed
             ),
         )
+
+    def reopen_player_ledgers(
+        self,
+        game_id: int,
+        perspective: int,
+        player_id: int,
+        affected: RerunAffectedTurns,
+    ) -> DeletedLedgers:
+        """Delete one player's ledgers at the ``affected`` turns, so they are built again.
+
+        One generation-lock hold reopens the mark, lists the stored turns and
+        deletes through ``delete_player_ledgers``. The mark goes first because a
+        missing ledger before its ``appliesFromTurn`` can read as the end of the
+        chain, not as one to build. The listing is in the hold so that a ledger
+        saved just before it goes too.
+        """
+        with self._generation_lock:
+            if affected.mark_reopens_from is not None:
+                self._evidence_mark_store.reopen_from(
+                    game_id, perspective, player_id, affected.mark_reopens_from
+                )
+            stored_turns = self._iter_stored_turns_from(game_id, perspective, affected.first)
+            return self.delete_player_ledgers(
+                game_id,
+                perspective,
+                player_id,
+                [turn for turn in stored_turns if affected.includes(turn)],
+            )
 
     def unlink_player_ledgers(
         self,

@@ -322,8 +322,12 @@ def _solve_degrade_for_aggregate(
     solver = cp_model.CpSolver()
     solve = run_clipped_solve(solver, model, solve_clip)
     if search_budget is not None:
+        # A solve the fixed slice stopped says nothing about the tier's allowance.
+        was_clipped_by_allowance = search_budget.remaining_allowance() <= PROBE_SOLVE_MAX_SECONDS
         search_budget.charge_search(
-            deterministic_time=solve.effort, wall_seconds=solve.wall_seconds
+            deterministic_time=solve.effort,
+            wall_seconds=solve.wall_seconds,
+            reached_allowance=was_clipped_by_allowance and solve.status == cp_model.UNKNOWN,
         )
     if solve.status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         return None

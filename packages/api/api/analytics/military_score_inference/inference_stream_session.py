@@ -38,6 +38,10 @@ class InferenceRowStreamSession:
 
     ``search_effort_level`` sets the limits of a ladder built from this session. A
     ladder keeps the limits it was built with.
+
+    ``improves_stored_row`` marks a re-run: this run solves again, at a higher
+    level, a row whose limits cut its search off. The stored row stays, and stays
+    the turn's evidence, until this run saves its own.
     """
 
     player_id: int
@@ -52,10 +56,21 @@ class InferenceRowStreamSession:
     resolved_mask: ResolvedHullCatalogMask | None = None
     prior_fleet: PriorTurnFleetTorpResolution | None = None
     search_effort_level: SearchEffortLevel = DEFAULT_SEARCH_EFFORT_LEVEL
+    improves_stored_row: bool = False
     persistence: InferenceRowPersistenceService | None = None
     cancel_token: InferenceCancelToken = field(default_factory=InferenceCancelToken)
     event_queue: queue.Queue[InferenceStreamDomainEvent] = field(default_factory=queue.Queue)
     run_id: str = field(default_factory=lambda: str(uuid.uuid4()))
+
+    def is_stored_row_still_evidence(self) -> bool:
+        """Whether this is a re-run whose old row is still stored, so later turns read that row."""
+        return (
+            self.improves_stored_row
+            and self.persistence is not None
+            and self.persistence.has_row(
+                self.game_id, self.perspective, self.turn_number, self.player_id
+            )
+        )
 
     @property
     def fleet_torp_input_status(self) -> FleetTorpInputStatus | None:

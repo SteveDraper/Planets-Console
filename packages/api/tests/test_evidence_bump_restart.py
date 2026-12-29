@@ -33,6 +33,7 @@ from api.analytics.military_score_inference.inference_stream_scope import Infere
 from api.analytics.military_score_inference.inference_table_stream_controller import (
     InferenceTableStreamController,
 )
+from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute.orchestrator_observers import StepItemIgnoredReason
 from api.compute.running_step import RunningStepDisposition
@@ -385,6 +386,7 @@ def test_with_the_setting_on_a_bumped_scoreboard_only_row_schedules_instead_of_i
         perspective=ctx.perspective,
         query_context=ctx,
         persistence=rows,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     controller.attach()
     assert isinstance(controller.resolve_row_admission(player_id), CachedCompleteRowAdmission)

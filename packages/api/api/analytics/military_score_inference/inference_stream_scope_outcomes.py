@@ -72,15 +72,20 @@ class InferenceStreamScopeOutcomesMixin:
     def _log_withheld_failure(
         self: InferenceRowScheduler, snapshot: ScopeLifecycleSnapshot
     ) -> None:
-        """Log a failed node once when an open stream row is shown other text than its error."""
+        """Log a failed node once when an open stream row is shown other text than its error.
+
+        A re-run's failure is always logged, since its row normally shows the
+        stored row in the error's place.
+        """
         if snapshot.state != "failed" or snapshot.error is None:
             return
-        if self._open_stream_session_for_scope(snapshot.scope) is None:
+        session = self._open_stream_session_for_scope(snapshot.scope)
+        if session is None:
             return
         log_withheld_error(
             logger,
             snapshot.error,
-            row_failed_for_outcome(snapshot).detail,
+            None if session.improves_stored_row else row_failed_for_outcome(snapshot).detail,
             context=f"Scores compute {format_compute_scope_key(snapshot.scope)} failed",
         )
 

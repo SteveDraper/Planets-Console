@@ -44,7 +44,11 @@ from tests.fleet_fixtures import final_fleet_ledger
 from tests.off_mode_catch_up_helpers import context_at_turn, store_generation, write_evidence_mark
 from tests.on_walk_helpers import fleet_persistence
 from tests.on_walk_live_helpers import LiveStream, attach_stream
-from tests.scores_exports_helpers import cached_inference_row
+from tests.scores_exports_helpers import (
+    FINISHED_SEARCH_EFFORT,
+    NO_FLEET_QUERY_CONTEXT,
+    cached_inference_row,
+)
 from tests.scores_ladder_helpers import durable_row_complete
 from tests.storage_failure_helpers import FailingDeleteBackend
 
@@ -113,7 +117,9 @@ class _Cascade:
             perspective=PERSPECTIVE,
             host_turn=FIRST_RELIABLE_TURN,
             player_id=PLAYER_ID,
+            query_context=NO_FLEET_QUERY_CONTEXT,
             on_walk=False,
+            search_effort=FINISHED_SEARCH_EFFORT,
         )
 
 

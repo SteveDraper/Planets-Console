@@ -27,6 +27,7 @@ from api.analytics.military_score_inference import inference_table_stream_regist
 from api.analytics.military_score_inference.inference_stream_rows import (
     iter_scores_table_inference_events,
 )
+from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.compute import ComputeOrchestrator
 from api.compute.orchestrator_background_lane import BACKGROUND_LANE_THREAD_NAME
 from api.compute.pools import reset_compute_worker_pool_for_tests
@@ -213,6 +214,7 @@ def _open_scores_stream(
                 persistence=InferenceRowPersistenceService(MemoryAssetBackend(initial={})),
                 scheduler=scheduler,
                 query_context=minimal_stream_query_context(sample_turn),
+                search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
             ),
             controller=controller,
             registered_run_ids=lambda: tuple(scheduler._runs),

@@ -37,6 +37,7 @@ from api.analytics.military_score_inference.inference_table_stream_registry impo
     reset_inference_table_stream_registry_for_tests,
 )
 from api.analytics.military_score_inference.models import InferenceResult
+from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute.orchestrator_observers import ScopeLifecycleSnapshot
@@ -46,7 +47,12 @@ from api.storage.memory_asset import MemoryAssetBackend
 from api.streaming.table_stream import iter_multiplexed_stream_events
 
 from tests.inference_observation_helpers import reported_row_observation
-from tests.scores_exports_helpers import ADMIT_EVERY_WRITE, schedule_connect_row
+from tests.scores_exports_helpers import (
+    ADMIT_EVERY_WRITE,
+    FINISHED_SEARCH_EFFORT,
+    NO_FLEET_QUERY_CONTEXT,
+    schedule_connect_row,
+)
 from tests.table_stream_multiplex_helpers import SCORES_WIRE_ARGUMENTS, read_until_drains_close
 from tests.table_stream_test_helpers import end_stream_inline
 
@@ -133,8 +139,9 @@ def _persist_session_row(
         perspective=session.perspective,
         host_turn=session.turn_number,
         player_id=session.player_id,
-        query_context=session.query_context,
+        query_context=NO_FLEET_QUERY_CONTEXT,
         on_walk=False,
+        search_effort=FINISHED_SEARCH_EFFORT,
     )
 
 
@@ -288,6 +295,7 @@ def test_stream_reconnect_preempts_first_connection_while_rows_compute(
         perspective=1,
         persistence=persistence,
         scheduler=scheduler,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     assert next(replacement) == {"type": "globalPause", "paused": False}
     replacement.close()
@@ -358,6 +366,7 @@ def test_stream_disconnect_ends_before_worker_completes(
         perspective=1,
         persistence=persistence,
         scheduler=scheduler,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     next(first_stream)
 
@@ -487,6 +496,7 @@ def test_persisted_row_replays_on_new_stream_without_scheduler_work(
         perspective=1,
         persistence=persistence,
         scheduler=scheduler,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     events = [next(replay), next(replay)]
     replay.close()
@@ -529,6 +539,7 @@ def test_open_stream_receives_complete_after_persist_when_scheduled_rows_empty(
         perspective=1,
         persistence=persistence,
         scheduler=scheduler,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     events: list[dict[str, object]] = []
     preamble_seen = threading.Event()

@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 from api.analytics.export_context import (
+    AnalyticQueryContext,
     backfill_earlier_turns_disabled,
     make_analytic_query_context,
 )
@@ -35,6 +36,7 @@ from api.analytics.military_score_inference.models import (
 from api.analytics.military_score_inference.policy_ladder_state import PolicyLadderState
 from api.analytics.military_score_inference.search_effort import (
     DEFAULT_SEARCH_EFFORT_LEVEL,
+    RowSearchEffort,
 )
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.military_score_inference.tier_ladder_registration import (
@@ -80,6 +82,20 @@ class AdmitEveryWrite:
 
 ADMIT_EVERY_WRITE = AdmitEveryWrite()
 
+# What a persisted row records in a test that is not about its search effort.
+FINISHED_SEARCH_EFFORT = RowSearchEffort(DEFAULT_SEARCH_EFFORT_LEVEL, is_cut_off=False)
+
+# The context of a persist in a test that is not about its evidence stamp: with no
+# fleet on it, the row is stored without one.
+NO_FLEET_QUERY_CONTEXT = AnalyticQueryContext(
+    game_id=GAME_ID,
+    perspective=1,
+    ambient_turn=1,
+    options=TurnAnalyticsOptions(),
+    load_turn=lambda _turn_number: None,
+    export_registry={},
+)
+
 # The step a direct ``admit_scores_export_work`` call admits from: execution 1, always live.
 LIVE_STEP = StepAdmission(execution_generation=1, is_execution_live=live_execution)
 
@@ -92,10 +108,10 @@ def schedule_connect_row(
 ) -> tuple[InferenceRowPlan, TierLadderRegistration]:
     """Register a row as a table-stream connect does: plan, then ``enqueue_tier_ladder``.
 
-    ``plan_fields`` are ``build_inference_row_plan``'s arguments. Nothing is
+    ``plan_fields`` are ``build_inference_row_plan``'s other arguments. Nothing is
     accepted: a stream-bound caller runs ``accept_stream_bound`` itself.
     """
-    plan = build_inference_row_plan(**plan_fields)
+    plan = build_inference_row_plan(search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL, **plan_fields)
     registration = scheduler.enqueue_tier_ladder(
         plan.session, orchestration=plan.orchestration, stream_token=stream_token
     )

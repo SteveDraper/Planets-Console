@@ -28,9 +28,9 @@ Safe choreography (see ``reschedule_one`` / ``reschedule_all`` /
 Each player's re-admit (steps 2 and 3) runs contained. When a step raises,
 or an admission submit fails on the lane, ``close_failed_readmit`` takes the
 lock and, only while the attempt is still the latest and the analytic admits
-the failure, pushes the analytic's error terminal onto ``pending_wire_events``
-and closes the installed run's drain. The attempt's run is released outside
-the lock.
+the failure, pushes the analytic's terminal for the row, its error or a result
+shown in the error's place, onto ``pending_wire_events`` and closes the
+installed run's drain. The attempt's run is released outside the lock.
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ from types import TracebackType
 from typing import TYPE_CHECKING, Generic, NoReturn, Protocol, TypeVar
 
 from api.callback_containment import run_contained
-from api.exceptions import INTERNAL_ERROR_DETAIL, client_error_detail, log_withheld_error
+from api.exceptions import log_withheld_error
 from api.streaming.table_stream import stream_drain
 from api.streaming.table_stream.connect import AdmissionAttempt, AdmissionDispatch
 
@@ -75,6 +75,18 @@ class HostTurnReloadFailure:
         raise self.error.with_traceback(self.origin)
 
 
+@dataclass(frozen=True)
+class ReadmitFailureTerminal:
+    """What a failed re-admit shows on its row.
+
+    ``error_detail`` is the error text in ``wire_events``, or None when they show
+    a result in the error's place.
+    """
+
+    wire_events: tuple[dict[str, object], ...]
+    error_detail: str | None
+
+
 class OnWalkStreamController(Protocol):
     """A live fleet or scoreboard stream controller, as an on-walk submit reads it.
 
@@ -100,6 +112,10 @@ class OnWalkStreamController(Protocol):
         player's on-walk thread when Backfill earlier turns turns on, never
         under ``stream_lock``.
         """
+        ...
+
+    def scheduled_run_ids(self) -> tuple[str, ...]:
+        """Run ids of the stream's scheduled rows; a finished run stays until it is replaced."""
         ...
 
     @property
@@ -241,13 +257,13 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
             player_id, self.row_reschedule(), admits=self.connect_admission_schedules
         )
 
-    def readmit_failure_wire_events(
+    def readmit_failure_terminal(
         self,
         player_id: int,
         error: Exception,
         installed: ScheduledT | None,
-    ) -> tuple[dict[str, object], ...]:
-        """The error terminal a failed re-admit shows on the player's row.
+    ) -> ReadmitFailureTerminal:
+        """The terminal a failed re-admit shows on the player's row: its error, or a result.
 
         ``installed`` is the attempt's installed row, or None when the attempt
         failed before installing one. Called under ``stream_lock``.
@@ -338,42 +354,45 @@ class TableStreamControllerBase(Generic[ScheduledT, AdmissionT]):
         log_withheld_error(
             logger,
             error,
-            client_error_detail(error, INTERNAL_ERROR_DETAIL),
+            self.close_failed_readmit(attempt, error, run_id),
             context=f"Table stream submit for player {attempt.player_id} failed on the lane",
         )
-        self.close_failed_readmit(attempt, error, run_id)
 
     def close_failed_readmit(
         self,
         attempt: AdmissionAttempt,
         error: Exception,
         run_id: str | None,
-    ) -> None:
-        """Close a failed attempt's row with its error; release the run it dispatched.
+    ) -> str | None:
+        """Close a failed attempt's row; release the run it dispatched.
+
+        Returns the error text the row was shown, or None when it was shown none:
+        it was not closed, or the analytic showed a result in the error's place.
 
         Under ``stream_lock`` the row is closed only while ``attempt`` is still
         the player's latest and, when a row is installed, the analytic admits the
-        failure. Closing pushes the error terminal onto pending wire and closes
+        failure. Closing pushes the analytic's terminal onto pending wire and closes
         the installed run's drain. ``run_id`` is the run the attempt dispatched,
         or None when it failed before dispatching one; it is released outside
         the lock whether or not the row was closed.
         """
-        is_closed = False
+        terminal: ReadmitFailureTerminal | None = None
         with self.stream_lock:
             if self._is_latest_attempt_locked(attempt):
                 installed = self.scheduled_rows.get(attempt.player_id)
                 if installed is None or self.admit_readmit_failure(installed):
+                    terminal = self.readmit_failure_terminal(attempt.player_id, error, installed)
                     self._push_pending_terminal_locked(
-                        self.readmit_failure_wire_events(attempt.player_id, error, installed),
+                        terminal.wire_events,
                         close_run_ids=()
                         if installed is None
                         else (self._run_id_for_scheduled_row(installed),),
                     )
-                    is_closed = True
-        if is_closed:
+        if terminal is not None:
             self.wake_multiplex.set()
         if run_id is not None:
             self._release_contained(run_id)
+        return None if terminal is None else terminal.error_detail
 
     def reschedule_one(
         self,

@@ -252,9 +252,9 @@ def test_an_accept_that_submits_after_the_admitted_run_completed_joins_its_node(
         admitted_generations.append(dag.orchestrator.nodes[scope].execution_generation)
         real_run_admission_submit(policy, attempt, dispatch)
 
-    def submit_once_the_admitted_node_completed(scheduler, binding, root_scope, *, run_id):
+    def submit_once_the_admitted_node_completed(scheduler, binding, root_scope, *, session):
         wait_until(lambda: dag.orchestrator.nodes[root_scope].state == "complete")
-        real_submit_tier_solve(scheduler, binding, root_scope, run_id=run_id)
+        real_submit_tier_solve(scheduler, binding, root_scope, session=session)
         accept_submitted.set()
 
     monkeypatch.setattr(

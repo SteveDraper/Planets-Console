@@ -1,4 +1,4 @@
-"""Search effort levels, the limits a level gives one row, and the hang fuse.
+"""Search effort levels, the limits a level gives one row, what a row records, and the hang fuse.
 
 Effort is OR-Tools deterministic time, which does not depend on the host. The
 values of each level live in ``tier_policy.yaml``, beside the tier limits they scale.
@@ -20,6 +20,11 @@ class SearchEffortLevel(StrEnum):
     BALANCED = "balanced"
     THOROUGH = "thorough"
 
+    @property
+    def rank(self) -> int:
+        """This level's place in ascending effort. The levels themselves compare as text."""
+        return list(SearchEffortLevel).index(self)
+
 
 DEFAULT_SEARCH_EFFORT_LEVEL = SearchEffortLevel.BALANCED
 
@@ -36,6 +41,18 @@ class SearchEffortLimits:
     level: SearchEffortLevel
     row_allowance: float
     tier_scale: float
+
+
+@dataclass(frozen=True)
+class RowSearchEffort:
+    """The level a finished row was solved at, and whether its limits cut the search off."""
+
+    level: SearchEffortLevel
+    is_cut_off: bool
+
+    def can_gain_from(self, level: SearchEffortLevel) -> bool:
+        """Whether solving the row again at ``level`` could find more than it holds."""
+        return self.is_cut_off and self.level.rank < level.rank
 
 
 class InferenceSearchHangFuse(RuntimeError):

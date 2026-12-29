@@ -21,6 +21,7 @@ from api.analytics.military_score_inference.models import (
     InferenceSolutionAction,
 )
 from api.analytics.military_score_inference.row_complete_factory import row_complete_with_summary
+from api.analytics.military_score_inference.search_effort import RowSearchEffort, SearchEffortLevel
 from api.analytics.military_score_inference.uncharacterized_roster_types import (
     DepartureReceiver,
     DonorLedgerCoverage,
@@ -127,6 +128,21 @@ def test_product_fields_survive_storage_stream_bff_and_export(result_fields, exp
             status="exact", solutions=(_NAMED_ARRIVAL,), diagnostics={}, **result_fields
         )
     )
+    query_context = make_analytic_query_context(
+        turn,
+        TurnAnalyticsOptions(),
+        game_id=game_id,
+        perspective=perspective,
+        load_turn={host_turn: turn}.get,
+        export_services={
+            "scores": scores_export_context(
+                fleet_persistence=None,
+                persistence=persistence,
+                turn_settings=fixed_turn_settings(turn.settings),
+            )
+        },
+        read_backfill_earlier_turns=backfill_earlier_turns_disabled,
+    )
     persistence.persist_row_complete_guarded(
         complete,
         guard=_AdmitEveryWrite(),
@@ -134,7 +150,9 @@ def test_product_fields_survive_storage_stream_bff_and_export(result_fields, exp
         perspective=perspective,
         host_turn=host_turn,
         player_id=player_id,
+        query_context=query_context,
         on_walk=False,
+        search_effort=RowSearchEffort(SearchEffortLevel.BALANCED, is_cut_off=False),
     )
 
     row = persistence.get_row(game_id, perspective, host_turn, player_id)
@@ -168,30 +186,12 @@ def test_product_fields_survive_storage_stream_bff_and_export(result_fields, exp
     assert _donor_records(shaped) == donor_records
 
     donor_records_path = "$.solutions[0].actions[0].donorRecords"
-    exported = (
-        make_analytic_query_context(
-            turn,
-            TurnAnalyticsOptions(),
-            game_id=game_id,
-            perspective=perspective,
-            load_turn={host_turn: turn}.get,
-            export_services={
-                "scores": scores_export_context(
-                    fleet_persistence=None,
-                    persistence=persistence,
-                    turn_settings=fixed_turn_settings(turn.settings),
-                )
-            },
-            read_backfill_earlier_turns=backfill_earlier_turns_disabled,
-        )
-        .query(
-            "scores",
-            [f"$.{_RECEIVERS}", f"$.{_DONOR_LEDGERS}", donor_records_path],
-            {"player_id": player_id},
-            force_inline_ensure=True,
-        )
-        .paths
-    )
+    exported = query_context.query(
+        "scores",
+        [f"$.{_RECEIVERS}", f"$.{_DONOR_LEDGERS}", donor_records_path],
+        {"player_id": player_id},
+        force_inline_ensure=True,
+    ).paths
     assert exported[donor_records_path].value == donor_records
     for key in (_RECEIVERS, _DONOR_LEDGERS):
         if key in expected:

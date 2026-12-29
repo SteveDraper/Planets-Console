@@ -15,7 +15,11 @@ from api.services.player_scores_row_sweep import (
     ScoresRowLocation,
 )
 
-from tests.scores_exports_helpers import cached_inference_row
+from tests.scores_exports_helpers import (
+    FINISHED_SEARCH_EFFORT,
+    NO_FLEET_QUERY_CONTEXT,
+    cached_inference_row,
+)
 from tests.scores_ladder_helpers import durable_row_complete
 from tests.storage_failure_helpers import FailingDeleteBackend
 
@@ -174,14 +178,16 @@ def _persist_guarded(persistence: InferenceRowPersistenceService, guard) -> None
         perspective=1,
         host_turn=4,
         player_id=8,
+        query_context=NO_FLEET_QUERY_CONTEXT,
         on_walk=False,
+        search_effort=FINISHED_SEARCH_EFFORT,
     )
 
 
 def _record_persists(persistence: InferenceRowPersistenceService) -> list[RowsSuperseded]:
     reports: list[RowsSuperseded] = []
 
-    def on_row_persisted(game_id, perspective, host_turn, player_id, *, on_walk, superseded):
+    def on_row_persisted(game_id, perspective, host_turn, player_id, *, on_walk, superseded, rerun):
         reports.append(superseded)
 
     persistence.on_row_persisted = on_row_persisted

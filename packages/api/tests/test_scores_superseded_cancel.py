@@ -41,6 +41,7 @@ from api.analytics.military_score_inference.inference_table_stream_registry impo
 )
 from api.analytics.military_score_inference.models import InferenceResult
 from api.analytics.military_score_inference.row_complete_factory import row_complete_with_summary
+from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.options import TurnAnalyticsOptions
 from api.analytics.scores import compute_orchestration
@@ -60,7 +61,11 @@ from api.storage.memory_asset import MemoryAssetBackend
 from api.streaming.table_stream.row_run_admission import RowLifecycleOp
 from api_test_support.export_chain_test_fixtures import fixed_turn_settings, scores_export_context
 
-from tests.scores_exports_helpers import accept_stream_bound, schedule_connect_row
+from tests.scores_exports_helpers import (
+    FINISHED_SEARCH_EFFORT,
+    accept_stream_bound,
+    schedule_connect_row,
+)
 from tests.scores_held_worker_helpers import (
     WorkerGate,
     hold_first_ladder_claim,
@@ -127,6 +132,8 @@ class SupersededCancel:
                 ),
                 "onWalk": False,
                 "claimEpoch": 0,
+                "searchEffort": FINISHED_SEARCH_EFFORT,
+                "improvesStoredRow": False,
             },
         )
 
@@ -234,6 +241,7 @@ def _supersede_cancel(
         perspective=PERSPECTIVE,
         persistence=persistence,
         query_context=query_context,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     controller.attach()
 

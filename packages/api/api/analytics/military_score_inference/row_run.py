@@ -7,6 +7,7 @@ import threading
 from api.analytics.military_score_inference.inference_stream_session import (
     InferenceRowStreamSession,
 )
+from api.analytics.military_score_inference.search_effort import SearchEffortLevel
 from api.analytics.military_score_inference.tier_ladder import LadderRebuild, TierLadder
 from api.streaming.table_stream.row_run_admission import RowRunPhase
 
@@ -42,3 +43,14 @@ class RowRun:
     @property
     def run_id(self) -> str:
         return self.session.run_id
+
+    @property
+    def search_effort_level(self) -> SearchEffortLevel:
+        """The level the next tier step solves at.
+
+        A pending rebuild seeds its ladder from the session. Otherwise it is the
+        ladder's own level, which a hand-over keeps.
+        """
+        if self.pending_rebuild is not None:
+            return self.session.search_effort_level
+        return self.ladder.ladder_state.row_search_effort().level

@@ -29,7 +29,7 @@ from api.exceptions import FleetScoresEvidenceOpenError, ScoresTierOutcomeError
 
 from tests.compute_lifecycle_records import record_lifecycle
 from tests.on_walk_helpers import fleet_persistence
-from tests.scores_exports_helpers import ADMIT_EVERY_WRITE
+from tests.scores_exports_helpers import ADMIT_EVERY_WRITE, FINISHED_SEARCH_EFFORT
 from tests.scores_ladder_helpers import ShellLadder, durable_row_complete, scripted_tier_job
 from tests.walk_band_helpers import Walk
 from tests.walk_stop_helpers import (
@@ -153,7 +153,9 @@ def test_fleet_finalizes_when_scores_skips_on_evidence_both_read_as_closed(
         perspective=scores_scope.perspective,
         host_turn=scores_scope.turn,
         player_id=walk.player_id,
+        query_context=walk.ctx,
         on_walk=False,
+        search_effort=FINISHED_SEARCH_EFFORT,
     )
     assert ScoresPersistencePolicy().is_satisfied(walk.ctx, scores_scope)
     tier_runs: list[RowRun] = []

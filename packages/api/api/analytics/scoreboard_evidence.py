@@ -178,6 +178,30 @@ def annotate_scoreboard_paint(
     return {**event, "evidenceGaps": evidence_gaps_to_wire(gaps)}
 
 
+def stored_scoreboard_complete_event(
+    *,
+    persistence: ScoreboardRowStore | None,
+    query_context: AnalyticQueryContext | None,
+    game_id: int,
+    perspective: int,
+    settings: GameSettings,
+    player_id: int,
+) -> dict[str, object] | None:
+    """Terminal paint of the row stored at ``settings.turn``, or None when nothing is stored."""
+    stored = _stored_row(persistence, game_id, perspective, settings.turn, player_id)
+    if stored is None:
+        return None
+    return annotate_scoreboard_paint(
+        wire_complete_from_persisted_row(stored),
+        persistence=persistence,
+        query_context=query_context,
+        game_id=game_id,
+        perspective=perspective,
+        settings=settings,
+        player_id=player_id,
+    )
+
+
 def stored_scoreboard_prelude_event(
     *,
     persistence: ScoreboardRowStore | None,
@@ -191,11 +215,7 @@ def stored_scoreboard_prelude_event(
 
     The scheduled run stays open; accept follows.
     """
-    stored = _stored_row(persistence, game_id, perspective, settings.turn, player_id)
-    if stored is None:
-        return None
-    return annotate_scoreboard_paint(
-        inference_stored_row_event(wire_complete_from_persisted_row(stored)),
+    painted = stored_scoreboard_complete_event(
         persistence=persistence,
         query_context=query_context,
         game_id=game_id,
@@ -203,6 +223,7 @@ def stored_scoreboard_prelude_event(
         settings=settings,
         player_id=player_id,
     )
+    return None if painted is None else inference_stored_row_event(painted)
 
 
 def _fleet_persistence(

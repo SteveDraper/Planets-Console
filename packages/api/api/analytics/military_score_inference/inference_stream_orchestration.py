@@ -87,11 +87,12 @@ def continue_ladder_state(
 
     Every carried input comes from ``previous``, where ``None`` is a real value,
     so the ladder does not depend on the session it started with: a session with
-    another search effort level does not change the row's limits. The prior
-    fleet is not carried: each tier step takes it as an argument. No accelerated
-    segment has a counterparty fleet loader. The session's observation and turn
-    feed only the overshoot plan; every RowRun for one scores scope shares the
-    same stored scoreboard turns, so they cannot differ between runs.
+    another search effort level does not change the row's limits. The row stays
+    cut off once any segment's search was. The prior fleet is not carried: each
+    tier step takes it as an argument. No accelerated segment has a counterparty
+    fleet loader. The session's observation and turn feed only the overshoot
+    plan; every RowRun for one scores scope shares the same stored scoreboard
+    turns, so they cannot differ between runs.
     """
     return _assemble_ladder_state(
         session,
@@ -99,6 +100,7 @@ def continue_ladder_state(
         search_effort=previous.search_effort,
         resolved_mask=previous.resolved_mask,
         hopeless_context=previous.hopeless_context,
+        search_cut_off=previous.search_cut_off,
     )
 
 
@@ -110,6 +112,7 @@ def _assemble_ladder_state(
     resolved_mask: ResolvedHullCatalogMask | None,
     hopeless_context: HopelessRowFacts | None,
     load_counterparty_fleet: CounterpartyFleetLoader | None = None,
+    search_cut_off: bool = False,
 ) -> PolicyLadderState:
     return PolicyLadderState(
         policy_steps=policy_steps,
@@ -117,6 +120,7 @@ def _assemble_ladder_state(
         resolved_mask=resolved_mask,
         hopeless_context=hopeless_context,
         load_counterparty_fleet=load_counterparty_fleet,
+        search_cut_off=search_cut_off,
         ship_first_overshoot=resolve_ship_first_overshoot_plan(
             session.observation,
             session.turn,

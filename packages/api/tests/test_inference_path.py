@@ -13,6 +13,7 @@ from api.analytics.military_score_inference.inference_stream_rows import build_i
 from api.analytics.military_score_inference.inference_target import (
     load_accelerated_backfill_source_for_host_turn,
 )
+from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.concepts.scoreboard_deltas import ScoreboardDeltaSource
 from api.models.game import TurnInfo
 from api.models.player import Score
@@ -131,6 +132,7 @@ def test_a_streaming_backfill_row_plan_solves_the_resolved_source_without_reload
         game_id=1,
         perspective=host_processed_n.player.id,
         load_scoreboard_turn=load_scoreboard_turn,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
 
     assert loaded_turns == [ACCELERATED_TURNS]

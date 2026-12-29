@@ -33,6 +33,7 @@ from api.storage.memory_asset import MemoryAssetBackend
 from api_test_support.export_chain_test_fixtures import fixed_turn_settings
 
 from tests.scores_exports_helpers import (
+    FINISHED_SEARCH_EFFORT,
     accept_stream_bound,
     live_ladder_state,
     scores_export_context,
@@ -288,6 +289,8 @@ def test_cancel_after_detach_blocks_persist_via_cancel_deny(sample_turn):
                 "rowComplete": row_complete,
                 "onWalk": False,
                 "claimEpoch": 0,
+                "searchEffort": FINISHED_SEARCH_EFFORT,
+                "improvesStoredRow": False,
             },
         )
         assert persistence.get_row(628580, 1, turn_number, player_id) is None
@@ -382,6 +385,8 @@ def test_cancel_deny_blocks_late_persist_under_churn(sample_turn):
                 "rowComplete": row_complete,
                 "onWalk": False,
                 "claimEpoch": 0,
+                "searchEffort": FINISHED_SEARCH_EFFORT,
+                "improvesStoredRow": False,
             },
         )
         assert persistence.get_row(628580, 1, turn_number, player_id) is None

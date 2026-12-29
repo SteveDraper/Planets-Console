@@ -18,6 +18,7 @@ from api.analytics.military_score_inference.inference_stream_scope import Infere
 from api.analytics.military_score_inference.inference_table_stream_controller import (
     InferenceTableStreamController,
 )
+from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.military_score_inference.tier_ladder_registration import (
     BackgroundRegistration,
     StreamBoundRegistration,
@@ -62,7 +63,7 @@ def _record_tier_submits(
     """Record each tier submit; with ``must_fetch``, one whose fill may not fetch defers first."""
     submitted: list[ComputeScope] = []
 
-    def submit(binding, root_scope: ComputeScope, *, run_id: str) -> None:
+    def submit(binding, root_scope: ComputeScope, *, session: object) -> None:
         if must_fetch:
             binding.orchestrator.observers.require_turn_fetch_permit()
         submitted.append(root_scope)
@@ -273,6 +274,7 @@ def _dispatch_registered_as(
         game_id=GAME_ID,
         perspective=PERSPECTIVE,
         query_context=minimal_stream_query_context(sample_turn),
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     monkeypatch.setattr(scheduler, "enqueue_tier_ladder", lambda *_args, **_kwargs: registration)
     return controller.dispatch_admission(player_id, schedule_row_admission(sample_turn, player_id))

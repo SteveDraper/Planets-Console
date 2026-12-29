@@ -32,6 +32,7 @@ from api.analytics.military_score_inference.inference_table_stream_registry impo
 )
 from api.analytics.military_score_inference.models import InferenceResult
 from api.analytics.military_score_inference.row_complete_factory import row_complete_with_summary
+from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.scores.tier_row_run_registry import get_row_run
 from api.compute.runtime import peek_compute_orchestrator
@@ -444,6 +445,7 @@ def test_mask_change_integration_via_table_stream_generator_case_3(
         game_id=628580,
         perspective=1,
         persistence=persistence,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     assert next(stream) == {"type": "globalPause", "paused": False}
 
@@ -521,6 +523,7 @@ def test_all_cached_replay_keeps_stream_open_for_mask_invalidation_case_4_integr
         game_id=628580,
         perspective=1,
         persistence=persistence,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     events: list[dict[str, object]] = []
     stream_closed = threading.Event()
@@ -610,6 +613,7 @@ def test_all_cached_replay_keeps_stream_open_for_recompute_cases_1_and_2_integra
         game_id=628580,
         perspective=1,
         persistence=persistence,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     scope = stream_scope(sample_turn)
     events: list[dict[str, object]] = []
@@ -669,6 +673,7 @@ def test_turn_invalidation_reschedule_skips_immediate_path_players(
         game_id=628580,
         perspective=1,
         persistence=persistence,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     events: list[dict[str, object]] = []
 
@@ -743,6 +748,7 @@ def test_turn_stored_reschedule_uses_refreshed_host_turn(
         perspective=1,
         reload_host_turn=reload_host_turn,
         persistence=persistence,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
 
     def consume_stream() -> None:
@@ -804,6 +810,7 @@ def test_recompute_force_schedules_immediate_path_players(
         reload_host_turn=lambda: first_turn,
         game_id=628580,
         perspective=1,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     events: list[dict[str, object]] = []
 

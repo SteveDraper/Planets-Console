@@ -75,15 +75,16 @@ def client_error_detail(error: BaseException | None, fallback: str) -> str:
 def log_withheld_error(
     logger: logging.Logger,
     error: BaseException,
-    shown: str,
+    shown: str | None,
     *,
     context: str,
     extra: Mapping[str, object] | None = None,
 ) -> None:
     """Log ``error`` when the client was ``shown`` other text than its message.
 
-    With the traceback at ERROR, except a ``NotFoundError``, which is often normal
-    control flow: one INFO line without it.
+    ``shown`` is None when the client was shown no error text at all. Logged with
+    the traceback at ERROR, except a ``NotFoundError``, which is often normal control
+    flow: one INFO line without it.
     """
     if shown == str(error):
         return

@@ -19,6 +19,7 @@ from api.analytics.military_score_inference.inference_table_stream_registry impo
     reschedule_inference_row,
     reset_inference_table_stream_registry_for_tests,
 )
+from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.scores.tier_row_run_registry import new_tier_row_run
 from api.errors import NotFoundError
@@ -43,7 +44,11 @@ from api_test_support.export_chain_test_fixtures import (
 )
 
 from tests.file_storage_helpers import open_file_storage_backend
-from tests.scores_exports_helpers import cached_inference_row, scores_export_context
+from tests.scores_exports_helpers import (
+    FINISHED_SEARCH_EFFORT,
+    cached_inference_row,
+    scores_export_context,
+)
 from tests.scores_ladder_helpers import stamp_run_ladder
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
@@ -169,8 +174,8 @@ def test_get_row_upgrades_a_legacy_row_in_memory_and_writes_nothing(tmp_path):
 def test_put_row_without_notify_skips_on_row_persisted(persistence):
     notified: list[tuple[int, int, int, int, bool]] = []
     persistence.on_row_persisted = (
-        lambda game_id, perspective, host_turn, player_id, *, on_walk, superseded: notified.append(
-            (game_id, perspective, host_turn, player_id, on_walk)
+        lambda game_id, perspective, host_turn, player_id, *, on_walk, superseded, rerun: (
+            notified.append((game_id, perspective, host_turn, player_id, on_walk))
         )
     )
     row = PersistedInferenceRow(
@@ -424,6 +429,7 @@ def test_stream_replays_persisted_row_without_scheduler_work(sample_turn, persis
         game_id=628580,
         perspective=1,
         persistence=persistence,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     events = [next(stream), next(stream)]
     stream.close()
@@ -701,7 +707,14 @@ def test_scores_persistence_policy_persists_exact_terminal_row(sample_turn, memo
             turn=sample_turn.settings.turn,
             player_id=score.ownerid,
         ),
-        {"runId": run.run_id, "rowComplete": row_complete, "onWalk": False, "claimEpoch": 0},
+        {
+            "runId": run.run_id,
+            "rowComplete": row_complete,
+            "onWalk": False,
+            "claimEpoch": 0,
+            "searchEffort": FINISHED_SEARCH_EFFORT,
+            "improvesStoredRow": False,
+        },
     )
 
     stored = persistence.get_row(628580, 1, sample_turn.settings.turn, score.ownerid)
@@ -873,7 +886,14 @@ def test_scores_persistence_policy_persists_when_rowrun_detached(
                 turn=sample_turn.settings.turn,
                 player_id=score.ownerid,
             ),
-            {"runId": run_id, "rowComplete": row_complete, "onWalk": False, "claimEpoch": 0},
+            {
+                "runId": run_id,
+                "rowComplete": row_complete,
+                "onWalk": False,
+                "claimEpoch": 0,
+                "searchEffort": FINISHED_SEARCH_EFFORT,
+                "improvesStoredRow": False,
+            },
         )
         stored = persistence.get_row(628580, 1, sample_turn.settings.turn, score.ownerid)
         assert stored is not None

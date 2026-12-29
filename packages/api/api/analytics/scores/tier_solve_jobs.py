@@ -9,6 +9,7 @@ from api.analytics.military_score_inference.inference_admission import (
     resolve_inference_admission_skip,
 )
 from api.analytics.military_score_inference.inference_stream_rows import build_inference_row_plan
+from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.scores.compute_orchestration import run_scores_tier_solve
 from api.analytics.scores.tier_row_run_registry import (
     ClaimPrecedence,
@@ -146,6 +147,7 @@ def _time_player_tier_solves(
         player_id=player_id,
         game_id=game_id,
         perspective=perspective,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
         load_scoreboard_turn=load_scoreboard_turn,
     ).session
     run = new_tier_row_run(session)

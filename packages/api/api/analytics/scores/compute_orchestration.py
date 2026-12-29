@@ -26,6 +26,7 @@ from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
     PriorTurnFleetTorpResolution,
 )
 from api.analytics.military_score_inference.row_run import RowRun
+from api.analytics.military_score_inference.search_effort import RowSearchEffort
 from api.analytics.military_score_inference.tier_ladder import LadderRebuild, rebuild_tier_ladder
 from api.analytics.off_mode_wire import (
     ON_WALK_WIRE_FIELD,
@@ -167,6 +168,9 @@ def build_scores_tier_solve_job_wire(
     replaces ``session.prior_fleet`` on the claimed run, which is what its tier
     step reads. The ladder is not touched.
 
+    A claimed re-run whose stored row its level can no longer improve gets the
+    evidence-closed sentinel too, so the better row is never solved over.
+
     A claim for an execution that ended while its wire was being built raises
     ``ComputeExecutionEndedError`` and changes nothing; the orchestrator
     ignores the failed build of an ended execution.
@@ -219,6 +223,8 @@ def build_scores_tier_solve_job_wire(
     run = claim.run
     scheduler = resolve_scores_services(ctx).scheduler
     scheduler.forget_runs(claim.retired_run_ids)
+    if _is_rerun_overtaken(ctx, scope, run):
+        return _evidence_closed_skip_wire(scope)
     if claim.ladder_handed_over:
         scheduler.deliver_held_solutions_to_stream(run.session)
 
@@ -250,6 +256,19 @@ def build_scores_tier_solve_job_wire(
         ON_WALK_WIRE_FIELD: submission_open.on_walk,
         CLAIM_EPOCH_WIRE_FIELD: claim_epoch,
     }
+
+
+def _is_rerun_overtaken(ctx: AnalyticQueryContext, scope: ComputeScope, run: RowRun) -> bool:
+    """Whether ``run`` is a re-run whose stored row has nothing to gain from the run's level.
+
+    Another run can save the row between the re-run's admission and its claim. A
+    row deleted meanwhile leaves the re-run to solve like any first solve.
+    """
+    persistence = resolve_scores_services(ctx).persistence
+    if not run.session.improves_stored_row or persistence is None:
+        return False
+    stored = persistence.get_row(scope.game_id, scope.perspective, scope.turn, scope.player_id)
+    return stored is not None and not stored.can_gain_from(run.search_effort_level)
 
 
 def _evidence_closed_skip_wire(scope: ComputeScope) -> dict[str, Any]:
@@ -358,7 +377,8 @@ def run_scores_tier_solve(job_wire: dict[str, Any]) -> StepResult:
         if rebuild is not None:
             run.ladder = rebuild_tier_ladder(run.session, run.ladder, rebuild)
         outcome = run_inference_tier_job(run, callbacks)
-    return tier_job_outcome_to_step_result(run, outcome, job_wire)
+        # Still under the lock: a row's payload reads the ladder that solved it.
+        return tier_job_outcome_to_step_result(run, outcome, job_wire)
 
 
 def _tier_persist_payload(
@@ -366,12 +386,17 @@ def _tier_persist_payload(
     row_complete: RowComplete,
     job_wire: Mapping[str, Any],
 ) -> dict[str, object]:
-    """Build the persist payload for a row complete from its job wire.
+    """Build the persist payload for a row complete from its job wire and its run's ladder.
 
     A wire without a claim epoch (the tier-solve probe never claims) leaves it
     off the payload, so persist rejects it.
     """
-    payload: dict[str, object] = {"runId": run.run_id, "rowComplete": row_complete}
+    payload: dict[str, object] = {
+        "runId": run.run_id,
+        "rowComplete": row_complete,
+        "searchEffort": run.ladder.ladder_state.row_search_effort(),
+        "improvesStoredRow": run.session.improves_stored_row,
+    }
     if CLAIM_EPOCH_WIRE_FIELD in job_wire:
         payload[CLAIM_EPOCH_WIRE_FIELD] = job_wire[CLAIM_EPOCH_WIRE_FIELD]
     copy_submission_open_fields(job_wire, payload)
@@ -425,6 +450,12 @@ class ScoresPersistencePolicy:
         row_complete = result_wire.get("rowComplete")
         if not isinstance(row_complete, RowComplete):
             raise TypeError("scores persist result wire missing RowComplete payload")
+        search_effort = result_wire.get("searchEffort")
+        if not isinstance(search_effort, RowSearchEffort):
+            raise TypeError("scores persist result wire missing RowSearchEffort")
+        improves_stored_row = result_wire.get("improvesStoredRow")
+        if not isinstance(improves_stored_row, bool):
+            raise TypeError("scores persist result wire missing boolean improvesStoredRow")
         # Walk membership of the producing execution, carried from its job wire.
         on_walk = parse_off_mode_wire(result_wire).on_walk
         if on_walk is None:
@@ -470,6 +501,8 @@ class ScoresPersistencePolicy:
             player_id=export_scope.player_id,
             query_context=ctx,
             on_walk=on_walk,
+            search_effort=search_effort,
+            rerun_run_id=run_id if improves_stored_row else None,
         )
         if decision.retire_after_write:
             apply_scores_row_lifecycle(RowLifecycleOp.RETIRE, run_id)

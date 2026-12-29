@@ -18,7 +18,7 @@ from api.services.inference_row_persistence_service import InferenceRowPersisten
 from api.storage.memory_asset import MemoryAssetBackend
 from api_test_support.export_chain_test_fixtures import fixed_turn_settings
 
-from tests.scores_exports_helpers import scores_export_context
+from tests.scores_exports_helpers import FINISHED_SEARCH_EFFORT, scores_export_context
 from tests.scores_ladder_helpers import stamp_run_ladder
 from tests.scores_row_lifecycle_test_helpers import (
     _session_for_player,
@@ -118,6 +118,8 @@ def test_a_same_scope_preempt_leaves_the_row_registered_to_persist(
                 "rowComplete": row_complete,
                 "onWalk": False,
                 "claimEpoch": 0,
+                "searchEffort": FINISHED_SEARCH_EFFORT,
+                "improvesStoredRow": False,
             },
         )
 
@@ -150,6 +152,8 @@ def test_a_same_scope_preempt_leaves_the_row_registered_to_persist(
                 "rowComplete": row_complete,
                 "onWalk": False,
                 "claimEpoch": 0,
+                "searchEffort": FINISHED_SEARCH_EFFORT,
+                "improvesStoredRow": False,
             },
         )
         assert persistence.get_row(628580, 1, turn_number, player_id) is None
@@ -284,6 +288,8 @@ def test_stream_disconnect_detaches_without_cancel_and_allows_persist(sample_tur
                 "rowComplete": row_complete,
                 "onWalk": False,
                 "claimEpoch": 0,
+                "searchEffort": FINISHED_SEARCH_EFFORT,
+                "improvesStoredRow": False,
             },
         )
         stored = persistence.get_row(628580, 1, turn_number, player_id)
@@ -350,6 +356,8 @@ def test_unknown_run_id_without_rowrun_or_resolution_refuses_persist(sample_turn
                 "rowComplete": row_complete,
                 "onWalk": False,
                 "claimEpoch": 0,
+                "searchEffort": FINISHED_SEARCH_EFFORT,
+                "improvesStoredRow": False,
             },
         )
         assert persistence.get_row(628580, 1, turn_number, player_id) is None

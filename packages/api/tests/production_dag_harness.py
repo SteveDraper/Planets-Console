@@ -5,7 +5,8 @@ client, the stack's turn-stored hook) on the process orchestrator, whose pool
 has no workers: ``run_recorded`` runs the queued steps on the test thread in
 pick order, each completion draining there. Backfill earlier turns is on, so
 fleet and scores scopes ensure the prior final fleet. ``open_stream`` opens a
-real scores table stream at the stream turn for one player.
+real scores table stream at the stream turn for one player. ``search_effort_level`` is
+the game's level as the service reads it, so a test sets it before it opens a stream.
 """
 
 from __future__ import annotations
@@ -28,6 +29,10 @@ from api.analytics.military_score_inference.inference_table_stream_controller im
 from api.analytics.military_score_inference.inference_table_stream_registry import (
     controller_for_scope,
     reset_inference_table_stream_registry_for_tests,
+)
+from api.analytics.military_score_inference.search_effort import (
+    DEFAULT_SEARCH_EFFORT_LEVEL,
+    SearchEffortLevel,
 )
 from api.compute import ComputeOrchestrator, ComputeRequest
 from api.compute.pools import ComputeWorkerPool, reset_compute_worker_pool_for_tests
@@ -76,6 +81,7 @@ class ProductionDag:
     pool: ComputeWorkerPool
     orchestrator: ComputeOrchestrator
     player_id: int
+    search_effort_level: SearchEffortLevel = DEFAULT_SEARCH_EFFORT_LEVEL
     stream: ScoresStream = field(default_factory=ScoresStream)
     executed_steps: list[tuple[ComputeScope, str]] = field(default_factory=list)
 
@@ -218,10 +224,13 @@ def wait_until_scheduled_rows_are_read(controller: TableStreamControllerBase) ->
     )
 
 
-def build_production_dag(sample_turn, monkeypatch) -> Iterator[ProductionDag]:
+def build_production_dag(
+    sample_turn, monkeypatch, *, accelerated_turns: int | None = None
+) -> Iterator[ProductionDag]:
     """Yield the harness at the stream turn with Backfill earlier turns on; tear it down after.
 
-    A test module's ``dag`` fixture yields from it.
+    A test module's ``dag`` fixture yields from it. ``accelerated_turns`` replaces the
+    sample game's accelerated start, whose last turn is the first reliable one.
     """
     reset_inference_table_stream_registry_for_tests()
     reset_fleet_table_stream_registry_for_tests()
@@ -229,7 +238,11 @@ def build_production_dag(sample_turn, monkeypatch) -> Iterator[ProductionDag]:
     orchestrator = get_compute_orchestrator(worker_pool=pool)
     turns = TurnSource(
         sample_turn,
-        accelerated_turns=sample_turn.settings.acceleratedturns,
+        accelerated_turns=(
+            sample_turn.settings.acceleratedturns
+            if accelerated_turns is None
+            else accelerated_turns
+        ),
         quiet_scoreboard=True,
     )
     game = build_stored_game(turns, monkeypatch)
@@ -239,6 +252,9 @@ def build_production_dag(sample_turn, monkeypatch) -> Iterator[ProductionDag]:
         pool=pool,
         orchestrator=orchestrator,
         player_id=inference_target_player_id(turns.turn_at(STREAM_TURN)),
+    )
+    monkeypatch.setattr(
+        game.stack.analytics, "_search_effort_level", lambda _game_id: built.search_effort_level
     )
     built.set_backfill_earlier_turns(True)
     yield built

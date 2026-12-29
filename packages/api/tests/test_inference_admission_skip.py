@@ -36,6 +36,7 @@ from api.analytics.military_score_inference.inference_stream_rows import (
 from api.analytics.military_score_inference.inference_stream_scope import InferenceStreamScope
 from api.analytics.military_score_inference.models import InferenceResult
 from api.analytics.military_score_inference.row_complete_factory import row_complete_with_summary
+from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.military_score_inference.solver import (
     STATUS_EXACT,
     STATUS_MINE_SCORE_RESIDUAL,
@@ -56,8 +57,10 @@ from api.serialization.inference_row_persistence import PersistedInferenceRow
 
 from tests.scores_exports_helpers import (
     ADMIT_EVERY_WRITE,
+    FINISHED_SEARCH_EFFORT,
     GAME_ID,
     LIVE_STEP,
+    NO_FLEET_QUERY_CONTEXT,
     scores_query_context,
 )
 
@@ -340,6 +343,7 @@ def test_stealth_does_not_start_stream_or_tier_solve(
             game_id=GAME_ID,
             perspective=stealth.player.id,
             scheduler=scheduler,
+            search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
         )
     )
     assert events == []
@@ -477,7 +481,9 @@ def test_persist_admits_functional_and_skip_statuses(status, persistence) -> Non
         perspective=8,
         host_turn=111,
         player_id=3,
+        query_context=NO_FLEET_QUERY_CONTEXT,
         on_walk=False,
+        search_effort=FINISHED_SEARCH_EFFORT,
     )
     stored = persistence.get_row(GAME_ID, 8, 111, 3)
     assert stored is not None
@@ -501,7 +507,9 @@ def test_persist_rejects_non_durable_statuses(status, persistence) -> None:
         perspective=8,
         host_turn=111,
         player_id=3,
+        query_context=NO_FLEET_QUERY_CONTEXT,
         on_walk=False,
+        search_effort=FINISHED_SEARCH_EFFORT,
     )
     assert persistence.get_row(GAME_ID, 8, 111, 3) is None
 

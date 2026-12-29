@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable
 from contextlib import AbstractContextManager
+from dataclasses import dataclass, replace
 from typing import Protocol
 
 from api.analytics.export_context import AnalyticQueryContext
@@ -11,6 +13,7 @@ from api.analytics.military_score_inference.durable_turn_evidence import (
     is_durable_turn_evidence_row_status,
 )
 from api.analytics.military_score_inference.inference_stream_domain_events import RowComplete
+from api.analytics.military_score_inference.search_effort import RowSearchEffort
 from api.analytics.persistence_paths import (
     game_storage_prefix,
     perspective_turns_prefix,
@@ -22,6 +25,7 @@ from api.errors import NotFoundError, ValidationError
 from api.evidence_losses import EvidenceLosses
 from api.serialization.inference_row_persistence import (
     PersistedInferenceRow,
+    is_same_turn_evidence,
     persisted_inference_row_from_json,
     persisted_inference_row_from_wire_complete,
     persisted_inference_row_to_json,
@@ -39,13 +43,30 @@ from api.transport.inference_stream_wire import row_complete_to_complete_wire_ev
 
 _INFERENCE_ROWS_KEY = "inference_rows"
 
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class RerunPersist:
+    """A persist whose run solved an already stored row again.
+
+    ``is_new_evidence`` tells whether later turns would read something else from
+    the new row than from the stored one. ``run_id`` and ``query_context`` are the
+    run's own.
+    """
+
+    is_new_evidence: bool
+    run_id: str
+    query_context: AnalyticQueryContext
+
 
 class OnRowPersistedCallback(Protocol):
     """Told about each scores row a producing execution persisted.
 
     ``on_walk`` is that execution's walk membership, carried from its job wire.
     ``superseded`` names the stored row the write overwrote, and is empty
-    when the write was the row's first.
+    when the write was the row's first. ``rerun`` is set when that execution was
+    a re-run, and None for any other persist.
     """
 
     def __call__(
@@ -57,6 +78,7 @@ class OnRowPersistedCallback(Protocol):
         *,
         on_walk: bool,
         superseded: RowsSuperseded,
+        rerun: RerunPersist | None,
     ) -> None: ...
 
 
@@ -274,6 +296,10 @@ class InferenceRowPersistenceService:
             self._storage, self._host_turn_rows_prefix(game_id, perspective, host_turn)
         )
 
+    def has_row(self, game_id: int, perspective: int, host_turn: int, player_id: int) -> bool:
+        """Whether the player has a stored row at this host turn, from a listing; reads no row."""
+        return player_id in self.host_turn_player_ids(game_id, perspective, host_turn)
+
     def delete_host_turn_document(
         self,
         game_id: int,
@@ -353,33 +379,42 @@ class InferenceRowPersistenceService:
         perspective: int,
         host_turn: int,
         player_id: int,
-        query_context: AnalyticQueryContext | None = None,
+        query_context: AnalyticQueryContext,
         on_walk: bool,
+        search_effort: RowSearchEffort,
+        rerun_run_id: str | None = None,
     ) -> None:
         """Write durable turn evidence from a RowComplete payload, inside ``guard``'s hold.
+
+        The row records ``search_effort``, the effort of the ladder that solved it.
+        ``query_context`` is the producing run's: it stamps the row. ``rerun_run_id``
+        is that run's id when it was a re-run, and None for any other persist.
 
         ``guard`` refuses a write whose producing work is no longer current
         (raising ``DiscardedWorkRefused``), and otherwise holds what keeps it
         current until the row is written. The row is built from the wire
         before the hold, so only its scoreboard stamp, one listing of the host
-        turn's row files and the storage write run inside it. The listing,
-        never a read of a row, tells an overwrite from a first write. An
-        overwrite is recorded as an evidence loss right after the hold.
+        turn's row files, a re-run's read of the stored row and the storage
+        write run inside it. The listing, never a read of a row, tells an
+        overwrite from a first write. An overwrite is recorded as an evidence
+        loss right after the hold.
         ``on_row_persisted`` runs after the hold, with the producing
         execution's walk membership ``on_walk``, so fleet invalidation
         classifies stamp versus bump from it and clears ledgers from this host
-        turn on a bump, and with ``superseded``, which names the overwritten
-        row (empty on a first write). This is the only write that notifies.
+        turn on a bump, with ``superseded``, which names the overwritten
+        row (empty on a first write), and with ``rerun``. This is the only
+        write that notifies.
         """
         status = event.wire_payload.status
         if not is_durable_turn_evidence_row_status(status):
             return
-        unstamped_row = persisted_inference_row_from_wire_complete(
-            row_complete_to_complete_wire_event(event)
+        unstamped_row = replace(
+            persisted_inference_row_from_wire_complete(row_complete_to_complete_wire_event(event)),
+            search_effort=search_effort,
         )
         location = ScoresRowLocation(perspective, host_turn, player_id)
         with guard.admitted():
-            is_overwrite = player_id in self.host_turn_player_ids(game_id, perspective, host_turn)
+            is_overwrite = self.has_row(game_id, perspective, host_turn, player_id)
             row = stamp_scoreboard_row_for_context(
                 unstamped_row,
                 query_context,
@@ -387,6 +422,13 @@ class InferenceRowPersistenceService:
                 perspective=perspective,
                 player_id=player_id,
             )
+            rerun = None
+            if rerun_run_id is not None:
+                rerun = RerunPersist(
+                    is_new_evidence=self._is_new_evidence(game_id, location, row),
+                    run_id=rerun_run_id,
+                    query_context=query_context,
+                )
             self.put_row_without_notify(game_id, perspective, host_turn, player_id, row)
         if is_overwrite:
             self._record_row_loss(game_id, location)
@@ -399,4 +441,25 @@ class InferenceRowPersistenceService:
                 player_id,
                 on_walk=on_walk,
                 superseded=superseded,
+                rerun=rerun,
             )
+
+    def _is_new_evidence(
+        self, game_id: int, location: ScoresRowLocation, row: PersistedInferenceRow
+    ) -> bool:
+        """Whether ``row`` tells later turns something else than the row stored there.
+
+        A stored row that is gone or cannot be read counts as different.
+        """
+        try:
+            stored = self.get_row(
+                game_id, location.perspective, location.host_turn, location.player_id
+            )
+        except Exception:
+            logger.exception(
+                "Reading the stored row that a re-run replaces failed: game %s, %s",
+                game_id,
+                location,
+            )
+            return True
+        return stored is None or not is_same_turn_evidence(stored, row)

@@ -81,6 +81,9 @@ class LiveStream:
         self.readmitted_player_ids: list[int] = []
         self.delivered_events: list[tuple[int, object]] = []
 
+    def scheduled_run_ids(self) -> tuple[str, ...]:
+        return tuple(row.session.run_id for row in self.scheduled_rows.values())
+
     def reschedule_player(self, player_id: int) -> bool:
         """Record a row reschedule; the row stays scheduled, as a successful re-admit leaves it."""
         self.rescheduled_player_ids.append(player_id)

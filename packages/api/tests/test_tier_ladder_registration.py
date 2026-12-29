@@ -25,6 +25,7 @@ from api.analytics.military_score_inference.inference_table_stream_registry impo
     reset_inference_table_stream_registry_for_tests,
 )
 from api.analytics.military_score_inference.row_run import RowRun
+from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.military_score_inference.tier_ladder_registration import (
     BackgroundRegistration,
     StreamBoundRegistration,
@@ -95,7 +96,7 @@ def _record_tier_submits(
     monkeypatch.setattr(
         scheduler,
         "_submit_tier_solve",
-        lambda _binding, root_scope, *, run_id: submitted.append(root_scope),
+        lambda _binding, root_scope, *, session: submitted.append(root_scope),
     )
     return submitted
 
@@ -255,6 +256,7 @@ def test_connect_admission_that_loses_the_scope_registers_one_background_run(
         game_id=GAME_ID,
         perspective=PERSPECTIVE,
         query_context=minimal_stream_query_context(sample_turn),
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     _switch_scope_before_enqueue(
         monkeypatch,
@@ -590,6 +592,7 @@ def test_scheduling_uses_the_admissions_score_and_turn_after_the_host_turn_is_sw
         game_id=GAME_ID,
         perspective=PERSPECTIVE,
         query_context=minimal_stream_query_context(sample_turn),
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     admission = schedule_row_admission(sample_turn, player_id)
     controller.turn = replace(

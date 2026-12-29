@@ -18,6 +18,7 @@ from api.analytics.military_score_inference.inference_stream_session import (
 )
 from api.analytics.military_score_inference.models import InferenceResult
 from api.analytics.military_score_inference.row_complete_factory import row_complete_with_summary
+from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.scores.tier_row_run_registry import get_row_run, get_row_run_phase
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
@@ -65,6 +66,7 @@ def test_table_stream_emits_global_pause_snapshot_on_connect(sample_turn):
         reload_host_turn=lambda: sample_turn,
         game_id=628580,
         perspective=1,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     assert next(stream) == {"type": "globalPause", "paused": False}
     stream.close()
@@ -78,6 +80,7 @@ def test_table_stream_reconnect_preempts_active_scope(sample_turn):
         reload_host_turn=lambda: sample_turn,
         game_id=628580,
         perspective=1,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     assert next(active_stream) == {"type": "globalPause", "paused": False}
 
@@ -87,6 +90,7 @@ def test_table_stream_reconnect_preempts_active_scope(sample_turn):
         reload_host_turn=lambda: sample_turn,
         game_id=628580,
         perspective=1,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     assert next(replacement) == {"type": "globalPause", "paused": False}
 
@@ -102,6 +106,7 @@ def test_table_stream_reconnect_via_ndjson_transport(sample_turn):
         reload_host_turn=lambda: sample_turn,
         game_id=628580,
         perspective=1,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     next(active_stream)
 
@@ -112,6 +117,7 @@ def test_table_stream_reconnect_via_ndjson_transport(sample_turn):
             reload_host_turn=lambda: sample_turn,
             game_id=628580,
             perspective=1,
+            search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
         )
 
     lines = list(stream_inference_ndjson(replacement_loader))
@@ -145,6 +151,7 @@ def test_a_same_scope_reconnect_leaves_in_flight_rows_to_the_old_streams_end(
         game_id=628580,
         perspective=1,
         scheduler=scheduler,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     assert next(replacement) == {"type": "globalPause", "paused": False}
     replacement.close()

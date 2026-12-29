@@ -26,6 +26,7 @@ from api.analytics.military_score_inference.inference_stream_rows import build_i
 from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
     PriorTurnFleetTorpResolution,
 )
+from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.military_score_inference.solver import (
     STATUS_EXACT,
     STATUS_STOPPED,
@@ -160,6 +161,7 @@ class _Game:
             self.player_id,
             on_walk=on_walk,
             superseded=RowsSuperseded.empty(GAME_ID),
+            rerun=None,
         )
 
     def hold_backfill_row_mid_solve(self) -> None:
@@ -414,6 +416,7 @@ def _halted_row_n(game: _Game, *, segments_finished: int) -> PersistedInferenceR
         game_id=GAME_ID,
         perspective=PERSPECTIVE,
         prior_fleet=PriorTurnFleetTorpResolution(overlay=None, input_status="not_applicable"),
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     run = new_tier_row_run(plan.session, orchestration=plan.orchestration)
     register_row_run(run, precedence=ClaimPrecedence.BACKGROUND)

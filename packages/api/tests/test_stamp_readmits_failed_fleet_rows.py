@@ -2,7 +2,8 @@
 
 The node state is read when the persist stamps; the re-admit runs on the
 background lane, in the persist's one wake after the rows its cascade names.
-A bumped persist's rows join that same wake.
+A bumped persist's rows join that same wake. A re-run whose answer is the same
+re-admits the rows a stamp does.
 """
 
 from __future__ import annotations
@@ -24,7 +25,10 @@ from api.compute.scope import ComputeScope
 from api.compute.submission_open import SubmissionOpen
 from api.services.evidence_bump import LiveRowWake, WakeTarget, player_live_walk_rows
 from api.services.inference_invalidation_service import InferenceInvalidationService
-from api.services.inference_row_persistence_service import InferenceRowPersistenceService
+from api.services.inference_row_persistence_service import (
+    InferenceRowPersistenceService,
+    RerunPersist,
+)
 from api.services.player_scores_row_sweep import RowsSuperseded
 from api.storage.memory_asset import MemoryAssetBackend
 from api_test_support.export_chain_test_fixtures import SettingsOnlyTurnFacts, turn_settings_from
@@ -64,6 +68,18 @@ class _Persists:
             self._player_id,
             on_walk=True,
             superseded=RowsSuperseded.empty(self._ctx.game_id),
+            rerun=None,
+        )
+
+    def save_unchanged_rerun(self) -> None:
+        self.invalidation.on_scores_row_persisted(
+            self._ctx.game_id,
+            self._ctx.perspective,
+            HOST_TURN,
+            self._player_id,
+            on_walk=False,
+            superseded=RowsSuperseded.empty(self._ctx.game_id),
+            rerun=RerunPersist(is_new_evidence=False, run_id="re-run", query_context=self._ctx),
         )
 
     def bump(self) -> None:
@@ -75,6 +91,7 @@ class _Persists:
             self._player_id,
             on_walk=False,
             superseded=RowsSuperseded.empty(self._ctx.game_id),
+            rerun=None,
         )
 
     def run_lane(self) -> None:
@@ -122,8 +139,9 @@ def player_context(sample_turn):
     return ctx, first_player_id(host)
 
 
-def test_a_stamp_readmits_only_the_players_failed_fleet_rows_from_its_host_turn(
-    player_context, monkeypatch
+@pytest.mark.parametrize("persist", [_Persists.stamp, _Persists.save_unchanged_rerun])
+def test_a_stamp_or_unchanged_rerun_readmits_only_the_failed_fleet_rows_from_its_host_turn(
+    player_context, monkeypatch, persist
 ):
     ctx, player_id = player_context
     orchestrator = bare_orchestrator()
@@ -146,8 +164,8 @@ def test_a_stamp_readmits_only_the_players_failed_fleet_rows_from_its_host_turn(
         [player_id],
     )
 
-    persists.stamp()
-    # A node that completes after the stamp read it still gets the re-admit.
+    persist(persists)
+    # A node that completes after the persist read it still gets the re-admit.
     orchestrator.nodes[failed_at_host_turn].state = "complete"
     persists.run_lane()
 

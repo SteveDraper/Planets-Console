@@ -360,6 +360,7 @@ def test_catch_up_scoreboard_stamps_and_new_information_bumps(
         player_id,
         on_walk=False,
         superseded=RowsSuperseded.empty(ctx.game_id),
+        rerun=None,
     )
 
     stamped = persistence.evidence_mark(ctx.game_id, ctx.perspective, player_id)
@@ -377,6 +378,7 @@ def test_catch_up_scoreboard_stamps_and_new_information_bumps(
         player_id,
         on_walk=False,
         superseded=RowsSuperseded.empty(ctx.game_id),
+        rerun=None,
     )
 
     bumped = persistence.evidence_mark(ctx.game_id, ctx.perspective, player_id)
@@ -433,6 +435,7 @@ def test_scores_root_backfill_wins_and_a_later_turn_does_not_consume(
         player_id,
         on_walk=False,
         superseded=RowsSuperseded.empty(ctx.game_id),
+        rerun=None,
     )
 
     bumped = persistence.evidence_mark(ctx.game_id, ctx.perspective, player_id)
@@ -448,6 +451,7 @@ def test_scores_root_backfill_wins_and_a_later_turn_does_not_consume(
         player_id,
         on_walk=False,
         superseded=RowsSuperseded.empty(ctx.game_id),
+        rerun=None,
     )
     assert fresh.open_turn_consumed is False
 
@@ -488,6 +492,7 @@ def test_root_bump_consumes_the_root_and_wakes_live_rows_not_the_root(
         player_id,
         on_walk=False,
         superseded=RowsSuperseded.empty(ctx.game_id),
+        rerun=None,
     )
     _drain_lane(orchestrator)
 
@@ -518,6 +523,7 @@ def test_first_scoreboard_persist_sets_generation_one(sample_turn):
         player_id,
         on_walk=False,
         superseded=RowsSuperseded.empty(ctx.game_id),
+        rerun=None,
     )
 
     mark = persistence.evidence_mark(ctx.game_id, ctx.perspective, player_id)
@@ -723,6 +729,7 @@ def test_the_bump_settles_then_publishes_in_one_lock_hold_then_wakes(
             player_id,
             on_walk=False,
             superseded=RowsSuperseded.empty(ctx.game_id),
+            rerun=None,
         )
 
     def update_evidence(invalidation: InferenceInvalidationService) -> None:

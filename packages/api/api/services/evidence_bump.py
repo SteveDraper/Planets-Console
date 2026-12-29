@@ -1,4 +1,4 @@
-"""What a fleet evidence bump settles, and which live rows it wakes.
+"""What a change in one player's evidence settles, wakes and makes stale.
 
 A durable bump (a persisted scores row, or a changed hull mask) moves one
 player's evidence mark, so that player's in-flight fleet and scoreboard work
@@ -33,6 +33,10 @@ from host turn H makes that player's stored ledgers at H and later stale
 (:func:`ledger_deletes_from_earliest_row`).
 :func:`ledger_deletes_for_cleared_rows` names both kinds for a process that
 removes rows outside the services.
+
+A re-run solves a stored scores row again at a higher search effort level. It
+never bumps. When its answer changes, :func:`rerun_affected_turns` names the turns
+whose fleet is stale, and :class:`RerunSettlePolicy` stops the player's work there.
 """
 
 from __future__ import annotations
@@ -43,6 +47,7 @@ from typing import Protocol, TypeAlias
 
 from api.analytics.fleet.compute_scope import fleet_compute_scope
 from api.analytics.fleet.constants import ANALYTIC_ID as FLEET_ANALYTIC_ID
+from api.analytics.fleet.types import RerunAffectedTurns
 from api.analytics.fleet_walk_analytics import FLEET_WALK_ANALYTIC_IDS
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.analytics.walk_row_reschedule import has_stopped_scope
@@ -60,6 +65,7 @@ from api.concepts.accelerated_scoreboard import (
     accelerated_backfill_scoreboard_turns,
     first_reliable_accelerated_scoreboard_turn,
 )
+from api.models.game import GameSettings
 from api.services.in_flight_orchestrator import InFlightOrchestrator
 from api.services.player_scores_row_sweep import RowsSuperseded
 from api.services.stored_turn_info_reader import TurnSettingsReader
@@ -172,6 +178,54 @@ class BumpSettlePolicy(InFlightSettlePolicy):
         if not candidate.submission_open.on_walk and candidate.scope.turn in self.watched_turns:
             return RunningDisposition.KEEP
         return RunningDisposition.ABORT
+
+
+def rerun_affected_turns(settings: GameSettings, turn: int) -> RerunAffectedTurns:
+    """The turns a re-run of the scores row at ``turn`` affects when its answer changes.
+
+    Fleet at ``turn`` refines from that row and later fleet builds on it, so every
+    turn from there on is affected and the mark reopens there. An accelerated game
+    with first reliable turn N differs in two ways:
+
+    - Before N, the turns end at N-1 and the mark stays: no turn from N on reads
+      an earlier one.
+    - At N, the backfill turns are affected too, because their fleet can close from
+      row N. The mark still reopens from N: a start turn left below N would put
+      every later ledger off the mark at the next bump.
+    """
+    first_reliable_turn = first_reliable_accelerated_scoreboard_turn(settings)
+    if first_reliable_turn is not None and turn < first_reliable_turn:
+        return RerunAffectedTurns(first=turn, last=first_reliable_turn - 1, mark_reopens_from=None)
+    first = turn
+    if turn == first_reliable_turn:
+        first = min(accelerated_backfill_scoreboard_turns(settings), default=turn)
+    return RerunAffectedTurns(first=first, last=None, mark_reopens_from=turn)
+
+
+@dataclass(frozen=True)
+class RerunSettlePolicy(InFlightSettlePolicy):
+    """What a re-run with a changed answer does to one node of the player's work.
+
+    Every node at an affected turn was planned on the replaced answer and is
+    aborted, except ``kept_scope``, the re-run's own node. Work at any other turn
+    is kept.
+    """
+
+    kept_scope: ComputeScope
+    affected: RerunAffectedTurns
+
+    def unstarted(self, candidate: InFlightCandidate) -> UnstartedDisposition:
+        if self._keeps(candidate.scope):
+            return UnstartedDisposition.KEEP
+        return UnstartedDisposition.ABORT
+
+    def running(self, candidate: InFlightCandidate) -> RunningDisposition:
+        if self._keeps(candidate.scope):
+            return RunningDisposition.KEEP
+        return RunningDisposition.ABORT
+
+    def _keeps(self, scope: ComputeScope) -> bool:
+        return scope == self.kept_scope or not self.affected.includes(scope.turn)
 
 
 @dataclass(frozen=True)

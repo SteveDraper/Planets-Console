@@ -10,6 +10,9 @@ from api.analytics.military_score_inference.inference_scheduler import Inference
 from api.analytics.military_score_inference.inference_stream_domain_events import (
     InferenceStreamDomainEvent,
 )
+from api.analytics.military_score_inference.inference_stream_resolution import (
+    stored_row_for_failed_rerun,
+)
 from api.analytics.military_score_inference.inference_stream_rows import (
     _TERMINAL_EVENT_TYPES,
     CachedCompleteRowAdmission,
@@ -34,6 +37,7 @@ from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
     UNAVAILABLE_PRIOR_FLEET,
     PriorTurnFleetTorpResolution,
 )
+from api.analytics.military_score_inference.search_effort import SearchEffortLevel
 from api.analytics.military_score_inference.tier_ladder_registration import (
     BackgroundRegistration,
     StreamBoundRegistration,
@@ -48,7 +52,11 @@ from api.exceptions import INTERNAL_ERROR_DETAIL, client_error_detail
 from api.models.game import TurnInfo
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.streaming.table_stream.connect import AdmissionDispatch, AdmissionSubmit
-from api.streaming.table_stream.controller_base import RowReschedule, TableStreamControllerBase
+from api.streaming.table_stream.controller_base import (
+    ReadmitFailureTerminal,
+    RowReschedule,
+    TableStreamControllerBase,
+)
 from api.streaming.table_stream.row_stream_resolution import SoftTransition
 from api.streaming.table_stream.row_stream_resolution_registry import (
     transition_soft_provisional,
@@ -71,10 +79,18 @@ class RegisteredInferenceRow:
 class InferenceTableStreamController(
     TableStreamControllerBase[ScheduledInferenceRow, RowStreamAdmission]
 ):
+    """One open scores table stream.
+
+    ``search_effort_level`` is the game's level when the stream opened. Every
+    admission and run of the stream uses it, so a later change of the level applies
+    to the next stream.
+    """
+
     scope: InferenceStreamScope
     scheduler: InferenceRowScheduler
     game_id: int
     perspective: int
+    search_effort_level: SearchEffortLevel
     load_scoreboard_turn: Callable[[int], TurnInfo | None] | None = None
     resolve_fleet_torp_resolution_for_player: (
         Callable[[int], PriorTurnFleetTorpResolution] | None
@@ -88,7 +104,13 @@ class InferenceTableStreamController(
         player_id: int,
         *,
         force_schedule: bool = False,
+        allows_rerun: bool = True,
     ) -> RowStreamAdmission:
+        """The row's admission on the stream's turn.
+
+        With ``allows_rerun`` false, a stored row that the stream's level could
+        improve is finished like any other stored row.
+        """
         return resolve_row_stream_admission(
             self.turn,
             player_id,
@@ -99,6 +121,7 @@ class InferenceTableStreamController(
             persistence=self.persistence,
             force_schedule=force_schedule,
             query_context=self.query_context,
+            rerun_below=self.search_effort_level if allows_rerun else None,
         )
 
     def schedule_player_row(
@@ -124,11 +147,13 @@ class InferenceTableStreamController(
             player_id=player_id,
             game_id=self.game_id,
             perspective=self.perspective,
+            search_effort_level=self.search_effort_level,
             load_scoreboard_turn=self.load_scoreboard_turn,
             prior_fleet=fleet_resolution,
             export_services=self.export_services,
             query_context=self.query_context,
             persistence=self.persistence,
+            improves_stored_row=admission.improves_stored_row,
         )
         registration = self.scheduler.enqueue_tier_ladder(
             plan.session,
@@ -233,25 +258,31 @@ class InferenceTableStreamController(
             case StreamBoundRegistration(admission_submit=admission_submit):
                 return self._deferred_schedule_dispatch(registered.row, prelude, admission_submit)
 
-    def readmit_failure_wire_events(
+    def readmit_failure_terminal(
         self,
         player_id: int,
         error: Exception,
         installed: ScheduledInferenceRow | None,
-    ) -> tuple[dict[str, object], ...]:
-        return (
-            tag_inference_stream_event(
-                inference_error_event(client_error_detail(error, INTERNAL_ERROR_DETAIL)),
-                player_id=player_id,
-                run_id=None if installed is None else installed.session.run_id,
-            ),
+    ) -> ReadmitFailureTerminal:
+        """The stored row when the failed attempt installed a re-run, else the error."""
+        event = None if installed is None else stored_row_for_failed_rerun(installed.session)
+        error_detail = None
+        if event is None:
+            error_detail = client_error_detail(error, INTERNAL_ERROR_DETAIL)
+            event = inference_error_event(error_detail)
+        tagged = tag_inference_stream_event(
+            event,
+            player_id=player_id,
+            run_id=None if installed is None else installed.session.run_id,
         )
+        return ReadmitFailureTerminal((tagged,), error_detail)
 
     def admit_readmit_failure(self, installed: ScheduledInferenceRow) -> bool:
         """Record the failed row ``SOFT_PROVISIONAL``, so a later durable outcome repaints it.
 
         A cancelled or hard-terminal row stays silent. An already-soft row was
-        painted by an orphan's empty completion, so the error is suppressed.
+        painted by an orphan's empty completion or a failed re-run's stored row,
+        so the error is suppressed.
         """
         return transition_soft_provisional(installed.session.run_id) is SoftTransition.DELIVER
 
@@ -309,21 +340,32 @@ class InferenceTableStreamController(
 
         Used when ``tier_solve`` completes without a ``rowComplete`` payload but
         admission can still finish the multiplex row (skip / cached / immediate).
+        The run has already ended, so a stored row finishes it even when the
+        stream's level could improve that row.
         Returns True when client-visible terminal wire was delivered.
         """
-        admission = self.resolve_row_admission(session.player_id)
+        admission = self.resolve_row_admission(session.player_id, allows_rerun=False)
         if isinstance(admission, ScheduleRowAdmission):
             return False
-        wires = [
-            tag_inference_stream_event(wire, player_id=session.player_id, run_id=session.run_id)
-            for wire in self.dispatch_admission(session.player_id, admission).wire_events
-        ]
+        wires = self.dispatch_admission(session.player_id, admission).wire_events
         if not wires:
             return False
-        with self.stream_lock:
-            self._push_pending_terminal_locked(wires, close_run_ids=(session.run_id,))
-        self.wake_multiplex.set()
+        self.push_row_terminal_wire(session, wires)
         return True
+
+    def push_row_terminal_wire(
+        self,
+        session: InferenceRowStreamSession,
+        wires: tuple[dict[str, object], ...],
+    ) -> None:
+        """Push ``session``'s terminal wire onto pending, tagged with its run; close its drain."""
+        tagged = [
+            tag_inference_stream_event(wire, player_id=session.player_id, run_id=session.run_id)
+            for wire in wires
+        ]
+        with self.stream_lock:
+            self._push_pending_terminal_locked(tagged, close_run_ids=(session.run_id,))
+        self.wake_multiplex.set()
 
     def push_domain_event_pending_wire(
         self,

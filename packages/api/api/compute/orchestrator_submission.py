@@ -518,7 +518,8 @@ class OrchestratorSubmissionMixin:
 
         A root the plan leaves out is registered with no dependency edges at
         the request's step, but is not offered to the root plan; its dispatch
-        decides it like any node's, short-circuiting it when satisfied.
+        decides it like any node's, short-circuiting it when satisfied unless
+        it is ``runs_when_satisfied``.
         """
         request = planned_root.request
         root_scope = request.scope
@@ -562,7 +563,8 @@ class OrchestratorSubmissionMixin:
         Emits ``force_fresh_replace`` for a superseded root, then schedules the
         dispatch pass, so the replace precedes the replacing execution's events.
         Then replaces terminals, registers the new nodes, the root among them,
-        refreshes readiness across the DAG and raises the root's standing band.
+        refreshes readiness across the DAG and raises the root's standing band
+        and ``runs_when_satisfied``.
         """
         if registration.superseded_root is not None:
             self._emit_force_fresh_lifecycle(
@@ -586,9 +588,11 @@ class OrchestratorSubmissionMixin:
         for node in self._nodes.values():
             self._refresh_node_readiness(node)
         root = self._nodes[request.scope]
-        # The request raises only its own scope's standing band. Its
-        # dependencies take their band from it through the pass derivation.
+        # The request raises only its own scope's standing band and
+        # ``runs_when_satisfied``. Its dependencies take their band from it
+        # through the pass derivation, and do not inherit the flag.
         root.raise_standing_band(request.priority_band)
+        root.raise_runs_when_satisfied(request.runs_when_satisfied)
         return ComputeHandle(scope=request.scope, _node=root, _observers=self._observers)
 
     def _attach_locked(
@@ -605,7 +609,7 @@ class OrchestratorSubmissionMixin:
         wakes; a waiting or ready node is refreshed, since its dependencies may
         have settled without reaching it (e.g. evidence-close ``force_fresh``
         after scores completed); a running node is left alone. The request
-        raises only the joined scope's standing band.
+        raises only the joined scope's standing band and ``runs_when_satisfied``.
         """
         self._refuse_ended_requester(request)
         if request.force_fresh:
@@ -624,6 +628,7 @@ class OrchestratorSubmissionMixin:
                 self._schedule_recreate_aborted_dependencies(existing)
         handle = self._attach_to_existing(existing, request)
         existing.raise_standing_band(request.priority_band)
+        existing.raise_runs_when_satisfied(request.runs_when_satisfied)
         return handle
 
     def _refuse_ended_requester(

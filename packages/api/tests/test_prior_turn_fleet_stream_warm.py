@@ -42,6 +42,7 @@ from api.analytics.military_score_inference.prior_turn_fleet_torp_overlay import
     resolve_prior_turn_fleet_torp_overlay,
     schedule_background_prior_turn_fleet_warm,
 )
+from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.military_score_inference.tier_policy import resolve_tier_policies
 from api.analytics.scores.tier_row_run_registry import get_row_run
@@ -392,6 +393,7 @@ def test_fleet_persist_at_prior_turn_invalidates_scores_stream_rows(
         persistence=inference_persistence,
         scheduler=scheduler,
         query_context=ctx,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     events: list[dict[str, object]] = []
 
@@ -561,6 +563,7 @@ def test_stream_recompute_reschedules_after_fleet_overlay_lands(
         persistence=inference_persistence,
         scheduler=scheduler,
         query_context=ctx,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     events: list[dict[str, object]] = []
 

@@ -23,6 +23,7 @@ from api.analytics.military_score_inference.inference_table_stream_controller im
 from api.analytics.military_score_inference.inference_table_stream_registry import (
     reset_inference_table_stream_registry_for_tests,
 )
+from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.scores.row_lifecycle import apply_scores_row_lifecycle
 from api.analytics.scores.tier_row_run_registry import get_row_run, get_row_run_phase
 from api.compute.pools import reset_compute_worker_pool_for_tests
@@ -81,6 +82,7 @@ def controller(
         game_id=GAME_ID,
         perspective=PERSPECTIVE,
         query_context=minimal_stream_query_context(sample_turn),
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
     request.addfinalizer(
         lambda: end_stream_inline(scheduler, controller.scope, controller.stream_token)

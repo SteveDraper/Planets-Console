@@ -10,6 +10,7 @@ import pytest
 from api.analytics.military_score_inference import degrade_aggregate_probe as probe_mod
 from api.analytics.military_score_inference import policy_ladder_tier_step as tier_step_mod
 from api.analytics.military_score_inference.actions import ActionCatalog
+from api.analytics.military_score_inference.clipped_solve import ClippedSolve
 from api.analytics.military_score_inference.degrade_aggregate_probe import (
     PROBE_SOLVE_MAX_SECONDS,
     probe_degrade_aggregate_rewrites,
@@ -760,6 +761,34 @@ def test_probe_charges_a_solve_that_finds_no_rewrite(monkeypatch) -> None:
 
     assert rewrites == []
     assert run.remaining_allowance() == 4.75
+
+
+@pytest.mark.parametrize(
+    ("allowance", "status", "effort", "is_cut_off"),
+    [
+        pytest.param(5.0, probe_mod.cp_model.UNKNOWN, 0.25, False, id="stopped-by-the-slice"),
+        pytest.param(0.125, probe_mod.cp_model.UNKNOWN, 0.03, True, id="stopped-by-the-tier"),
+        pytest.param(0.125, probe_mod.cp_model.INFEASIBLE, 0.125, True, id="used-it-all"),
+        pytest.param(0.125, probe_mod.cp_model.INFEASIBLE, 0.03, False, id="finished"),
+    ],
+)
+def test_only_the_tiers_own_allowance_makes_a_probe_cut_the_search_off(
+    monkeypatch, allowance, status, effort, is_cut_off
+) -> None:
+    helds, turn, observation, catalog = _beam_degrade_fixture()
+    monkeypatch.setattr(
+        probe_mod,
+        "run_clipped_solve",
+        lambda *_args: ClippedSolve(status=status, effort=effort, wall_seconds=0.0),
+    )
+    run = _effort_run(allowance=allowance)
+
+    probe_degrade_aggregate_rewrites(
+        helds, turn=turn, observation=observation, catalog=catalog, search_budget=run
+    )
+
+    assert run.state.search_effort_spent > 0
+    assert run.state.search_cut_off is is_cut_off
 
 
 def test_probe_stops_when_its_own_solves_use_up_the_allowance(monkeypatch) -> None:

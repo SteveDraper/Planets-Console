@@ -542,7 +542,7 @@ def test_effort_exhaustion_records_time_limited() -> None:
         hang_fuse_seconds=900.0,
         budget_started_at=0.0,
     )
-    run.charge_search(deterministic_time=5.0, wall_seconds=0.2)
+    run.charge_search(deterministic_time=5.0, wall_seconds=0.2, reached_allowance=True)
     assert run.peek_stop() is TierStopKind.TIER_TIME
     run.commit_stop(TierStopKind.TIER_TIME)
     assert state.time_limited
@@ -564,7 +564,7 @@ def test_hang_fuse_does_not_mark_time_limited() -> None:
         hang_fuse_seconds=1.0,
         budget_started_at=0.0,
     )
-    run.charge_search(deterministic_time=0.1, wall_seconds=1.0)
+    run.charge_search(deterministic_time=0.1, wall_seconds=1.0, reached_allowance=False)
     assert run.peek_stop() is TierStopKind.HANG_FUSE
     try:
         run.commit_stop(TierStopKind.HANG_FUSE)
@@ -632,7 +632,7 @@ def test_wall_stretch_without_deterministic_time_keeps_later_effort() -> None:
         hang_fuse_seconds=900.0,
         budget_started_at=0.0,
     )
-    run.charge_search(deterministic_time=0.0, wall_seconds=30.0)
+    run.charge_search(deterministic_time=0.0, wall_seconds=30.0, reached_allowance=False)
     assert run.peek_stop() is None
     later_allowance, _, _ = tier_step_allowance(
         steps,

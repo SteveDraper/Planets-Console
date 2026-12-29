@@ -125,6 +125,7 @@ class _BumpedShell:
             self.player_id,
             on_walk=False,
             superseded=RowsSuperseded.empty(self.ctx.game_id),
+            rerun=None,
         )
         with orchestrator.observers.condition:
             orchestrator.observers.schedule_post_lock(persist)

@@ -43,7 +43,10 @@ class OrchestratorEnsureMixin:
 
         If durable satisfaction already holds, returns a terminal handle without
         blocking on pool work (a fresh root, planned or not, completes through
-        dispatch's satisfaction short-circuit).
+        dispatch's satisfaction short-circuit). The one exception is a scope
+        whose node is ``runs_when_satisfied``: its handle is returned at once,
+        live or failed, because the saved result already holds and the caller
+        reads that.
         Otherwise submits with the caller's ``force_fresh`` (default ``False`` per
         F1) and waits until the scope is terminal or ``timeout``.
 
@@ -78,7 +81,10 @@ class OrchestratorEnsureMixin:
         chooses between reusing a terminal root (``CACHE_HIT``) and
         replacing it (``REPLACE_TERMINAL``); an unsatisfied root is then
         forced with no second read. The returned tuple is aligned to
-        ``requests``: ``handles[i]`` is the terminal handle for ``requests[i]``.
+        ``requests``: ``handles[i]`` is the handle for ``requests[i]``. It is
+        terminal, except that a satisfied scope whose node is
+        ``runs_when_satisfied`` gives that node's handle without waiting for it
+        or raising its failure.
         Batch table/map callers fan out to N player scopes and must not wait on
         the first before submitting the rest -- that would serialize cross-player
         DAG work.
@@ -109,6 +115,7 @@ class OrchestratorEnsureMixin:
             return ()
 
         handles_by_index: dict[int, ComputeHandle] = {}
+        satisfied_indexes: set[int] = set()
         unsatisfied: list[tuple[int, ComputeRequest]] = []
         for index, request in enumerate(requests):
             bundle = self._require_bundle(request)
@@ -118,6 +125,7 @@ class OrchestratorEnsureMixin:
                 request.scope,
             )
             if already_satisfied:
+                satisfied_indexes.add(index)
                 (handles_by_index[index],) = self._register_roots(
                     (
                         RootSubmission(
@@ -146,7 +154,13 @@ class OrchestratorEnsureMixin:
             for (index, _), handle in zip(unsatisfied, handles, strict=True):
                 handles_by_index[index] = handle
 
-        return tuple(
-            _wait_ensure_handle(handles_by_index[index], timeout=timeout)
-            for index in range(len(requests))
-        )
+        for index, handle in sorted(handles_by_index.items()):
+            if index in satisfied_indexes and self._runs_past_saved_result(handle):
+                continue
+            _wait_ensure_handle(handle, timeout=timeout)
+        return tuple(handles_by_index[index] for index in range(len(requests)))
+
+    def _runs_past_saved_result(self: ComputeOrchestrator, handle: ComputeHandle) -> bool:
+        """Whether ``handle``'s node runs although its scope has a saved result."""
+        with self._condition:
+            return handle._node.runs_when_satisfied

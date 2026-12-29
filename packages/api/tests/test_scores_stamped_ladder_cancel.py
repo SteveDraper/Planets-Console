@@ -48,7 +48,7 @@ from api.streaming.table_stream.row_run_admission import (
     RowRunPhase,
 )
 
-from tests.scores_exports_helpers import inference_target_player_id
+from tests.scores_exports_helpers import FINISHED_SEARCH_EFFORT, inference_target_player_id
 from tests.scores_ladder_helpers import (
     CLAIM_SCORES_EPOCH,
     NO_OVERRIDE_REBUILD,
@@ -280,6 +280,8 @@ def test_cancelling_the_stamped_run_leaves_the_listener_only_its_stamp(ladder, m
             "rowComplete": durable_row_complete("late persist after cancel").row_complete,
             "onWalk": False,
             "claimEpoch": 0,
+            "searchEffort": FINISHED_SEARCH_EFFORT,
+            "improvesStoredRow": False,
         },
     )
 

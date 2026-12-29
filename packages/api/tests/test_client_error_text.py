@@ -36,6 +36,7 @@ from api.analytics.homeworld_locator.baseline_ensure import _durable_viewpoint_p
 from api.analytics.military_score_inference.inference_path import NoPriorTurnPath
 from api.analytics.military_score_inference.inference_stream_domain_events import RowFailed
 from api.analytics.military_score_inference.inference_stream_rows import build_inference_row_plan
+from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.scores import exports as scores_exports
 from api.analytics.scores.epoch import ScoresEpochPersistGuard
 from api.compute.errors import ComputeRequesterEndedError, PersistDependencyRecoveryExhaustedError
@@ -381,6 +382,7 @@ def _no_prior_turn_row_plan(case: Case) -> object:
         player_id=PLAYER_ID,
         game_id=GAME_ID,
         perspective=PERSPECTIVE,
+        search_effort_level=DEFAULT_SEARCH_EFFORT_LEVEL,
     )
 
 
@@ -751,7 +753,7 @@ def test_a_failed_scores_node_tells_the_open_row_and_logs_once(
 ):
     caplog.set_level(logging.INFO)
     scheduler = make_inference_scheduler(worker_count=0)
-    session = SimpleNamespace(run_id="run")
+    session = SimpleNamespace(run_id="run", improves_stored_row=False)
     monkeypatch.setattr(scheduler, "_open_stream_session_for_scope", lambda _scope: session)
     monkeypatch.setattr(scheduler, "_controller_for_compute_scope", lambda _scope: MagicMock())
     monkeypatch.setattr(

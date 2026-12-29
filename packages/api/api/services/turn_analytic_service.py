@@ -23,6 +23,10 @@ from api.analytics.homeworld_locator.compute_services import HomeworldLocatorCom
 from api.analytics.homeworld_locator.constants import ANALYTIC_ID as HOMEWORLD_ANALYTIC_ID
 from api.analytics.homeworld_locator.fleet_age_refetch import fleet_age_refetch_check
 from api.analytics.homeworld_locator.persistence import HomeworldLocatorPersistenceService
+from api.analytics.military_score_inference.search_effort import (
+    DEFAULT_SEARCH_EFFORT_LEVEL,
+    SearchEffortLevel,
+)
 from api.analytics.registry import dispatch_turn_analytic
 from api.analytics.scores.export_services import ScoresExportContext
 from api.analytics.scores.hull_mask_overrides import HullMaskOverrides
@@ -340,9 +344,15 @@ class TurnAnalyticService:
             mask_overrides=self._mask_overrides,
             fleet_term=self._fleet_persistence.held_turn_generation,
             turn_settings=self._turn_settings,
+            search_effort_level=self._search_effort_level,
             persistence=self._inference_persistence,
             scheduler=self._inference_scheduler,
         )
+
+    def _search_effort_level(self, game_id: int) -> SearchEffortLevel:
+        """The game's search effort level: the default, the same for every game."""
+        del game_id
+        return DEFAULT_SEARCH_EFFORT_LEVEL
 
     def get_scores_row_inference(
         self,
@@ -441,6 +451,7 @@ class TurnAnalyticService:
             game_id=game_id,
             perspective=perspective,
             reload_host_turn=partial(self._turns.get_turn_info, game_id, perspective, turn_number),
+            search_effort_level=self._search_effort_level(game_id),
             load_scoreboard_turn=load_turn,
             resolve_fleet_torp_resolution_for_player=resolve_fleet_torp_resolution_for_player,
             export_services=export_services,
