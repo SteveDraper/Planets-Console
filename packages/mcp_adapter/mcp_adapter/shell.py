@@ -1,8 +1,9 @@
-"""MCP shell tools: stored games, GameInfo, turn-ensure, stored perspectives, backfill read."""
+"""MCP shell tools: stored games, GameInfo, turn-ensure, stored perspectives, per-game settings."""
 
 from collections.abc import Callable
 from typing import Annotated, Any, Literal, TypedDict
 
+from api.models.search_effort_level import SearchEffortLevel
 from api.planets_nu import PlanetsNuClient
 from api.serialization.game import game_info_to_json
 from api.services.game_service import GameService
@@ -22,6 +23,7 @@ REFRESH_GAME_INFO_TOOL = "refresh_game_info"
 ENSURE_TURN_TOOL = "ensure_turn"
 LIST_STORED_PERSPECTIVES_TOOL = "list_stored_perspectives"
 GET_BACKFILL_EARLIER_TURNS_TOOL = "get_backfill_earlier_turns"
+GET_SEARCH_EFFORT_LEVEL_TOOL = "get_search_effort_level"
 
 SHELL_TOOL_NAMES = (
     LIST_STORED_GAMES_TOOL,
@@ -30,6 +32,7 @@ SHELL_TOOL_NAMES = (
     ENSURE_TURN_TOOL,
     LIST_STORED_PERSPECTIVES_TOOL,
     GET_BACKFILL_EARLIER_TURNS_TOOL,
+    GET_SEARCH_EFFORT_LEVEL_TOOL,
 )
 
 SHELL_TOOL_REQUIRED_PROPERTIES: dict[str, frozenset[str]] = {
@@ -39,6 +42,7 @@ SHELL_TOOL_REQUIRED_PROPERTIES: dict[str, frozenset[str]] = {
     ENSURE_TURN_TOOL: frozenset({"game_id", "turn", "perspective"}),
     LIST_STORED_PERSPECTIVES_TOOL: frozenset({"game_id", "turn"}),
     GET_BACKFILL_EARLIER_TURNS_TOOL: frozenset({"game_id"}),
+    GET_SEARCH_EFFORT_LEVEL_TOOL: frozenset({"game_id"}),
 }
 
 
@@ -63,6 +67,10 @@ class BackfillEarlierTurnsResult(TypedDict):
     backfillEarlierTurns: bool
 
 
+class SearchEffortLevelResult(TypedDict):
+    searchEffortLevel: SearchEffortLevel
+
+
 def register_shell_tools(
     mcp: MCPServer,
     *,
@@ -84,6 +92,7 @@ def register_shell_tools(
     )
     _register_list_stored_perspectives(mcp, game_service, turn_load_service, resolve_login)
     _register_get_backfill_earlier_turns(mcp, game_service, resolve_login)
+    _register_get_search_effort_level(mcp, game_service, resolve_login)
 
 
 def _login_params(login_identity: str) -> RefreshGameInfoParams:
@@ -231,3 +240,26 @@ def _register_get_backfill_earlier_turns(
         return {
             "backfillEarlierTurns": game_service.get_backfill_earlier_turns(game_id),
         }
+
+
+def _register_get_search_effort_level(
+    mcp: MCPServer,
+    game_service: GameService,
+    resolve_login: Callable[[Context], str],
+) -> None:
+    @mcp.tool(name=GET_SEARCH_EFFORT_LEVEL_TOOL)
+    def get_search_effort_level(
+        game_id: int,
+        login: Annotated[str, Resolve(resolve_login)],
+    ) -> SearchEffortLevelResult:
+        """Read how much effort build inference spends on each scoreboard row of this game.
+
+        Returns only searchEffortLevel: fast, balanced or thorough. A higher level
+        explains more rows; it does not make the top explanation more likely to be
+        right. Does not change the setting and does not start a search. Login identity
+        is the HTTP header X-Planets-Nu-Login, not a tool argument. Any login that
+        passes the credential probe may call this. A stored game with no setting record
+        is balanced. A game with no stored GameInfo is not found.
+        """
+        _ = login
+        return {"searchEffortLevel": game_service.get_search_effort_level(game_id)}

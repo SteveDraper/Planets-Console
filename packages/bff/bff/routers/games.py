@@ -15,6 +15,7 @@ optional ``sectorName`` from in-process memo or ``games/{id}/info`` (empty list 
 stay in Core. **GET /games/{game_id}/{perspective}/territory-movie** forwards the packed
 Territory movie; Core packs it. **GET/PUT /games/{game_id}/backfill-earlier-turns** reads and
 stores the game-wide Backfill earlier turns choice. The Settings checkbox is the writer.
+**GET/PUT /games/{game_id}/search-effort-level** reads and stores the game-wide search effort level.
 **POST /games/{game_id}/backfill-walks/stop** stops the game's accepted walks when the shell
 leaves the game; after the 204, the stop's queued compute work drains and any row still open on
 the game restarts its walk.
@@ -39,6 +40,7 @@ from api.transport.concept_warp_well import (
 from api.transport.game_info_update import GameInfoUpdateRequest
 from api.transport.league_teams import LeagueTeamsResponse
 from api.transport.load_all_turns import stream_load_all_turns
+from api.transport.search_effort_level import SearchEffortLevelBody
 from api.transport.territory_movie import TerritoryMovieResponse
 from api.transport.turn_ensure import TurnEnsureRequest
 from fastapi import APIRouter, BackgroundTasks, Depends, Path, Query, Response
@@ -184,6 +186,27 @@ def put_backfill_earlier_turns(
 ) -> BackfillEarlierTurnsBody:
     """Store one Backfill earlier turns choice for this game. The Settings checkbox calls this."""
     return core.set_backfill_earlier_turns(game_id, body.backfill_earlier_turns)
+
+
+@router.get("/{game_id}/search-effort-level", response_model=SearchEffortLevelBody)
+def get_search_effort_level(
+    game_id: int,
+    *,
+    core: CoreClientDep,
+) -> SearchEffortLevelBody:
+    """Return the game-wide search effort level. A missing record is balanced."""
+    return core.get_search_effort_level(game_id)
+
+
+@router.put("/{game_id}/search-effort-level", response_model=SearchEffortLevelBody)
+def put_search_effort_level(
+    game_id: int,
+    body: SearchEffortLevelBody,
+    *,
+    core: CoreClientDep,
+) -> SearchEffortLevelBody:
+    """Store one search effort level for this game. This write starts no search."""
+    return core.set_search_effort_level(game_id, body.search_effort_level)
 
 
 @router.post("/{game_id}/backfill-walks/stop", status_code=204)

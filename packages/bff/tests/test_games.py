@@ -161,24 +161,46 @@ def test_post_turns_ensure_uses_loadturn_when_missing(mock_pc_class):
     storage.get("games/628580/1/turns/111")
 
 
-def test_backfill_earlier_turns_matches_core():
-    """The Settings checkbox path stores one boolean the Core read returns."""
+@pytest.mark.parametrize(
+    ("setting", "field", "default", "chosen"),
+    [
+        ("backfill-earlier-turns", "backfillEarlierTurns", False, True),
+        ("search-effort-level", "searchEffortLevel", "balanced", "thorough"),
+    ],
+    ids=["backfill-earlier-turns", "search-effort-level"],
+)
+def test_per_game_setting_matches_core(setting: str, field: str, default: object, chosen: object):
+    """The BFF stores one choice per game, and the Core read returns it."""
     storage = get_storage()
     with open(ASSETS_DIR / "game_info_sample.json") as handle:
         storage.put("games/628580/info", json.load(handle))
     from api.app import app as api_app
 
     core = TestClient(api_app, raise_server_exceptions=False)
-    path = "/games/628580/backfill-earlier-turns"
-    core_path = "/v1/games/628580/backfill-earlier-turns"
+    path = f"/games/628580/{setting}"
+    core_path = f"/v1/games/628580/{setting}"
 
-    assert client.get(path).json() == {"backfillEarlierTurns": False}
-    saved = client.put(path, json={"backfillEarlierTurns": True})
+    assert client.get(path).json() == {field: default}
+    saved = client.put(path, json={field: chosen})
     assert saved.status_code == 200
-    assert saved.json() == {"backfillEarlierTurns": True}
-    assert client.get(path).json() == core.get(core_path).json()
+    assert saved.json() == {field: chosen}
+    assert client.get(path).json() == core.get(core_path).json() == {field: chosen}
     info = client.get("/games/628580/info")
-    assert "backfillEarlierTurns" not in info.text
+    assert field not in info.text
+
+
+def test_search_effort_level_refuses_an_unknown_level_and_a_missing_game():
+    storage = get_storage()
+    with open(ASSETS_DIR / "game_info_sample.json") as handle:
+        storage.put("games/628580/info", json.load(handle))
+    path = "/games/628580/search-effort-level"
+
+    assert client.put(path, json={"searchEffortLevel": "extreme"}).status_code == 422
+    assert client.get(path).json() == {"searchEffortLevel": "balanced"}
+
+    missing = "/games/999999/search-effort-level"
+    assert client.get(missing).status_code == 404
+    assert client.put(missing, json={"searchEffortLevel": "fast"}).status_code == 404
 
 
 def test_get_stored_game_info():

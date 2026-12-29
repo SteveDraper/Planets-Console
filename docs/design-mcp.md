@@ -1,6 +1,6 @@
 # Design: Agent MCP surface
 
-**Status:** Accepted v1 design (shipped: package, `/mcp` mount, login, five **MCP shell tool**s, nine **MCP named gameplay tool**s wrapping Core concepts, six **MCP TurnInfo fallback** tools, three **MCP export query hatch** tools)  
+**Status:** Accepted v1 design (shipped: package, `/mcp` mount, login, seven **MCP shell tool**s, nine **MCP named gameplay tool**s wrapping Core concepts, six **MCP TurnInfo fallback** tools, three **MCP export query hatch** tools)  
 **Map:** [Epic: agent MCP surface for game state and analytics](https://github.com/SteveDraper/Planets-Console/issues/310)  
 **Spec:** [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28)  
 **Glossary:** [CONTEXT.md](../CONTEXT.md)
@@ -143,6 +143,7 @@ Turn-scoped tools do not auto-ensure. Missing stored turn: `unavailable` / `need
 | `ensure_turn` | Full shell context | -- | `TurnLoadService.ensure_turn_stored`. Returns `{ "status": "already_stored" \| "loaded" }` only -- never the **TurnInfo** body. A **superseded pre-host turn** N is not `already_stored`: it is loaded and overwritten. Synchronous (waits for loadturn). |
 | `list_stored_perspectives` | Game+turn | -- | `TurnLoadService.list_stored_turn_perspectives` |
 | `get_backfill_earlier_turns` | Game | -- | Core read of **Backfill earlier turns**. Result is `{ "backfillEarlierTurns": true \| false }` only. |
+| `get_search_effort_level` | Game | -- | Core read of the **search effort level**. Result is `{ "searchEffortLevel": "fast" \| "balanced" \| "thorough" }` only. |
 
 ### Backfill earlier turns read
 
@@ -155,6 +156,16 @@ The result is `{ "backfillEarlierTurns": true }` or `{ "backfillEarlierTurns": f
 A game id whose stored **GameInfo** is missing is not found, the same failure as `get_game_info`. A stored game with no setting record returns false. The boolean is not a field on `get_game_info` or the **MCP GameInfo view**.
 
 [ADR 0022](adr/0022-mcp-v1-named-tool-catalog.md) records the earlier v1 catalog and does not list this tool.
+
+### Search effort level read
+
+[Settings: let the user choose the search effort level per game](https://github.com/SteveDraper/Planets-Console/issues/882).
+
+`get_search_effort_level` takes `game_id`, with the same login and not-found rules as `get_backfill_earlier_turns`. **Viewpoint eligibility** does not apply.
+
+The result is `{ "searchEffortLevel": "fast" }`, `"balanced"` or `"thorough"`, and nothing else. The output schema lists the three values. A stored game with no setting record returns `balanced`. The read submits no work, and MCP has no tool that changes the level. The level is not a field on `get_game_info` or the **MCP GameInfo view**.
+
+[ADR 0022](adr/0022-mcp-v1-named-tool-catalog.md) does not list this tool either.
 
 ### MCP named gameplay tools
 
@@ -210,7 +221,7 @@ Live hatch ensure does not wait. Descriptions tell the agent to `dry_run` first;
 
 [MCP testing and contract strategy](https://github.com/SteveDraper/Planets-Console/issues/328). [ADR 0025](adr/0025-mcp-testing-and-contract.md).
 
-v1 does not add OpenAPI for `/mcp`. The contract is SDK tool registration: `server/discover` plus `tools/list` input schemas. Tests lock the exact v1 name set (5 **MCP shell tool**s + 15 **MCP named gameplay tool**s + 3 hatch tools) and required input properties. Do not freeze free-text `description`s except ADR-mandated phrases (`hyperjump_landing` pre-well-snap nudge; ensure `dry_run` first). Hatch value trees stay Core **analytic export catalog** goldens.
+v1 does not add OpenAPI for `/mcp`. The contract is SDK tool registration: `server/discover` plus `tools/list` input schemas. Tests lock the exact v1 name set (7 **MCP shell tool**s + 15 **MCP named gameplay tool**s + 3 hatch tools) and required input properties. Do not freeze free-text `description`s except ADR-mandated phrases (`hyperjump_landing` pre-well-snap nudge; ensure `dry_run` first). Hatch value trees stay Core **analytic export catalog** goldens.
 
 **Layers**
 

@@ -131,7 +131,7 @@ A distilled query: ships, planets, and cartography features within a light-year 
 _Avoid_: LLM geometry over turn JSON, planets-only spatial index as the product query
 
 **MCP shell tool**:
-An MCP tool that wraps Core shell/session services -- stored-game list, **GameInfo**, **turn-ensure**, stored perspectives, and the read of **Backfill earlier turns** -- not a **game concept**. Sibling of **MCP named gameplay tool** on the same tools catalog. See [ADR 0022](docs/adr/0022-mcp-v1-named-tool-catalog.md).
+An MCP tool that wraps Core shell/session services -- stored-game list, **GameInfo**, **turn-ensure**, stored perspectives, and the reads of **Backfill earlier turns** and the **search effort level** -- not a **game concept**. Sibling of **MCP named gameplay tool** on the same tools catalog. See [ADR 0022](docs/adr/0022-mcp-v1-named-tool-catalog.md).
 _Avoid_: calling list-games a gameplay question, treating shell ops as hatch, login as a tool argument
 
 **MCP document view**:
