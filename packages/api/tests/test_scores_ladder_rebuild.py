@@ -1,4 +1,4 @@
-"""A claim gives a winner its own ladder only when the serving stamp names it.
+"""A claim gives a winner its own ladder only when the serving stamp names it and it has started.
 
 Otherwise the winner takes the ladder handed over from the stamped run, or
 gets a pending rebuild from the claim's mask snapshot. The scores tier step
@@ -18,9 +18,13 @@ from api.analytics.scores import tier_row_run_registry
 from api.analytics.scores.compute_orchestration import run_scores_tier_solve
 from api.analytics.scores.epoch import scores_epoch_from
 from api.analytics.scores.export_services import resolve_scores_services
-from api.analytics.scores.tier_row_run_registry import get_row_run, take_pending_rebuild
+from api.analytics.scores.tier_row_run_registry import (
+    LadderSource,
+    get_row_run,
+    take_pending_rebuild,
+)
 
-from tests.scores_ladder_helpers import durable_row_complete
+from tests.scores_ladder_helpers import NO_OVERRIDE_REBUILD, claim_ladder, durable_row_complete
 
 pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
 
@@ -34,17 +38,23 @@ def _mask_overrides(ladder):
 # --- Which ladder the claim's winner runs ---
 
 
-def test_a_serving_stamp_on_the_winner_keeps_its_ladder_and_a_leftover_rebuild(ladder):
-    ladder.submit()
-    ladder.run_tier(TierJobContinue())
+def test_a_claim_continues_the_runs_own_ladder_only_once_its_rebuild_is_taken(ladder):
     run = get_row_run(ladder.session.run_id)
     own_ladder = run.ladder
-    run.pending_rebuild = LEFTOVER
 
-    ladder.build_wire()
+    for _ in range(2):
+        claim = claim_ladder(ladder.scope)
+        assert claim.run is run
+        assert claim.source is LadderSource.REBUILT
+        assert run.pending_rebuild == NO_OVERRIDE_REBUILD
 
+    take_pending_rebuild(run)
+    claim = claim_ladder(ladder.scope)
+
+    assert claim.run is run
+    assert claim.source is LadderSource.CONTINUED
     assert run.ladder is own_ladder
-    assert run.pending_rebuild is LEFTOVER
+    assert run.pending_rebuild is None
 
 
 def test_a_hand_over_moves_the_holders_ladder_and_its_pending_rebuild(ladder):

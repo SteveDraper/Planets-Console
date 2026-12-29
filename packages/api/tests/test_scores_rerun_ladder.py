@@ -103,6 +103,25 @@ def test_a_run_does_not_solve_over_a_row_its_level_cannot_improve(
     assert ladder.persisted_summary() == "saved meanwhile"
 
 
+@pytest.mark.parametrize("start", [_start_rerun, _start_first_solve], ids=["re-run", "first-solve"])
+def test_a_run_whose_answer_to_show_the_stored_row_was_discarded_is_asked_again(
+    ladder, start
+) -> None:
+    start(ladder)
+    _store_row(ladder, "saved meanwhile", RowSearchEffort(THOROUGH, is_cut_off=False))
+    # The wire is built at the moved epoch, so the orchestrator discards the step's answer.
+    ladder.bump_prior_fleet_turn()
+
+    ladder.run_tier(durable_row_complete("solved over it"))
+    assert ladder.orchestrator.nodes[ladder.scope].state == "running"
+    assert len(ladder.submitted_work) == 2
+    ladder.run_tier(durable_row_complete("solved over it"))
+
+    assert ladder.tier_steps == []
+    assert ladder.orchestrator.nodes[ladder.scope].state == "complete"
+    assert ladder.persisted_summary() == "saved meanwhile"
+
+
 def test_a_rerun_whose_stored_row_was_deleted_solves_as_a_first_solve_does(ladder) -> None:
     _start_rerun(ladder)
     _delete_row(ladder)

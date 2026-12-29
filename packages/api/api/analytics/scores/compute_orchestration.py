@@ -172,8 +172,9 @@ def build_scores_tier_solve_job_wire(
     A claimed run gets the evidence-closed sentinel too when the row stored for
     its scope is one it should show (``stored_row_use``), so a better row is
     never solved over. The question waits for a save already past its own claim
-    question. A run that continues its own ladder is not asked: no other run can
-    have saved since its first claim.
+    question. A run that has started its ladder is not asked again: the answer
+    was to solve, and no older save can land after it was given. Until then
+    each claim asks, since the orchestrator may have discarded the last answer.
 
     A claim for an execution that ended while its wire was being built raises
     ``ComputeExecutionEndedError`` and changes nothing; the orchestrator

@@ -40,9 +40,9 @@ When the claim's winner is not the run the serving stamp names (a reopened
 stream's run, or a stream's run at a hop a walk's background run was
 solving), the claim hands the unfinished ladder over: the stamped run's
 :class:`TierLadder` moves to the new run while the stamp still serves this
-node execution and scores epoch. A winner the serving stamp does not name,
-and that receives no hand-over, gets a pending ladder rebuild instead
-(:func:`take_pending_rebuild`). Every other ``REGISTERED`` or ``DETACHED``
+node execution and scores epoch. Any other winner gets a pending ladder
+rebuild (:func:`take_pending_rebuild`), unless the serving stamp names it and
+it has started its ladder. Every other ``REGISTERED`` or ``DETACHED``
 run for the scope is retired, and their ids are returned so the scheduler
 forgets them. A stamp is also released when its shell is dropped (cancel,
 retire) and when the scores node completes or fails
@@ -125,12 +125,15 @@ class ClaimPrecedence(Enum):
 class LadderSource(Enum):
     """Where the ladder a claimed run solves next came from."""
 
-    # The run's own ladder, which this node execution had claimed already.
+    # The run's own ladder, which it has started: an earlier claim at this node
+    # execution and scores epoch chose the run, and no rebuild waits.
     CONTINUED = "continued"
     # Another run's unfinished ladder. The claimed run's stream has not yet
     # seen its held solutions.
     HANDED_OVER = "handed_over"
-    # A fresh ladder, which the run's next tier step builds from the claim's rebuild.
+    # A fresh ladder, which the run's next tier step builds from the claim's
+    # rebuild. A run the serving stamp names gets it again while no tier step
+    # has taken its rebuild: the answer to the earlier claim was discarded.
     REBUILT = "rebuilt"
 
 
@@ -335,14 +338,16 @@ def claim_tier_ladder(
     the stamp serves this execution and scores epoch (normally ``DETACHED``
     after its stream closed).
 
-    The winner runs its own ladder only when the serving stamp names it: that
-    ladder was claimed for this execution at this epoch. When the serving
-    stamp names another run whose ladder is unfinished, that ladder moves to
-    the winner as one :class:`TierLadder`, with the holder's pending rebuild.
+    The winner runs its own ladder only when the serving stamp names it and no
+    rebuild waits on it: that ladder was claimed for this execution at this
+    epoch, and a tier step has started it. When the serving stamp names
+    another run whose ladder is unfinished, that ladder moves to the winner as
+    one :class:`TierLadder`, with the holder's pending rebuild.
     Otherwise the winner gets ``rebuild`` as its pending rebuild, which the
     next tier step applies before it solves: a fresh run, a run whose ladder a
     stale stamp names (a new execution, or a moved epoch such as a hull mask
-    change), and a finished held ladder all restart from ``rebuild``'s mask.
+    change), a run whose rebuild no tier step has taken yet, and a finished
+    held ladder all restart from ``rebuild``'s mask.
     The claim's scores epoch is ``rebuild.scores_epoch``: the stamp, the
     serving check and a rebuilt ladder all carry it.
 
@@ -387,11 +392,13 @@ def claim_tier_ladder(
                 _release_ladder_stamp_locked(scope_key)
             return None
         if winner is serving_run:
-            source = LadderSource.CONTINUED
+            is_started = winner.pending_rebuild is None
+            source = LadderSource.CONTINUED if is_started else LadderSource.REBUILT
         elif serving_run is not None and _hand_over_unfinished_ladder_locked(serving_run, winner):
             source = LadderSource.HANDED_OVER
         else:
             source = LadderSource.REBUILT
+        if source is LadderSource.REBUILT:
             winner.pending_rebuild = rebuild
         # The stamped shell is the scope's only run outside its candidates.
         scope_run_ids = dict.fromkeys(_registered_by_scope_key.get(scope_key, {}))
