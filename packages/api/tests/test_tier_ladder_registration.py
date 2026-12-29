@@ -25,7 +25,6 @@ from api.analytics.military_score_inference.inference_table_stream_registry impo
     reset_inference_table_stream_registry_for_tests,
 )
 from api.analytics.military_score_inference.row_run import RowRun
-from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.military_score_inference.tier_ladder_registration import (
     BackgroundRegistration,
     StreamBoundRegistration,
@@ -42,6 +41,7 @@ from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute import ComputeOrchestrator, orchestrator_submission
 from api.compute.scope import ComputeScope, compute_scope_to_export_scope
 from api.compute.wire import DependencyOutputs
+from api.models.search_effort_level import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.streaming.table_stream.row_run_lifecycle import RowRunPhase
 from api_test_support.export_chain_test_fixtures import export_chain_query_context
 

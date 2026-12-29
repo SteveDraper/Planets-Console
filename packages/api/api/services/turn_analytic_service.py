@@ -23,10 +23,6 @@ from api.analytics.homeworld_locator.compute_services import HomeworldLocatorCom
 from api.analytics.homeworld_locator.constants import ANALYTIC_ID as HOMEWORLD_ANALYTIC_ID
 from api.analytics.homeworld_locator.fleet_age_refetch import fleet_age_refetch_check
 from api.analytics.homeworld_locator.persistence import HomeworldLocatorPersistenceService
-from api.analytics.military_score_inference.search_effort import (
-    DEFAULT_SEARCH_EFFORT_LEVEL,
-    SearchEffortLevel,
-)
 from api.analytics.registry import dispatch_turn_analytic
 from api.analytics.scores.export_services import ScoresExportContext
 from api.analytics.scores.hull_mask_overrides import HullMaskOverrides
@@ -36,6 +32,7 @@ from api.compute.diagnostics import ShellContextKey, get_compute_diagnostics_con
 from api.diagnostics import NOOP_DIAGNOSTICS, Diagnostics
 from api.errors import LoginCredentialsRequiredError, NotFoundError, UpstreamPlanetsError
 from api.models.game import TurnInfo
+from api.models.search_effort_level import DEFAULT_SEARCH_EFFORT_LEVEL, SearchEffortLevel
 from api.planets_nu import PlanetsNuClient
 from api.services.homeworld_assertion_service import HomeworldAssertionService
 from api.services.in_flight_orchestrator import OrchestratorResolver, ResolvingScopeNodeViews

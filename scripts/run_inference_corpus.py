@@ -16,9 +16,7 @@ import typer  # noqa: E402
 from api.analytics.military_score_inference.actions import (  # noqa: E402
     DEFAULT_INFERENCE_TIME_LIMIT_SECONDS,
 )
-from api.analytics.military_score_inference.search_effort import (  # noqa: E402
-    SearchEffortLevel,
-)
+from api.models.search_effort_level import SearchEffortLevel  # noqa: E402
 from api.services.store_service import StoreService  # noqa: E402
 from tests.inference_corpus.complexity import parse_max_complexity  # noqa: E402
 from tests.inference_corpus.discover_list import (  # noqa: E402

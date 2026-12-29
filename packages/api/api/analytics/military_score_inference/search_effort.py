@@ -1,4 +1,4 @@
-"""Search effort levels, the limits a level gives one row, what a row records, and the hang fuse.
+"""The limits a search effort level gives one row, what a row records, and the hang fuse.
 
 Effort is OR-Tools deterministic time, which does not depend on the host. The
 values of each level live in ``tier_policy.yaml``, beside the tier limits they scale.
@@ -7,26 +7,11 @@ values of each level live in ``tier_policy.yaml``, beside the tier limits they s
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import StrEnum
+
+from api.models.search_effort_level import SearchEffortLevel
 
 # Wall bound for a search that will not return. Not the search allowance.
 INFERENCE_SEARCH_HANG_FUSE_SECONDS = 900.0
-
-
-class SearchEffortLevel(StrEnum):
-    """How much effort a row's search aims to spend, in ascending order."""
-
-    FAST = "fast"
-    BALANCED = "balanced"
-    THOROUGH = "thorough"
-
-    @property
-    def rank(self) -> int:
-        """This level's place in ascending effort. The levels themselves compare as text."""
-        return list(SearchEffortLevel).index(self)
-
-
-DEFAULT_SEARCH_EFFORT_LEVEL = SearchEffortLevel.BALANCED
 
 
 @dataclass(frozen=True)

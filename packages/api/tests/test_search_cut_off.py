@@ -16,7 +16,7 @@ from api.analytics.military_score_inference.policy_ladder_state import PolicyLad
 from api.analytics.military_score_inference.policy_ladder_tier_finish import (
     close_tier_without_solve,
 )
-from api.analytics.military_score_inference.search_effort import RowSearchEffort, SearchEffortLevel
+from api.analytics.military_score_inference.search_effort import RowSearchEffort
 from api.analytics.military_score_inference.solver import (
     STATUS_MINE_SCORE_RESIDUAL,
     STATUS_NO_EXACT_SOLUTION,
@@ -25,6 +25,7 @@ from api.analytics.military_score_inference.solver import (
 from api.analytics.military_score_inference.tier_ladder import LadderRebuild, rebuild_tier_ladder
 from api.analytics.scores.tier_row_run_registry import new_tier_row_run
 from api.exceptions import InferenceSearchInvariantError
+from api.models.search_effort_level import SearchEffortLevel
 
 from tests.scores_exports_helpers import inference_target_player_id
 from tests.scores_ladder_helpers import SILENT_CALLBACKS, ladder_session

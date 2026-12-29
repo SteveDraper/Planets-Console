@@ -23,7 +23,7 @@ from api.analytics.military_score_inference.inference_stream_scope import Infere
 from api.analytics.military_score_inference.inference_table_stream_controller import (
     InferenceTableStreamController,
 )
-from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
+from api.models.search_effort_level import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.streaming.table_stream.connect import AdmissionDispatch
 from api.streaming.table_stream.scoped_connect import iter_table_stream_connect_with_scope
 from api_test_support.export_chain_test_fixtures import (

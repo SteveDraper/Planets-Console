@@ -21,11 +21,9 @@ from api.analytics.military_score_inference.models import (
     DEFAULT_NEAR_BEST_OBJECTIVE_THRESHOLD,
     ProbabilityBinBounds,
 )
-from api.analytics.military_score_inference.search_effort import (
-    SearchEffortLevel,
-    SearchEffortLimits,
-)
+from api.analytics.military_score_inference.search_effort import SearchEffortLimits
 from api.analytics.scores_assets import Scores
+from api.models.search_effort_level import SearchEffortLevel
 from api.serialization.yaml_documents import load_yaml_mapping
 
 SlotCountMode = Literal["none", "partial"]

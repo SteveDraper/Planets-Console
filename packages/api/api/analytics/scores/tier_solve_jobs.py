@@ -9,7 +9,6 @@ from api.analytics.military_score_inference.inference_admission import (
     resolve_inference_admission_skip,
 )
 from api.analytics.military_score_inference.inference_stream_rows import build_inference_row_plan
-from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.scores.compute_orchestration import run_scores_tier_solve
 from api.analytics.scores.tier_row_run_registry import (
     ClaimPrecedence,
@@ -26,6 +25,7 @@ from api.compute.sat_gil_overlap import (
 from api.compute.wire import StepResult
 from api.errors import NotFoundError
 from api.models.game import TurnInfo
+from api.models.search_effort_level import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.services.stored_turn_info_reader import StoredTurnInfoReader
 from api.storage.base import StorageBackend
 

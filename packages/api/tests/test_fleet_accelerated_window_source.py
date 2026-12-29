@@ -26,7 +26,6 @@ from api.analytics.military_score_inference.inference_stream_rows import build_i
 from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
     PriorTurnFleetTorpResolution,
 )
-from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.military_score_inference.solver import (
     STATUS_EXACT,
     STATUS_STOPPED,
@@ -44,6 +43,7 @@ from api.compute.orchestrator import ComputeNodeRun, ComputeOrchestrator
 from api.compute.scope import ComputeScope
 from api.compute.submission_open import SubmissionOpen
 from api.models.game import TurnInfo
+from api.models.search_effort_level import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.serialization.inference_row_persistence import (
     PersistedInferenceRow,
     persisted_inference_row_from_wire_complete,

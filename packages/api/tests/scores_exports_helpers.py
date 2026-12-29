@@ -34,10 +34,7 @@ from api.analytics.military_score_inference.models import (
     InferenceSolutionShipBuild,
 )
 from api.analytics.military_score_inference.policy_ladder_state import PolicyLadderState
-from api.analytics.military_score_inference.search_effort import (
-    DEFAULT_SEARCH_EFFORT_LEVEL,
-    RowSearchEffort,
-)
+from api.analytics.military_score_inference.search_effort import RowSearchEffort
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.military_score_inference.tier_ladder_registration import (
     StreamBoundRegistration,
@@ -55,6 +52,7 @@ from api.analytics.scores.hull_mask_overrides import HullMaskSnapshot
 from api.analytics.scores.scheduler_ladder_view import SchedulerLadderView
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.models.game import TurnInfo
+from api.models.search_effort_level import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.memory_asset import MemoryAssetBackend

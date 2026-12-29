@@ -30,15 +30,12 @@ from api.analytics.military_score_inference.inference_table_stream_registry impo
     controller_for_scope,
     reset_inference_table_stream_registry_for_tests,
 )
-from api.analytics.military_score_inference.search_effort import (
-    DEFAULT_SEARCH_EFFORT_LEVEL,
-    SearchEffortLevel,
-)
 from api.compute import ComputeOrchestrator, ComputeRequest
 from api.compute.pools import ComputeWorkerPool, reset_compute_worker_pool_for_tests
 from api.compute.runtime import get_compute_orchestrator
 from api.compute.scope import ComputeScope
 from api.errors import NotFoundError
+from api.models.search_effort_level import DEFAULT_SEARCH_EFFORT_LEVEL, SearchEffortLevel
 from api.serialization.backfill_earlier_turns import (
     backfill_earlier_turns_document,
     backfill_earlier_turns_store_key,

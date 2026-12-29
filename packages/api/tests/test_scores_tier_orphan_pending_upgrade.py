@@ -23,7 +23,6 @@ from api.analytics.military_score_inference.inference_table_stream_controller im
 )
 from api.analytics.military_score_inference.models import InferenceResult
 from api.analytics.military_score_inference.row_complete_factory import row_complete_with_summary
-from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.scores.compute_orchestration import run_scores_tier_solve
 from api.analytics.scores.tier_row_run_registry import (
@@ -33,6 +32,7 @@ from api.analytics.scores.tier_row_run_registry import (
     new_tier_row_run,
     register_row_run,
 )
+from api.models.search_effort_level import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.streaming.table_stream import stream_drain
 from api.streaming.table_stream.row_stream_resolution import (
     RowStreamResolutionState,

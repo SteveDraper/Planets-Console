@@ -16,13 +16,13 @@ from dataclasses import dataclass, replace
 import pytest
 from api.analytics.fleet.constants import ANALYTIC_ID as FLEET_ANALYTIC_ID
 from api.analytics.fleet.types import FleetEvidenceMark
-from api.analytics.military_score_inference.search_effort import SearchEffortLevel
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.scores import compute_orchestration
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute.errors import ComputeScopeAbortedError
 from api.compute.scope import ComputeScope
 from api.compute.submission_open import SubmissionOpen
+from api.models.search_effort_level import SearchEffortLevel
 
 from tests.fleet_fixtures import final_fleet_ledger, unobserved_placeholder
 from tests.production_dag_harness import (

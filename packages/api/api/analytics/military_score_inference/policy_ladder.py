@@ -31,7 +31,6 @@ from api.analytics.military_score_inference.policy_ladder_tier_step import (
 from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
     PriorTurnFleetTorpResolution,
 )
-from api.analytics.military_score_inference.search_effort import SearchEffortLevel
 from api.analytics.military_score_inference.ship_first_family import ship_first_rank_key
 from api.analytics.military_score_inference.ship_first_overshoot import (
     SHIP_FIRST_PREFIX_STOP_REASON,
@@ -56,6 +55,7 @@ from api.analytics.military_score_inference.worthwhile_remainder_bound import (
     worthwhile_remainder_bound_for_turn,
 )
 from api.models.game import TurnInfo
+from api.models.search_effort_level import SearchEffortLevel
 
 
 def _missing_tier_state_result(

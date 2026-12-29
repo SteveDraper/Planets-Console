@@ -6,12 +6,13 @@ from dataclasses import dataclass, fields, replace
 
 import pytest
 from api.analytics.military_score_inference.host_turn_targets import HostTurnFunctionalTarget
-from api.analytics.military_score_inference.search_effort import RowSearchEffort, SearchEffortLevel
+from api.analytics.military_score_inference.search_effort import RowSearchEffort
 from api.analytics.military_score_inference.solver import (
     STATUS_EXACT,
     STATUS_MODERATE_RESIDUAL,
     STATUS_TIME_LIMITED,
 )
+from api.models.search_effort_level import SearchEffortLevel
 from api.serialization.inference_row_persistence import (
     INFERENCE_ROW_PERSISTENCE_VERSION,
     PersistedInferenceRow,

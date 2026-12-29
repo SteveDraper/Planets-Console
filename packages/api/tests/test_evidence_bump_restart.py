@@ -33,11 +33,11 @@ from api.analytics.military_score_inference.inference_stream_scope import Infere
 from api.analytics.military_score_inference.inference_table_stream_controller import (
     InferenceTableStreamController,
 )
-from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute.orchestrator_observers import StepItemIgnoredReason
 from api.compute.running_step import RunningStepDisposition
 from api.compute.wire import StepResult
+from api.models.search_effort_level import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.services.backfill_walk_stop import stop_backfill_walks
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService

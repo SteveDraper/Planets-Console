@@ -16,9 +16,9 @@ from api.analytics.military_score_inference.inference_stream_scope import Infere
 from api.analytics.military_score_inference.inference_table_stream_registry import (
     controller_for_scope,
 )
-from api.analytics.military_score_inference.search_effort import SearchEffortLevel
 from api.analytics.scores.hull_mask_overrides import HullMaskOverrides
 from api.analytics.scores_assets import ANALYTIC_ID
+from api.models.search_effort_level import SearchEffortLevel
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.services.stored_turn_info_reader import TurnSettingsReader
 

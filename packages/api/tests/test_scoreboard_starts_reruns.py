@@ -17,13 +17,14 @@ from api.analytics.military_score_inference.inference_admission import (
     resolve_inference_admission_skip,
 )
 from api.analytics.military_score_inference.inference_row_runner import TierJobContinue
-from api.analytics.military_score_inference.search_effort import RowSearchEffort, SearchEffortLevel
+from api.analytics.military_score_inference.search_effort import RowSearchEffort
 from api.analytics.scores import compute_orchestration
 from api.analytics.scores.exports import ensure_scores_export
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.analytics.turn_roster import iter_turn_players
 from api.compute.export_ensure import admit_export_scope_at_background
 from api.compute.submission_open import SubmissionOpen
+from api.models.search_effort_level import SearchEffortLevel
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 
 from tests.production_dag_harness import (

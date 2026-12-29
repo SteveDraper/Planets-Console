@@ -9,7 +9,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from api.analytics.military_score_inference.actions import DEFAULT_INFERENCE_TIME_LIMIT_SECONDS
-from api.analytics.military_score_inference.search_effort import SearchEffortLevel
+from api.models.search_effort_level import SearchEffortLevel
 from typer.testing import CliRunner
 
 from tests.inference_corpus.models import CorpusReport

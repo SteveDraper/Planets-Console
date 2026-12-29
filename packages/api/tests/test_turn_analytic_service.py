@@ -6,7 +6,6 @@ from pathlib import Path
 
 import pytest
 from api.analytics.export_context import TurnFetchOutcome
-from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.compute.orchestrator import ComputeOrchestrator
 from api.compute.runtime import peek_compute_orchestrator
 from api.compute.scope import ComputeScope
@@ -18,6 +17,7 @@ from api.errors import (
     NotFoundError,
     UpstreamPlanetsError,
 )
+from api.models.search_effort_level import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.services.opening_turn_attempts import OpeningTurnAttempts
 from api.services.stack import build_analytic_state_services, build_service_stack
 from api.services.turn_analytic_service import TurnAnalyticService

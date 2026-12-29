@@ -48,7 +48,6 @@ from api.analytics.military_score_inference.inference_table_stream_registry impo
     get_inference_table_stream_registry,
     reset_inference_table_stream_registry_for_tests,
 )
-from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.on_walk_live import submit_on_walks_for_live_streams
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute.orchestrator import ComputeNodeRun
@@ -57,6 +56,7 @@ from api.compute.runtime import get_compute_orchestrator, reset_orchestrators_fo
 from api.compute.scope import ComputeScope
 from api.compute.submission_open import SubmissionOpen
 from api.models.enums import PlayerStatus
+from api.models.search_effort_level import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.serialization.backfill_earlier_turns import (
     backfill_earlier_turns_document,
     backfill_earlier_turns_store_key,

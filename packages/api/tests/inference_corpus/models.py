@@ -6,7 +6,7 @@ from enum import StrEnum
 from typing import Literal
 
 from api.analytics.military_score_inference.actions import DEFAULT_INFERENCE_TIME_LIMIT_SECONDS
-from api.analytics.military_score_inference.search_effort import SearchEffortLevel
+from api.models.search_effort_level import SearchEffortLevel
 
 
 class CaseOutcome(StrEnum):

@@ -25,12 +25,12 @@ from api.analytics.military_score_inference.inference_stream_session import (
 from api.analytics.military_score_inference.inference_table_stream_controller import (
     InferenceTableStreamController,
 )
-from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.military_score_inference.tier_ladder_registration import (
     StreamBoundRegistration,
 )
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.models.game import Score, TurnInfo
+from api.models.search_effort_level import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 
 from tests.inference_observation_helpers import reported_row_observation

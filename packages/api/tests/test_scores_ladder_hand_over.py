@@ -53,7 +53,6 @@ from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
     PriorTurnFleetTorpResolution,
 )
 from api.analytics.military_score_inference.row_complete_factory import row_complete_with_summary
-from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.scores import exports, tier_row_run_registry
 from api.analytics.scores.compute_orchestration import SCORES_PERSISTENCE_POLICY
 from api.analytics.scores.tier_row_run_registry import (
@@ -64,6 +63,7 @@ from api.analytics.scores.tier_row_run_registry import (
 from api.compute.orchestrator_observers import ScopeLifecycleSnapshot
 from api.compute.runtime import reset_orchestrators_for_tests
 from api.exceptions import ScoresTierOutcomeError
+from api.models.search_effort_level import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.streaming.table_stream.row_run_lifecycle import RowRunPhase
 from api_test_support.export_chain_test_fixtures import SettingsOnlyTurnFacts, fixed_turn_settings

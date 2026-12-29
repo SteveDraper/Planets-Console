@@ -11,10 +11,11 @@ from collections.abc import Iterator
 import pytest
 from api.analytics.fleet.evidence_mark_store import FleetEvidenceMarkStore
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
-from api.analytics.military_score_inference.search_effort import RowSearchEffort, SearchEffortLevel
+from api.analytics.military_score_inference.search_effort import RowSearchEffort
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute.submission_open import SubmissionOpen
 from api.exceptions import CoreAPIError
+from api.models.search_effort_level import SearchEffortLevel
 
 from tests.production_dag_harness import (
     STREAM_TURN,

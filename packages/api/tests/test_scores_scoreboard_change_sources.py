@@ -32,13 +32,13 @@ from api.analytics.military_score_inference.inference_stream_rows import (
     NoPriorTurnRowPlanError,
     build_inference_row_plan,
 )
-from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.military_score_inference.ship_transfer_families import (
     public_scoreboard_rows_from_scores,
 )
 from api.analytics.scores import get_scores_table
 from api.models.game import TurnInfo
 from api.models.player import Score, ScoreChangeSource
+from api.models.search_effort_level import DEFAULT_SEARCH_EFFORT_LEVEL
 
 from tests.fixtures.military_score_inference import (
     score_with_cleared_columns,

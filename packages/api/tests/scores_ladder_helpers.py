@@ -52,7 +52,6 @@ from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
 )
 from api.analytics.military_score_inference.row_complete_factory import row_complete_with_summary
 from api.analytics.military_score_inference.row_run import RowRun
-from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.military_score_inference.tier_ladder import LadderRebuild
 from api.analytics.scores import REGISTRATION as SCORES_REGISTRATION
@@ -80,6 +79,7 @@ from api.compute.pools import PoolStepWork
 from api.compute.submission_open import SubmissionOpen
 from api.compute.wire import DependencyOutputs
 from api.models.game import TurnInfo
+from api.models.search_effort_level import DEFAULT_SEARCH_EFFORT_LEVEL
 from api_test_support.export_chain_test_fixtures import export_chain_query_context
 
 from tests.compute_pool_test_helpers import complete_running_pool_step

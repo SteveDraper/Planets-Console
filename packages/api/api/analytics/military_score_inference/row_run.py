@@ -7,8 +7,8 @@ import threading
 from api.analytics.military_score_inference.inference_stream_session import (
     InferenceRowStreamSession,
 )
-from api.analytics.military_score_inference.search_effort import SearchEffortLevel
 from api.analytics.military_score_inference.tier_ladder import LadderRebuild, TierLadder
+from api.models.search_effort_level import SearchEffortLevel
 from api.streaming.table_stream.row_run_lifecycle import RowRunPhase
 
 
