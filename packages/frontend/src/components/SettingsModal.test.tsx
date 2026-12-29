@@ -2,18 +2,11 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { fetchBackfillEarlierTurns, putBackfillEarlierTurns } from '../api/bff'
+import { BACKFILL_EARLIER_TURNS_SETTING } from '../api/perGameSettingsClient'
 import { SettingsModal } from './SettingsModal'
 import { gameInfoShellContextFixture } from '../lib/gameInfoShellContextTestFixtures'
 
-vi.mock('../api/bff', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../api/bff')>()
-  return {
-    ...actual,
-    fetchBackfillEarlierTurns: vi.fn(),
-    putBackfillEarlierTurns: vi.fn(),
-  }
-})
+vi.mock('../api/perGameSettingsClient')
 
 function renderModal() {
   const client = new QueryClient({
@@ -105,8 +98,8 @@ describe('SettingsModal backfill earlier turns', () => {
       selectedGameId: null,
       perspectiveOverrideOrdinal: null,
     })
-    vi.mocked(fetchBackfillEarlierTurns).mockReset()
-    vi.mocked(putBackfillEarlierTurns).mockReset()
+    vi.mocked(BACKFILL_EARLIER_TURNS_SETTING.fetch).mockReset().mockResolvedValue(false)
+    vi.mocked(BACKFILL_EARLIER_TURNS_SETTING.save).mockReset()
   })
 
   it('keeps the checkbox off and disabled until a game is selected', async () => {
@@ -118,7 +111,7 @@ describe('SettingsModal backfill earlier turns', () => {
     expect(
       screen.getByText(/this primarily impacts fleet ledgers and scoreboard inference/i)
     ).toBeInTheDocument()
-    expect(putBackfillEarlierTurns).not.toHaveBeenCalled()
+    expect(BACKFILL_EARLIER_TURNS_SETTING.save).not.toHaveBeenCalled()
   })
 
   it('saves one game-wide value from the checkbox', async () => {
@@ -127,20 +120,50 @@ describe('SettingsModal backfill earlier turns', () => {
       selectedGameId: '628580',
       perspectiveOverrideOrdinal: 2,
     })
-    vi.mocked(fetchBackfillEarlierTurns).mockResolvedValue({ backfillEarlierTurns: false })
-    vi.mocked(putBackfillEarlierTurns).mockImplementation(async (_gameId, enabled) => ({
-      backfillEarlierTurns: enabled,
-    }))
+    vi.mocked(BACKFILL_EARLIER_TURNS_SETTING.save).mockImplementation(
+      async (_gameId, isOn) => isOn
+    )
 
     renderModal()
     await user.click(screen.getByText('Inference', { selector: 'summary' }))
     const checkbox = await screen.findByRole('checkbox', { name: 'Backfill earlier turns' })
     await waitFor(() => expect(checkbox).toBeEnabled())
     expect(checkbox).not.toBeChecked()
-    expect(fetchBackfillEarlierTurns).toHaveBeenCalledWith('628580')
+    expect(BACKFILL_EARLIER_TURNS_SETTING.fetch).toHaveBeenCalledWith('628580')
 
     await user.click(checkbox)
-    expect(putBackfillEarlierTurns).toHaveBeenCalledWith('628580', true)
+    expect(BACKFILL_EARLIER_TURNS_SETTING.save).toHaveBeenCalledWith('628580', true)
     expect(await screen.findByRole('checkbox', { name: 'Backfill earlier turns' })).toBeChecked()
+  })
+
+  it('keeps the checkbox enabled and focused while it saves', async () => {
+    const user = userEvent.setup()
+    useShellStore.setState({ selectedGameId: '628580' })
+    vi.mocked(BACKFILL_EARLIER_TURNS_SETTING.save).mockReturnValue(new Promise(() => {}))
+
+    renderModal()
+    await user.click(screen.getByText('Inference', { selector: 'summary' }))
+    const checkbox = screen.getByRole('checkbox', { name: 'Backfill earlier turns' })
+    await waitFor(() => expect(checkbox).toBeEnabled())
+
+    await user.click(checkbox)
+    await waitFor(() => expect(checkbox).toBeChecked())
+    expect(checkbox).toBeEnabled()
+    expect(checkbox).toHaveFocus()
+  })
+
+  it('shows the error and the saved value when a save fails', async () => {
+    const user = userEvent.setup()
+    useShellStore.setState({ selectedGameId: '628580' })
+    vi.mocked(BACKFILL_EARLIER_TURNS_SETTING.save).mockRejectedValue(new Error('Save failed.'))
+
+    renderModal()
+    await user.click(screen.getByText('Inference', { selector: 'summary' }))
+    const checkbox = screen.getByRole('checkbox', { name: 'Backfill earlier turns' })
+    await waitFor(() => expect(checkbox).toBeEnabled())
+
+    await user.click(checkbox)
+    expect(await screen.findByText('Save failed.')).toBeInTheDocument()
+    expect(checkbox).not.toBeChecked()
   })
 })

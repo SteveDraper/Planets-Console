@@ -23,7 +23,10 @@ vi.mock('../../api/bff', async (importOriginal) => {
   }
 })
 
+vi.mock('../../api/perGameSettingsClient')
+
 import { fetchFleetComponentCatalog, fetchFleetTableStream } from '../../api/bff'
+import { BACKFILL_EARLIER_TURNS_SETTING } from '../../api/perGameSettingsClient'
 
 const sampleScope: AnalyticShellScope = {
   gameId: '628580',
@@ -57,6 +60,7 @@ function createWrapper(
 
 describe('FleetAnalyticTableTile', () => {
   beforeEach(() => {
+    vi.mocked(BACKFILL_EARLIER_TURNS_SETTING.fetch).mockResolvedValue(false)
     useFleetPlayerVisibilityStore.setState({ overrides: {} })
     useShellStore.setState({
       selectedGameId: null,
