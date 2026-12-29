@@ -9,6 +9,7 @@ from api.storage.boundaries import (
     BREAKPOINT_PATTERNS,
     FLEET_LEDGER_PATTERN,
     SCORES_INFERENCE_ROW_PATTERN,
+    SEARCH_EFFORT_LEVEL_PATTERN,
     document_relpath,
     is_navigable_prefix,
     is_registered_path,
@@ -24,11 +25,16 @@ def test_resolve_breakpoint_game_info():
     assert suffix is None
 
 
-def test_backfill_earlier_turns_is_its_own_document():
-    bp, suffix = resolve_breakpoint("games/628580/backfill-earlier-turns")
-    assert bp == "games/628580/backfill-earlier-turns"
-    assert suffix is None
-    assert rehome_source_patterns(BACKFILL_EARLIER_TURNS_PATTERN, BREAKPOINT_PATTERNS) == ()
+@pytest.mark.parametrize(
+    ("path", "pattern"),
+    [
+        ("games/628580/backfill-earlier-turns", BACKFILL_EARLIER_TURNS_PATTERN),
+        ("games/628580/search-effort-level", SEARCH_EFFORT_LEVEL_PATTERN),
+    ],
+)
+def test_a_per_game_setting_is_its_own_document(path, pattern):
+    assert resolve_breakpoint(path) == (path, None)
+    assert rehome_source_patterns(pattern, BREAKPOINT_PATTERNS) == ()
 
 
 def test_resolve_breakpoint_nested_in_document():

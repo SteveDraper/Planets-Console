@@ -6,7 +6,7 @@ has no workers: ``run_recorded`` runs the queued steps on the test thread in
 pick order, each completion draining there. Backfill earlier turns is on, so
 fleet and scores scopes ensure the prior final fleet. ``open_stream`` opens a
 real scores table stream at the stream turn for one player. ``search_effort_level`` is
-the game's level as the service reads it, so a test sets it before it opens a stream.
+the game's stored level, so a test sets it before it opens a stream.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ from api.compute.pools import ComputeWorkerPool, reset_compute_worker_pool_for_t
 from api.compute.runtime import get_compute_orchestrator
 from api.compute.scope import ComputeScope
 from api.errors import NotFoundError
-from api.models.search_effort_level import DEFAULT_SEARCH_EFFORT_LEVEL, SearchEffortLevel
+from api.models.search_effort_level import SearchEffortLevel
 from api.serialization.per_game_settings import BACKFILL_EARLIER_TURNS
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.streaming.table_stream import stream_drain
@@ -75,7 +75,6 @@ class ProductionDag:
     pool: ComputeWorkerPool
     orchestrator: ComputeOrchestrator
     player_id: int
-    search_effort_level: SearchEffortLevel = DEFAULT_SEARCH_EFFORT_LEVEL
     stream: ScoresStream = field(default_factory=ScoresStream)
     executed_steps: list[tuple[ComputeScope, str]] = field(default_factory=list)
 
@@ -90,6 +89,14 @@ class ProductionDag:
     @property
     def scores_rows(self) -> InferenceRowPersistenceService:
         return self.game.query_context(STREAM_TURN).export_services["scores"].persistence
+
+    @property
+    def search_effort_level(self) -> SearchEffortLevel:
+        return self.game.stack.games.get_search_effort_level(GAME_ID)
+
+    @search_effort_level.setter
+    def search_effort_level(self, level: SearchEffortLevel) -> None:
+        self.game.stack.games.set_search_effort_level(GAME_ID, level)
 
     def set_backfill_earlier_turns(self, enabled: bool) -> None:
         BACKFILL_EARLIER_TURNS.write(self.game.storage, GAME_ID, enabled)
@@ -244,9 +251,6 @@ def build_production_dag(
         pool=pool,
         orchestrator=orchestrator,
         player_id=inference_target_player_id(turns.turn_at(STREAM_TURN)),
-    )
-    monkeypatch.setattr(
-        game.stack.analytics, "_search_effort_level", lambda _game_id: built.search_effort_level
     )
     built.set_backfill_earlier_turns(True)
     yield built

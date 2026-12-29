@@ -4,7 +4,11 @@ from enum import StrEnum
 
 import pytest
 from api.exceptions import NotFoundError, ValidationError
-from api.serialization.per_game_settings import BACKFILL_EARLIER_TURNS, PerGameSetting
+from api.serialization.per_game_settings import (
+    BACKFILL_EARLIER_TURNS,
+    SEARCH_EFFORT_LEVEL,
+    PerGameSetting,
+)
 from api.storage.memory_asset import MemoryAssetBackend
 
 _GAME_ID = 628580
@@ -66,24 +70,68 @@ def test_wrong_value_is_refused_on_write_and_keeps_the_stored_one(storage):
 
 
 @pytest.mark.parametrize(
-    ("document", "message"),
+    ("setting", "document", "message"),
     [
-        (["on"], f"Expected JSON object for backfill earlier turns for game {_GAME_ID}, got list"),
         (
+            BACKFILL_EARLIER_TURNS,
+            ["on"],
+            f"Expected JSON object for backfill earlier turns for game {_GAME_ID}, got list",
+        ),
+        (
+            BACKFILL_EARLIER_TURNS,
             None,
             f"Expected JSON object for backfill earlier turns for game {_GAME_ID}, got NoneType",
         ),
-        ({}, "Backfill earlier turns record must contain only backfillEarlierTurns."),
         (
+            BACKFILL_EARLIER_TURNS,
+            {},
+            "Backfill earlier turns record must contain only backfillEarlierTurns.",
+        ),
+        (
+            BACKFILL_EARLIER_TURNS,
             {"backfillEarlierTurns": True, "walkProgress": 1},
             "Backfill earlier turns record must contain only backfillEarlierTurns.",
         ),
-        ({"backfillEarlierTurns": 1}, "backfillEarlierTurns must be a boolean."),
+        (
+            BACKFILL_EARLIER_TURNS,
+            {"backfillEarlierTurns": 1},
+            "backfillEarlierTurns must be a boolean.",
+        ),
+        (
+            SEARCH_EFFORT_LEVEL,
+            "fast",
+            f"Expected JSON object for search effort level for game {_GAME_ID}, got str",
+        ),
+        (
+            SEARCH_EFFORT_LEVEL,
+            {"searchEffortLevel": "fast", "isCutOff": True},
+            "Search effort level record must contain only searchEffortLevel.",
+        ),
+        (
+            SEARCH_EFFORT_LEVEL,
+            {"searchEffortLevel": "extreme"},
+            "searchEffortLevel is not a search effort level: 'extreme'",
+        ),
+        (
+            SEARCH_EFFORT_LEVEL,
+            {"searchEffortLevel": ["fast"]},
+            "searchEffortLevel is not a search effort level: ['fast']",
+        ),
     ],
-    ids=["list", "null", "no field", "extra field", "wrong type"],
+    ids=[
+        "backfill list",
+        "backfill null",
+        "backfill no field",
+        "backfill extra field",
+        "backfill wrong type",
+        "level bare string",
+        "level extra field",
+        "level unknown",
+        "level wrong type",
+    ],
 )
-def test_malformed_document_is_rejected_by_name(storage, document, message):
-    storage.put(BACKFILL_EARLIER_TURNS.store_key(_GAME_ID), document)
+def test_malformed_document_is_rejected_by_name(storage, setting, document, message):
+    storage.put(setting.store_key(_GAME_ID), document)
     with pytest.raises(ValidationError) as rejected:
-        BACKFILL_EARLIER_TURNS.read(storage, _GAME_ID)
+        setting.read(storage, _GAME_ID)
     assert str(rejected.value) == message

@@ -49,6 +49,7 @@ from api.transport.load_all_turns import (
     LoadAllTurnsStatusResponse,
     stream_load_all_turns,
 )
+from api.transport.search_effort_level import SearchEffortLevelBody
 from api.transport.territory_movie import TerritoryMovieResponse
 
 router = APIRouter(prefix="/v1/games", tags=["games"])
@@ -107,6 +108,29 @@ def put_backfill_earlier_turns(
     """Store one Backfill earlier turns choice for this game id."""
     enabled = svc.set_backfill_earlier_turns(game_id, body.backfill_earlier_turns)
     return BackfillEarlierTurnsBody(backfillEarlierTurns=enabled)
+
+
+@router.get("/{game_id}/search-effort-level", response_model=SearchEffortLevelBody)
+def get_search_effort_level(
+    game_id: int,
+    svc: GameService = Depends(get_game_service),
+) -> SearchEffortLevelBody:
+    """Return the game-wide search effort level.
+
+    A stored game with no setting record is balanced. This read submits no work.
+    """
+    return SearchEffortLevelBody(searchEffortLevel=svc.get_search_effort_level(game_id))
+
+
+@router.put("/{game_id}/search-effort-level", response_model=SearchEffortLevelBody)
+def put_search_effort_level(
+    game_id: int,
+    body: SearchEffortLevelBody,
+    svc: GameService = Depends(get_game_service),
+) -> SearchEffortLevelBody:
+    """Store one search effort level for this game id. This write submits no work."""
+    level = svc.set_search_effort_level(game_id, body.search_effort_level)
+    return SearchEffortLevelBody(searchEffortLevel=level)
 
 
 @router.post("/{game_id}/backfill-walks/stop", status_code=204)

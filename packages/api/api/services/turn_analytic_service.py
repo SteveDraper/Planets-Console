@@ -32,8 +32,8 @@ from api.compute.diagnostics import ShellContextKey, get_compute_diagnostics_con
 from api.diagnostics import NOOP_DIAGNOSTICS, Diagnostics
 from api.errors import LoginCredentialsRequiredError, NotFoundError, UpstreamPlanetsError
 from api.models.game import TurnInfo
-from api.models.search_effort_level import DEFAULT_SEARCH_EFFORT_LEVEL, SearchEffortLevel
 from api.planets_nu import PlanetsNuClient
+from api.serialization.per_game_settings import SEARCH_EFFORT_LEVEL
 from api.services.homeworld_assertion_service import HomeworldAssertionService
 from api.services.in_flight_orchestrator import OrchestratorResolver, ResolvingScopeNodeViews
 from api.services.inference_hull_catalog_service import InferenceHullCatalogService
@@ -341,15 +341,10 @@ class TurnAnalyticService:
             mask_overrides=self._mask_overrides,
             fleet_term=self._fleet_persistence.held_turn_generation,
             turn_settings=self._turn_settings,
-            search_effort_level=self._search_effort_level,
+            search_effort_level=SEARCH_EFFORT_LEVEL.reader(self._storage),
             persistence=self._inference_persistence,
             scheduler=self._inference_scheduler,
         )
-
-    def _search_effort_level(self, game_id: int) -> SearchEffortLevel:
-        """The game's search effort level: the default, the same for every game."""
-        del game_id
-        return DEFAULT_SEARCH_EFFORT_LEVEL
 
     def get_scores_row_inference(
         self,
@@ -424,6 +419,8 @@ class TurnAnalyticService:
         if not is_build_inference_available(turn):
             return iter(())
 
+        # Read before anything is scheduled, so an unreadable record starts no work.
+        search_effort_level = SEARCH_EFFORT_LEVEL.read(self._storage, game_id)
         export_services = query_ctx.export_services
         load_turn = query_ctx.load_turn
 
@@ -448,7 +445,7 @@ class TurnAnalyticService:
             game_id=game_id,
             perspective=perspective,
             reload_host_turn=partial(self._turns.get_turn_info, game_id, perspective, turn_number),
-            search_effort_level=self._search_effort_level(game_id),
+            search_effort_level=search_effort_level,
             load_scoreboard_turn=load_turn,
             resolve_fleet_torp_resolution_for_player=resolve_fleet_torp_resolution_for_player,
             export_services=export_services,

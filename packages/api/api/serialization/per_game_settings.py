@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from functools import partial
 
 from api.exceptions import NotFoundError, ValidationError
+from api.models.search_effort_level import DEFAULT_SEARCH_EFFORT_LEVEL, SearchEffortLevel
+from api.serialization.search_effort_level import search_effort_level_from_json
 from api.storage.base import JSONValue, StorageBackend
 
 
@@ -73,4 +75,12 @@ BACKFILL_EARLIER_TURNS = PerGameSetting[bool](
     default=False,
     parse=_backfill_earlier_turns_from_json,
     to_json=bool,
+)
+
+SEARCH_EFFORT_LEVEL = PerGameSetting[SearchEffortLevel](
+    document_name="search-effort-level",
+    field="searchEffortLevel",
+    default=DEFAULT_SEARCH_EFFORT_LEVEL,
+    parse=partial(search_effort_level_from_json, label="searchEffortLevel"),
+    to_json=lambda level: level.value,
 )
