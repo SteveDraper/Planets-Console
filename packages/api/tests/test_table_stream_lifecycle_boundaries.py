@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import ast
 import re
-from importlib.util import resolve_name
 from pathlib import Path
 
 import pytest
@@ -35,31 +33,35 @@ _RETIRED_BARE_NAMES = (
     "_cancelled_admissions",
     "_cancelled_run_by_scope",
     "row_run_admission",
+    "_mark_row_run_cancelled",
+    "_mark_stamped_row_run_cancelled",
+    "_retire_row_run",
 )
 
-_LIFECYCLE_MUTATOR_MODULE = "api.analytics.scores.tier_row_run_registry"
-_LIFECYCLE_MUTATORS = frozenset({"_detach_row_run", "_drop_row_run", "_drop_stamped_row_run"})
-_LIFECYCLE_MUTATOR_ALLOW = frozenset(
+_LIFECYCLE_MUTATOR_FILES = frozenset(
     {
         "analytics/scores/row_lifecycle.py",
         "analytics/scores/tier_row_run_registry.py",
     }
 )
-_DRAIN_HELPER_MODULE = "api.streaming.table_stream.row_stream_resolution_registry"
-_DRAIN_HELPERS = frozenset(
-    {
-        "_mark_multiplex_closed",
-        "_seal_canceled_finish",
-        "_is_multiplex_closed",
-        "_clear_multiplex_closed_if_soft",
-    }
-)
-_DRAIN_HELPER_ALLOW = frozenset(
+_DRAIN_HELPER_FILES = frozenset(
     {
         "streaming/table_stream/stream_drain.py",
         "streaming/table_stream/row_stream_resolution_registry.py",
     }
 )
+
+# Each registry-private helper, with the only production files that may name it:
+# the registry that defines it and the facade that adapters call instead.
+_PRIVATE_HELPER_FILES = {
+    "_detach_row_run": _LIFECYCLE_MUTATOR_FILES,
+    "_drop_row_run": _LIFECYCLE_MUTATOR_FILES,
+    "_drop_stamped_row_run": _LIFECYCLE_MUTATOR_FILES,
+    "_mark_multiplex_closed": _DRAIN_HELPER_FILES,
+    "_seal_canceled_finish": _DRAIN_HELPER_FILES,
+    "_is_multiplex_closed": _DRAIN_HELPER_FILES,
+    "_clear_multiplex_closed_if_soft": _DRAIN_HELPER_FILES,
+}
 
 
 def _iter_production_py_files() -> list[Path]:
@@ -70,91 +72,29 @@ def _rel(path: Path) -> str:
     return path.relative_to(_API_ROOT).as_posix()
 
 
-def _names_imported_from(module: str, source: str, *, importer_package: str) -> set[str]:
-    """Names that ``source`` takes from ``module`` with a from-import, in any layout.
+def _production_files_naming(name: str) -> set[str]:
+    """Production files that contain ``name`` as a whole word, comments included.
 
-    ``importer_package`` is the package holding the source; relative imports resolve
-    against it.
+    An underscore-prefixed name is a different word, so ``_seal`` does not count as ``seal``.
     """
-    return {
-        alias.name
-        for node in ast.walk(ast.parse(source))
-        if isinstance(node, ast.ImportFrom)
-        and resolve_name("." * node.level + (node.module or ""), importer_package) == module
-        for alias in node.names
-    }
-
-
-def _production_importers(module: str, names: frozenset[str]) -> set[str]:
-    """Production files that from-import any of ``names`` from ``module``."""
+    whole_word = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(name)}\b")
     return {
         _rel(path)
         for path in _iter_production_py_files()
-        if names
-        & _names_imported_from(
-            module,
-            path.read_text(encoding="utf-8"),
-            importer_package=".".join(path.relative_to(_API_ROOT.parent).parent.parts),
-        )
+        if whole_word.search(path.read_text(encoding="utf-8"))
     }
 
 
 @pytest.mark.parametrize("name", _RETIRED_BARE_NAMES)
 def test_retired_thrash_names_absent_from_production(name: str) -> None:
-    # Reject bare name but allow underscore-prefixed private helpers.
-    compiled = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(name)}\b")
-    offenders = [
-        _rel(path)
-        for path in _iter_production_py_files()
-        if compiled.search(path.read_text(encoding="utf-8"))
-    ]
+    offenders = sorted(_production_files_naming(name))
     assert not offenders, f"{name!r} found in production: {offenders}"
 
 
-def test_lifecycle_mutators_only_imported_by_row_lifecycle() -> None:
-    """Adapters must not call registry-private shell mutators directly."""
-    importers = _production_importers(_LIFECYCLE_MUTATOR_MODULE, _LIFECYCLE_MUTATORS)
-    offenders = sorted(importers - _LIFECYCLE_MUTATOR_ALLOW)
-    assert not offenders, f"lifecycle mutators imported outside allowlist: {offenders}"
+@pytest.mark.parametrize("name", _PRIVATE_HELPER_FILES)
+def test_private_helpers_named_only_by_their_registry_and_facade(name: str) -> None:
+    """Adapters must not reach a private helper by import, attribute or re-export.
 
-
-def test_drain_helpers_only_imported_by_stream_drain() -> None:
-    """Adapters must not call registry-private drain helpers directly."""
-    importers = _production_importers(_DRAIN_HELPER_MODULE, _DRAIN_HELPERS)
-    offenders = sorted(importers - _DRAIN_HELPER_ALLOW)
-    assert not offenders, f"drain helpers imported outside allowlist: {offenders}"
-
-
-def test_the_scan_sees_the_allowed_importers() -> None:
-    assert "analytics/scores/row_lifecycle.py" in _production_importers(
-        _LIFECYCLE_MUTATOR_MODULE, _LIFECYCLE_MUTATORS
-    )
-    assert "streaming/table_stream/stream_drain.py" in _production_importers(
-        _DRAIN_HELPER_MODULE, _DRAIN_HELPERS
-    )
-
-
-@pytest.mark.parametrize(
-    "source",
-    [
-        "from api.streaming.registry import public_name, _private_name",
-        "from api.streaming.registry import (\n    public_name,\n    _private_name,\n)",
-        "from api.streaming.registry import public_name, \\\n    _private_name",
-        "from api.streaming.registry import _private_name as renamed",
-        "def lazy():\n    from api.streaming.registry import _private_name",
-        "from ..streaming.registry import _private_name",
-    ],
-    ids=["single-line", "parenthesised", "backslash", "aliased", "in-function", "relative"],
-)
-def test_the_scan_sees_every_from_import_form(source: str) -> None:
-    assert "_private_name" in _names_imported_from(
-        "api.streaming.registry", source, importer_package="api.analytics"
-    )
-
-
-def test_the_scan_ignores_the_same_name_from_another_module() -> None:
-    assert not _names_imported_from(
-        "api.streaming.registry",
-        "from api.streaming.other import _private_name",
-        importer_package="api.analytics",
-    )
+    The match is exact, so a renamed helper fails here instead of leaving its guard idle.
+    """
+    assert _production_files_naming(name) == _PRIVATE_HELPER_FILES[name]
