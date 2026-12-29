@@ -21,7 +21,7 @@ from api.analytics.scores.tier_row_run_registry import (
     release_tier_ladder_for_scope,
 )
 from api.compute import ComputeScope
-from api.streaming.table_stream.row_run_admission import RowLifecycleOp
+from api.streaming.table_stream.row_run_lifecycle import RowLifecycleOp
 
 from tests.scores_exports_helpers import inference_target_player_id
 from tests.scores_ladder_helpers import (
@@ -30,6 +30,8 @@ from tests.scores_ladder_helpers import (
     durable_row_complete,
     ladder_scope,
     ladder_session,
+    may_still_save,
+    stamp_run_ladder,
 )
 
 pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
@@ -65,6 +67,15 @@ def _retire(_sample_turn, run: RowRun, _scope: ComputeScope) -> None:
     apply_scores_row_lifecycle(RowLifecycleOp.RETIRE, run.run_id)
 
 
+def _cancel_only_the_session_token(_sample_turn, run: RowRun, _scope: ComputeScope) -> None:
+    run.session.cancel_token.cancel()
+
+
+def _cancel_an_unclaimed_run_of_the_scope(sample_turn, run: RowRun, _scope: ComputeScope) -> None:
+    other = _register_stream_run(sample_turn, run.session.player_id)
+    apply_scores_row_lifecycle(RowLifecycleOp.CANCEL, other.run_id)
+
+
 def _claim_again_for_the_next_execution(_sample_turn, run: RowRun, scope: ComputeScope) -> None:
     claim = claim_ladder(scope, execution_generation=CLAIMED_EXECUTION + 1)
     assert claim is not None and claim.run is run
@@ -87,6 +98,8 @@ def _end_the_node(_sample_turn, _run: RowRun, scope: ComputeScope) -> None:
     [
         (_continue_its_own_ladder, True),
         (_detach, True),
+        (_cancel_only_the_session_token, True),
+        (_cancel_an_unclaimed_run_of_the_scope, True),
         (_cancel, False),
         (_retire, False),
         (_claim_again_for_the_next_execution, False),
@@ -108,6 +121,20 @@ def test_a_claim_is_current_until_its_stamp_goes_or_is_replaced(
     change(sample_turn, run, scope)
 
     assert is_current_ladder_claim(scope, claim.stamp) is is_still_current
+
+
+def test_a_cancel_ends_only_its_own_scopes_claim(sample_turn) -> None:
+    cancelled, detached = (
+        _register_stream_run(sample_turn, score.ownerid) for score in sample_turn.scores[:2]
+    )
+    cancelled_stamp = stamp_run_ladder(cancelled)
+    detached_stamp = stamp_run_ladder(detached)
+
+    apply_scores_row_lifecycle(RowLifecycleOp.CANCEL, cancelled.run_id)
+    apply_scores_row_lifecycle(RowLifecycleOp.DETACH, detached.run_id)
+
+    assert not may_still_save(cancelled.session, cancelled_stamp)
+    assert may_still_save(detached.session, detached_stamp)
 
 
 def test_an_older_executions_save_is_refused_after_a_newer_one_claims_the_same_run(ladder) -> None:

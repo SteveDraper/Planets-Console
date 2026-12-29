@@ -13,7 +13,7 @@ from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.scores.compute_orchestration import run_scores_tier_solve
 from api.analytics.scores.tier_row_run_registry import (
     ClaimPrecedence,
-    _retire_row_run,
+    _drop_row_run,
     get_row_run,
     new_tier_row_run,
     register_row_run,
@@ -40,7 +40,7 @@ def test_run_scores_tier_solve_continues_when_rowrun_retired(sample_turn) -> Non
     session = _session(sample_turn)
     run = new_tier_row_run(session)
     register_row_run(run, precedence=ClaimPrecedence.STREAM)
-    _retire_row_run(run.run_id)
+    _drop_row_run(run.run_id)
 
     scope = _scope_for(session)
     result = run_scores_tier_solve(

@@ -24,7 +24,7 @@ from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute.orchestrator_observers import ScopeLifecycleSnapshot
 from api.compute.scope import ComputeScope, format_compute_scope_key
 from api.exceptions import log_withheld_error
-from api.streaming.table_stream.row_run_admission import RowLifecycleOp
+from api.streaming.table_stream.row_run_lifecycle import RowLifecycleOp
 
 if TYPE_CHECKING:
     from api.analytics.military_score_inference.inference_scheduler import (

@@ -26,7 +26,7 @@ from api.compute.orchestrator import ComputeNodeRun
 from api.compute.scope import ComputeScope
 from api.compute.submission_open import SubmissionOpen
 from api.streaming.table_stream import drain_available_multiplex_events
-from api.streaming.table_stream.row_run_admission import RowRunPhase
+from api.streaming.table_stream.row_run_lifecycle import RowRunPhase
 from api.transport.inference_stream import (
     stream_inference_ndjson,
 )

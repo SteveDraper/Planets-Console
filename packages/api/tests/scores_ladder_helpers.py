@@ -38,7 +38,10 @@ from api.analytics.military_score_inference.inference_scheduler import (
 )
 from api.analytics.military_score_inference.inference_stream_domain_events import RowComplete
 from api.analytics.military_score_inference.inference_stream_rows import build_inference_row_plan
-from api.analytics.military_score_inference.inference_stream_scope import InferenceStreamScope
+from api.analytics.military_score_inference.inference_stream_scope import (
+    InferenceStreamScope,
+    scores_root_scope_for_session,
+)
 from api.analytics.military_score_inference.inference_stream_session import (
     InferenceRowStreamSession,
 )
@@ -65,6 +68,7 @@ from api.analytics.scores.tier_row_run_registry import (
     LadderClaim,
     TierLadderStamp,
     claim_tier_ladder,
+    is_current_ladder_claim,
     new_tier_row_run,
     register_row_run,
     reset_tier_row_run_registry_for_tests,
@@ -142,6 +146,11 @@ def stamp_run_ladder(
     claim = claim_ladder(scope, execution_generation=execution_generation)
     assert claim is not None and claim.run is run
     return claim.stamp
+
+
+def may_still_save(session: InferenceRowStreamSession, stamp: TierLadderStamp) -> bool:
+    """Whether a row save ``session``'s run makes under ``stamp`` may write, by its ladder claim."""
+    return is_current_ladder_claim(scores_root_scope_for_session(session), stamp)
 
 
 def ladder_session(sample_turn, player_id: int) -> InferenceRowStreamSession:

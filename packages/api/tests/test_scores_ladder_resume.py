@@ -29,7 +29,7 @@ from api.analytics.scores.tier_row_run_registry import (
 )
 from api.compute import ComputeScope
 from api.compute.orchestrator_observers import ScopeLifecycleSnapshot
-from api.streaming.table_stream.row_run_admission import RowLifecycleOp
+from api.streaming.table_stream.row_run_lifecycle import RowLifecycleOp
 
 from tests.scores_exports_helpers import GAME_ID, inference_target_player_id
 from tests.scores_ladder_helpers import (

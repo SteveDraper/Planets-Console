@@ -56,16 +56,16 @@ from api.analytics.military_score_inference.row_complete_factory import row_comp
 from api.analytics.military_score_inference.search_effort import DEFAULT_SEARCH_EFFORT_LEVEL
 from api.analytics.scores import exports, tier_row_run_registry
 from api.analytics.scores.compute_orchestration import SCORES_PERSISTENCE_POLICY
-from api.analytics.scores.persist_decision import PersistDecision
 from api.analytics.scores.tier_row_run_registry import (
-    decide_scores_row_persist,
     get_row_run,
+    get_row_run_phase,
     reset_tier_row_run_registry_for_tests,
 )
 from api.compute.orchestrator_observers import ScopeLifecycleSnapshot
 from api.compute.runtime import reset_orchestrators_for_tests
 from api.exceptions import ScoresTierOutcomeError
 from api.services.inference_invalidation_service import InferenceInvalidationService
+from api.streaming.table_stream.row_run_lifecycle import RowRunPhase
 from api_test_support.export_chain_test_fixtures import SettingsOnlyTurnFacts, fixed_turn_settings
 
 from tests.accelerated_segment_helpers import (
@@ -83,7 +83,6 @@ from tests.scores_row_lifecycle_test_helpers import schedule_row_admission
 from tests.table_stream_test_helpers import install_scheduled_row
 
 CONTINUE = TierJobContinue()
-ABSENT = PersistDecision.refuse(should_retire=False)
 HELD_SOLUTION = InferenceSolution(
     objective_value=20,
     actions=(InferenceSolutionAction(action_id="action_a", label="Action A", count=1),),
@@ -106,12 +105,11 @@ def _clean_registries() -> Iterator[None]:
 def _assert_the_winner_alone_holds_the_scope(
     ladder: ShellLadder, winner_id: str, retired_ids: tuple[str, ...]
 ) -> None:
-    assert decide_scores_row_persist(winner_id) == PersistDecision.allow(retire_after_write=False)
     winner = ladder.scheduler.row_run_for_player(ladder.stream_scope, ladder.player_id)
     assert winner is not None
     assert winner.run_id == winner_id
     for retired_id in retired_ids:
-        assert decide_scores_row_persist(retired_id) == ABSENT
+        assert get_row_run(retired_id) is None
         assert retired_id not in ladder.scheduler._runs
         assert retired_id not in ladder.scheduler._execution_generation_by_run_id
 
@@ -419,7 +417,7 @@ def test_a_stream_registered_while_the_wire_build_chooses_its_run_takes_the_ladd
     stream_id = ladder.session.run_id
 
     assert ladder.tier_runs[-1] == chosen_id
-    assert decide_scores_row_persist(stream_id) == PersistDecision.allow(retire_after_write=False)
+    assert get_row_run_phase(stream_id) is RowRunPhase.REGISTERED
     chosen_ladder = get_row_run(chosen_id).ladder.ladder_state
     tiers_run = len(ladder.tier_steps)
 

@@ -22,7 +22,7 @@ from api.analytics.scores.tier_row_run_registry import (
     take_pending_rebuild,
 )
 from api.compute.scope import ComputeScope
-from api.streaming.table_stream.row_run_admission import RowLifecycleOp, RowRunPhase
+from api.streaming.table_stream.row_run_lifecycle import RowLifecycleOp, RowRunPhase
 
 from tests.scores_exports_helpers import inference_target_player_id
 from tests.scores_ladder_helpers import (

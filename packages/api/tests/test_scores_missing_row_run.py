@@ -10,7 +10,7 @@ from collections.abc import Iterator
 
 import pytest
 from api.analytics.military_score_inference.inference_row_runner import TierJobContinue
-from api.analytics.scores.tier_row_run_registry import _retire_row_run, get_row_run
+from api.analytics.scores.tier_row_run_registry import _drop_row_run, get_row_run
 from api.compute import runtime as compute_runtime
 from api.compute.errors import ComputeScopeAbortedError
 from api.compute.runtime import reset_orchestrators_for_tests
@@ -39,7 +39,7 @@ def _execute_after_the_run_is_retired(ladder: ShellLadder) -> object:
     """Build the node's tier wire, retire the run it claimed, then run the step."""
     work = ladder.submitted_work[-1]
     job_wire = work.job_wire_for(ladder.scope)
-    _retire_row_run(job_wire["runId"])
+    _drop_row_run(job_wire["runId"])
     return work.run_step(job_wire)
 
 

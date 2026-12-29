@@ -19,7 +19,7 @@ from api.analytics.military_score_inference.inference_stream_scope import Infere
 from api.compute.errors import ComputeScopeAbortedError
 from api.compute.orchestrator import ComputeOrchestrator
 from api.compute.scope import ComputeScope
-from api.streaming.table_stream.row_run_admission import RowLifecycleOp
+from api.streaming.table_stream.row_run_lifecycle import RowLifecycleOp
 
 if TYPE_CHECKING:
     from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
@@ -131,8 +131,8 @@ class InferenceStreamTeardownMixin:
 
         ``DETACH`` retires a run no ladder stamp names, and keeps a stamped one
         ``DETACHED`` for its late persist, so an orphan node that ``submit`` left
-        behind can claim the run before or after this. No cancel memory is
-        written and no orchestrator scope is aborted.
+        behind can claim the run before or after this. No orchestrator scope is
+        aborted.
         """
         with self._lock:
             self._remove_run_locked(run_id, op=RowLifecycleOp.DETACH)
@@ -143,8 +143,8 @@ class InferenceStreamTeardownMixin:
         Unlike a stream's end (``end_table_stream``), which only detaches
         its rows without cancelling solve work, cancel applies
         :func:`~api.analytics.scores.row_lifecycle.apply_scores_row_lifecycle`
-        for ``RowLifecycleOp.CANCEL`` (token + compact cancel admission + stream
-        CANCELED) then aborts in-flight orchestrator nodes so a later
+        for ``RowLifecycleOp.CANCEL`` (shell drop + stream CANCELED +
+        token) then aborts in-flight orchestrator nodes so a later
         ``force_fresh`` submit cannot attach to a still-running node with a
         missing RowRun.
 
@@ -194,8 +194,8 @@ class InferenceStreamTeardownMixin:
             # orchestrator while holding the scheduler lock (ABBA with orch drain
             # paths that take this lock, and with diagnostics snapshot on orch).
             abort_generation = self._execution_generation_by_run_id.get(run_id)
-            # Lifecycle CANCEL (admission + seal + token) before dropping
-            # scheduler maps so late persist still DENYs.
+            # Lifecycle CANCEL (shell + seal + token) before dropping scheduler
+            # maps, so a late persist is refused.
             self._remove_run_locked(run_id, op=RowLifecycleOp.CANCEL)
             sibling_still_owns_scope = root_scope is not None and bool(
                 self._run_ids_at_root_scope_locked(root_scope)
@@ -287,14 +287,14 @@ class InferenceStreamTeardownMixin:
     ) -> None:
         """Drop scheduler stream maps; apply scores row lifecycle for ``op``.
 
-        Lifecycle (shell + admission + drain/token) is owned by
+        Lifecycle (shell + drain/token) is owned by
         :func:`api.analytics.scores.row_lifecycle.apply_scores_row_lifecycle`.
         This method owns only the scheduler plane: the run maps, which every op
         pops, so a run that leaves the scheduler is never submitted afterwards
         (a stream accept submits only while its run is in ``_runs``).
 
-        ``CANCEL`` applies lifecycle *before* map drop so late persist still
-        DENYs. ``DETACH`` / ``RETIRE`` apply after map drop. Full invalidate
+        ``CANCEL`` applies lifecycle *before* map drop, so a late persist is
+        refused. ``DETACH`` / ``RETIRE`` apply after map drop. Full invalidate
         also clears via :func:`clear_row_runs`. Stream-resolution state is
         kept, so a late peer binding cannot supersede an already-resolved row
         after its live scheduler entry has gone away.
@@ -302,7 +302,7 @@ class InferenceStreamTeardownMixin:
         from api.analytics.scores.row_lifecycle import apply_scores_row_lifecycle
 
         if op is RowLifecycleOp.CANCEL:
-            # Admission + seal + token before dropping scheduler maps.
+            # Shell + seal + token before dropping scheduler maps.
             apply_scores_row_lifecycle(op, run_id)
 
         self._runs.pop(run_id, None)

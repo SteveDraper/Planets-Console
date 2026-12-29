@@ -1,4 +1,4 @@
-"""Cancel admission and seal regressions for scores row-run lifecycle."""
+"""What cancelling a scores row run stops: its solve, its stream and its late persist."""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ from tests.scores_exports_helpers import (
     live_ladder_state,
     scores_export_context,
 )
-from tests.scores_ladder_helpers import stamp_run_ladder
+from tests.scores_ladder_helpers import may_still_save, stamp_run_ladder
 from tests.scores_row_lifecycle_test_helpers import (
     _patch_scores_dag_without_fleet_deps,
     _session_for_player,
@@ -134,22 +134,20 @@ def test_cancelled_tier_job_does_not_persist_after_run_removed(sample_turn, monk
     assert run_id not in scheduler._runs
 
 
-def test_lifecycle_cancel_sets_token_cancel_deny_and_resolution(sample_turn):
-    """cancel_run applies token + CANCEL_DENY admission + stream CANCELED as one intent.
+def test_cancel_run_ends_the_claim_and_sets_token_and_resolution(sample_turn):
+    """cancel_run ends the ladder claim, cancels the token and seals the stream as one intent.
 
-    Detach must not set these. Compact CANCEL_DENY admission is the durable persist
-    refuse; stream ``CANCELED`` only silences delivery.
+    Detach must not do these. The ended claim is what refuses a save; stream
+    ``CANCELED`` only silences delivery.
     """
     from api.analytics.scores.tier_row_run_registry import (
         ClaimPrecedence,
-        get_persist_admission,
         get_row_run_phase,
         register_row_run,
         reset_tier_row_run_registry_for_tests,
     )
     from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
     from api.compute.scope import ComputeScope
-    from api.streaming.table_stream.row_run_admission import PersistAdmission
     from api.streaming.table_stream.row_stream_resolution import (
         RowStreamResolutionState,
     )
@@ -171,7 +169,9 @@ def test_lifecycle_cancel_sets_token_cancel_deny_and_resolution(sample_turn):
             )
         )
         session = _session_for_player(sample_turn, player_id=player_id)
-        register_row_run(new_tier_row_run(session), precedence=ClaimPrecedence.STREAM)
+        row_run = new_tier_row_run(session)
+        register_row_run(row_run, precedence=ClaimPrecedence.STREAM)
+        ladder_stamp = stamp_run_ladder(row_run)
         with scheduler._lock:
             scheduler._runs[session.run_id] = RunOwnership(
                 ComputeScope(
@@ -186,14 +186,14 @@ def test_lifecycle_cancel_sets_token_cancel_deny_and_resolution(sample_turn):
             scheduler._execution_generation_by_run_id[session.run_id] = 7
 
         assert not session.cancel_token.is_cancelled()
-        assert get_persist_admission(session.run_id) is PersistAdmission.ALLOW
+        assert may_still_save(session, ladder_stamp)
         assert get_stream_resolution(session.run_id) is None
 
         scheduler.cancel_run(session.run_id)
 
         assert session.cancel_token.is_cancelled()
         assert get_row_run_phase(session.run_id) is None
-        assert get_persist_admission(session.run_id) is PersistAdmission.CANCEL_DENY
+        assert not may_still_save(session, ladder_stamp)
         resolution = get_stream_resolution(session.run_id)
         assert resolution is not None
         assert resolution.state is RowStreamResolutionState.CANCELED
@@ -202,18 +202,13 @@ def test_lifecycle_cancel_sets_token_cancel_deny_and_resolution(sample_turn):
         reset_tier_row_run_registry_for_tests()
 
 
-def test_cancel_after_detach_blocks_persist_via_cancel_deny(sample_turn):
-    """cancel_run CANCEL_DENY admission must survive scheduler removal so late persist skips.
-
-    Fingerprint: cancel cancelled the token and dropped scheduler maps before abort;
-    persist must still see compact CANCEL_DENY admission and refuse the write.
-    """
+def test_cancel_run_refuses_the_runs_late_persist(sample_turn):
+    """A step that outlives its run's cancel saves nothing: the cancel ended its ladder claim."""
     from api.analytics.export_context import make_analytic_query_context
     from api.analytics.options import TurnAnalyticsOptions
     from api.analytics.scores.compute_orchestration import ScoresPersistencePolicy
     from api.analytics.scores.tier_row_run_registry import (
         ClaimPrecedence,
-        get_persist_admission,
         get_row_run,
         get_row_run_phase,
         register_row_run,
@@ -222,7 +217,6 @@ def test_cancel_after_detach_blocks_persist_via_cancel_deny(sample_turn):
     from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
     from api.compute.scope import ComputeScope
     from api.storage.memory_asset import MemoryAssetBackend
-    from api.streaming.table_stream.row_run_admission import PersistAdmission
 
     reset_inference_row_scheduler_for_tests()
     reset_tier_row_run_registry_for_tests()
@@ -257,7 +251,7 @@ def test_cancel_after_detach_blocks_persist_via_cancel_deny(sample_turn):
         scheduler.cancel_run(session.run_id)
         assert get_row_run(session.run_id) is None
         assert get_row_run_phase(session.run_id) is None
-        assert get_persist_admission(session.run_id) is PersistAdmission.CANCEL_DENY
+        assert not may_still_save(session, ladder_stamp)
         assert session.cancel_token.is_cancelled()
 
         ctx = make_analytic_query_context(
@@ -275,7 +269,7 @@ def test_cancel_after_detach_blocks_persist_via_cancel_deny(sample_turn):
         )
         row_complete = row_complete_with_summary(
             InferenceResult(status=STATUS_EXACT, solutions=(), diagnostics={}),
-            summary="cancel-after-retire must not persist",
+            summary="the cancelled run must not persist",
         )
         ScoresPersistencePolicy().persist(
             ctx,
@@ -298,103 +292,6 @@ def test_cancel_after_detach_blocks_persist_via_cancel_deny(sample_turn):
         assert persistence.get_row(628580, 1, turn_number, player_id) is None
     finally:
         reset_tier_row_run_registry_for_tests()
-
-
-def test_cancel_deny_blocks_late_persist_under_churn(sample_turn):
-    """CANCEL_DENY admission must still block late persist when other runs also churn."""
-    from api.analytics.export_context import make_analytic_query_context
-    from api.analytics.options import TurnAnalyticsOptions
-    from api.analytics.scores import tier_row_run_registry as reg
-    from api.analytics.scores.compute_orchestration import ScoresPersistencePolicy
-    from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
-    from api.compute.scope import ComputeScope
-    from api.storage.memory_asset import MemoryAssetBackend
-    from api.streaming.table_stream.row_run_admission import PersistAdmission
-    from api.streaming.table_stream.row_stream_resolution_registry import (
-        reset_stream_resolution_registry_for_tests,
-    )
-
-    reset_inference_row_scheduler_for_tests()
-    reg.reset_tier_row_run_registry_for_tests()
-    reset_stream_resolution_registry_for_tests()
-    persistence = InferenceRowPersistenceService(MemoryAssetBackend(initial={}))
-    scheduler = InferenceRowScheduler()
-    try:
-        turn_number = sample_turn.settings.turn
-        player_id = sample_turn.scores[0].ownerid
-        scheduler.begin_scope(
-            InferenceStreamScope(
-                game_id=628580,
-                perspective=1,
-                turn_number=turn_number,
-            )
-        )
-        for _index in range(20):
-            other = _session_for_player(sample_turn, player_id=player_id)
-            # Distinct run_ids via fresh sessions; mark cancelled then leave retained.
-            other_run = new_tier_row_run(other)
-            reg.register_row_run(other_run, precedence=reg.ClaimPrecedence.STREAM)
-            reg._mark_row_run_cancelled(other_run.run_id)
-
-        session = _session_for_player(sample_turn, player_id=player_id)
-        row_run = new_tier_row_run(session)
-        reg.register_row_run(row_run, precedence=reg.ClaimPrecedence.STREAM)
-        with scheduler._lock:
-            scheduler._runs[session.run_id] = RunOwnership(
-                ComputeScope(
-                    analytic_id=SCORES_ANALYTIC_ID,
-                    game_id=628580,
-                    perspective=1,
-                    turn=turn_number,
-                    player_id=player_id,
-                ),
-                None,
-            )
-
-        ladder_stamp = stamp_run_ladder(row_run)
-        scheduler.cancel_run(session.run_id)
-        assert reg.get_row_run_phase(session.run_id) is None
-        assert reg.get_persist_admission(session.run_id) is PersistAdmission.CANCEL_DENY
-
-        ctx = make_analytic_query_context(
-            sample_turn,
-            TurnAnalyticsOptions(),
-            export_services={
-                SCORES_ANALYTIC_ID: scores_export_context(
-                    fleet_persistence=None,
-                    persistence=persistence,
-                    turn_settings=fixed_turn_settings(sample_turn.settings),
-                ),
-            },
-            game_id=sample_turn.game.id,
-            perspective=sample_turn.player.id,
-        )
-        row_complete = row_complete_with_summary(
-            InferenceResult(status=STATUS_EXACT, solutions=(), diagnostics={}),
-            summary="cancelled run must not persist despite unrelated churn",
-        )
-        ScoresPersistencePolicy().persist(
-            ctx,
-            ComputeScope(
-                analytic_id=SCORES_ANALYTIC_ID,
-                game_id=628580,
-                perspective=1,
-                turn=turn_number,
-                player_id=player_id,
-            ),
-            {
-                "runId": session.run_id,
-                "rowComplete": row_complete,
-                "onWalk": False,
-                "ladderStamp": ladder_stamp,
-                "searchEffort": FINISHED_SEARCH_EFFORT,
-                "improvesStoredRow": False,
-            },
-        )
-        assert persistence.get_row(628580, 1, turn_number, player_id) is None
-    finally:
-        reg.reset_tier_row_run_registry_for_tests()
-        reset_stream_resolution_registry_for_tests()
 
 
 def test_cancel_between_tier_finish_and_emit_does_not_persist(sample_turn, monkeypatch):

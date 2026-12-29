@@ -9,7 +9,7 @@ from api.analytics.military_score_inference.inference_stream_session import (
 )
 from api.analytics.military_score_inference.search_effort import SearchEffortLevel
 from api.analytics.military_score_inference.tier_ladder import LadderRebuild, TierLadder
-from api.streaming.table_stream.row_run_admission import RowRunPhase
+from api.streaming.table_stream.row_run_lifecycle import RowRunPhase
 
 
 class RowRun:
@@ -20,7 +20,7 @@ class RowRun:
     indexes or ladder state.
 
     Shell phase (``RowRunPhase``) is the generic table-stream retained-shell
-    vocabulary from :mod:`api.streaming.table_stream.row_run_admission`.
+    vocabulary from :mod:`api.streaming.table_stream.row_run_lifecycle`.
 
     A run always has a ladder (:class:`TierLadder`), replaced as a whole value.
     Production builds runs through

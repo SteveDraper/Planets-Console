@@ -21,7 +21,7 @@ from api.analytics.military_score_inference.row_complete_factory import row_comp
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.scores.tier_row_run_registry import (
     ClaimPrecedence,
-    _retire_row_run,
+    _drop_row_run,
     get_row_run,
     new_tier_row_run,
     register_row_run,
@@ -56,7 +56,7 @@ def readmitted(sample_turn, monkeypatch):
     new_run = new_tier_row_run(_session(sample_turn))
     assert new_run.run_id != old_run.run_id
     register_row_run(new_run, precedence=ClaimPrecedence.STREAM)
-    _retire_row_run(old_run.run_id)
+    _drop_row_run(old_run.run_id)
     _set_scope_node(
         _singleton_orchestrator(),
         scope,

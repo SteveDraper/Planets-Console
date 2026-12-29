@@ -834,7 +834,7 @@ def test_scores_persistence_policy_persists_when_rowrun_detached(
         reset_tier_row_run_registry_for_tests,
     )
     from api.compute.scope import ComputeScope
-    from api.streaming.table_stream.row_run_admission import RowRunPhase
+    from api.streaming.table_stream.row_run_lifecycle import RowRunPhase
     from api.streaming.table_stream.row_stream_resolution_registry import (
         reset_stream_resolution_registry_for_tests,
     )

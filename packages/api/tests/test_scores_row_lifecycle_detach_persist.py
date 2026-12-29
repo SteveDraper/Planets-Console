@@ -26,6 +26,7 @@ from tests.scores_exports_helpers import FINISHED_SEARCH_EFFORT, scores_export_c
 from tests.scores_ladder_helpers import (
     CLAIM_EXECUTION_GENERATION,
     CLAIM_SCORES_EPOCH,
+    may_still_save,
     stamp_run_ladder,
 )
 from tests.scores_row_lifecycle_test_helpers import (
@@ -44,17 +45,16 @@ def test_a_same_scope_preempt_leaves_the_row_registered_to_persist(
     from api.analytics.export_context import make_analytic_query_context
     from api.analytics.options import TurnAnalyticsOptions
     from api.analytics.scores.compute_orchestration import ScoresPersistencePolicy
-    from api.analytics.scores.persist_decision import PersistDecision
+    from api.analytics.scores.row_lifecycle import apply_scores_row_lifecycle
     from api.analytics.scores.tier_row_run_registry import (
         ClaimPrecedence,
-        decide_scores_row_persist,
         get_row_run_phase,
         register_row_run,
         reset_tier_row_run_registry_for_tests,
     )
     from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
     from api.compute.scope import ComputeScope
-    from api.streaming.table_stream.row_run_admission import RowRunPhase
+    from api.streaming.table_stream.row_run_lifecycle import RowLifecycleOp, RowRunPhase
 
     reset_inference_row_scheduler_for_tests()
     reset_tier_row_run_registry_for_tests()
@@ -91,9 +91,7 @@ def test_a_same_scope_preempt_leaves_the_row_registered_to_persist(
         assert not session.cancel_token.is_cancelled()
         assert get_row_run(session.run_id) is row_run
         assert get_row_run_phase(session.run_id) is RowRunPhase.REGISTERED
-        assert decide_scores_row_persist(session.run_id) == PersistDecision.allow(
-            retire_after_write=False
-        )
+        assert may_still_save(session, ladder_stamp)
 
         ctx = make_analytic_query_context(
             sample_turn,
@@ -140,13 +138,9 @@ def test_a_same_scope_preempt_leaves_the_row_registered_to_persist(
         persistence.delete_row(628580, 1, turn_number, player_id)
         cancelled = new_tier_row_run(_session_for_player(sample_turn, player_id=player_id))
         register_row_run(cancelled, precedence=ClaimPrecedence.STREAM)
-        from api.analytics.scores.tier_row_run_registry import _mark_row_run_cancelled
-
         cancelled_stamp = stamp_run_ladder(cancelled)
-        _mark_row_run_cancelled(cancelled.run_id)
-        assert decide_scores_row_persist(cancelled.run_id) == PersistDecision.refuse(
-            should_retire=True
-        )
+        apply_scores_row_lifecycle(RowLifecycleOp.CANCEL, cancelled.run_id)
+        assert not may_still_save(cancelled.session, cancelled_stamp)
         ScoresPersistencePolicy().persist(
             ctx,
             ComputeScope(
@@ -170,64 +164,20 @@ def test_a_same_scope_preempt_leaves_the_row_registered_to_persist(
         reset_tier_row_run_registry_for_tests()
 
 
-def test_row_run_phase_survives_scheduler_remove(sample_turn):
-    """Cancel refuse and DETACHED shells stay on the registry owner after scheduler drop.
-
-    Same-scope re-register supersedes cancel; cross-scope detach must not.
-    """
-    from api.analytics.scores.persist_decision import PersistDecision
-    from api.analytics.scores.tier_row_run_registry import (
-        ClaimPrecedence,
-        _detach_row_run,
-        _mark_row_run_cancelled,
-        decide_scores_row_persist,
-        get_row_run_phase,
-        register_row_run,
-        reset_tier_row_run_registry_for_tests,
-    )
-    from api.streaming.table_stream.row_run_admission import RowRunPhase
-
-    players = [s.ownerid for s in sample_turn.scores[:2]]
-    assert len(players) == 2
-    reset_tier_row_run_registry_for_tests()
-    try:
-        cancelled = new_tier_row_run(_session_for_player(sample_turn, player_id=players[0]))
-        register_row_run(cancelled, precedence=ClaimPrecedence.STREAM)
-        _mark_row_run_cancelled(cancelled.run_id)
-        assert get_row_run_phase(cancelled.run_id) is None
-        assert decide_scores_row_persist(cancelled.run_id) == PersistDecision.refuse(
-            should_retire=True
-        )
-
-        detached = new_tier_row_run(_session_for_player(sample_turn, player_id=players[1]))
-        register_row_run(detached, precedence=ClaimPrecedence.STREAM)
-        stamp_run_ladder(detached)
-        _detach_row_run(detached.run_id)
-        assert get_row_run_phase(detached.run_id) is RowRunPhase.DETACHED
-        # Cross-scope detach must not clear another scope's cancelled refuse.
-        assert decide_scores_row_persist(cancelled.run_id) == PersistDecision.refuse(
-            should_retire=True
-        )
-    finally:
-        reset_tier_row_run_registry_for_tests()
-
-
 def test_stream_disconnect_detaches_without_cancel_and_allows_persist(sample_turn):
     """Disconnect detaches without cancel refuse; finish may persist."""
     from api.analytics.export_context import make_analytic_query_context
     from api.analytics.options import TurnAnalyticsOptions
     from api.analytics.scores.compute_orchestration import ScoresPersistencePolicy
-    from api.analytics.scores.persist_decision import PersistDecision
     from api.analytics.scores.tier_row_run_registry import (
         ClaimPrecedence,
-        decide_scores_row_persist,
         get_row_run_phase,
         register_row_run,
         reset_tier_row_run_registry_for_tests,
     )
     from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
     from api.compute.scope import ComputeScope
-    from api.streaming.table_stream.row_run_admission import RowRunPhase
+    from api.streaming.table_stream.row_run_lifecycle import RowRunPhase
 
     reset_inference_row_scheduler_for_tests()
     reset_tier_row_run_registry_for_tests()
@@ -261,9 +211,7 @@ def test_stream_disconnect_detaches_without_cancel_and_allows_persist(sample_tur
         scheduler.detach_inference_stream(scope, stream_token=stream_token)
         assert get_row_run(session.run_id) is row_run
         assert get_row_run_phase(session.run_id) is RowRunPhase.DETACHED
-        assert decide_scores_row_persist(session.run_id) == PersistDecision.allow(
-            retire_after_write=True
-        )
+        assert may_still_save(session, ladder_stamp)
         assert not session.cancel_token.is_cancelled()
 
         ctx = make_analytic_query_context(
@@ -313,9 +261,7 @@ def test_unknown_run_id_without_rowrun_or_resolution_refuses_persist(sample_turn
     from api.analytics.export_context import make_analytic_query_context
     from api.analytics.options import TurnAnalyticsOptions
     from api.analytics.scores.compute_orchestration import ScoresPersistencePolicy
-    from api.analytics.scores.persist_decision import PersistDecision
     from api.analytics.scores.tier_row_run_registry import (
-        decide_scores_row_persist,
         reset_tier_row_run_registry_for_tests,
     )
     from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
@@ -331,7 +277,6 @@ def test_unknown_run_id_without_rowrun_or_resolution_refuses_persist(sample_turn
     player_id = sample_turn.scores[0].ownerid
     unknown_run_id = "never-registered-run-id"
     assert get_row_run(unknown_run_id) is None
-    assert decide_scores_row_persist(unknown_run_id) == PersistDecision.refuse(should_retire=False)
 
     ctx = make_analytic_query_context(
         sample_turn,

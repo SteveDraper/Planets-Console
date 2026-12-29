@@ -29,7 +29,7 @@ from api.analytics.scores.tier_row_run_registry import get_row_run, get_row_run_
 from api.compute.orchestrator import ComputeOrchestrator
 from api.compute.scope import ComputeScope
 from api.streaming.table_stream.connect import AdmissionSubmit
-from api.streaming.table_stream.row_run_admission import RowRunPhase
+from api.streaming.table_stream.row_run_lifecycle import RowRunPhase
 from api_test_support.export_chain_test_fixtures import (
     PROCESS_SCOPE_NODE_VIEWS,
     memory_fleet_persistence,

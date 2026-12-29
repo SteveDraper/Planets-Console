@@ -10,8 +10,7 @@ from api.streaming.table_stream.multiplex import (
     drain_available_multiplex_events,
     iter_multiplexed_stream_events,
 )
-from api.streaming.table_stream.row_run_admission import (
-    PersistAdmission,
+from api.streaming.table_stream.row_run_lifecycle import (
     RowLifecycleOp,
     RowRunPhase,
 )
@@ -33,7 +32,6 @@ from api.streaming.table_stream.terminal_route import TerminalRoute, route_termi
 __all__ = [
     "AdmissionDispatch",
     "AdmissionSubmit",
-    "PersistAdmission",
     "RowLifecycleOp",
     "RowRunPhase",
     "RowStreamDelivery",

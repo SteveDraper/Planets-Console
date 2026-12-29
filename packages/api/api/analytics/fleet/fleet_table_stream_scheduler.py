@@ -274,7 +274,7 @@ class FleetTableStreamScheduler:
         _wake_multiplex_for_session(run.session)
 
     def cancel_player_run(self, run_id: str) -> None:
-        """Token-only cancel -- no scores-style shell admission or abort_scope.
+        """Token-only cancel -- no scores-style row-run shell or abort_scope.
 
         Fleet does not retain row-run shells. Drain silence is the generic
         multiplex token-observed ``stream_drain.seal_canceled`` path; reschedule

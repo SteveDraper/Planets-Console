@@ -22,7 +22,17 @@ _RETIRED_BARE_NAMES = (
     "mark_multiplex_closed",  # use stream_drain / _mark_multiplex_closed only
     "seal_canceled_finish",  # use stream_drain / _seal_canceled_finish only
     "RowRunPhase.CANCELLED",
-    "snapshot_persist_decision",  # use decide_scores_row_persist only
+    "snapshot_persist_decision",
+    "PersistDecision",
+    "persist_decision",
+    "persist_decision_from_admission",
+    "decide_scores_row_persist",
+    "PersistAdmission",
+    "CANCEL_DENY",
+    "get_persist_admission",
+    "_cancelled_admissions",
+    "_cancelled_run_by_scope",
+    "row_run_admission",
 )
 
 _LIFECYCLE_MUTATOR_ALLOW = frozenset(
@@ -63,7 +73,7 @@ def test_lifecycle_mutators_only_imported_by_row_lifecycle() -> None:
     """Adapters must not call registry-private shell mutators directly."""
     mutator = re.compile(
         r"from api\.analytics\.scores\.tier_row_run_registry import[^\n]*"
-        r"(_detach_row_run|_mark_row_run_cancelled|_retire_row_run)"
+        r"(_detach_row_run|_drop_row_run|_drop_stamped_row_run)"
     )
     offenders = [
         _rel(path)

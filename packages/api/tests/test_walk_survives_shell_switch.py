@@ -12,16 +12,16 @@ from dataclasses import dataclass
 
 import pytest
 from api.analytics.military_score_inference.inference_stream_scope import InferenceStreamScope
-from api.analytics.scores.persist_decision import PersistDecision
+from api.analytics.scores.compute_orchestration import LADDER_STAMP_WIRE_FIELD
 from api.analytics.scores.tier_row_run_registry import (
-    decide_scores_row_persist,
     get_row_run,
     get_row_run_phase,
+    is_current_ladder_claim,
 )
 from api.compute.orchestrator import ComputeOrchestrator
 from api.compute.runtime import get_compute_orchestrator
 from api.compute.scope import ComputeScope
-from api.streaming.table_stream.row_run_admission import RowRunPhase
+from api.streaming.table_stream.row_run_lifecycle import RowRunPhase
 
 from tests.compute_published_band_helpers import published_band
 from tests.scores_ladder_helpers import durable_row_complete
@@ -154,6 +154,7 @@ def test_a_scoreboard_step_executing_at_the_switch_persists(
     ladder.listen_for_scope_outcomes()
     ladder.submit()
     result_wire = ladder.execute_tier(durable_row_complete("persisted through the switch"))
+    ladder_stamp = result_wire.payload[LADDER_STAMP_WIRE_FIELD]
 
     perspective, turn = switch.target(
         ladder.stream_scope.perspective, ladder.stream_scope.turn_number
@@ -162,12 +163,12 @@ def test_a_scoreboard_step_executing_at_the_switch_persists(
         InferenceStreamScope(ladder.stream_scope.game_id, perspective, turn)
     )
     assert get_row_run_phase(run_id) is RowRunPhase.REGISTERED
-    assert decide_scores_row_persist(run_id) == PersistDecision.allow(retire_after_write=False)
+    assert is_current_ladder_claim(ladder.scope, ladder_stamp)
 
     if finally_before_persist:
         ladder.close_stream()
         assert get_row_run_phase(run_id) is RowRunPhase.DETACHED
-        assert decide_scores_row_persist(run_id) == PersistDecision.allow(retire_after_write=True)
+        assert is_current_ladder_claim(ladder.scope, ladder_stamp)
     ladder.complete_tier(result_wire)
     if not finally_before_persist:
         ladder.close_stream()
