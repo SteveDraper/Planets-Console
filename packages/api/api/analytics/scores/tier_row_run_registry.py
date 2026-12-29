@@ -1,22 +1,21 @@
-"""Scores instance of the generic table-stream row-run shell + admission pattern.
+"""Scores instance of the generic table-stream row-run shell pattern.
 
-Owns scores ``RowRun`` shells and compact persist admission. Types
-(``RowRunPhase``, ``PersistAdmission``) are generic stream-row vocabulary from
-:mod:`api.streaming.table_stream.row_run_admission` -- not scores-private.
+Owns scores ``RowRun`` shells and the scopes' tier-ladder stamps.
+``RowRunPhase`` is generic stream-row vocabulary from
+:mod:`api.streaming.table_stream.row_run_lifecycle` -- not scores-private.
 
 Retained shells use ``RowRunPhase`` (``REGISTERED`` / ``DETACHED`` only). Detach keeps
 a shell, as ``DETACHED``, only while the scope's ladder stamp names it; any
 other run is retired at detach.
-Cancel drops the shell immediately and records compact cancelled admission
-keyed by scores scope so ``PersistAdmission.CANCEL_DENY`` still denies late
-persist. A later ``REGISTERED`` for the same scope supersedes that cancelled
-admission (preempt / re-adopt). Memory is O(scopes with an outstanding
-cancel), not an unbounded UUID FIFO.
+Cancel and retire drop the shell immediately, which releases a ladder stamp
+that names it. No record is kept that a run was cancelled: a run without the
+scope's stamp has no save that may write.
 
 Lifecycle matrix sides (detach / cancel / retire) are applied by
 :func:`api.analytics.scores.row_lifecycle.apply_scores_row_lifecycle`.
-Production persist writers use :func:`decide_scores_row_persist` (admission +
-phase under one lock) -- not :func:`get_persist_admission` directly.
+Whether a tier step's row save may still write is one question,
+:func:`is_current_ladder_claim`: the scope's ladder stamp must equal the one
+the step's claim wrote. Shell phase does not decide it.
 
 Tier ladder resume and hand-over. Each ``tier_solve`` wire build claims the
 scope's ladder through :func:`claim_tier_ladder`, one atomic registry
@@ -41,19 +40,20 @@ When the claim's winner is not the run the serving stamp names (a reopened
 stream's run, or a stream's run at a hop a walk's background run was
 solving), the claim hands the unfinished ladder over: the stamped run's
 :class:`TierLadder` moves to the new run while the stamp still serves this
-node execution and scores epoch. A winner the serving stamp does not name,
-and that receives no hand-over, gets a pending ladder rebuild instead
-(:func:`take_pending_rebuild`). Every other ``REGISTERED`` or ``DETACHED``
+node execution and scores epoch. Any other winner gets a pending ladder
+rebuild (:func:`take_pending_rebuild`), unless the serving stamp names it and
+it has started its ladder. Every other ``REGISTERED`` or ``DETACHED``
 run for the scope is retired, and their ids are returned so the scheduler
-forgets them. A stamp is also released when its shell is dropped
-(retire-after-write, cancel, retire) and when the scores node completes or
-fails (:func:`release_tier_ladder_for_scope`).
+forgets them. A stamp is also released when its shell is dropped (cancel,
+retire) and when the scores node completes or fails
+(:func:`release_tier_ladder_for_scope`), which also retires a ``DETACHED``
+shell.
 
 A node execution that ends by abort instead cancels the run its stamp names:
-``CANCEL`` on a :class:`StampedLadderRun` releases the stamp and drops and
-records that shell in one hold (:func:`_mark_stamped_row_run_cancelled`),
-only while the stamp still has that execution generation. A claim made for an
-execution that has already ended changes nothing.
+``CANCEL`` on a :class:`StampedLadderRun` drops that shell, and with it the
+stamp, in one hold (:func:`_drop_stamped_row_run`), only while the stamp still
+has that execution generation. A claim made for an execution that has already
+ended changes nothing.
 """
 
 from __future__ import annotations
@@ -75,13 +75,9 @@ from api.analytics.military_score_inference.inference_stream_session import (
 )
 from api.analytics.military_score_inference.row_run import RowRun
 from api.analytics.military_score_inference.tier_ladder import LadderRebuild, TierLadder
-from api.analytics.scores.persist_decision import (
-    PersistDecision,
-    persist_decision_from_admission,
-)
 from api.compute.errors import ComputeExecutionEndedError
 from api.compute.scope import ComputeScope, format_compute_scope_key
-from api.streaming.table_stream.row_run_admission import PersistAdmission, RowRunPhase
+from api.streaming.table_stream.row_run_lifecycle import RowRunPhase
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,19 +122,36 @@ class ClaimPrecedence(Enum):
     BACKGROUND = "background"
 
 
+class LadderSource(Enum):
+    """Where the ladder a claimed run solves next came from."""
+
+    # The run's own ladder, which it has started: an earlier claim at this node
+    # execution and scores epoch chose the run, and no rebuild waits.
+    CONTINUED = "continued"
+    # Another run's unfinished ladder. The claimed run's stream has not yet
+    # seen its held solutions.
+    HANDED_OVER = "handed_over"
+    # A fresh ladder, which the run's next tier step builds from the claim's
+    # rebuild. A run the serving stamp names gets it again while no tier step
+    # has taken its rebuild: the answer to the earlier claim was discarded.
+    REBUILT = "rebuilt"
+
+
 @dataclass(frozen=True, slots=True)
 class LadderClaim:
     """The RowRun stamped to serve a scope's ladder, and what the claim did to the others.
 
+    ``stamp`` is the stamp the claim wrote, which a save made under this
+    claim must still find (:func:`is_current_ladder_claim`).
     ``retired_run_ids`` names every other run for the scope, now retired; the
-    scheduler forgets them. ``ladder_handed_over`` is true when ``run`` took
-    over another run's unfinished ladder, so its stream has not yet seen that
-    ladder's held solutions.
+    scheduler forgets them. ``source`` says where the ladder ``run`` solves
+    next came from.
     """
 
     run: RowRun
+    stamp: TierLadderStamp
     retired_run_ids: tuple[str, ...]
-    ladder_handed_over: bool
+    source: LadderSource
 
 
 _lock = threading.Lock()
@@ -148,9 +161,6 @@ _runs_by_id: dict[str, RowRun] = {}
 # registration order, which the ranking relies on.
 _registered_by_scope_key: dict[InferenceRowScope, dict[str, ClaimPrecedence]] = {}
 _tier_callbacks_by_run_id: dict[str, InferenceTierJobCallbacks] = {}
-# Compact cancelled admission: at most one run_id per scores scope.
-_cancelled_admissions: dict[str, InferenceRowScope] = {}
-_cancelled_run_by_scope: dict[InferenceRowScope, str] = {}
 # One tier ladder per scores scope; its shell is always retained.
 _ladder_stamp_by_scope_key: dict[InferenceRowScope, TierLadderStamp] = {}
 
@@ -213,12 +223,6 @@ def _drop_shell_locked(run_id: str) -> RowRun | None:
     return run
 
 
-def _retire_row_run_locked(run_id: str) -> None:
-    """RETIRE side: drop the shell and clear admission. Caller holds ``_lock``."""
-    _forget_cancelled_locked(run_id)
-    _drop_shell_locked(run_id)
-
-
 def _release_ladder_stamp_locked(scope_key: InferenceRowScope) -> None:
     """Drop the scope's ladder stamp and retire its shell when no stream owns it.
 
@@ -230,7 +234,7 @@ def _release_ladder_stamp_locked(scope_key: InferenceRowScope) -> None:
         return
     run = _runs_by_id.get(stamp.run_id)
     if run is not None and run.phase is RowRunPhase.DETACHED:
-        _retire_row_run_locked(stamp.run_id)
+        _drop_shell_locked(stamp.run_id)
 
 
 def _stamp_for_execution_locked(stamped: StampedLadderRun) -> TierLadderStamp | None:
@@ -239,28 +243,6 @@ def _stamp_for_execution_locked(stamped: StampedLadderRun) -> TierLadderStamp | 
     if stamp is None or stamp.execution_generation != stamped.execution_generation:
         return None
     return stamp
-
-
-def _forget_cancelled_locked(run_id: str) -> None:
-    """Drop compact cancelled admission for ``run_id``. Caller holds ``_lock``."""
-    scope_key = _cancelled_admissions.pop(run_id, None)
-    if scope_key is not None and _cancelled_run_by_scope.get(scope_key) == run_id:
-        _cancelled_run_by_scope.pop(scope_key, None)
-
-
-def _supersede_cancelled_for_scope_locked(scope_key: InferenceRowScope) -> None:
-    """Clear any cancelled admission for ``scope_key``. Caller holds ``_lock``."""
-    prior = _cancelled_run_by_scope.pop(scope_key, None)
-    if prior is not None:
-        _cancelled_admissions.pop(prior, None)
-
-
-def _record_cancelled_locked(run_id: str, scope_key: InferenceRowScope) -> None:
-    """Remember cancelled admission for ``run_id`` under ``scope_key``. Caller holds ``_lock``."""
-    _forget_cancelled_locked(run_id)
-    _supersede_cancelled_for_scope_locked(scope_key)
-    _cancelled_admissions[run_id] = scope_key
-    _cancelled_run_by_scope[scope_key] = run_id
 
 
 def new_tier_row_run(
@@ -300,9 +282,6 @@ def register_row_run(run: RowRun, *, precedence: ClaimPrecedence) -> None:
         candidates = _registered_by_scope_key.setdefault(scope_key, {})
         if run.run_id in candidates:
             raise ValueError(f"RowRun {run.run_id} is already registered")
-        # Same-scope re-register supersedes prior cancelled admission (preempt path).
-        _supersede_cancelled_for_scope_locked(scope_key)
-        _forget_cancelled_locked(run.run_id)
         run.phase = RowRunPhase.REGISTERED
         _runs_by_id[run.run_id] = run
         candidates[run.run_id] = precedence
@@ -359,14 +338,16 @@ def claim_tier_ladder(
     the stamp serves this execution and scores epoch (normally ``DETACHED``
     after its stream closed).
 
-    The winner runs its own ladder only when the serving stamp names it: that
-    ladder was claimed for this execution at this epoch. When the serving
-    stamp names another run whose ladder is unfinished, that ladder moves to
-    the winner as one :class:`TierLadder`, with the holder's pending rebuild.
+    The winner runs its own ladder only when the serving stamp names it and no
+    rebuild waits on it: that ladder was claimed for this execution at this
+    epoch, and a tier step has started it. When the serving stamp names
+    another run whose ladder is unfinished, that ladder moves to the winner as
+    one :class:`TierLadder`, with the holder's pending rebuild.
     Otherwise the winner gets ``rebuild`` as its pending rebuild, which the
     next tier step applies before it solves: a fresh run, a run whose ladder a
     stale stamp names (a new execution, or a moved epoch such as a hull mask
-    change), and a finished held ladder all restart from ``rebuild``'s mask.
+    change), a run whose rebuild no tier step has taken yet, and a finished
+    held ladder all restart from ``rebuild``'s mask.
     The claim's scores epoch is ``rebuild.scores_epoch``: the stamp, the
     serving check and a rebuilt ladder all carry it.
 
@@ -411,25 +392,41 @@ def claim_tier_ladder(
                 _release_ladder_stamp_locked(scope_key)
             return None
         if winner is serving_run:
-            handed_over = False
+            is_started = winner.pending_rebuild is None
+            source = LadderSource.CONTINUED if is_started else LadderSource.REBUILT
         elif serving_run is not None and _hand_over_unfinished_ladder_locked(serving_run, winner):
-            handed_over = True
+            source = LadderSource.HANDED_OVER
         else:
-            handed_over = False
+            source = LadderSource.REBUILT
+        if source is LadderSource.REBUILT:
             winner.pending_rebuild = rebuild
         # The stamped shell is the scope's only run outside its candidates.
         scope_run_ids = dict.fromkeys(_registered_by_scope_key.get(scope_key, {}))
         if stamp is not None:
             scope_run_ids[stamp.run_id] = None
         retired_run_ids = tuple(run_id for run_id in scope_run_ids if run_id != winner.run_id)
-        _ladder_stamp_by_scope_key[scope_key] = TierLadderStamp(
-            winner.run_id, execution_generation, scores_epoch
-        )
+        claimed_stamp = TierLadderStamp(winner.run_id, execution_generation, scores_epoch)
+        _ladder_stamp_by_scope_key[scope_key] = claimed_stamp
         for run_id in retired_run_ids:
-            _retire_row_run_locked(run_id)
+            _drop_shell_locked(run_id)
         return LadderClaim(
-            run=winner, retired_run_ids=retired_run_ids, ladder_handed_over=handed_over
+            run=winner,
+            stamp=claimed_stamp,
+            retired_run_ids=retired_run_ids,
+            source=source,
         )
+
+
+def is_current_ladder_claim(scope: ComputeScope, stamp: TierLadderStamp) -> bool:
+    """Whether ``stamp``'s ladder claim is still ``scope``'s current one.
+
+    This decides whether a row save made under that claim may write. The whole
+    stamp is compared, so a newer execution's claim ends an older one's also
+    when both name the same run. False once the stamp is released: by a cancel
+    or a retire of its run, or by the end of its node.
+    """
+    with _lock:
+        return _ladder_stamp_by_scope_key.get(InferenceRowScope.from_root(scope)) == stamp
 
 
 def _hand_over_unfinished_ladder_locked(holder: RowRun, winner: RowRun) -> bool:
@@ -470,63 +467,10 @@ def release_tier_ladder_for_scope(stamped: StampedLadderRun) -> None:
 
 
 def get_row_run_phase(run_id: str) -> RowRunPhase | None:
-    """Retained shell phase only (``REGISTERED`` / ``DETACHED``); never admission."""
+    """The retained shell's phase, or None when no shell is retained."""
     with _lock:
         run = _runs_by_id.get(run_id)
         return None if run is None else run.phase
-
-
-def get_persist_admission(run_id: str) -> PersistAdmission:
-    """Registry-internal admission lookup (shell vs compact cancel vs absent).
-
-    Not a production persist gate. Public callers use
-    :func:`decide_scores_row_persist`. This probe exists for admission-memory
-    unit tests only.
-    """
-    with _lock:
-        return _persist_admission_locked(run_id)
-
-
-def decide_scores_row_persist(run_id: str) -> PersistDecision:
-    """Sole production persist gate: atomic admission + phase → ``PersistDecision``.
-
-    Holds ``_lock`` for the whole map so callers never compose
-    :func:`get_persist_admission` and :func:`get_row_run_phase` across two
-    lock acquisitions. Once returned, a later cancel does not revoke the
-    decision for that persist attempt.
-
-    Mapping (via :func:`persist_decision_from_admission`):
-
-    - ``ALLOW`` + ``REGISTERED`` → ``allow(retire_after_write=False)``
-    - ``ALLOW`` + ``DETACHED`` → ``allow(retire_after_write=True)``
-    - ``CANCEL_DENY`` → ``refuse(should_retire=True)``
-    - ``ABSENT`` → ``refuse(should_retire=False)``
-
-    A cancelled run whose scope a later ``REGISTERED`` run has superseded is
-    ``ABSENT``, not ``CANCEL_DENY``: the scope's compact cancel memory went
-    with the supersede, so the refuse has nothing to retire.
-
-    Both refuse outcomes must not write. Persist policy treats them as silent
-    no-ops. Cancel intent must go through
-    :func:`api.analytics.scores.row_lifecycle.apply_scores_row_lifecycle`
-    (``RowLifecycleOp.CANCEL``); the live cancel token is not a persist gate.
-    """
-    with _lock:
-        admission = _persist_admission_locked(run_id)
-        phase = None
-        if admission is PersistAdmission.ALLOW:
-            run = _runs_by_id.get(run_id)
-            phase = None if run is None else run.phase
-        return persist_decision_from_admission(admission, phase=phase)
-
-
-def _persist_admission_locked(run_id: str) -> PersistAdmission:
-    """Admission probe. Caller holds ``_lock``."""
-    if run_id in _runs_by_id:
-        return PersistAdmission.ALLOW
-    if run_id in _cancelled_admissions:
-        return PersistAdmission.CANCEL_DENY
-    return PersistAdmission.ABSENT
 
 
 def _detach_row_run(run_id: str) -> None:
@@ -534,86 +478,60 @@ def _detach_row_run(run_id: str) -> None:
 
     A run the scope's ladder stamp names goes ``REGISTERED`` → ``DETACHED``: it
     stops being one of the scope's candidates and the shell is kept by id, so
-    a late persist still finds it and the scope's next ``tier_solve``
-    continuation can resume or hand over its ladder. The stamp keeps it
-    whether or not the stamp still serves: a stale stamp is released,
-    retiring the shell, at the scope's next claim.
+    the scope's next ``tier_solve`` continuation can resume or hand over its
+    ladder. Its stamp stays too, so its step in flight may still save. The
+    stamp keeps the shell whether or not the stamp still serves: a stale stamp
+    is released, retiring the shell, at the scope's next claim.
 
     Any other run is retired (the RETIRE side). Only a stamped run can have a
     step in flight or a persist to come: the claim stamps a run before its
     step runs, and the stamp is released only when the node completes or
     fails, after any persist.
 
-    No-op when missing or already cancelled (compact). ``DETACHED`` stays
-    ``DETACHED``.
+    No-op when no shell is retained. ``DETACHED`` stays ``DETACHED``.
     """
     with _lock:
-        if run_id in _cancelled_admissions:
-            return
         run = _runs_by_id.get(run_id)
         if run is None:
             return
         stamp = _ladder_stamp_by_scope_key.get(InferenceRowScope.from_session(run.session))
         if stamp is None or stamp.run_id != run_id:
-            _retire_row_run_locked(run_id)
+            _drop_shell_locked(run_id)
             return
         run.phase = RowRunPhase.DETACHED
         _remove_candidate_locked(run)
         _tier_callbacks_by_run_id.pop(run_id, None)
 
 
-def _mark_row_run_cancelled(run_id: str) -> RowRun | None:
-    """Registry-private CANCEL admission side. Public API: ``apply_scores_row_lifecycle``.
+def _drop_row_run(run_id: str) -> RowRun | None:
+    """Registry-private CANCEL and RETIRE side. Public API: ``apply_scores_row_lifecycle``.
 
-    Record cancelled admission; drop any shell; return the dropped shell if any.
-    Compact cancelled memory is scope-keyed (one outstanding cancel per scores
-    scope). The dropped shell is not painted with a cancel phase -- cancel is
-    admission memory only. Lifecycle also seals stream cancel and cancels the
-    session token.
+    Returns the dropped shell, or None when no shell is retained. The ops
+    differ outside the registry: CANCEL also seals the run's stream and
+    cancels its session token.
     """
     with _lock:
-        return _mark_cancelled_locked(run_id)
+        return _drop_shell_locked(run_id)
 
 
-def _mark_stamped_row_run_cancelled(stamped: StampedLadderRun) -> RowRun | None:
-    """Registry-private CANCEL side for a stamp target. Public API: ``apply_scores_row_lifecycle``.
+def _drop_stamped_row_run(stamped: StampedLadderRun) -> RowRun | None:
+    """:func:`_drop_row_run` for the shell a stamp target names, chosen in the same hold.
 
-    In one hold, and only while the scope's ladder stamp has ``stamped``'s
-    execution generation, release the stamp and cancel the shell it names
-    (the :func:`_mark_row_run_cancelled` side). Returns the dropped shell, or
-    None when the stamp names a later execution, or when there is no stamp.
+    Drops it, and with it the stamp, only while the scope's ladder stamp has
+    ``stamped``'s execution generation. Returns None when the stamp names a
+    later execution, or when there is no stamp.
     """
     with _lock:
         stamp = _stamp_for_execution_locked(stamped)
-        if stamp is None:
-            return None
-        _ladder_stamp_by_scope_key.pop(InferenceRowScope.from_root(stamped.scope))
-        return _mark_cancelled_locked(stamp.run_id)
-
-
-def _mark_cancelled_locked(run_id: str) -> RowRun | None:
-    """Drop ``run_id``'s shell and record its cancelled admission. Caller holds ``_lock``."""
-    dropped = _drop_shell_locked(run_id)
-    if dropped is not None:
-        _record_cancelled_locked(run_id, InferenceRowScope.from_session(dropped.session))
-    # With no shell (already compact-cancelled, or never registered) admission stays as-is.
-    return dropped
-
-
-def _retire_row_run(run_id: str) -> None:
-    """Registry-private RETIRE side. Public API: ``apply_scores_row_lifecycle``."""
-    with _lock:
-        _retire_row_run_locked(run_id)
+        return None if stamp is None else _drop_shell_locked(stamp.run_id)
 
 
 def clear_row_runs() -> None:
-    """Drop every retained RowRun and cancelled admission (full invalidate / shutdown)."""
+    """Drop every retained RowRun (full invalidate / shutdown)."""
     with _lock:
         _runs_by_id.clear()
         _registered_by_scope_key.clear()
         _tier_callbacks_by_run_id.clear()
-        _cancelled_admissions.clear()
-        _cancelled_run_by_scope.clear()
         _ladder_stamp_by_scope_key.clear()
 
 
@@ -632,10 +550,6 @@ def reset_tier_row_run_registry_for_tests() -> None:
 
 
 def retained_row_run_ids_for_tests() -> frozenset[str]:
-    """Ids of every RowRun, cancelled admission or tier callback still retained."""
+    """Ids of every RowRun or tier callback still retained."""
     with _lock:
-        return (
-            frozenset(_runs_by_id)
-            | frozenset(_cancelled_admissions)
-            | frozenset(_tier_callbacks_by_run_id)
-        )
+        return frozenset(_runs_by_id) | frozenset(_tier_callbacks_by_run_id)

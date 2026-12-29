@@ -1,9 +1,9 @@
 """Scores applicator for the three table-stream row-run lifecycle ops.
 
 Generic vocabulary lives in
-:mod:`api.streaming.table_stream.row_run_admission` (``RowLifecycleOp``).
+:mod:`api.streaming.table_stream.row_run_lifecycle` (``RowLifecycleOp``).
 This module is the **scores** owner that applies the ownership-matrix sides
-(shell + admission + drain/token) for ``DETACH`` / ``CANCEL`` / ``RETIRE``.
+(shell + drain/token) for ``DETACH`` / ``CANCEL`` / ``RETIRE``.
 
 ``CANCEL`` takes either a run id or a :class:`StampedLadderRun`: the run a
 scope's tier-ladder stamp names for one scores node execution. The stamped
@@ -27,12 +27,11 @@ from __future__ import annotations
 from api.analytics.scores.tier_row_run_registry import (
     StampedLadderRun,
     _detach_row_run,
-    _mark_row_run_cancelled,
-    _mark_stamped_row_run_cancelled,
-    _retire_row_run,
+    _drop_row_run,
+    _drop_stamped_row_run,
 )
 from api.streaming.table_stream import stream_drain
-from api.streaming.table_stream.row_run_admission import RowLifecycleOp
+from api.streaming.table_stream.row_run_lifecycle import RowLifecycleOp
 
 
 def apply_scores_row_lifecycle(
@@ -41,18 +40,20 @@ def apply_scores_row_lifecycle(
 ) -> str | None:
     """Apply one scores row-run lifecycle op per the ownership matrix.
 
-    Sole production mutation entry for shell + admission + cancel seal + token.
-    Do not call registry ``_detach_row_run`` / ``_mark_row_run_cancelled`` /
-    ``_mark_stamped_row_run_cancelled`` / ``_retire_row_run`` from adapters --
-    go through this command.
+    Sole production mutation entry for shell + cancel seal + token. Do not call
+    registry ``_detach_row_run`` / ``_drop_row_run`` / ``_drop_stamped_row_run``
+    from adapters -- go through this command.
 
-    ``DETACH`` (run id) -- ``REGISTERED`` → ``DETACHED`` and keep ``ALLOW`` while the
-    scope's ladder stamp names the run; otherwise the RETIRE side. No seal / token.
-    ``CANCEL`` -- drop shell + ``CANCEL_DENY`` + :func:`stream_drain.seal_canceled`
-    + the shell's session cancel token. A run id names the run directly; a
+    ``DETACH`` (run id) -- ``REGISTERED`` → ``DETACHED``, keeping the stamp, while
+    the scope's ladder stamp names the run; otherwise the RETIRE side. No seal / token.
+    ``CANCEL`` -- drop shell + :func:`stream_drain.seal_canceled` + the shell's
+    session cancel token. A run id names the run directly; a
     :class:`StampedLadderRun` names the run the scope's ladder stamp holds for
-    that execution, and also releases the stamp.
-    ``RETIRE`` (run id) -- drop shell and clear admission; leave stream resolution.
+    that execution.
+    ``RETIRE`` (run id) -- drop shell; leave stream resolution.
+
+    Dropping a shell releases a ladder stamp that names it, which refuses any
+    save the run has not yet been admitted to write.
 
     Returns the id of the run whose shell ``CANCEL`` dropped, so the
     scheduler can forget it; otherwise None.
@@ -69,19 +70,19 @@ def apply_scores_row_lifecycle(
         case RowLifecycleOp.DETACH:
             _detach_row_run(target)
         case RowLifecycleOp.RETIRE:
-            _retire_row_run(target)
+            _drop_row_run(target)
     return None
 
 
 def _cancel(target: str | StampedLadderRun) -> str | None:
     match target:
         case StampedLadderRun():
-            dropped = _mark_stamped_row_run_cancelled(target)
+            dropped = _drop_stamped_row_run(target)
             if dropped is None:
                 return None
             run_id = dropped.run_id
         case str():
-            dropped = _mark_row_run_cancelled(target)
+            dropped = _drop_row_run(target)
             run_id = target
     stream_drain.seal_canceled(run_id)
     if dropped is None:

@@ -22,7 +22,7 @@ from api.analytics.fleet.evidence_mark_store import FleetEvidenceMarkStore
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.fleet.turn_context import FleetTurnContext
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
-from api.analytics.scores.tier_row_run_registry import decide_scores_row_persist
+from api.analytics.scores.tier_row_run_registry import get_row_run
 from api.compute import orchestrator_submission
 from api.concepts.ship_id_holds import OPENING_TURN
 from api.exceptions import DiscardedWorkRefused
@@ -154,11 +154,11 @@ def test_the_stale_run_is_replaced_and_both_orders_converge(
     assert dag.game.planets.fetched_turns() == [STREAM_TURN + 1]
     assert [handle.state for handle in outcome["handles"]] == ["complete", "complete"]
     # The old node was aborted by the hook and replaced by the outer before the
-    # held re-admit ran; its run's persist is refused, so no evidence from it
-    # reached the scores row or any fleet ledger finalized on it.
+    # held re-admit ran; its run is gone, so no evidence from it reached the
+    # scores row or any fleet ledger finalized on it.
     assert old_node.state == "failed"
     assert dag.orchestrator.nodes[dag.scope("scores", STREAM_TURN)] is not old_node
-    assert not decide_scores_row_persist(old_run_id).allowed
+    assert get_row_run(old_run_id) is None
     expected_state_at_wake = "running" if order == "dispatchable" else "waiting_deps"
     assert [wake.scores_node_state for wake in wakes] == [expected_state_at_wake]
     assert len(registered) == expected_registrations

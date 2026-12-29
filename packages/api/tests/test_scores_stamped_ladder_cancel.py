@@ -3,8 +3,8 @@
 When a scores node execution ends by abort (``ComputeScopeAbortedError``), the
 scope-outcome listener applies ``CANCEL`` to the run the scope's ladder stamp
 names for that execution, in place of the plain stamp release: the session
-token is cancelled, so a running solver stops, and ``CANCEL_DENY`` refuses the
-run's late persist. A stamp written for a newer execution is left alone, and a
+token is cancelled, so a running solver stops, and the stamp goes, which refuses
+the run's late persist. A stamp written for a newer execution is left alone, and a
 tier wire build for an execution that has already ended claims nothing.
 
 The orchestrator tests run the real scores ``tier_solve`` wire builder on a
@@ -32,21 +32,16 @@ from api.analytics.scores.tier_row_run_registry import (
     StampedLadderRun,
     TierLadderStamp,
     claim_tier_ladder,
-    decide_scores_row_persist,
-    get_persist_admission,
     get_row_run,
     get_row_run_phase,
+    is_current_ladder_claim,
     new_tier_row_run,
     register_row_run,
 )
 from api.compute import ComputeScope
 from api.compute.errors import ComputeExecutionEndedError, ComputeScopeAbortedError
 from api.compute.orchestrator_observers import ScopeLifecycleSnapshot
-from api.streaming.table_stream.row_run_admission import (
-    PersistAdmission,
-    RowLifecycleOp,
-    RowRunPhase,
-)
+from api.streaming.table_stream.row_run_lifecycle import RowLifecycleOp, RowRunPhase
 
 from tests.scores_exports_helpers import FINISHED_SEARCH_EFFORT, inference_target_player_id
 from tests.scores_ladder_helpers import (
@@ -88,7 +83,8 @@ def registry_run(sample_turn) -> tuple[RowRun, ComputeScope]:
 
 def test_a_stamped_cancel_cancels_the_run_its_stamp_names(registry_run):
     run, scope = registry_run
-    assert claim_ladder(scope, execution_generation=GENERATION).run is run
+    claim = claim_ladder(scope, execution_generation=GENERATION)
+    assert claim.run is run
 
     cancelled = apply_scores_row_lifecycle(
         RowLifecycleOp.CANCEL, StampedLadderRun(scope=scope, execution_generation=GENERATION)
@@ -97,14 +93,15 @@ def test_a_stamped_cancel_cancels_the_run_its_stamp_names(registry_run):
     assert cancelled == run.run_id
     assert run.session.cancel_token.is_cancelled()
     assert get_row_run(run.run_id) is None
-    assert get_persist_admission(run.run_id) is PersistAdmission.CANCEL_DENY
+    assert not is_current_ladder_claim(scope, claim.stamp)
     assert _stamp(scope) is None
 
 
 def test_a_stamped_cancel_leaves_a_stamp_of_a_newer_execution(registry_run):
     run, scope = registry_run
     assert claim_ladder(scope, execution_generation=GENERATION).run is run
-    assert claim_ladder(scope, execution_generation=GENERATION + 1).run is run
+    newer_claim = claim_ladder(scope, execution_generation=GENERATION + 1)
+    assert newer_claim.run is run
 
     cancelled = apply_scores_row_lifecycle(
         RowLifecycleOp.CANCEL, StampedLadderRun(scope=scope, execution_generation=GENERATION)
@@ -113,8 +110,8 @@ def test_a_stamped_cancel_leaves_a_stamp_of_a_newer_execution(registry_run):
     assert cancelled is None
     assert not run.session.cancel_token.is_cancelled()
     assert get_row_run(run.run_id) is run
-    assert get_persist_admission(run.run_id) is PersistAdmission.ALLOW
-    assert _stamp(scope) == TierLadderStamp(run.run_id, GENERATION + 1, CLAIM_SCORES_EPOCH)
+    assert is_current_ladder_claim(scope, newer_claim.stamp)
+    assert newer_claim.stamp == TierLadderStamp(run.run_id, GENERATION + 1, CLAIM_SCORES_EPOCH)
 
 
 @pytest.mark.parametrize("generation", [GENERATION, GENERATION + 1], ids=["serving", "stale"])
@@ -155,13 +152,6 @@ def test_a_stamped_target_takes_only_cancel(registry_run):
 # --- A scores execution aborted on the orchestrator ---
 
 
-def _listen(ladder: ShellLadder) -> None:
-    """Attach the scores scope-outcome listener to the ladder's orchestrator."""
-    ladder.orchestrator.observers.register_scope_outcome_listener(
-        ladder.scheduler._on_orchestrator_scope_outcome
-    )
-
-
 def _abort(ladder: ShellLadder) -> int:
     generation = ladder.orchestrator.nodes[ladder.scope].execution_generation
     assert ladder.orchestrator.abort_scope(
@@ -192,7 +182,7 @@ def _record_row_terminals(ladder: ShellLadder, monkeypatch) -> list[dict[str, ob
 
 @pytest.mark.parametrize("stream_closed", [False, True], ids=["stream-open", "stream-closed"])
 def test_aborting_a_running_tier_step_cancels_its_stamped_run(ladder, monkeypatch, stream_closed):
-    _listen(ladder)
+    ladder.listen_for_scope_outcomes()
     delivered = _record_row_terminals(ladder, monkeypatch)
     ladder.submit()
     ladder.run_tier(CONTINUE)
@@ -205,7 +195,7 @@ def test_aborting_a_running_tier_step_cancels_its_stamped_run(ladder, monkeypatc
     generation = _abort(ladder)
 
     assert stamped.cancel_token.is_cancelled()
-    assert get_persist_admission(stamped.run_id) is PersistAdmission.CANCEL_DENY
+    assert not is_current_ladder_claim(ladder.scope, job_wire["ladderStamp"])
     assert get_row_run(stamped.run_id) is None
     assert stamped.run_id not in ladder.scheduler._runs
     assert _stamp(ladder.scope) is None
@@ -219,12 +209,11 @@ def test_aborting_a_running_tier_step_cancels_its_stamped_run(ladder, monkeypatc
     ladder.orchestrator.complete_pool_step(ladder.scope, generation, result_wire=result_wire)
 
     assert ladder.persisted_summary() is None
-    assert not decide_scores_row_persist(stamped.run_id).allowed
     assert delivered == []
 
 
 def test_a_wire_build_for_an_aborted_execution_claims_nothing(ladder):
-    _listen(ladder)
+    ladder.listen_for_scope_outcomes()
     ladder.submit()
     ladder.run_tier(CONTINUE)
     stamped_id = ladder.session.run_id
@@ -259,17 +248,17 @@ def _cancel_run(ladder: ShellLadder, run_id: str, monkeypatch) -> None:
 
 
 def test_cancelling_the_stamped_run_leaves_the_listener_only_its_stamp(ladder, monkeypatch):
-    _listen(ladder)
+    ladder.listen_for_scope_outcomes()
     ladder.submit()
     ladder.run_tier(CONTINUE)
     stamped = ladder.session
-    ladder.submitted_work[-1].job_wire_for(ladder.scope)
+    wire = ladder.submitted_work[-1].job_wire_for(ladder.scope)
 
     _cancel_run(ladder, stamped.run_id, monkeypatch)
 
     assert _stamp(ladder.scope) is None
     assert stamped.cancel_token.is_cancelled()
-    assert get_persist_admission(stamped.run_id) is PersistAdmission.CANCEL_DENY
+    assert not is_current_ladder_claim(ladder.scope, wire["ladderStamp"])
 
     # The step in flight when the cancel landed persists late.
     SCORES_PERSISTENCE_POLICY.persist(
@@ -279,7 +268,7 @@ def test_cancelling_the_stamped_run_leaves_the_listener_only_its_stamp(ladder, m
             "runId": stamped.run_id,
             "rowComplete": durable_row_complete("late persist after cancel").row_complete,
             "onWalk": False,
-            "claimEpoch": 0,
+            "ladderStamp": wire["ladderStamp"],
             "searchEffort": FINISHED_SEARCH_EFFORT,
             "improvesStoredRow": False,
         },
@@ -289,22 +278,22 @@ def test_cancelling_the_stamped_run_leaves_the_listener_only_its_stamp(ladder, m
 
 
 def test_cancelling_a_reopened_run_cancels_the_resumable_detached_shell(ladder, monkeypatch):
-    _listen(ladder)
+    ladder.listen_for_scope_outcomes()
     ladder.submit()
     ladder.run_tier(CONTINUE)
     detached = ladder.session
     ladder.close_stream()
     reopened = ladder.open_stream()
-    assert _stamp(ladder.scope).run_id == detached.run_id
+    detached_stamp = _stamp(ladder.scope)
+    assert detached_stamp.run_id == detached.run_id
 
     _cancel_run(ladder, reopened.run_id, monkeypatch)
 
     assert detached.cancel_token.is_cancelled()
-    assert get_row_run(detached.run_id) is None
-    assert get_persist_admission(detached.run_id) is PersistAdmission.CANCEL_DENY
+    assert not is_current_ladder_claim(ladder.scope, detached_stamp)
     assert _stamp(ladder.scope) is None
     for run_id in (detached.run_id, reopened.run_id):
-        assert not decide_scores_row_persist(run_id).allowed
+        assert get_row_run(run_id) is None
 
 
 # --- #632 D10, restated: an aborted execution never serves again ---

@@ -22,10 +22,7 @@ from api.analytics.military_score_inference.inference_table_stream_controller im
 from api.analytics.military_score_inference.inference_table_stream_registry import (
     reset_inference_table_stream_registry_for_tests,
 )
-from api.analytics.scores.tier_row_run_registry import (
-    decide_scores_row_persist,
-    get_persist_admission,
-)
+from api.analytics.scores.tier_row_run_registry import TierLadderStamp, is_current_ladder_claim
 from api.compute.errors import ComputeScopeAbortedError
 from api.compute.orchestrator import ComputeOrchestrator
 from api.compute.orchestrator_observers import ScopeLifecycleSnapshot
@@ -37,9 +34,9 @@ from api.services.inference_invalidation_service import InferenceInvalidationSer
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.memory_asset import MemoryAssetBackend
 from api.streaming.table_stream import stream_drain
-from api.streaming.table_stream.row_run_admission import PersistAdmission
 from api_test_support.export_chain_test_fixtures import NO_STORED_TURNS, SettingsOnlyTurnFacts
 
+from tests.scores_ladder_helpers import claim_ladder
 from tests.scores_row_lifecycle_test_helpers import (
     _patch_scores_dag_without_fleet_deps,
     attach_active_table_stream,
@@ -74,6 +71,18 @@ class _OpenStream:
 
     def scope(self, player_id: int) -> ComputeScope:
         return scores_root_scope_for_session(self.controller.scheduled_rows[player_id].session)
+
+    def claim_ladders(self) -> dict[ComputeScope, TierLadderStamp]:
+        """Claim each row's ladder for its node's execution, as its tier wire build does."""
+        stamps: dict[ComputeScope, TierLadderStamp] = {}
+        for player_id, run_id in self.run_ids().items():
+            scope = self.scope(player_id)
+            claim = claim_ladder(
+                scope, execution_generation=self.orchestrator.nodes[scope].execution_generation
+            )
+            assert claim is not None and claim.run.run_id == run_id
+            stamps[scope] = claim.stamp
+        return stamps
 
     def aborted_outcomes(self) -> list[ScopeLifecycleSnapshot]:
         return [snapshot for snapshot in self.outcomes if snapshot.is_intentional_abort]
@@ -111,14 +120,16 @@ def test_cancel_for_turn_write_aborts_with_queued_listeners_and_keeps_the_rows(
     open_stream, invalidation
 ):
     before = open_stream.run_ids()
+    stamps = open_stream.claim_ladders()
 
     invalidation.cancel_for_turn_write(invalidation.plan_turn_write(open_stream.turn_write))
 
     assert open_stream.run_ids() == before
     for player_id, run_id in before.items():
         assert run_id not in open_stream.scheduler._runs
-        assert get_persist_admission(run_id) is PersistAdmission.CANCEL_DENY
-        node = open_stream.orchestrator.nodes[open_stream.scope(player_id)]
+        scope = open_stream.scope(player_id)
+        assert not is_current_ladder_claim(scope, stamps[scope])
+        node = open_stream.orchestrator.nodes[scope]
         assert node.state == "failed"
         assert isinstance(node.error, ComputeScopeAbortedError)
     assert open_stream.aborted_outcomes() == []
@@ -157,11 +168,13 @@ def test_cancel_and_wake_use_the_stream_scheduler_not_the_service_scheduler(
 def test_cancel_run_variants_differ_only_in_draining(open_stream, cancel_method, drains_listeners):
     player_id = open_stream.player_ids[0]
     run_id = open_stream.run_ids()[player_id]
+    scope = open_stream.scope(player_id)
+    stamp = open_stream.claim_ladders()[scope]
 
     getattr(open_stream.scheduler, cancel_method)(run_id)
 
-    assert open_stream.orchestrator.nodes[open_stream.scope(player_id)].state == "failed"
-    assert get_persist_admission(run_id) is PersistAdmission.CANCEL_DENY
+    assert open_stream.orchestrator.nodes[scope].state == "failed"
+    assert not is_current_ladder_claim(scope, stamp)
     assert bool(open_stream.aborted_outcomes()) is drains_listeners
 
 
@@ -184,6 +197,7 @@ def test_cancel_run_variants_skip_the_abort_while_a_sibling_owns_the_scope(
 
 def test_wake_after_the_cancel_only_re_admits(open_stream, invalidation, monkeypatch):
     before = open_stream.run_ids()
+    stamps = open_stream.claim_ladders()
     invalidation.cancel_for_turn_write(invalidation.plan_turn_write(open_stream.turn_write))
     wake_aborts: list[tuple] = []
     monkeypatch.setattr(
@@ -200,8 +214,9 @@ def test_wake_after_the_cancel_only_re_admits(open_stream, invalidation, monkeyp
     for player_id, run_id in after.items():
         assert run_id != before[player_id]
         assert run_id in open_stream.scheduler._runs
-        assert not decide_scores_row_persist(before[player_id]).allowed
-        assert open_stream.orchestrator.nodes[open_stream.scope(player_id)].state == "running"
+        scope = open_stream.scope(player_id)
+        assert not is_current_ladder_claim(scope, stamps[scope])
+        assert open_stream.orchestrator.nodes[scope].state == "running"
 
 
 def test_old_runs_late_abort_listeners_close_no_re_admitted_run(open_stream, invalidation):

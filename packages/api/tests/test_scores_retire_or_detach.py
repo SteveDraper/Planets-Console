@@ -9,20 +9,20 @@ so detaching it retires it.
 from __future__ import annotations
 
 import pytest
-from api.analytics.scores.persist_decision import PersistDecision
 from api.analytics.scores.row_lifecycle import apply_scores_row_lifecycle
 from api.analytics.scores.tier_row_run_registry import (
     ClaimPrecedence,
+    LadderSource,
     StampedLadderRun,
-    decide_scores_row_persist,
     get_row_run,
     get_row_run_phase,
+    is_current_ladder_claim,
     new_tier_row_run,
     register_row_run,
     release_tier_ladder_for_scope,
     reset_tier_row_run_registry_for_tests,
 )
-from api.streaming.table_stream.row_run_admission import RowLifecycleOp, RowRunPhase
+from api.streaming.table_stream.row_run_lifecycle import RowLifecycleOp, RowRunPhase
 
 from tests.scores_exports_helpers import inference_target_player_id
 from tests.scores_ladder_helpers import (
@@ -64,7 +64,7 @@ def test_a_claim_keeps_the_background_run_that_survives_its_stream_runs_cancel(
     assert claim is not None
     assert claim.run is background
     assert claim.retired_run_ids == ()
-    assert claim.ladder_handed_over is False
+    assert claim.source is LadderSource.REBUILT
     assert background.pending_rebuild == NO_OVERRIDE_REBUILD
 
 
@@ -74,20 +74,20 @@ def test_detaching_a_run_no_stamp_names_retires_it(registered) -> None:
     apply_scores_row_lifecycle(RowLifecycleOp.DETACH, run.run_id)
 
     assert get_row_run(run.run_id) is None
-    assert decide_scores_row_persist(run.run_id) == PersistDecision.refuse(should_retire=False)
 
 
 def test_detaching_the_stamped_run_keeps_it_detached_for_resume_and_late_persist(
     registered,
 ) -> None:
     run, scope = registered
-    assert claim_ladder(scope).run is run
+    claim = claim_ladder(scope)
+    assert claim.run is run
 
     apply_scores_row_lifecycle(RowLifecycleOp.DETACH, run.run_id)
 
     assert get_row_run(run.run_id) is run
     assert get_row_run_phase(run.run_id) is RowRunPhase.DETACHED
-    assert decide_scores_row_persist(run.run_id) == PersistDecision.allow(retire_after_write=True)
+    assert is_current_ladder_claim(scope, claim.stamp)
 
 
 def test_a_stale_stamp_keeps_its_shell_until_the_next_claim_releases_it(registered) -> None:

@@ -28,7 +28,7 @@ from api.analytics.scores.row_lifecycle import apply_scores_row_lifecycle
 from api.analytics.scores.tier_row_run_registry import get_row_run, get_row_run_phase
 from api.compute.pools import reset_compute_worker_pool_for_tests
 from api.compute.runtime import get_compute_orchestrator, reset_orchestrators_for_tests
-from api.streaming.table_stream.row_run_admission import RowLifecycleOp, RowRunPhase
+from api.streaming.table_stream.row_run_lifecycle import RowLifecycleOp, RowRunPhase
 
 from tests.scores_exports_helpers import accept_stream_bound, minimal_stream_query_context
 from tests.scores_ladder_helpers import stamp_run_ladder

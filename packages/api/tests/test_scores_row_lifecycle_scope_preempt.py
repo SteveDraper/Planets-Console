@@ -29,18 +29,14 @@ from api.analytics.military_score_inference.tier_ladder_registration import (
     StreamBoundRegistration,
 )
 from api.analytics.scores.compute_orchestration import SCORES_TIER_SOLVE
-from api.analytics.scores.persist_decision import PersistDecision
-from api.analytics.scores.tier_row_run_registry import (
-    decide_scores_row_persist,
-    get_row_run_phase,
-)
+from api.analytics.scores.tier_row_run_registry import get_row_run_phase
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute.orchestrator import ComputeRequest
 from api.compute.pools import reset_compute_worker_pool_for_tests
 from api.compute.runtime import get_compute_orchestrator
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.storage.memory_asset import MemoryAssetBackend
-from api.streaming.table_stream.row_run_admission import RowRunPhase
+from api.streaming.table_stream.row_run_lifecycle import RowRunPhase
 from api_test_support.export_chain_test_fixtures import fixed_turn_settings
 
 from tests.scores_exports_helpers import accept_stream_bound, scores_export_context
@@ -107,9 +103,6 @@ def test_begin_scope_detaches_no_run(scheduler, sample_turn, claim):
     assert get_row_run_phase(session.run_id) is RowRunPhase.REGISTERED
     assert session.run_id in scheduler._runs
     assert not session.cancel_token.is_cancelled()
-    assert decide_scores_row_persist(session.run_id) == PersistDecision.allow(
-        retire_after_write=False
-    )
 
 
 @pytest.mark.parametrize("turn_offset", [1, 0], ids=["scope-change", "same-scope-preempt"])

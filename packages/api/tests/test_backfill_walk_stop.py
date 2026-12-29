@@ -32,7 +32,7 @@ from api.analytics.fleet_walk_analytics import FLEET_WALK_ANALYTIC_IDS
 from api.analytics.military_score_inference.inference_row_runner import (
     TierJobContinue,
 )
-from api.analytics.scores.tier_row_run_registry import get_persist_admission, get_row_run
+from api.analytics.scores.tier_row_run_registry import get_row_run, is_current_ladder_claim
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute.errors import ComputeScopeAbortedError
 from api.compute.in_flight_settle import PlayerWork
@@ -48,7 +48,6 @@ from api.exceptions import FleetScoresEvidenceOpenError
 from api.services.backfill_walk_stop import stop_backfill_walks
 from api.services.evidence_bump import BumpSettlePolicy
 from api.streaming.table_stream.registry_catalog import live_table_streams
-from api.streaming.table_stream.row_run_admission import PersistAdmission
 
 from tests.compute_lifecycle_records import record_lifecycle
 from tests.off_mode_catch_up_helpers import FLEET_SCORES_REGISTRY, context_at_turn
@@ -293,7 +292,7 @@ def test_a_running_scoreboard_tier_aborts_its_stamped_run_and_persists_nothing(l
     assert node.state == "failed"
     assert isinstance(node.error, ComputeScopeAbortedError)
     assert stamped.cancel_token.is_cancelled()
-    assert get_persist_admission(stamped.run_id) is PersistAdmission.CANCEL_DENY
+    assert not is_current_ladder_claim(ladder.scope, job_wire["ladderStamp"])
     assert get_row_run(stamped.run_id) is None
 
     monkeypatch.setattr(

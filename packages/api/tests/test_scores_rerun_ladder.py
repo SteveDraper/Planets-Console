@@ -62,6 +62,12 @@ def _start_rerun(ladder: ShellLadder) -> None:
     ladder.submit(runs_when_satisfied=True)
 
 
+def _start_first_solve(ladder: ShellLadder) -> None:
+    """Submit the ladder's row at Thorough with no row stored."""
+    ladder.session.search_effort_level = THOROUGH
+    ladder.submit(runs_when_satisfied=True)
+
+
 def test_a_rerun_solves_every_tier_and_replaces_the_stored_row(ladder) -> None:
     _start_rerun(ladder)
 
@@ -74,6 +80,7 @@ def test_a_rerun_solves_every_tier_and_replaces_the_stored_row(ladder) -> None:
     assert ladder.persisted_summary() == "searched further"
 
 
+@pytest.mark.parametrize("start", [_start_rerun, _start_first_solve], ids=["re-run", "first-solve"])
 @pytest.mark.parametrize(
     "saved_effort",
     [
@@ -83,11 +90,32 @@ def test_a_rerun_solves_every_tier_and_replaces_the_stored_row(ladder) -> None:
     ],
     ids=["solved-at-the-runs-level", "not-cut-off", "no-search-ran"],
 )
-def test_a_rerun_does_not_solve_over_a_row_its_level_cannot_improve(ladder, saved_effort) -> None:
-    _start_rerun(ladder)
+def test_a_run_does_not_solve_over_a_row_its_level_cannot_improve(
+    ladder, start, saved_effort
+) -> None:
+    start(ladder)
     _store_row(ladder, "saved meanwhile", saved_effort)
 
-    ladder.run_tier(AssertionError("the re-run solved"))
+    ladder.run_tier(AssertionError("the run solved"))
+
+    assert ladder.tier_steps == []
+    assert ladder.orchestrator.nodes[ladder.scope].state == "complete"
+    assert ladder.persisted_summary() == "saved meanwhile"
+
+
+@pytest.mark.parametrize("start", [_start_rerun, _start_first_solve], ids=["re-run", "first-solve"])
+def test_a_run_whose_answer_to_show_the_stored_row_was_discarded_is_asked_again(
+    ladder, start
+) -> None:
+    start(ladder)
+    _store_row(ladder, "saved meanwhile", RowSearchEffort(THOROUGH, is_cut_off=False))
+    # The wire is built at the moved epoch, so the orchestrator discards the step's answer.
+    ladder.bump_prior_fleet_turn()
+
+    ladder.run_tier(durable_row_complete("solved over it"))
+    assert ladder.orchestrator.nodes[ladder.scope].state == "running"
+    assert len(ladder.submitted_work) == 2
+    ladder.run_tier(durable_row_complete("solved over it"))
 
     assert ladder.tier_steps == []
     assert ladder.orchestrator.nodes[ladder.scope].state == "complete"
@@ -103,13 +131,27 @@ def test_a_rerun_whose_stored_row_was_deleted_solves_as_a_first_solve_does(ladde
     assert ladder.persisted_summary() == "solved afresh"
 
 
-def test_an_ordinary_run_never_reads_the_stored_rows_effort(ladder) -> None:
-    _store_row(ladder, "finished", RowSearchEffort(THOROUGH, is_cut_off=False))
-    ladder.submit(runs_when_satisfied=True)
+@pytest.mark.parametrize("start", [_start_rerun, _start_first_solve], ids=["re-run", "first-solve"])
+@pytest.mark.parametrize(
+    ("is_handed_over", "summary"),
+    [(False, "solved"), (True, "saved meanwhile")],
+    ids=["continued", "handed-over"],
+)
+def test_a_later_step_asks_about_the_stored_row_only_after_a_hand_over(
+    ladder, start, is_handed_over, summary
+) -> None:
+    start(ladder)
+    ladder.run_tier(CONTINUE)
+    if is_handed_over:
+        ladder.close_stream()
+        ladder.open_stream()
+    _store_row(ladder, "saved meanwhile", RowSearchEffort(THOROUGH, is_cut_off=False))
 
-    ladder.run_tier(durable_row_complete("solved again"))
+    ladder.run_tier(durable_row_complete("solved"))
 
-    assert ladder.persisted_summary() == "solved again"
+    assert len(ladder.tier_steps) == (1 if is_handed_over else 2)
+    assert ladder.orchestrator.nodes[ladder.scope].state == "complete"
+    assert ladder.persisted_summary() == summary
 
 
 def test_a_runs_level_is_its_ladders_until_a_rebuild_takes_the_sessions(ladder) -> None:

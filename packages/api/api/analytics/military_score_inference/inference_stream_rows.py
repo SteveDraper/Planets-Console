@@ -35,11 +35,11 @@ from api.analytics.military_score_inference.inference_stream_scope import Infere
 from api.analytics.military_score_inference.inference_stream_session import (
     InferenceRowStreamSession,
 )
-from api.analytics.military_score_inference.prior_fleet_walk import row_awaits_its_walk
 from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
     PriorTurnFleetTorpResolution,
 )
 from api.analytics.military_score_inference.search_effort import SearchEffortLevel
+from api.analytics.military_score_inference.stored_row_use import StoredRowUse, stored_row_use
 from api.analytics.scoreboard_evidence import annotate_scoreboard_paint
 from api.exceptions import SCORES_FAILURE_CLIENT_DETAIL, CoreAPIError
 from api.models.game import Score, TurnInfo
@@ -161,17 +161,12 @@ def resolve_row_stream_admission(
 ) -> RowStreamAdmission:
     """Decide whether a table-stream row is immediate, cached-complete, or tier-scheduled.
 
-    A stored row is cached-complete unless one of these schedules it:
-
-    - ``force_schedule`` is set.
-    - The row awaits its walk (``row_awaits_its_walk``, read only when
-      ``query_context`` is given): with Backfill earlier turns on, a row whose
-      prior fleet is not ensure-final schedules, so its walk is submitted
-      instead of the stored row standing in for it.
-    - The row can gain from ``rerun_below``, the stream's search effort level: a
-      re-run (``improves_stored_row``). It is one under ``force_schedule`` too, so
-      a cancelled re-run is admitted again as a re-run. A row that awaits its walk
-      is not: the walk replaces its prior fleet, and with it the row.
+    ``stored_row_use`` decides what a stored row does at ``rerun_below``, the
+    stream's search effort level. ``SHOW`` is cached-complete unless
+    ``force_schedule`` is set, ``IMPROVE`` schedules a re-run
+    (``improves_stored_row``), and ``AWAIT_WALK`` schedules an ordinary run.
+    ``IMPROVE`` is a re-run under ``force_schedule`` too, so a cancelled re-run is
+    admitted again as a re-run.
 
     A table stream passes its context and level; the export snapshot passes
     neither, so export precedence and the ensure probe still read a stored row
@@ -194,20 +189,20 @@ def resolve_row_stream_admission(
     if stored is None:
         return ScheduleRowAdmission(score=resolved, turn=turn, improves_stored_row=False)
 
-    can_gain = rerun_below is not None and stored.can_gain_from(rerun_below)
-    # Under force_schedule the walk matters only to a row that could be a re-run.
-    awaits_its_walk = (can_gain or not force_schedule) and row_awaits_its_walk(
+    use = stored_row_use(
+        stored,
+        rerun_below,
         query_context,
         turn,
         game_id=game_id,
         perspective=perspective,
         player_id=player_id,
     )
-    if force_schedule or can_gain or awaits_its_walk:
-        return ScheduleRowAdmission(
-            score=resolved, turn=turn, improves_stored_row=can_gain and not awaits_its_walk
-        )
-    return CachedCompleteRowAdmission(event=wire_complete_from_persisted_row(stored))
+    if use is StoredRowUse.SHOW and not force_schedule:
+        return CachedCompleteRowAdmission(event=wire_complete_from_persisted_row(stored))
+    return ScheduleRowAdmission(
+        score=resolved, turn=turn, improves_stored_row=use is StoredRowUse.IMPROVE
+    )
 
 
 def tag_inference_stream_event(

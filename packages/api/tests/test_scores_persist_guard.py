@@ -1,10 +1,11 @@
-"""A scores row persist is refused when its claim epoch is no longer current.
+"""A scores row persist is refused when its claim, or its claim's epoch, is no longer current.
 
 The orchestrator checks the epoch before it calls ``persist``, under its own
 lock, then releases that lock. The guard repeats the check under the
 player's hull mask key lock and fleet's generation lock for fleet@(N-1), and
 holds both across the write, so neither a mask change nor a fleet@(N-1) bump
-can land between the check and the write.
+can land between the check and the write. A tier step's persist also asks, in
+the same hold of the key lock, whether its ladder claim is still the scope's.
 """
 
 from __future__ import annotations
@@ -16,14 +17,14 @@ from unittest.mock import patch
 
 import pytest
 from api.analytics.military_score_inference.solver import STATUS_EXACT
-from api.analytics.scores import compute_orchestration
 from api.analytics.scores.compute_orchestration import (
-    CLAIM_EPOCH_WIRE_FIELD,
+    LADDER_STAMP_WIRE_FIELD,
     SCORES_PERSISTENCE_POLICY,
 )
-from api.analytics.scores.epoch import ScoresEpochPersistGuard
+from api.analytics.scores.epoch import ScoresEpochPersistGuard, player_row_saves_held
 from api.analytics.scores.export_services import resolve_scores_services
 from api.analytics.scores.hull_mask_overrides import HullMaskOverrides
+from api.analytics.scores.persist_guard import RowRunPersistRefused, TierRowPersistGuard
 from api.exceptions import DiscardedWorkRefused, ValidationError
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
@@ -33,7 +34,7 @@ from api_test_support.export_chain_test_fixtures import SettingsOnlyTurnFacts, f
 from tests.compute_orchestrator_fixtures import BACKGROUND_LANE_WAIT_SECONDS
 from tests.on_walk_helpers import fleet_persistence
 from tests.scores_exports_helpers import FINISHED_SEARCH_EFFORT, GAME_ID, NO_FLEET_QUERY_CONTEXT
-from tests.scores_ladder_helpers import ShellLadder, durable_row_complete
+from tests.scores_ladder_helpers import ShellLadder, claim_ladder, durable_row_complete
 
 pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
 
@@ -179,19 +180,25 @@ def test_a_persist_blocked_by_a_mask_change_sweep_is_refused(ladder):
     assert persist_outcomes == ["refused"]
 
 
+def _complete_tier_after(
+    ladder: ShellLadder, result_wire: object, change: Callable[[], None]
+) -> None:
+    """Complete the tier step; ``change`` runs just before its save enters the guard."""
+    save = ladder.persistence.persist_row_complete_guarded
+
+    def change_then_save(*args, **kwargs) -> None:
+        change()
+        save(*args, **kwargs)
+
+    with patch.object(ladder.persistence, "persist_row_complete_guarded", change_then_save):
+        ladder.complete_tier(result_wire)
+
+
 def test_a_mask_change_after_the_orchestrators_check_refuses_the_write(ladder):
     ladder.submit()
     result_wire = ladder.execute_tier(durable_row_complete("built from the old mask"))
-    decide = compute_orchestration.decide_scores_row_persist
 
-    def change_mask_then_decide(run_id: str):
-        ladder.change_mask()
-        return decide(run_id)
-
-    with patch.object(
-        compute_orchestration, "decide_scores_row_persist", side_effect=change_mask_then_decide
-    ):
-        ladder.complete_tier(result_wire)
+    _complete_tier_after(ladder, result_wire, ladder.change_mask)
 
     node = ladder.orchestrator.nodes[ladder.scope]
     assert ladder.persisted_summary() is None
@@ -219,16 +226,8 @@ def test_a_fleet_term_move_after_the_orchestrators_check_refuses_the_write(
     result_wire = ladder.execute_tier(durable_row_complete("built from the old fleet term"))
     term_before = ladder.fleet_term()
     move_fleet_term = prepare_fleet_term_move(ladder)
-    decide = compute_orchestration.decide_scores_row_persist
 
-    def move_then_decide(run_id: str):
-        move_fleet_term()
-        return decide(run_id)
-
-    with patch.object(
-        compute_orchestration, "decide_scores_row_persist", side_effect=move_then_decide
-    ):
-        ladder.complete_tier(result_wire)
+    _complete_tier_after(ladder, result_wire, move_fleet_term)
 
     node = ladder.orchestrator.nodes[ladder.scope]
     assert ladder.fleet_term() != term_before
@@ -352,11 +351,68 @@ def test_a_persist_wire_without_its_rerun_flag_is_rejected(ladder, flag):
     assert ladder.persisted_summary() is None
 
 
-def test_a_persist_wire_without_a_claim_epoch_is_rejected(ladder):
+@pytest.mark.parametrize("stamp", [{}, {LADDER_STAMP_WIRE_FIELD: 0}], ids=["missing", "an-epoch"])
+def test_a_persist_wire_without_a_ladder_stamp_is_rejected(ladder, stamp):
     ladder.submit()
-    result_wire = ladder.execute_tier(durable_row_complete("no claim epoch"))
+    result_wire = ladder.execute_tier(durable_row_complete("no ladder stamp"))
     payload = dict(result_wire.payload)
-    del payload[CLAIM_EPOCH_WIRE_FIELD]
+    del payload[LADDER_STAMP_WIRE_FIELD]
 
-    with pytest.raises(ValidationError, match=CLAIM_EPOCH_WIRE_FIELD):
-        SCORES_PERSISTENCE_POLICY.persist(ladder.ctx, ladder.scope, payload)
+    with pytest.raises(ValidationError, match=LADDER_STAMP_WIRE_FIELD):
+        SCORES_PERSISTENCE_POLICY.persist(ladder.ctx, ladder.scope, {**payload, **stamp})
+    assert ladder.persisted_summary() is None
+
+
+# --- The tier guard: the ladder claim, then the epoch ---
+
+
+@pytest.fixture
+def tier_guard(ladder) -> TierRowPersistGuard:
+    """The guard of a save made under the ladder's current claim."""
+    ladder.submit()
+    stamp = ladder.build_wire()[LADDER_STAMP_WIRE_FIELD]
+    return TierRowPersistGuard(ctx=ladder.ctx, scope=ladder.scope, stamp=stamp)
+
+
+def _claim_for_the_next_execution(guard: TierRowPersistGuard) -> None:
+    claim = claim_ladder(guard.scope, execution_generation=guard.stamp.execution_generation + 1)
+    assert claim is not None and claim.stamp != guard.stamp
+
+
+def test_the_tier_guard_refuses_a_current_claim_at_a_stale_epoch_as_discarded_work(
+    ladder, tier_guard
+):
+    with tier_guard.admitted():
+        pass
+
+    ladder.change_mask()
+
+    with pytest.raises(DiscardedWorkRefused), tier_guard.admitted():
+        pass
+
+
+def test_the_tier_guard_asks_for_the_claim_before_the_epoch(ladder, tier_guard):
+    _claim_for_the_next_execution(tier_guard)
+    ladder.change_mask()
+
+    with pytest.raises(RowRunPersistRefused), tier_guard.admitted():
+        pass
+
+
+def test_a_claim_made_while_a_save_waits_for_the_players_lock_refuses_that_save(ladder, tier_guard):
+    outcomes: list[str] = []
+
+    def save() -> None:
+        try:
+            with tier_guard.admitted():
+                outcomes.append("admitted")
+        except RowRunPersistRefused:
+            outcomes.append("refused")
+
+    with player_row_saves_held(resolve_scores_services(ladder.ctx), ladder.scope):
+        worker, saved = ladder.start_on_worker(save)
+        assert not saved.wait(timeout=0.2)
+        _claim_for_the_next_execution(tier_guard)
+    worker.join(timeout=5)
+
+    assert outcomes == ["refused"]

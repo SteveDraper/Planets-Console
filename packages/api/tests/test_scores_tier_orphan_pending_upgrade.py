@@ -28,7 +28,7 @@ from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.scores.compute_orchestration import run_scores_tier_solve
 from api.analytics.scores.tier_row_run_registry import (
     ClaimPrecedence,
-    _retire_row_run,
+    _drop_row_run,
     get_row_run,
     new_tier_row_run,
     register_row_run,
@@ -164,7 +164,7 @@ def test_orphan_empty_node_complete_delivers_terminal_to_open_stream(sample_turn
 
     # Premature retire: RowRun gone and scheduler no longer tracks the run,
     # but the open stream session still exists (UI in-progress / last event progress).
-    _retire_row_run(run.run_id)
+    _drop_row_run(run.run_id)
     assert get_row_run(run.run_id) is None
     assert scheduler._runs == {}
     assert session.player_id in controller.scheduled_rows

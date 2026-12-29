@@ -26,7 +26,12 @@ from api.compute.export_ensure import admit_export_scope_at_background
 from api.compute.submission_open import SubmissionOpen
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 
-from tests.production_dag_harness import STREAM_TURN, ProductionDag, build_production_dag
+from tests.production_dag_harness import (
+    STREAM_TURN,
+    ProductionDag,
+    build_production_dag,
+    wait_until,
+)
 from tests.production_dag_streams import (
     OpenStream,
     is_compute_settled,
@@ -35,7 +40,13 @@ from tests.production_dag_streams import (
     run_until,
     settle,
 )
-from tests.scores_rerun_helpers import CUT_OFF, SavedRow, StoredRowStream, record_saves
+from tests.scores_rerun_helpers import (
+    CUT_OFF,
+    SavedRow,
+    StoredRowStream,
+    cut_every_search_off,
+    record_saves,
+)
 from tests.turn_stored_harness_helpers import GAME_ID, PERSPECTIVE
 
 FAST, BALANCED, THOROUGH = SearchEffortLevel
@@ -67,18 +78,6 @@ def _scores_turns_run(dag: ProductionDag) -> set[int]:
     return {
         scope.turn for scope, _step in dag.executed_steps if scope.analytic_id == SCORES_ANALYTIC_ID
     }
-
-
-def _cut_every_search_off(monkeypatch) -> None:
-    """Make each solve from now on end as one its limits cut off."""
-    solve = compute_orchestration.run_inference_tier_job
-
-    def solve_and_cut_off(run, callbacks):
-        outcome = solve(run, callbacks)
-        run.ladder.ladder_state.search_cut_off = True
-        return outcome
-
-    monkeypatch.setattr(compute_orchestration, "run_inference_tier_job", solve_and_cut_off)
 
 
 # --- Which rows a level solves again ---
@@ -210,7 +209,7 @@ def test_a_run_saves_the_level_it_started_at_and_the_next_opening_uses_the_new_o
     row, saves, monkeypatch, is_cut_off, levels_solved
 ) -> None:
     if is_cut_off:
-        _cut_every_search_off(monkeypatch)
+        cut_every_search_off(monkeypatch)
     row.store_row("cut off", CUT_OFF)
     row.dag.search_effort_level = BALANCED
     row.open_and_hold()
@@ -255,7 +254,7 @@ class HandedOver:
 @pytest.fixture
 def handed_over(row, saves, monkeypatch) -> HandedOver:
     """The first stream has ended after one tier; the second has its row scheduled."""
-    _cut_every_search_off(monkeypatch)
+    cut_every_search_off(monkeypatch)
     solve = compute_orchestration.run_inference_tier_job
     solved_runs: list[tuple[str, SearchEffortLevel]] = []
 
@@ -304,6 +303,37 @@ def test_a_handed_over_run_that_is_overtaken_shows_the_stored_row(handed_over, s
         ("complete", "saved meanwhile")
     }
     assert saves == []
+
+
+@pytest.mark.parametrize("level", [FAST, BALANCED])
+def test_backfill_turned_on_during_a_rerun_ends_the_row_on_the_one_its_walk_solves(
+    dag, monkeypatch, level
+) -> None:
+    """The reopened row awaits its walk, so its run joins the re-run's node and is not overtaken."""
+    dag.set_backfill_earlier_turns(False)
+    first = open_stream(dag, SCORES_ANALYTIC_ID)
+    settle(dag, first)
+    first.end(dag)
+    row = StoredRowStream(dag, monkeypatch)
+    row.store_row("cut off", CUT_OFF)
+    rerun_stream = row.open_and_hold()
+    rerun_node = row.node
+
+    dag.set_backfill_earlier_turns(True)
+    rerun_stream.end(dag)
+    dag.search_effort_level = level
+    reopened = open_stream(dag, SCORES_ANALYTIC_ID)
+    wait_until(lambda: any(event.get("type") == "work_accepted" for event in reopened.events))
+    assert row.node is rerun_node
+    assert row.stored_row().summary == "cut off"
+    settle(dag, reopened)
+    reopened.end(dag)
+
+    stored = row.stored_row()
+    terminals = [event for event in reopened.events if event.get("type") in {"complete", "error"}]
+    assert {event["type"] for event in terminals} == {"complete"}
+    assert reopened.settled_row().terminal["summary"] == stored.summary != "cut off"
+    assert stored.search_effort == RowSearchEffort(level, is_cut_off=False)
 
 
 # --- A re-run admitted again, and a row that is not one ---

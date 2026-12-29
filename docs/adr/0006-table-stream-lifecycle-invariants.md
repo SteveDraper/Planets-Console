@@ -9,10 +9,11 @@ Scores and fleet table streams share multiplex/connect infrastructure ([ADR 0004
 - UUID tombstones for cancelled runs
 - Process-lifetime / FIFO cancel fences
 - Retained `CANCELLED` RowRun shells as persist denial
+- A scope-keyed record of the cancelled run, read by a persist decision separate from the write
 - Dual drain ledgers (`finished_run_ids` vs `multiplex_closed`)
 - Orchestrator demand / ENSURE auto-wake of parked nodes
 
-Those experiments converged on a multi-plane ownership model. Reopening “where cancel memory lives” or adding a second persist gate beside `PersistDecision` restarts the thrash. This ADR freezes the invariants.
+Those experiments converged on a multi-plane ownership model. Reopening “where a cancel is remembered” or adding a second persist gate beside the ladder claim question (§3) restarts the thrash. This ADR freezes the invariants.
 
 Full behavioral specification: [design-compute-orchestrator.md](../design-compute-orchestrator.md) (table-stream relationship section). Shared framework modules: [ADR 0004 addendum](0004-addendum-table-stream-session-framework.md).
 
@@ -20,14 +21,13 @@ Full behavioral specification: [design-compute-orchestrator.md](../design-comput
 
 The following are **invariants**, not preferences. A bug that seems to need a new store, fence, shell phase, or parallel cancel API is a design discussion first -- not a local `if` in persist or teardown.
 
-### 1. Cancel memory (scores)
+### 1. No cancel memory (scores)
 
-Cancel memory lives only as **scope-keyed compact** `PersistAdmission.CANCEL_DENY` in the scores row-run registry (`tier_row_run_registry`).
+Scores keeps no record that a run was cancelled. A cancel drops the run's shell, and with it the scope's ladder stamp when the stamp names the run. That alone refuses the run's saves (§3): a save may write only under the scope's current stamp, and a cancelled run's stamp is gone.
 
 - Never a retained shell phase (`RowRunPhase` is `REGISTERED` | `DETACHED` only).
-- Never a UUID tombstone set.
-- Never a cancel-fence side table parallel to admission or stream resolution.
-- At most one outstanding cancelled `run_id` per scores scope; a later `REGISTERED` for that scope supersedes it.
+- Never a UUID tombstone set, a cancel-fence side table or a per-scope record of the cancelled run.
+- Anything that must know a run was cancelled after its stamp is gone amends this ADR first.
 
 ### 2. Drain closed
 
@@ -40,35 +40,30 @@ Drain-closed is only `RowStreamResolution.multiplex_closed`, written/read throug
 - Exactly two justified **immediate or token-observed** seal callers: multiplex (generic token-observed, any analytic) and scores `apply_scores_row_lifecycle(CANCEL)` (immediate). A second seal is a no-op.
 - A failed re-admit closes its row through pending wire, not the session queue: `TableStreamControllerBase.close_failed_readmit` pushes the analytic's terminal for the row (`readmit_failure_terminal`: its error, or a result shown in the error's place) onto `pending_wire_events`, which the multiplex yields before it checks a cancel token, and closes the drain, only while the attempt is still the player's latest and the analytic admits the failure. Scores admits through `transition_soft_provisional`, so the row is `SOFT_PROVISIONAL` and the orphan node's later outcome repaints it: a durable completion upgrades it, and an empty completion repaints the admission wire when admission can paint and otherwise leaves the error. A row already cancelled stays silent. Scores releases the failed run by `DETACH` (§4); fleet by token-only `cancel_player_run` (§7).
 
-### 3. Persist write / refuse / retire plan (scores)
+### 3. Whether a save may write (scores)
 
-The full persist plan is only `PersistDecision` from
-`tier_row_run_registry.decide_scores_row_persist` (admission + shell phase under
-one lock; pure map in `persist_decision.persist_decision_from_admission`):
+A tier step's row save may write only while its **ladder claim** is still the scope's current one. That is one question, `tier_row_run_registry.is_current_ladder_claim(scope, stamp)`: the scope's `TierLadderStamp` must equal the stamp the step's claim wrote, which the job wire and the persist payload carry as `ladderStamp`.
 
-- `allowed` -- may write
-- `should_retire` -- on refuse, retire compact cancel admission after silent no-write
-- `retire_after_write` -- on allow, retire the retained shell after a successful write (`DETACHED` late persist)
-- A superseded cancel (§1: a later `REGISTERED` run at the scope replaced its compact cancel memory) is `ABSENT`: `refuse(should_retire=False)`, no write, and nothing to retire
+- The whole stamp is compared (run id, node execution generation, scores epoch), so a newer execution's claim refuses an older one's save also when both name the same run.
+- No stamp means no save. A cancel, a retire and the node's end each release the stamp; `DETACH` keeps it, so a detached step still saves.
+- The question is asked inside the lock that serialises the player's row saves (`scores.epoch.player_row_saves_held`, the player's hull mask key lock), and the write is made in the same hold. A save that stalled before the lock while a newer run claimed the scope therefore writes nothing.
+- `TierRowPersistGuard` owns the order: the player's row-save lock; the claim question, under the registry's lock, which is released again; then `ScoresEpochPersistGuard`, which takes fleet's generation lock for the scores epoch. The question comes before that lock because no other lock may be taken inside it.
+- A save already past the question cannot be refused, so a newer run waits for it: right after its claim, before it solves, its wire build reads the stored row inside the same lock. It ends without solving when that row is one it should show (`stored_row_use`). A run that has started its ladder is not asked again: the answer was to solve, and no older save can land after it. A run whose ladder rebuild still waits is asked at every claim, because the orchestrator discards an answer whose scores epoch moved before the claim.
+- A refused claim raises `RowRunPersistRefused`, which the persist policy catches: a silent no-write, with no evidence loss and no notification. A stale scores epoch raises `DiscardedWorkRefused`, so a node that is still live is queued again.
 
-Admission and shell phase are snapshotted atomically into that decision. Once
-the decision is taken, a later cancel does not revoke it for that persist
-attempt -- the policy writes or refuses from the decision alone and must not
-re-probe admission. Production persist policy must not re-read
-`PersistAdmission` or `RowRunPhase` beside that decision. Stream-resolution FSM
-state does not gate persist.
+A cancel that lands before the question refuses the save; one that lands after it does not stop the write. The save does not retire the run's shell: the node's end releases the stamp and retires a `DETACHED` shell. Production persist policy must not read `RowRunPhase` beside the claim question. Stream-resolution FSM state does not gate persist.
 
 ### 4. Lifecycle mutation (scores)
 
-Shell + admission + cancel seal + session token cancel go only through `apply_scores_row_lifecycle` (`RowLifecycleOp`: `DETACH` | `CANCEL` | `RETIRE`).
+Detaching, cancelling or retiring a run (its shell, the cancel seal and the session token cancel) goes only through `apply_scores_row_lifecycle` (`RowLifecycleOp`: `DETACH` | `CANCEL` | `RETIRE`).
 
 - No parallel `cancel_intent` module or second cancel entrypoint.
 - Scheduler `abort_scope` and stream-map pops stay on the scheduler plane (outside the lifecycle command), invoked from `cancel_run` after CANCEL -- not from DETACH.
 - The tier registry applies the same RETIRE side internally, without a new op, when a `tier_solve` ladder claim stamps one run for a scope, the top of the scope's ranking (the latest stream run, then the stamped run, then the earliest background run; `tier_row_run_registry._rank_scope_runs_locked`): every other `REGISTERED` or `DETACHED` run for that scope is retired (ladder hand-over), as a `DETACHED` shell whose ladder lost the scope already was. Until that claim, a run that loses the ranking stays registered, so it can win once the runs above it leave.
 - `DETACH` keeps a shell, as `DETACHED`, only while the scope's ladder stamp names it (a mid-ladder row that may resume, be handed over or persist late). Any other run has no step in flight and no persist to come, so `DETACH` applies the RETIRE side to it ([#698](https://github.com/SteveDraper/Planets-Console/issues/698)).
-- A ladder rebuild ([#656](https://github.com/SteveDraper/Planets-Console/issues/656)) replaces a run's ladder without a lifecycle op: the shell, its phase and its admission are unchanged.
-- `CANCEL` takes a run id or a guarded target, `StampedLadderRun(scope, execution_generation)`: the run the scope's tier-ladder stamp names for that scores node execution. The registry releases the stamp and applies the CANCEL side to the shell it names in one hold, and only while the stamp still has that generation; a stamp written for a newer execution is untouched. This is the same op through the same entry point, not a second cancel API.
-- Two orders reach CANCEL. Explicit `cancel_run` applies CANCEL, then aborts. When the orchestrator aborts first (a game change stopping a walk), the scores scope-outcome listener applies CANCEL on the stamped target for the aborted execution, in place of its plain stamp release, then forgets the run on the scheduler plane. In that order a persist whose `PersistDecision` was taken before the CANCEL may still write (§3).
+- A ladder rebuild ([#656](https://github.com/SteveDraper/Planets-Console/issues/656)) replaces a run's ladder without a lifecycle op: the shell and its phase are unchanged.
+- `CANCEL` takes a run id or a guarded target, `StampedLadderRun(scope, execution_generation)`: the run the scope's tier-ladder stamp names for that scores node execution. The registry drops the shell the stamp names, and the stamp with it, in one hold, and only while the stamp still has that generation; a stamp written for a newer execution is untouched. This is the same op through the same entry point, not a second cancel API.
+- Two orders reach CANCEL. Explicit `cancel_run` applies CANCEL, then aborts. When the orchestrator aborts first (a game change stopping a walk), the scores scope-outcome listener applies CANCEL on the stamped target for the aborted execution, in place of its plain stamp release, then forgets the run on the scheduler plane. In either order the CANCEL releases the stamp, so it refuses a save that has not yet asked its claim question; a save that has asked may still write (§3).
 - An intentional abort is not a row terminal. `ScopeLifecycleSnapshot.is_intentional_abort` (failed with `ComputeScopeAbortedError`) is the one test, read by the scores listener above and by the fleet listener (§7). Whoever ended the node owns the row's next step: an explicit cancel re-admits or tears down the row itself, and a settle reschedules the live rows whose own root it stopped (`analytics/walk_row_reschedule.py`, through `OnWalkStreamController.reschedule_player`). The **Backfill walk stop** does this in its follow-up, after its drain, so a row still open on the game (a second tab, or a stop that arrives late) restarts its walk instead of erroring or hanging.
 - A `tier_solve` claim made for an execution that has already ended changes nothing: it neither stamps nor retires, so a late wire build cannot take a reopened stream's run.
 
@@ -115,7 +110,7 @@ Fleet observation option-lock refine (foreign-hull drop, keep-prior empty refine
 
 ### 7. Fleet cancel (intentional asymmetry)
 
-Fleet does **not** adopt scores shell/admission machinery.
+Fleet does **not** adopt scores shell/ladder-stamp machinery.
 
 - `cancel_player_run` is **token-only** (cancel session token + drop scheduler map).
 - Drain silence uses the generic multiplex token-observed `seal_canceled` path.
@@ -123,14 +118,14 @@ Fleet does **not** adopt scores shell/admission machinery.
 - Fleet reschedule passes no run lookup: it cancels only the installed row's run, and a run from an overtaken attempt is released by that attempt's own install.
 - The fleet scope-outcome listener paints no error for an intentional abort of any node on a row's chain (§4); the settle that ended it reschedules the row.
 
-Copying scores `PersistAdmission` / retained shells into fleet to “unify cancel” is out of scope unless a future ADR revises this asymmetry.
+Copying scores retained shells / ladder stamps into fleet to “unify cancel” is out of scope unless a future ADR revises this asymmetry.
 
 ## Consequences
 
-- Scores persist policy branches only on `PersistDecision` fields.
-- New cancel/persist races are fixed inside the existing planes (admission, `stream_drain`, lifecycle op, wake reasons) or by amending this ADR.
+- Whether a scores save may write is decided only by the ladder claim question and the scores epoch, asked in the hold that writes the row (§3).
+- New cancel/persist races are fixed inside the existing planes (ladder claim, `stream_drain`, lifecycle op, wake reasons) or by amending this ADR.
 - Design doc table-stream section and ADR 0004 addendum defer to these invariants for ownership; ADR 0005 remains the orchestrator singleton decision.
-- Tests for lifecycle should stay split by ownership plane (shell/admission, drain/resolution, detach persist, scope preempt) so the next race fix does not grow a single scrapbook suite.
+- Tests for lifecycle should stay split by ownership plane (shell/ladder claim, drain/resolution, detach persist, scope preempt) so the next race fix does not grow a single scrapbook suite.
 
 ## See also
 

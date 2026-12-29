@@ -11,6 +11,7 @@ from api.analytics.military_score_inference.inference_admission import STATUS_PL
 from api.analytics.military_score_inference.search_effort import RowSearchEffort, SearchEffortLevel
 from api.analytics.military_score_inference.solver import STATUS_EXACT, STATUS_TIME_LIMITED
 from api.analytics.scores.compute_orchestration import SCORES_PERSISTENCE_POLICY
+from api.analytics.scores.tier_row_run_registry import TierLadderStamp
 from api.exceptions import ValidationError
 from api.serialization.inference_row_persistence import (
     INFERENCE_ROW_PERSISTENCE_VERSION,
@@ -22,7 +23,11 @@ from api.serialization.inference_row_persistence import (
 )
 
 from tests.scores_exports_helpers import GAME_ID
-from tests.scores_ladder_helpers import durable_row_complete
+from tests.scores_ladder_helpers import (
+    CLAIM_EXECUTION_GENERATION,
+    CLAIM_SCORES_EPOCH,
+    durable_row_complete,
+)
 
 pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
 
@@ -230,7 +235,9 @@ def test_persist_refuses_a_payload_without_a_row_search_effort(ladder, payload_e
         "runId": ladder.session.run_id,
         "rowComplete": durable_row_complete("no effort").row_complete,
         "onWalk": False,
-        "claimEpoch": 0,
+        "ladderStamp": TierLadderStamp(
+            ladder.session.run_id, CLAIM_EXECUTION_GENERATION, CLAIM_SCORES_EPOCH
+        ),
         **payload_effort,
     }
 

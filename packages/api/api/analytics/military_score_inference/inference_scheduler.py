@@ -253,7 +253,7 @@ class InferenceRowScheduler(
         Returns the run that holds the scope now
         (``tier_row_run_registry.get_row_run_for_scope``), so a duplicate run
         for the same scope that loses the ranking never shadows it. ``DETACHED``
-        shells (and cancelled admissions with no shell) are not re-attached here.
+        shells are not re-attached here.
         """
         from api.analytics.scores.tier_row_run_registry import get_row_run_for_scope
 

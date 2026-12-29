@@ -27,6 +27,7 @@ from api.analytics.military_score_inference.prior_turn_fleet_resolution import (
 )
 from api.analytics.military_score_inference.row_run import RowRun
 from api.analytics.military_score_inference.search_effort import RowSearchEffort
+from api.analytics.military_score_inference.stored_row_use import StoredRowUse, stored_row_use
 from api.analytics.military_score_inference.tier_ladder import LadderRebuild, rebuild_tier_ladder
 from api.analytics.off_mode_wire import (
     ON_WALK_WIRE_FIELD,
@@ -34,17 +35,18 @@ from api.analytics.off_mode_wire import (
     parse_off_mode_wire,
 )
 from api.analytics.scores.epoch import (
-    ScoresEpochPersistGuard,
     current_scores_epoch,
+    player_row_saves_held,
     scores_epoch_from,
 )
 from api.analytics.scores.export_services import ScoresExportContext, resolve_scores_services
 from api.analytics.scores.exports import stored_closed_horwasp_skip
+from api.analytics.scores.persist_guard import RowRunPersistRefused, TierRowPersistGuard
 from api.analytics.scores.prior_fleet_resolution import resolve_prior_fleet_for_scores
-from api.analytics.scores.row_lifecycle import apply_scores_row_lifecycle
 from api.analytics.scores.tier_row_run_registry import (
+    LadderSource,
+    TierLadderStamp,
     claim_tier_ladder,
-    decide_scores_row_persist,
     get_row_run,
     get_tier_callbacks,
     take_pending_rebuild,
@@ -63,7 +65,6 @@ from api.concepts.accelerated_scoreboard import (
 )
 from api.evidence_losses import EMPTY_EVIDENCE_WATCH, EvidenceWatch
 from api.exceptions import ScoresTierOutcomeError, ValidationError
-from api.streaming.table_stream.row_run_admission import RowLifecycleOp
 
 SCORES_MATERIALIZE = "materialize"
 SCORES_TIER_SOLVE = "tier_solve"
@@ -71,9 +72,9 @@ SCORES_TIER_SOLVE_PROFILE_INDEX = 1
 
 logger = logging.getLogger(__name__)
 
-# The scores epoch a tier step's ladder was claimed at, carried from its job
+# The ``TierLadderStamp`` of a tier step's ladder claim, carried from its job
 # wire to its persist.
-CLAIM_EPOCH_WIRE_FIELD = "claimEpoch"
+LADDER_STAMP_WIRE_FIELD = "ladderStamp"
 
 SCORES_COMPUTE_PROFILE = AnalyticComputeProfile(
     steps=(
@@ -136,7 +137,7 @@ def build_scores_tier_solve_job_wire(
     is_execution_live: Callable[[], bool],
     **_kwargs: object,
 ) -> dict[str, Any]:
-    """Assemble a serializable job wire for one scores inference tier step.
+    """Assemble the in-process job wire for one scores inference tier step.
 
     Horwasp production is not modeled. That classification writes the skip row
     and returns the evidence-closed sentinel before the ladder claim, fleet
@@ -168,8 +169,12 @@ def build_scores_tier_solve_job_wire(
     replaces ``session.prior_fleet`` on the claimed run, which is what its tier
     step reads. The ladder is not touched.
 
-    A claimed re-run whose stored row its level can no longer improve gets the
-    evidence-closed sentinel too, so the better row is never solved over.
+    A claimed run gets the evidence-closed sentinel too when the row stored for
+    its scope is one it should show (``stored_row_use``), so a better row is
+    never solved over. The question waits for a save already past its own claim
+    question. A run that has started its ladder is not asked again: the answer
+    was to solve, and no older save can land after it was given. Until then
+    each claim asks, since the orchestrator may have discarded the last answer.
 
     A claim for an execution that ended while its wire was being built raises
     ``ComputeExecutionEndedError`` and changes nothing; the orchestrator
@@ -177,7 +182,7 @@ def build_scores_tier_solve_job_wire(
 
     The wire carries ``onWalk`` from the node's submission open, so the persist
     it produces classifies stamp versus bump by this execution's walk
-    membership.
+    membership, and ``ladderStamp``, the claim that persist must still hold.
     """
     export_scope = _export_scope_for_compute(scope)
     if export_scope is None:
@@ -223,9 +228,9 @@ def build_scores_tier_solve_job_wire(
     run = claim.run
     scheduler = resolve_scores_services(ctx).scheduler
     scheduler.forget_runs(claim.retired_run_ids)
-    if _is_rerun_overtaken(ctx, scope, run):
+    if claim.source is not LadderSource.CONTINUED and _is_run_overtaken(ctx, scope, run):
         return _evidence_closed_skip_wire(scope)
-    if claim.ladder_handed_over:
+    if claim.source is LadderSource.HANDED_OVER:
         scheduler.deliver_held_solutions_to_stream(run.session)
 
     turn = ctx.load_turn(export_scope.turn)
@@ -254,21 +259,37 @@ def build_scores_tier_solve_job_wire(
         "turn": scope.turn,
         "playerId": scope.player_id,
         ON_WALK_WIRE_FIELD: submission_open.on_walk,
-        CLAIM_EPOCH_WIRE_FIELD: claim_epoch,
+        LADDER_STAMP_WIRE_FIELD: claim.stamp,
     }
 
 
-def _is_rerun_overtaken(ctx: AnalyticQueryContext, scope: ComputeScope, run: RowRun) -> bool:
-    """Whether ``run`` is a re-run whose stored row has nothing to gain from the run's level.
+def _is_run_overtaken(ctx: AnalyticQueryContext, scope: ComputeScope, run: RowRun) -> bool:
+    """Whether the row stored for ``scope`` is one ``run`` should show instead of solving.
 
-    Another run can save the row between the re-run's admission and its claim. A
-    row deleted meanwhile leaves the re-run to solve like any first solve.
+    Asked after ``run``'s claim, which refuses every save that has not yet
+    asked its claim question. The stored row is read under the hold such a save
+    writes in, so one already past that question is waited for and no older save
+    can land after the read.
     """
-    persistence = resolve_scores_services(ctx).persistence
-    if not run.session.improves_stored_row or persistence is None:
+    services = resolve_scores_services(ctx)
+    if services.persistence is None:
         return False
-    stored = persistence.get_row(scope.game_id, scope.perspective, scope.turn, scope.player_id)
-    return stored is not None and not stored.can_gain_from(run.search_effort_level)
+    with player_row_saves_held(services, scope):
+        stored = services.persistence.get_row(
+            scope.game_id, scope.perspective, scope.turn, scope.player_id
+        )
+    if stored is None:
+        return False
+    use = stored_row_use(
+        stored,
+        run.search_effort_level,
+        ctx,
+        run.session.turn,
+        game_id=scope.game_id,
+        perspective=scope.perspective,
+        player_id=scope.player_id,
+    )
+    return use is StoredRowUse.SHOW
 
 
 def _evidence_closed_skip_wire(scope: ComputeScope) -> dict[str, Any]:
@@ -388,7 +409,7 @@ def _tier_persist_payload(
 ) -> dict[str, object]:
     """Build the persist payload for a row complete from its job wire and its run's ladder.
 
-    A wire without a claim epoch (the tier-solve probe never claims) leaves it
+    A wire without a ladder stamp (the tier-solve probe never claims) leaves it
     off the payload, so persist rejects it.
     """
     payload: dict[str, object] = {
@@ -397,8 +418,8 @@ def _tier_persist_payload(
         "searchEffort": run.ladder.ladder_state.row_search_effort(),
         "improvesStoredRow": run.session.improves_stored_row,
     }
-    if CLAIM_EPOCH_WIRE_FIELD in job_wire:
-        payload[CLAIM_EPOCH_WIRE_FIELD] = job_wire[CLAIM_EPOCH_WIRE_FIELD]
+    if LADDER_STAMP_WIRE_FIELD in job_wire:
+        payload[LADDER_STAMP_WIRE_FIELD] = job_wire[LADDER_STAMP_WIRE_FIELD]
     copy_submission_open_fields(job_wire, payload)
     return payload
 
@@ -440,13 +461,16 @@ class ScoresPersistencePolicy:
         scope: ComputeScope,
         result_wire: object,
     ) -> None:
+        """Write the row a tier step solved, while the step's ladder claim is current.
+
+        The guard asks inside the player's row-save lock. A save whose claim is
+        no longer current writes nothing and returns; a stale scores epoch
+        raises ``DiscardedWorkRefused``.
+        """
         if not isinstance(result_wire, dict):
             raise TypeError(
                 f"scores persist result wire must be dict, got {type(result_wire).__name__}"
             )
-        run_id = result_wire.get("runId")
-        if not isinstance(run_id, str):
-            raise TypeError("scores persist result wire missing string runId")
         row_complete = result_wire.get("rowComplete")
         if not isinstance(row_complete, RowComplete):
             raise TypeError("scores persist result wire missing RowComplete payload")
@@ -462,11 +486,11 @@ class ScoresPersistencePolicy:
             raise ValidationError(
                 f"scores persist result wire requires boolean {ON_WALK_WIRE_FIELD}"
             )
-        # The scores epoch the step's ladder was claimed at, carried from its job wire.
-        claim_epoch = result_wire.get(CLAIM_EPOCH_WIRE_FIELD)
-        if type(claim_epoch) is not int:
+        # The step's ladder claim, carried from its job wire.
+        ladder_stamp = result_wire.get(LADDER_STAMP_WIRE_FIELD)
+        if not isinstance(ladder_stamp, TierLadderStamp):
             raise ValidationError(
-                f"scores persist result wire requires integer {CLAIM_EPOCH_WIRE_FIELD}"
+                f"scores persist result wire requires a TierLadderStamp {LADDER_STAMP_WIRE_FIELD}"
             )
 
         export_scope = _export_scope_for_compute(scope)
@@ -477,35 +501,23 @@ class ScoresPersistencePolicy:
         if services.persistence is None:
             return
 
-        # Cancel vs detach / late-persist retire: sole plan is PersistDecision
-        # (atomic registry snapshot). Once taken, a later cancel does not
-        # revoke this attempt. Unknown run_id with no admission must not write.
-        # Live REGISTERED shells stay so peer bindings can still resolve the
-        # same RowRun; a stream end detaches them (retiring any run no ladder
-        # stamp names). DETACHED late persist sets retire_after_write; cancel
-        # deny sets should_retire.
-        decision = decide_scores_row_persist(run_id)
-        if not decision.allowed:
-            # Silent no-write for both cancel deny and unknown/absent. Retire
-            # only when the refuse carries should_retire (cancel admission).
-            if decision.should_retire:
-                apply_scores_row_lifecycle(RowLifecycleOp.RETIRE, run_id)
+        try:
+            services.persistence.persist_row_complete_guarded(
+                row_complete,
+                guard=TierRowPersistGuard(ctx=ctx, scope=scope, stamp=ladder_stamp),
+                game_id=export_scope.game_id,
+                perspective=export_scope.perspective,
+                host_turn=export_scope.turn,
+                player_id=export_scope.player_id,
+                query_context=ctx,
+                on_walk=on_walk,
+                search_effort=search_effort,
+                rerun_run_id=ladder_stamp.run_id if improves_stored_row else None,
+            )
+        except RowRunPersistRefused:
+            # A cancelled, retired or replaced run saves nothing, silently: a
+            # stale scores epoch is what re-queues a node that is still live.
             return
-
-        services.persistence.persist_row_complete_guarded(
-            row_complete,
-            guard=ScoresEpochPersistGuard(ctx=ctx, scope=scope, epoch=claim_epoch),
-            game_id=export_scope.game_id,
-            perspective=export_scope.perspective,
-            host_turn=export_scope.turn,
-            player_id=export_scope.player_id,
-            query_context=ctx,
-            on_walk=on_walk,
-            search_effort=search_effort,
-            rerun_run_id=run_id if improves_stored_row else None,
-        )
-        if decision.retire_after_write:
-            apply_scores_row_lifecycle(RowLifecycleOp.RETIRE, run_id)
 
     def invalidation_generation(self, ctx: AnalyticQueryContext, scope: ComputeScope) -> int:
         return current_scores_epoch(ctx, scope)
