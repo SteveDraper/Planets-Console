@@ -52,7 +52,11 @@ from api.exceptions import INTERNAL_ERROR_DETAIL, client_error_detail
 from api.models.game import TurnInfo
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
 from api.streaming.table_stream.connect import AdmissionDispatch, AdmissionSubmit
-from api.streaming.table_stream.controller_base import RowReschedule, TableStreamControllerBase
+from api.streaming.table_stream.controller_base import (
+    ReadmitFailureTerminal,
+    RowReschedule,
+    TableStreamControllerBase,
+)
 from api.streaming.table_stream.row_stream_resolution import SoftTransition
 from api.streaming.table_stream.row_stream_resolution_registry import (
     transition_soft_provisional,
@@ -254,22 +258,24 @@ class InferenceTableStreamController(
             case StreamBoundRegistration(admission_submit=admission_submit):
                 return self._deferred_schedule_dispatch(registered.row, prelude, admission_submit)
 
-    def readmit_failure_wire_events(
+    def readmit_failure_terminal(
         self,
         player_id: int,
         error: Exception,
         installed: ScheduledInferenceRow | None,
-    ) -> tuple[dict[str, object], ...]:
+    ) -> ReadmitFailureTerminal:
         """The stored row when the failed attempt installed a re-run, else the error."""
-        stored_row = None if installed is None else stored_row_for_failed_rerun(installed.session)
-        return (
-            tag_inference_stream_event(
-                stored_row
-                or inference_error_event(client_error_detail(error, INTERNAL_ERROR_DETAIL)),
-                player_id=player_id,
-                run_id=None if installed is None else installed.session.run_id,
-            ),
+        event = None if installed is None else stored_row_for_failed_rerun(installed.session)
+        error_detail = None
+        if event is None:
+            error_detail = client_error_detail(error, INTERNAL_ERROR_DETAIL)
+            event = inference_error_event(error_detail)
+        tagged = tag_inference_stream_event(
+            event,
+            player_id=player_id,
+            run_id=None if installed is None else installed.session.run_id,
         )
+        return ReadmitFailureTerminal((tagged,), error_detail)
 
     def admit_readmit_failure(self, installed: ScheduledInferenceRow) -> bool:
         """Record the failed row ``SOFT_PROVISIONAL``, so a later durable outcome repaints it.

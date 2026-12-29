@@ -50,6 +50,7 @@ from tests.inference_observation_helpers import reported_row_observation
 from tests.scores_exports_helpers import (
     ADMIT_EVERY_WRITE,
     FINISHED_SEARCH_EFFORT,
+    NO_FLEET_QUERY_CONTEXT,
     schedule_connect_row,
 )
 from tests.table_stream_multiplex_helpers import SCORES_WIRE_ARGUMENTS, read_until_drains_close
@@ -138,11 +139,9 @@ def _persist_session_row(
         perspective=session.perspective,
         host_turn=session.turn_number,
         player_id=session.player_id,
-        query_context=session.query_context,
+        query_context=NO_FLEET_QUERY_CONTEXT,
         on_walk=False,
         search_effort=FINISHED_SEARCH_EFFORT,
-        run_id="run",
-        improves_stored_row=False,
     )
 
 

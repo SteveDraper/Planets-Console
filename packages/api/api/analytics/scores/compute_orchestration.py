@@ -502,8 +502,7 @@ class ScoresPersistencePolicy:
             query_context=ctx,
             on_walk=on_walk,
             search_effort=search_effort,
-            run_id=run_id,
-            improves_stored_row=improves_stored_row,
+            rerun_run_id=run_id if improves_stored_row else None,
         )
         if decision.retire_after_write:
             apply_scores_row_lifecycle(RowLifecycleOp.RETIRE, run_id)

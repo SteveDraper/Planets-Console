@@ -153,10 +153,9 @@ def test_fleet_finalizes_when_scores_skips_on_evidence_both_read_as_closed(
         perspective=scores_scope.perspective,
         host_turn=scores_scope.turn,
         player_id=walk.player_id,
+        query_context=walk.ctx,
         on_walk=False,
         search_effort=FINISHED_SEARCH_EFFORT,
-        run_id="run",
-        improves_stored_row=False,
     )
     assert ScoresPersistencePolicy().is_satisfied(walk.ctx, scores_scope)
     tier_runs: list[RowRun] = []

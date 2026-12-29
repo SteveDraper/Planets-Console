@@ -40,7 +40,11 @@ from tests.accelerated_segment_helpers import (
     window_backfill_orchestration,
 )
 from tests.inference_observation_helpers import reported_row_observation
-from tests.scores_exports_helpers import ADMIT_EVERY_WRITE, FINISHED_SEARCH_EFFORT
+from tests.scores_exports_helpers import (
+    ADMIT_EVERY_WRITE,
+    FINISHED_SEARCH_EFFORT,
+    NO_FLEET_QUERY_CONTEXT,
+)
 from tests.scores_ladder_helpers import solve_row
 
 pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
@@ -100,10 +104,9 @@ def _complete_event(run: RowRun, persistence: InferenceRowPersistenceService) ->
         perspective=session.perspective,
         host_turn=session.turn_number,
         player_id=session.player_id,
+        query_context=NO_FLEET_QUERY_CONTEXT,
         on_walk=False,
         search_effort=FINISHED_SEARCH_EFFORT,
-        run_id="run",
-        improves_stored_row=False,
     )
     stored = persistence.get_row(
         session.game_id, session.perspective, session.turn_number, session.player_id

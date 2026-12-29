@@ -6,7 +6,6 @@ from dataclasses import replace
 
 import pytest
 from api.analytics.military_score_inference.solver import STATUS_NO_EXACT_SOLUTION
-from api.errors import ValidationError
 from api.services.inference_row_persistence_service import (
     InferenceRowPersistenceService,
     RerunPersist,
@@ -42,7 +41,7 @@ class _RowPersists:
     def place(self) -> tuple[int, int, int, int]:
         return GAME_ID, self.ctx.perspective, HOST_TURN, self.player_id
 
-    def persist(self, *, improves_stored_row: bool, query_context: object) -> None:
+    def persist(self, *, rerun_run_id: str | None = None) -> None:
         self.rows.persist_row_complete_guarded(
             durable_row_complete("solved").row_complete,
             guard=ADMIT_EVERY_WRITE,
@@ -50,15 +49,14 @@ class _RowPersists:
             perspective=self.ctx.perspective,
             host_turn=HOST_TURN,
             player_id=self.player_id,
-            query_context=query_context,
+            query_context=self.ctx,
             on_walk=False,
             search_effort=FINISHED_SEARCH_EFFORT,
-            run_id=RUN_ID,
-            improves_stored_row=improves_stored_row,
+            rerun_run_id=rerun_run_id,
         )
 
     def persist_rerun(self) -> RerunPersist | None:
-        self.persist(improves_stored_row=True, query_context=self.ctx)
+        self.persist(rerun_run_id=RUN_ID)
         return self.reruns[-1]
 
     def store_changed(self, **changes: object) -> None:
@@ -71,7 +69,7 @@ class _RowPersists:
 def persists(sample_turn) -> _RowPersists:
     """The row stored once by an ordinary persist, which reported no re-run."""
     persists = _RowPersists(sample_turn)
-    persists.persist(improves_stored_row=False, query_context=persists.ctx)
+    persists.persist()
     assert persists.reruns == [None]
     return persists
 
@@ -82,7 +80,7 @@ def test_an_ordinary_overwrite_reports_no_rerun_and_reads_no_row(persists, monke
 
     monkeypatch.setattr(persists.rows, "get_row", refuse_read)
 
-    persists.persist(improves_stored_row=False, query_context=persists.ctx)
+    persists.persist()
 
     assert persists.reruns == [None, None]
 
@@ -120,12 +118,3 @@ def test_a_rerun_whose_stored_row_cannot_be_decoded_reports_new_evidence(
 
     assert rerun is not None and rerun.is_new_evidence
     assert persists.rows.get_row(*persists.place).summary == "solved"
-
-
-def test_a_rerun_without_its_query_context_writes_nothing(persists) -> None:
-    persists.store_changed(summary="stored")
-
-    with pytest.raises(ValidationError, match="query context"):
-        persists.persist(improves_stored_row=True, query_context=None)
-
-    assert persists.rows.get_row(*persists.place).summary == "stored"

@@ -11,7 +11,11 @@ from typing import Literal
 from api.compute.orchestrator import ComputeOrchestrator
 from api.models.game import TurnInfo
 from api.streaming.table_stream.connect import AdmissionDispatch, AdmissionSubmit
-from api.streaming.table_stream.controller_base import RowReschedule, TableStreamControllerBase
+from api.streaming.table_stream.controller_base import (
+    ReadmitFailureTerminal,
+    RowReschedule,
+    TableStreamControllerBase,
+)
 
 # For controllers whose test never reads the host turn; any use fails loudly.
 UNREAD_HOST_TURN: TurnInfo = None  # type: ignore[assignment]
@@ -127,10 +131,13 @@ class RecordingController(TableStreamControllerBase[PlayerRow, Admission]):
             ),
         )
 
-    def readmit_failure_wire_events(
+    def readmit_failure_terminal(
         self, player_id: int, error: Exception, installed: PlayerRow | None
-    ) -> tuple[dict[str, object], ...]:
-        return ({"type": "error", "playerId": player_id, "detail": str(error)},)
+    ) -> ReadmitFailureTerminal:
+        detail = str(error)
+        return ReadmitFailureTerminal(
+            ({"type": "error", "playerId": player_id, "detail": detail},), detail
+        )
 
     def admit_readmit_failure(self, installed: PlayerRow) -> bool:
         return not installed.session.cancel_token.is_cancelled()

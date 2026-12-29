@@ -21,6 +21,7 @@ from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.scores import compute_orchestration
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute.errors import ComputeScopeAbortedError
+from api.compute.scope import ComputeScope
 from api.compute.submission_open import SubmissionOpen
 
 from tests.fleet_fixtures import final_fleet_ledger, unobserved_placeholder
@@ -644,11 +645,11 @@ def test_the_wake_submits_the_turns_own_fleet_before_it_restarts_a_later_row(
     later = open_stream(dag, FLEET_ANALYTIC_ID)
     settle(dag, later)
     rerun.start(is_changed=True)
-    submitted: list[int] = []
+    submitted: list[ComputeScope] = []
     submit = dag.orchestrator.submit
 
     def record_submit(request):
-        submitted.append(request.scope.turn)
+        submitted.append(request.scope)
         return submit(request)
 
     monkeypatch.setattr(dag.orchestrator, "submit", record_submit)
@@ -656,8 +657,8 @@ def test_the_wake_submits_the_turns_own_fleet_before_it_restarts_a_later_row(
     rerun.finish()
     later.end(dag)
 
-    assert submitted[0] == ORDINARY_TURN
-    assert STREAM_TURN in submitted
+    assert submitted[0] == dag.scope(FLEET_ANALYTIC_ID, ORDINARY_TURN)
+    assert dag.scope(FLEET_ANALYTIC_ID, STREAM_TURN) in submitted
 
 
 @BOTH_SETTINGS

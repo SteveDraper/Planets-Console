@@ -24,7 +24,11 @@ from api.analytics.fleet.injected_services import FleetComputeServices
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.exceptions import INTERNAL_ERROR_DETAIL, client_error_detail
 from api.streaming.table_stream.connect import AdmissionDispatch
-from api.streaming.table_stream.controller_base import RowReschedule, TableStreamControllerBase
+from api.streaming.table_stream.controller_base import (
+    ReadmitFailureTerminal,
+    RowReschedule,
+    TableStreamControllerBase,
+)
 from api.transport.fleet_table_stream import fleet_error_event
 
 
@@ -88,19 +92,16 @@ class FleetTableStreamController(
             admission_submit=registration.admission_submit,
         )
 
-    def readmit_failure_wire_events(
+    def readmit_failure_terminal(
         self,
         player_id: int,
         error: Exception,
         installed: ScheduledFleetPlayer | None,
-    ) -> tuple[dict[str, object], ...]:
+    ) -> ReadmitFailureTerminal:
         """The error terminal; it names no run, since the base closes the installed drain."""
-        return (
-            tag_fleet_table_stream_event(
-                fleet_error_event(client_error_detail(error, INTERNAL_ERROR_DETAIL)),
-                player_id=player_id,
-            ),
-        )
+        error_detail = client_error_detail(error, INTERNAL_ERROR_DETAIL)
+        tagged = tag_fleet_table_stream_event(fleet_error_event(error_detail), player_id=player_id)
+        return ReadmitFailureTerminal((tagged,), error_detail)
 
     def admit_readmit_failure(self, installed: ScheduledFleetPlayer) -> bool:
         """False when the run's token is cancelled: fleet's cancel record is the token."""

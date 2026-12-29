@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 from api.analytics.export_context import (
+    AnalyticQueryContext,
     backfill_earlier_turns_disabled,
     make_analytic_query_context,
 )
@@ -83,6 +84,17 @@ ADMIT_EVERY_WRITE = AdmitEveryWrite()
 
 # What a persisted row records in a test that is not about its search effort.
 FINISHED_SEARCH_EFFORT = RowSearchEffort(DEFAULT_SEARCH_EFFORT_LEVEL, is_cut_off=False)
+
+# The context of a persist in a test that is not about its evidence stamp: with no
+# fleet on it, the row is stored without one.
+NO_FLEET_QUERY_CONTEXT = AnalyticQueryContext(
+    game_id=GAME_ID,
+    perspective=1,
+    ambient_turn=1,
+    options=TurnAnalyticsOptions(),
+    load_turn=lambda _turn_number: None,
+    export_registry={},
+)
 
 # The step a direct ``admit_scores_export_work`` call admits from: execution 1, always live.
 LIVE_STEP = StepAdmission(execution_generation=1, is_execution_live=live_execution)

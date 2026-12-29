@@ -379,17 +379,16 @@ class InferenceRowPersistenceService:
         perspective: int,
         host_turn: int,
         player_id: int,
-        query_context: AnalyticQueryContext | None = None,
+        query_context: AnalyticQueryContext,
         on_walk: bool,
         search_effort: RowSearchEffort,
-        run_id: str,
-        improves_stored_row: bool,
+        rerun_run_id: str | None = None,
     ) -> None:
         """Write durable turn evidence from a RowComplete payload, inside ``guard``'s hold.
 
         The row records ``search_effort``, the effort of the ladder that solved it.
-        ``improves_stored_row`` marks a re-run (``run_id``), which needs
-        ``query_context``: its ``RerunPersist`` hands both on.
+        ``query_context`` is the producing run's: it stamps the row. ``rerun_run_id``
+        is that run's id when it was a re-run, and None for any other persist.
 
         ``guard`` refuses a write whose producing work is no longer current
         (raising ``DiscardedWorkRefused``), and otherwise holds what keeps it
@@ -409,8 +408,6 @@ class InferenceRowPersistenceService:
         status = event.wire_payload.status
         if not is_durable_turn_evidence_row_status(status):
             return
-        if improves_stored_row and query_context is None:
-            raise ValidationError("a re-run's row persist requires its query context")
         unstamped_row = replace(
             persisted_inference_row_from_wire_complete(row_complete_to_complete_wire_event(event)),
             search_effort=search_effort,
@@ -426,10 +423,10 @@ class InferenceRowPersistenceService:
                 player_id=player_id,
             )
             rerun = None
-            if improves_stored_row:
+            if rerun_run_id is not None:
                 rerun = RerunPersist(
                     is_new_evidence=self._is_new_evidence(game_id, location, row),
-                    run_id=run_id,
+                    run_id=rerun_run_id,
                     query_context=query_context,
                 )
             self.put_row_without_notify(game_id, perspective, host_turn, player_id, row)
