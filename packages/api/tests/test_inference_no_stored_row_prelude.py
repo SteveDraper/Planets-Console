@@ -182,6 +182,7 @@ def _context_with_marks(
                 turn_settings=fixed_turn_settings(sample_turn.settings),
             ),
         },
+        read_backfill_earlier_turns=fleet_persistence.backfill_earlier_turns_enabled,
     )
 
 
