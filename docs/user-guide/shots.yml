@@ -1,0 +1,242 @@
+# Images for the user guide, captured by scripts/user_guide_capture.py.
+#
+# Turn 8 is the main example. Turn 24 shows web mines and a crowded late game.
+# Turn 7 is used once, for a player with no exact build explanation.
+#
+# Shots with `backfill: false` need turns that have not been worked out yet. Clear the
+# game's Fleet and Scores results first, and capture those shots before any others.
+game: 683364
+viewport: [1440, 900]
+
+shots:
+  - name: scores-partial
+    turn: 24
+    mode: tabular
+    analytics: [Scores]
+    backfill: false
+    steps:
+      - expand: Scores options
+      - check: Include build inference
+    crop: [225, 40, 1215, 560]
+
+  # Getting started, header and settings
+  - name: overview
+    turn: 8
+    analytics: [Stellar Cartography, Fleet, Territory]
+
+  - name: select-game
+    turn: 8
+    steps:
+      - click: {selector: "[title='Select game']"}
+    crop: [0, 0, 720, 300]
+
+  - name: menu
+    turn: 8
+    steps:
+      - click: Open menu
+    crop: [1000, 0, 440, 230]
+
+  - name: settings
+    turn: 8
+    steps:
+      - click: Open menu
+      - click: Settings...
+      - click: Display Options
+      - click: Inference
+    crop: dialog
+
+  - name: settings-player-colors
+    turn: 8
+    steps:
+      - click: Open menu
+      - click: Settings...
+      - click: Player Colors
+    crop: dialog
+
+  # The map
+  - name: map-planet-hover
+    turn: 8
+    view: {zoom: 3, center: [2080, 1500]}
+    steps:
+      - click: Show map options
+      - check: Planet name
+      - select: {from: {selector: main select}, option: Medium}
+      - hover_map: [2038, 1487]
+    crop: [640, 420, 800, 480]
+
+  - name: map-close-up
+    turn: 8
+    view: {zoom: 18, center: [2041, 1495]}
+    crop: main
+
+  # Scores
+  - name: scores-table
+    turn: 8
+    mode: tabular
+    analytics: [Scores]
+    steps:
+      - expand: Scores options
+      - check: Include build inference
+    crop: [0, 0, 1440, 580]
+
+  - name: scores-detail
+    turn: 8
+    mode: tabular
+    analytics: [Scores]
+    steps:
+      - expand: Scores options
+      - check: Include build inference
+      - click: {selector: "tr:has-text('eparus') button", nth: 0}
+    crop: dialog
+
+  - name: scores-hull-catalog
+    turn: 8
+    mode: tabular
+    analytics: [Scores]
+    steps:
+      - expand: Scores options
+      - check: Include build inference
+      - click: {selector: "tr:has-text('eparus') [data-hull-catalog-opener]"}
+    crop: dialog
+
+  - name: scores-no-exact
+    turn: 7
+    mode: tabular
+    analytics: [Scores]
+    steps:
+      - expand: Scores options
+      - check: Include build inference
+    crop: [225, 40, 1215, 540]
+
+  - name: scores-late
+    turn: 24
+    mode: tabular
+    analytics: [Scores]
+    steps:
+      - expand: Scores options
+      - check: Include build inference
+    crop: [225, 40, 1215, 540]
+
+  # Connections
+  - name: connections-map
+    turn: 8
+    analytics: [Connections]
+    steps:
+      - expand: Connections options
+
+  - name: connections-flare
+    turn: 8
+    analytics: [Connections]
+    view: {zoom: 3, center: [1990, 1580]}
+    crop: main
+
+  # Stellar Cartography
+  - name: stellar-cartography-map
+    turn: 8
+    analytics: [Stellar Cartography]
+    steps:
+      - expand: Stellar Cartography layers
+
+  - name: stellar-cartography-hover
+    turn: 8
+    analytics: [Stellar Cartography]
+    view: {zoom: 1.6, center: [2180, 1660]}
+    steps:
+      - hover_map: [2300, 1540]
+    crop: main
+
+  # Fleet
+  - name: fleet-table
+    turn: 8
+    mode: tabular
+    analytics: [Fleet]
+    steps:
+      - expand: Fleet player visibility
+
+  - name: fleet-table-options
+    turn: 8
+    mode: tabular
+    analytics: [Fleet]
+    steps:
+      - expand: Fleet player visibility
+      - uncheck: koshling (Fed)
+      - click: {selector: "[aria-label^='Expand build options']"}
+    crop: main
+
+  - name: fleet-map
+    turn: 8
+    analytics: [Fleet]
+    steps:
+      - expand: Fleet player visibility
+
+  - name: fleet-map-trails
+    turn: 8
+    analytics: [Fleet]
+    view: {zoom: 2.2, center: [2060, 1500]}
+    steps:
+      - expand: Fleet player visibility
+      - select: {from: Fleet heading trail extend turns, option: "2"}
+      - hover_map: [2038, 1487]
+    crop: main
+
+  # Visibility
+  - name: visibility-map
+    turn: 8
+    analytics: [Visibility]
+    steps:
+      - expand: Visibility layers
+
+  # Homeworld locator
+  - name: homeworld-locator-map
+    turn: 8
+    analytics: [Homeworld locator]
+    steps:
+      - expand: Homeworld locator options
+
+  - name: homeworld-locator-panel
+    turn: 8
+    analytics: [Homeworld locator]
+    steps:
+      - expand: Homeworld locator options
+      - click: {selector: "[aria-label^='Expand sector']", nth: 0}
+      - click: {selector: "[aria-label^='Expand sector']", nth: 2}
+    crop: [0, 300, 225, 580]
+
+  - name: homeworld-locator-menu
+    turn: 8
+    analytics: [Homeworld locator]
+    view: {zoom: 1.6, center: [2200, 1600]}
+    steps:
+      - right_click_map: [2230, 1701]
+    crop: main
+
+  # Minefields
+  - name: minefields-map
+    turn: 8
+    analytics: [Minefields]
+    view: {zoom: 3, center: [2300, 1680]}
+    steps:
+      - expand: Minefields types
+      - hover_map: [2245, 1720]
+
+  - name: minefields-web
+    turn: 24
+    analytics: [Minefields]
+    view: {zoom: 0.9, center: [2060, 1850]}
+    steps:
+      - expand: Minefields types
+      - click: {selector: "button:text-is('Owner')", nth: 1}
+
+  # Territory
+  - name: territory-map
+    turn: 8
+    analytics: [Territory]
+    steps:
+      - expand: Territory options
+
+  - name: territory-owned-only
+    turn: 8
+    analytics: [Territory]
+    steps:
+      - expand: Territory options
+      - check: Owned planets only

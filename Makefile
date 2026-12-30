@@ -1,4 +1,4 @@
-.PHONY: test lint lint_frontend ci ci_full ci_checks ci_python_tests store_api_test_durations typecheck_frontend check_frontend_api_slices check_frontend_api_no_monolithic_schema test_bff test_api test_api_full test_server test_mcp_adapter test_scripts test_frontend generate generate_frontend_api inference_corpus inference_corpus_discover inference_corpus_probe bundle_console_package wrap_console_package console_package_probe release install_git_hooks
+.PHONY: test lint lint_frontend ci ci_full ci_checks ci_python_tests store_api_test_durations typecheck_frontend check_frontend_api_slices check_frontend_api_no_monolithic_schema test_bff test_api test_api_full test_server test_mcp_adapter test_scripts test_frontend generate generate_frontend_api inference_corpus inference_corpus_discover inference_corpus_probe bundle_console_package wrap_console_package console_package_probe release install_git_hooks user_guide user_guide_serve user_guide_images check_user_guide publish_user_guide
 
 # Use workspace venv (Python 3.14) and ensure dev deps (pytest, ruff) are installed.
 # `test` runs lint and unit tests (API fast suite, spread over one pytest-xdist worker per CPU;
@@ -13,8 +13,8 @@ ci: ci_checks test_api ci_python_tests test_frontend
 # Full validation including slow OR-Tools / inference-corpus integration tests (`test_api_full`).
 ci_full: ci_checks test_api_full ci_python_tests test_frontend
 
-# Lint, checked-in API schema checks, and the frontend typecheck.
-ci_checks: lint check_frontend_api_slices check_frontend_api_no_monolithic_schema typecheck_frontend
+# Lint, checked-in API schema checks, the frontend typecheck, and the user guide.
+ci_checks: lint check_frontend_api_slices check_frontend_api_no_monolithic_schema typecheck_frontend check_user_guide
 
 # Every Python package's tests except the API suite.
 ci_python_tests: test_bff test_server test_mcp_adapter test_scripts
@@ -167,3 +167,29 @@ release:
 # branch has scripts/git_hooks.
 install_git_hooks:
 	git config core.hooksPath scripts/git_hooks
+
+# User guide site (docs/user-guide; see its README.md).
+USER_GUIDE_MKDOCS = uv run --extra docs mkdocs
+USER_GUIDE_CONFIG = docs/user-guide/mkdocs.yml
+
+user_guide:
+	$(USER_GUIDE_MKDOCS) build --strict --clean -f $(USER_GUIDE_CONFIG)
+
+user_guide_serve:
+	$(USER_GUIDE_MKDOCS) serve -f $(USER_GUIDE_CONFIG) -a 127.0.0.1:8010
+
+# Recapture screenshots from the running app. PLANETS_GUIDE_LOGIN is the planets.nu name saved
+# in the app; SHOT limits the run to the named shots.
+user_guide_images:
+ifndef PLANETS_GUIDE_LOGIN
+	$(error PLANETS_GUIDE_LOGIN is required, e.g. make user_guide_images PLANETS_GUIDE_LOGIN=name SHOT=fleet-map)
+endif
+	PLANETS_GUIDE_LOGIN="$(PLANETS_GUIDE_LOGIN)" uv run --extra docs python scripts/user_guide_capture.py $(SHOT)
+
+# Every analytic has a page, images match shots.yml, and the site builds without warnings.
+check_user_guide: user_guide
+	PYTHONPATH=packages/api uv run --extra docs python scripts/user_guide_check.py
+
+# Push the built site to the gh-pages branch, which GitHub Pages serves.
+publish_user_guide: check_user_guide
+	uv run --extra docs ghp-import --no-jekyll --push --message "Publish user guide" build/user-guide

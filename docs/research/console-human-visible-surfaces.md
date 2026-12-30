@@ -2,7 +2,7 @@
 
 Research for [Inventory of human-visible Console surfaces an MCP must match](https://github.com/SteveDraper/Planets-Console/issues/313). Map: [Epic: agent MCP surface for game state and analytics](https://github.com/SteveDraper/Planets-Console/issues/310).
 
-**Verified:** 2026-08-13 against `packages/frontend/src/api/`, `packages/bff/bff/routers/`, `packages/api/api/routers/`, and [`docs/user-guide.md`](../user-guide.md).
+**Verified:** 2026-08-13 against `packages/frontend/src/api/`, `packages/bff/bff/routers/`, `packages/api/api/routers/`, and [the user guide](../user-guide/content/index.md).
 
 This document lists **existing Console HTTP surfaces** the SPA uses (or that exist as query-shaped counterparts to what the SPA shows). It does **not** propose MCP tools, resources, or prompts.
 
@@ -36,7 +36,7 @@ The SPA talks **only to the BFF** (`/bff/...`). The BFF calls Core **in-process*
 
 ## Human UI to HTTP
 
-From [`docs/user-guide.md`](../user-guide.md) and the SPA clients:
+From [the user guide](../user-guide/content/index.md) and the SPA clients:
 
 | UI region | What the human does | HTTP the SPA uses |
 |-----------|---------------------|-------------------|
@@ -232,7 +232,7 @@ Warp-well **drawing** uses `normalWellCells` on **base-map nodes**. These routes
 | `GET /bff/games/.../concepts/warp-wells/cells?planet_id&well_type` | BFF | No | `{cells: [{x, y}]}` | Stored turn | No |
 | Core POST/GET twins under `/api/v1/games/.../concepts/warp-wells/...` | Core | No | Same | Stored turn | No |
 
-Hyperjump wells are defined in Core and these APIs; the map **does not draw** them ([user guide](../user-guide.md)).
+Hyperjump wells are defined in Core and these APIs; the map **does not draw** them ([user guide](../user-guide/content/map.md)).
 
 ### 4.3 Core-only (no BFF, no SPA)
 
@@ -303,7 +303,7 @@ These are observations, not catalog-shape or parity decisions:
 
 ## References
 
-- [`docs/user-guide.md`](../user-guide.md) -- human UI
+- [the user guide](../user-guide/content/index.md) -- human UI
 - [`docs/research/gameplay-advisor-queries.md`](gameplay-advisor-queries.md) -- query families vs `api/concepts/`
 - [`docs/design-analytics-structure.md`](../design-analytics-structure.md) -- catalog vs BFF descriptors
 - [`docs/design-compute-orchestrator.md`](../design-compute-orchestrator.md) -- table/map batch vs streams

@@ -150,4 +150,4 @@ Regenerate SPA OpenAPI types if BFF query or response models change: `make gener
 
 ## 9. Changelog notes
 
-When changing reachability rules, flare tables, or HTTP fields, update this doc, the [user guide](user-guide.md) (Connections / map sections), and any golden tests. When changing **well geometry** shared with other features, update [design-warp-wells-map.md](design-warp-wells-map.md) and `warp_well.py` first.
+When changing reachability rules, flare tables, or HTTP fields, update this doc, the [user guide](user-guide/content/analytics/connections.md), and any golden tests. When changing **well geometry** shared with other features, update [design-warp-wells-map.md](design-warp-wells-map.md) and `warp_well.py` first.

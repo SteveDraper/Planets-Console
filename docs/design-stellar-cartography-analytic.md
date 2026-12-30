@@ -210,7 +210,7 @@ Each phase should be a reviewable PR. Run `make test` before merge.
 - Tooltip UI listing all features at the hovered cell.
 - Concept unit tests.
 
-**Docs:** [user guide](user-guide.md) map subsection when 4a/4b are stable.
+**Docs:** [user guide](user-guide/content/analytics/stellar-cartography.md) page when 4a/4b are stable.
 
 ---
 

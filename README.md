@@ -225,7 +225,7 @@ Do not create the GitHub Release in the UI. Pushing the tag starts **console-pac
 ### User documentation
 
 - **[Download and install](#download-and-install)** -- Mac and Windows app from GitHub Releases.
-- **[User guide](docs/user-guide.md)** -- full tour of the console UI (header, analytics, tabular and map views, map options, login). Image paths under `docs/images/user-guide/` are placeholders for screenshots.  *Note* - way out of date currently!
+- **[User guide](docs/user-guide/content/index.md)** -- how to use the console: header, map, settings, and a page for each analytic. See [docs/user-guide/README.md](docs/user-guide/README.md) to preview, update, or publish it.
 
 ### Design documentation
 

@@ -1,0 +1,77 @@
+# User guide site. Build with `make user_guide`; see docs/user-guide/README.md.
+site_name: Planets Console user guide
+site_url: https://stevedraper.github.io/Planets-Console/
+repo_url: https://github.com/SteveDraper/Planets-Console
+repo_name: SteveDraper/Planets-Console
+edit_uri: ""
+docs_dir: content
+site_dir: ../../build/user-guide
+strict: true
+
+theme:
+  name: material
+  font: false
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: blue grey
+      accent: indigo
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: blue grey
+      accent: indigo
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+  features:
+    - content.tooltips
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - search.highlight
+
+extra_css:
+  - assets/images.css
+extra_javascript:
+  - assets/open-images.js
+
+plugins:
+  - search
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - pymdownx.keys
+  - tables
+  - toc:
+      permalink: true
+
+validation:
+  nav:
+    omitted_files: warn
+    not_found: warn
+  links:
+    not_found: warn
+    anchors: warn
+    unrecognized_links: warn
+
+nav:
+  - Home: index.md
+  - Using the console:
+      - Getting started: getting-started.md
+      - Header and menu: header.md
+      - The map: map.md
+      - Settings: settings.md
+  - Analytics:
+      - Scores: analytics/scores.md
+      - Connections: analytics/connections.md
+      - Stellar Cartography: analytics/stellar-cartography.md
+      - Fleet: analytics/fleet.md
+      - Visibility: analytics/visibility.md
+      - Homeworld locator: analytics/homeworld-locator.md
+      - Minefields: analytics/minefields.md
+      - Territory: analytics/territory.md
