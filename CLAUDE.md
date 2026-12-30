@@ -101,7 +101,8 @@ planets-console/
 4. Implement business logic and expose via Core REST API router (`/api/v1/...`) — no UI semantics
 5. Add BFF router endpoint (`/bff/...`) shaped for what the frontend needs and include it in the dedicated BFF OpenAPI schema used by the frontend
 6. Implement frontend: TanStack Query hook → feature component using Tailwind and the shared components in `src/components/`
-7. **Features must have unit tests.** Add tests for new behaviour and ensure they are run by the package’s test target (see below).
+7. Update the user guide in `docs/user-guide/` when the change is visible to players. The `update-user-guide` skill does this; a new analytic needs its own page or `make check_user_guide` fails
+8. **Features must have unit tests.** Add tests for new behaviour and ensure they are run by the package’s test target (see below).
 
 ## Unit tests, linting, and Makefile
 

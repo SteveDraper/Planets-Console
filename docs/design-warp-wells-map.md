@@ -93,7 +93,7 @@ Warp segments are clipped to the visible flow rectangle (same bounds derivation 
 
 ## 4. Changelog notes
 
-When changing well rules or thresholds, update this doc and the [user guide](user-guide.md) map section. Change **`api/concepts/warp_well.py`** first; base-map and concept routes follow automatically.
+When changing well rules or thresholds, update this doc and the [user guide](user-guide/content/map.md) map page. Change **`api/concepts/warp_well.py`** first; base-map and concept routes follow automatically.
 
 ---
 
