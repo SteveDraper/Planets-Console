@@ -10,6 +10,9 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from itertools import compress
+
+import numpy as np
 
 from api.analytics.homeworld_locator.geometry import resolve_map_center, sector_index_for_angle
 from api.analytics.homeworld_locator.layout_distributions_asset import (
@@ -46,8 +49,8 @@ from api.concepts.map_region_coverage import (
     annulus_angle_span,
     annulus_polar_sample_counts,
     boundary_to_overlay,
+    cells_covered,
     iter_annulus_polar_sample_points,
-    point_covered_by_origins,
 )
 from api.concepts.perspective import SPECTATOR_PERSPECTIVE
 from api.concepts.stellar_cartography.nebula_visibility import NebulaCenter, distance_ly
@@ -303,19 +306,21 @@ def unobserved_band_sample_points(
             ),
         )
 
-    points: list[tuple[float, float]] = []
-    for x, y in iter_annulus_polar_sample_points(
-        center=center,
-        angle_start=angle_start,
-        angle_end=angle_end,
-        r_inner=r_inner,
-        r_outer=r_outer,
-        closed_angle=True,
-    ):
-        if point_covered_by_origins(x, y, origins, nebulas):
-            continue
-        points.append((x, y))
-    return tuple(points)
+    points = tuple(
+        iter_annulus_polar_sample_points(
+            center=center,
+            angle_start=angle_start,
+            angle_end=angle_end,
+            r_inner=r_inner,
+            r_outer=r_outer,
+            closed_angle=True,
+        )
+    )
+    if not points:
+        return ()
+    xs, ys = zip(*points, strict=True)
+    covered = cells_covered(xs, ys, origins, nebulas)
+    return tuple(compress(points, ~covered))
 
 
 def closest_unobserved_band_point(
@@ -350,26 +355,26 @@ def closest_unobserved_band_point(
         r_outer=r_outer,
     )
     mid_angle = angle_start + 0.5 * span
+    angles = [angle_start + span * (index / angle_samples) for index in range(angle_samples + 1)]
+    radii = r_inner + (r_outer - r_inner) * (np.arange(radial_steps + 1) / radial_steps)
+    # One row per ray, ordered outward from C.
+    xs = center[0] + np.outer([math.cos(angle) for angle in angles], radii)
+    ys = center[1] + np.outer([math.sin(angle) for angle in angles], radii)
+    uncovered = ~cells_covered(xs, ys, origins, nebulas)
+
     best: tuple[float, float] | None = None
     best_dist = float("inf")
     best_angle_delta = float("inf")
-    for angle_index in range(angle_samples + 1):
-        angle = angle_start + span * (angle_index / angle_samples)
-        angle_delta = abs(angle - mid_angle)
-        for radial_index in range(radial_steps + 1):
-            radius = r_inner + (r_outer - r_inner) * (radial_index / radial_steps)
-            x = center[0] + radius * math.cos(angle)
-            y = center[1] + radius * math.sin(angle)
-            if point_covered_by_origins(x, y, origins, nebulas):
-                continue
-            if radius < best_dist - 1e-9 or (
-                abs(radius - best_dist) <= 1e-9 and angle_delta < best_angle_delta
-            ):
-                best_dist = radius
-                best_angle_delta = angle_delta
-                best = (x, y)
-            # Further out on this ray is farther from C.
-            break
+    for ray in np.flatnonzero(uncovered.any(axis=1)):
+        nearest = uncovered[ray].argmax()
+        radius = float(radii[nearest])
+        angle_delta = abs(angles[ray] - mid_angle)
+        if radius < best_dist - 1e-9 or (
+            abs(radius - best_dist) <= 1e-9 and angle_delta < best_angle_delta
+        ):
+            best_dist = radius
+            best_angle_delta = angle_delta
+            best = (float(xs[ray, nearest]), float(ys[ray, nearest]))
     return best
 
 

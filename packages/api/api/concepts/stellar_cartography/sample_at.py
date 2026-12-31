@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections import defaultdict
 
+import numpy as np
+
 from api.analytics.stellar_cartography import ion_storm_class
 from api.concepts.stellar_cartography.black_holes import (
     black_hole_fuel_saving_percent_at,
@@ -160,16 +162,16 @@ def _nebula_entries(turn: TurnInfo, x: int, y: int) -> list[dict]:
     for nebula in turn.nebulas:
         by_name[nebula.name or "Nebula"].append(nebula)
 
+    cell_x, cell_y = np.array([float(x)]), np.array([float(y)])
     entries: list[dict] = []
     for name, centers in by_name.items():
-        density = nebula_density_at(centers, x, y)
-        visibility = nebula_visibility_ly(density)
-        if visibility is None:
+        visibility = nebula_visibility_ly(nebula_density_at(centers, cell_x, cell_y)).item()
+        if visibility == np.inf:
             continue
         entries.append(
             {
                 "layer": LAYER_NEBULAE,
-                "lines": [name, f"{visibility} ly"],
+                "lines": [name, f"{visibility:.0f} ly"],
             }
         )
     return entries

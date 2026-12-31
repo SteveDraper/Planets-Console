@@ -2,6 +2,7 @@
 
 import math
 
+import numpy as np
 import pytest
 from api.concepts.map_region_coverage import (
     CoverageOrigin,
@@ -12,12 +13,12 @@ from api.concepts.map_region_coverage import (
     MapRegionPossibleOwner,
     boundary_to_overlay,
     build_hybrid_coverage,
+    cells_covered,
     decode_patch_coverage,
     hybrid_coverage_to_overlay,
     iter_annulus_polar_sample_points,
     map_region_overlay_to_wire,
     patch_cell_covered,
-    point_covered_by_origins,
 )
 from api.concepts.stellar_cartography.nebula_visibility import nebula_visibility_ly
 from api.models.space import Nebula
@@ -64,10 +65,31 @@ def test_iter_annulus_polar_sample_points_excludes_inner_boundary():
     assert all((x * x + y * y) ** 0.5 > 10.0 - 1e-6 for x, y in points)
 
 
-def test_point_covered_by_origins_matches_disk():
+def test_cells_covered_matches_disk():
     origins = [CoverageOrigin(x=0, y=0, base_range=100)]
-    assert point_covered_by_origins(50, 0, origins, []) is True
-    assert point_covered_by_origins(150, 0, origins, []) is False
+    assert cells_covered([50, 100, 101, 150], [0, 0, 0, 0], origins, []).tolist() == [
+        True,
+        True,
+        False,
+        False,
+    ]
+
+
+def test_cells_covered_rounds_half_to_even():
+    origins = [CoverageOrigin(x=0, y=0, base_range=2)]
+    # 2.5 rounds to cell 2 (covered); 1.5 also rounds to 2; 3.5 rounds to 4.
+    assert cells_covered([1.5, 2.5, 3.5, -2.5], [0] * 4, origins, []).tolist() == [
+        True,
+        True,
+        False,
+        True,
+    ]
+
+
+def test_cells_covered_keeps_the_shape_of_its_points():
+    xs, ys = np.meshgrid(np.arange(4), np.arange(3))
+    assert cells_covered(xs, ys, [], []).shape == (3, 4)
+    assert cells_covered([], [], [CoverageOrigin(x=0, y=0, base_range=5)], []).shape == (0,)
 
 
 def test_empty_origins_yield_empty_coverage():
@@ -128,9 +150,8 @@ def test_nebula_dented_coverage_patch_is_local():
     assert patch.width == 81
     assert patch.height == 81
 
-    density_at_center = 72.0  # ceil(72 * 1.0) at center
-    visibility = nebula_visibility_ly(density_at_center)
-    assert visibility is not None
+    density_at_center = np.array([72.0])  # ceil(72 * 1.0) at center
+    visibility = nebula_visibility_ly(density_at_center).item()
     assert visibility < 200
 
     # Center of nebula: dist from origin is 100; covered iff 100 <= V(P).
@@ -457,9 +478,8 @@ def test_nebula_scanner_floor_raises_reach_inside_dense_nebula():
     assert len(coverage.patches) == 1
     patch = coverage.patches[0]
 
-    density_at_center = 90.0
-    visibility = nebula_visibility_ly(density_at_center)
-    assert visibility is not None
+    density_at_center = np.array([90.0])
+    visibility = nebula_visibility_ly(density_at_center).item()
     assert visibility < 100
 
     # Dist 100 from origin: without scanner, not covered; with floor, covered.
