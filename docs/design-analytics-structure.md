@@ -150,7 +150,7 @@ Unregistered selectable ids keep generic checkbox + generic table -- not an erro
 | `connections` | `connections.py` | `connections.py` | no | yes (overlay) | shell chrome + map registry (`src/analytics/connections/`) |
 | `stellar-cartography` | `stellar_cartography.py` | `stellar_cartography.py` | no | yes (overlay + edges) | shell chrome + map registry (`src/analytics/stellar-cartography/`) |
 | `fleet` | `fleet.py` | `fleet.py` | yes | yes (per-player overlay) | shell chrome + shell-lived stream (`src/analytics/fleet/`) |
-| `visibility` | `visibility.py` | `visibility.py` | no | yes (region overlays) | shell chrome + map registry (`src/analytics/visibility/`) |
+| `visibility` | `visibility/` | `visibility.py` | no | yes (region overlays) | shell chrome + map registry (`src/analytics/visibility/`) |
 | `homeworld-locator` | `homeworld_locator/` | `homeworld_locator.py` | yes | yes (markers) | shell chrome + `availability` (`src/analytics/homeworld-locator/`) |
 | `minefields` | `minefields.py` | `minefields.py` | no | yes (minefield pane) | shell chrome + `availability` + map registry (`src/analytics/minefields/`) |
 | `team-information` | `team_information.py` | `team_information.py` | no | yes (region overlays; player or league-team partition) | shell chrome + map registry (`src/analytics/team-information/`); display name Territory |

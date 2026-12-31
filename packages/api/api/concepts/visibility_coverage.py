@@ -1,6 +1,6 @@
-"""Visibility coverage assembly: scan origins and hybrid overlays.
+"""Visibility region kinds and their scan origins.
 
-Game-domain helpers for the Visibility analytic. Origins are the viewpoint
+Game-domain rules for the Visibility analytic. Origins are the viewpoint
 player plus Share Intel partners. Ship-scan and Sensor Sweep kinds use nebula
 ``V(P)`` / Nebula Scanner modulation; minefield detection is ideal disks only
 (nebulae do not shrink mine detect range).
@@ -8,16 +8,13 @@ player plus Share Intel partners. Ship-scan and Sensor Sweep kinds use nebula
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
+from enum import StrEnum
 
 from api.concepts.diplomacy import share_intel_partner_ids
 from api.concepts.hull_abilities import hull_has_nebula_scanner
-from api.concepts.map_region_coverage import (
-    CoverageOrigin,
-    MapRegionOverlay,
-    build_hybrid_coverage,
-    hybrid_coverage_to_overlay,
-)
+from api.concepts.map_region_coverage import CoverageOrigin
 from api.concepts.ship_missions import (
     is_mine_sweep_mission,
     is_sensor_sweep_or_bioscan_mission,
@@ -27,7 +24,6 @@ from api.models.game import TurnInfo
 from api.models.planet import Planet
 from api.models.player import Relation
 from api.models.ship import Ship
-from api.models.space import Nebula
 
 # Host "Sensor mission range" default when no GameSettings field exists.
 DEFAULT_SENSOR_MISSION_RANGE_LY = 200.0
@@ -35,38 +31,15 @@ DEFAULT_SENSOR_MISSION_RANGE_LY = 200.0
 # Host "Minefield detect range" default (Nu SweepMines uses 200; no turn settings key).
 DEFAULT_MINEFIELD_DETECT_RANGE_LY = 200.0
 
-KIND_SHIP_SCAN = "ship-scan"
-KIND_ACTIVE_SENSOR_SWEEP = "active-sensor-sweep"
-KIND_POTENTIAL_SENSOR_SWEEP = "potential-sensor-sweep"
-KIND_ACTIVE_MINEFIELD_DETECT = "active-minefield-detect"
-KIND_POTENTIAL_MINEFIELD_DETECT = "potential-minefield-detect"
 
-# Wire defaults; SPA may override with client preferences.
-DEFAULT_KIND_FILL_COLORS: Mapping[str, str] = {
-    KIND_SHIP_SCAN: "#38bdf8",
-    KIND_ACTIVE_SENSOR_SWEEP: "#a78bfa",
-    KIND_POTENTIAL_SENSOR_SWEEP: "#fbbf24",
-    KIND_ACTIVE_MINEFIELD_DETECT: "#34d399",
-    KIND_POTENTIAL_MINEFIELD_DETECT: "#fb7185",
-}
-DEFAULT_FILL_OPACITY = 0.28
+class VisibilityRegionKind(StrEnum):
+    """Wire id of each visibility region kind."""
 
-# Paint order: ship-scan under potentials under actives.
-VISIBILITY_KIND_Z_ORDER: tuple[str, ...] = (
-    KIND_SHIP_SCAN,
-    KIND_POTENTIAL_SENSOR_SWEEP,
-    KIND_POTENTIAL_MINEFIELD_DETECT,
-    KIND_ACTIVE_SENSOR_SWEEP,
-    KIND_ACTIVE_MINEFIELD_DETECT,
-)
-
-# Kinds that ignore nebula V(P) / Nebula Scanner (ideal disks only).
-_DISK_ONLY_KINDS: frozenset[str] = frozenset(
-    {
-        KIND_ACTIVE_MINEFIELD_DETECT,
-        KIND_POTENTIAL_MINEFIELD_DETECT,
-    }
-)
+    SHIP_SCAN = "ship-scan"
+    ACTIVE_SENSOR_SWEEP = "active-sensor-sweep"
+    POTENTIAL_SENSOR_SWEEP = "potential-sensor-sweep"
+    ACTIVE_MINEFIELD_DETECT = "active-minefield-detect"
+    POTENTIAL_MINEFIELD_DETECT = "potential-minefield-detect"
 
 
 def visibility_owner_ids(
@@ -251,69 +224,77 @@ def potential_minefield_detect_origins(
     )
 
 
-def build_visibility_overlays(
-    turn: TurnInfo,
-    *,
-    fill_colors: Mapping[str, str] | None = None,
-    fill_opacity: float = DEFAULT_FILL_OPACITY,
-    sensor_mission_range: float = DEFAULT_SENSOR_MISSION_RANGE_LY,
-    minefield_detect_range: float = DEFAULT_MINEFIELD_DETECT_RANGE_LY,
-) -> list[MapRegionOverlay]:
-    """Build hybrid overlays for all visibility region kinds (z-order order)."""
-    colors = {**DEFAULT_KIND_FILL_COLORS, **(fill_colors or {})}
-    owner_ids = visibility_owner_ids(turn.player.id, turn.relations)
-    ship_scan_range = float(turn.settings.shipscanrange)
-    nebulas: Sequence[Nebula] = turn.nebulas
+@dataclass(frozen=True)
+class VisibilityRegionSpec:
+    """Rules for one visibility region kind.
 
-    kind_origins: dict[str, list[CoverageOrigin]] = {
-        KIND_SHIP_SCAN: ship_scan_origins(
+    ``origins`` takes the turn and the player ids whose units count, and returns
+    scan origins at the kind's range. ``fill_color`` is the wire default; the SPA
+    may override it with client preferences.
+    """
+
+    kind: VisibilityRegionKind
+    origins: Callable[[TurnInfo, frozenset[int]], list[CoverageOrigin]]
+    is_nebula_modulated: bool
+    fill_color: str
+
+
+# Row order is paint order: ship-scan under potentials under actives.
+VISIBILITY_REGION_SPECS: tuple[VisibilityRegionSpec, ...] = (
+    VisibilityRegionSpec(
+        kind=VisibilityRegionKind.SHIP_SCAN,
+        origins=lambda turn, owner_ids: ship_scan_origins(
             turn.planets,
             turn.ships,
             turn.hulls,
             owner_ids,
-            ship_scan_range=ship_scan_range,
+            ship_scan_range=float(turn.settings.shipscanrange),
         ),
-        KIND_POTENTIAL_SENSOR_SWEEP: potential_sensor_sweep_origins(
+        is_nebula_modulated=True,
+        fill_color="#38bdf8",
+    ),
+    VisibilityRegionSpec(
+        kind=VisibilityRegionKind.POTENTIAL_SENSOR_SWEEP,
+        origins=lambda turn, owner_ids: potential_sensor_sweep_origins(
             turn.ships,
             turn.hulls,
             owner_ids,
-            sensor_mission_range=sensor_mission_range,
+            sensor_mission_range=DEFAULT_SENSOR_MISSION_RANGE_LY,
         ),
-        KIND_ACTIVE_SENSOR_SWEEP: active_sensor_sweep_origins(
+        is_nebula_modulated=True,
+        fill_color="#fbbf24",
+    ),
+    VisibilityRegionSpec(
+        kind=VisibilityRegionKind.POTENTIAL_MINEFIELD_DETECT,
+        origins=lambda turn, owner_ids: potential_minefield_detect_origins(
             turn.ships,
             turn.hulls,
             owner_ids,
-            sensor_mission_range=sensor_mission_range,
+            minefield_detect_range=DEFAULT_MINEFIELD_DETECT_RANGE_LY,
         ),
-        KIND_POTENTIAL_MINEFIELD_DETECT: potential_minefield_detect_origins(
+        is_nebula_modulated=False,
+        fill_color="#fb7185",
+    ),
+    VisibilityRegionSpec(
+        kind=VisibilityRegionKind.ACTIVE_SENSOR_SWEEP,
+        origins=lambda turn, owner_ids: active_sensor_sweep_origins(
             turn.ships,
             turn.hulls,
             owner_ids,
-            minefield_detect_range=minefield_detect_range,
+            sensor_mission_range=DEFAULT_SENSOR_MISSION_RANGE_LY,
         ),
-        KIND_ACTIVE_MINEFIELD_DETECT: active_minefield_detect_origins(
+        is_nebula_modulated=True,
+        fill_color="#a78bfa",
+    ),
+    VisibilityRegionSpec(
+        kind=VisibilityRegionKind.ACTIVE_MINEFIELD_DETECT,
+        origins=lambda turn, owner_ids: active_minefield_detect_origins(
             turn.ships,
             turn.hulls,
             owner_ids,
-            minefield_detect_range=minefield_detect_range,
+            minefield_detect_range=DEFAULT_MINEFIELD_DETECT_RANGE_LY,
         ),
-    }
-
-    overlays: list[MapRegionOverlay] = []
-    for kind in VISIBILITY_KIND_Z_ORDER:
-        origins = kind_origins[kind]
-        if not origins:
-            continue
-        # Minefield detect is not nebula-modulated (host / Nu help).
-        coverage_nebulas: Sequence[Nebula] = () if kind in _DISK_ONLY_KINDS else nebulas
-        coverage = build_hybrid_coverage(origins, coverage_nebulas)
-        overlays.append(
-            hybrid_coverage_to_overlay(
-                coverage,
-                kind=kind,
-                overlay_id=f"visibility-{kind}",
-                fill_color=colors[kind],
-                fill_opacity=fill_opacity,
-            )
-        )
-    return overlays
+        is_nebula_modulated=False,
+        fill_color="#34d399",
+    ),
+)

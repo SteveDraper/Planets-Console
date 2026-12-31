@@ -7,17 +7,16 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from api.analytics.options import TurnAnalyticsOptions
-from api.analytics.visibility import ANALYTIC_ID, get_visibility_map
+from api.analytics.visibility.compute import build_turn_coverage
+from api.analytics.visibility.overlays import build_visibility_overlays
+from api.concepts.map_region_coverage import map_region_overlay_to_wire
 from api.concepts.ship_missions import MINE_SWEEP_MISSION, SENSOR_SWEEP_MISSION
 from api.concepts.visibility_coverage import (
-    KIND_ACTIVE_MINEFIELD_DETECT,
-    KIND_ACTIVE_SENSOR_SWEEP,
-    KIND_POTENTIAL_MINEFIELD_DETECT,
-    KIND_POTENTIAL_SENSOR_SWEEP,
-    KIND_SHIP_SCAN,
+    VISIBILITY_REGION_SPECS,
+    VisibilityRegionKind,
     active_minefield_detect_origins,
     active_sensor_sweep_origins,
+    planet_scan_origins,
     potential_minefield_detect_origins,
     potential_sensor_sweep_origins,
     ship_scan_origins,
@@ -26,20 +25,20 @@ from api.concepts.visibility_coverage import (
 from api.models.components import Hull
 from api.models.player import Relation
 from api.models.ship import Ship
+from api.models.space import Nebula
 from api.serialization.turn import turn_info_from_json
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
+_RECORDED_REGION_OVERLAYS = json.loads(
+    (Path(__file__).parent / "fixtures/visibility/recorded_region_overlays.json").read_text(
+        encoding="utf-8"
+    )
+)
 
 
 @pytest.fixture
 def sample_turn():
     with open(ASSETS_DIR / "turn_sample.json") as f:
-        return turn_info_from_json(json.load(f))
-
-
-@pytest.fixture
-def stellar_cartography_turn():
-    with open(ASSETS_DIR / "turn_stellar_cartography_sample.json") as f:
         return turn_info_from_json(json.load(f))
 
 
@@ -101,8 +100,6 @@ def test_ship_scan_origins_planets_and_ships_only(sample_turn):
 
 
 def test_planet_scan_origins_uses_planetscanrange(sample_turn):
-    from api.concepts.visibility_coverage import planet_scan_origins
-
     owners = frozenset({sample_turn.player.id})
     origins = planet_scan_origins(
         sample_turn.planets,
@@ -226,7 +223,11 @@ def test_active_vs_potential_minefield_detect_origins():
     assert all(o.has_nebula_scanner is False for o in potential)
 
 
-def test_visibility_map_emits_kinds_for_sample_turn(sample_turn):
+def test_every_region_kind_has_exactly_one_spec():
+    assert sorted(spec.kind for spec in VISIBILITY_REGION_SPECS) == sorted(VisibilityRegionKind)
+
+
+def test_overlays_follow_paint_order(sample_turn):
     # Put ships on Sensor Sweep and Mine Sweep so active kinds are non-empty.
     ships = list(sample_turn.ships)
     owned = [s for s in ships if s.ownerid == sample_turn.player.id]
@@ -235,35 +236,48 @@ def test_visibility_map_emits_kinds_for_sample_turn(sample_turn):
     ships[ships.index(owned[1])] = replace(owned[1], mission=MINE_SWEEP_MISSION)
     turn = replace(sample_turn, ships=ships)
 
-    data = get_visibility_map(turn, TurnAnalyticsOptions())
-    assert data["analyticId"] == ANALYTIC_ID
-    kinds = [o["kind"] for o in data["regionOverlays"]]
-    assert KIND_SHIP_SCAN in kinds
-    assert KIND_POTENTIAL_SENSOR_SWEEP in kinds
-    assert KIND_ACTIVE_SENSOR_SWEEP in kinds
-    assert KIND_POTENTIAL_MINEFIELD_DETECT in kinds
-    assert KIND_ACTIVE_MINEFIELD_DETECT in kinds
-    assert kinds.index(KIND_SHIP_SCAN) < kinds.index(KIND_POTENTIAL_SENSOR_SWEEP)
-    assert kinds.index(KIND_POTENTIAL_SENSOR_SWEEP) < kinds.index(KIND_POTENTIAL_MINEFIELD_DETECT)
-    assert kinds.index(KIND_POTENTIAL_MINEFIELD_DETECT) < kinds.index(KIND_ACTIVE_SENSOR_SWEEP)
-    assert kinds.index(KIND_ACTIVE_SENSOR_SWEEP) < kinds.index(KIND_ACTIVE_MINEFIELD_DETECT)
+    overlays = build_visibility_overlays(build_turn_coverage(turn))
+    assert [overlay.kind for overlay in overlays] == [
+        VisibilityRegionKind.SHIP_SCAN,
+        VisibilityRegionKind.POTENTIAL_SENSOR_SWEEP,
+        VisibilityRegionKind.POTENTIAL_MINEFIELD_DETECT,
+        VisibilityRegionKind.ACTIVE_SENSOR_SWEEP,
+        VisibilityRegionKind.ACTIVE_MINEFIELD_DETECT,
+    ]
 
 
-def test_visibility_map_nebula_patches_when_present(stellar_cartography_turn):
-    data = get_visibility_map(stellar_cartography_turn, TurnAnalyticsOptions())
-    ship_scan = next(o for o in data["regionOverlays"] if o["kind"] == KIND_SHIP_SCAN)
-    assert ship_scan["geometry"]["type"] == "coverage"
-    assert len(ship_scan["geometry"]["disks"]) >= 1
-    # Stellar cartography sample has nebulas; owned origins near them yield patches.
-    assert isinstance(ship_scan["geometry"]["patches"], list)
+def test_kind_without_origins_has_empty_coverage_and_no_overlay(sample_turn):
+    turn = replace(sample_turn, ships=[])
+    turn_coverage = build_turn_coverage(turn)
+    assert turn_coverage.turn == sample_turn.settings.turn
+    assert set(turn_coverage.coverages) == set(VisibilityRegionKind)
+    assert turn_coverage.coverages[VisibilityRegionKind.ACTIVE_SENSOR_SWEEP].disks == ()
+    assert [overlay.kind for overlay in build_visibility_overlays(turn_coverage)] == [
+        VisibilityRegionKind.SHIP_SCAN
+    ]
 
-    mine_potential = next(
-        o for o in data["regionOverlays"] if o["kind"] == KIND_POTENTIAL_MINEFIELD_DETECT
+
+@pytest.mark.parametrize("case", _RECORDED_REGION_OVERLAYS, ids=lambda case: case["name"])
+def test_region_overlays_match_recording(case: dict):
+    turn = turn_info_from_json(json.loads((ASSETS_DIR / case["turnAsset"]).read_text()))
+    turn = replace(
+        turn,
+        ships=[
+            replace(ship, mission=case["shipMissions"].get(str(ship.id), ship.mission))
+            for ship in turn.ships
+        ],
     )
-    # Minefield detect ignores nebulae: disks only.
-    assert mine_potential["geometry"]["type"] == "coverage"
-    assert len(mine_potential["geometry"]["disks"]) >= 1
-    assert mine_potential["geometry"]["patches"] == []
+    if case["nebulas"] is not None:
+        turn = replace(
+            turn,
+            nebulas=[
+                Nebula(id=nebula_id, x=x, y=y, radius=radius, intensity=intensity)
+                for nebula_id, x, y, radius, intensity in case["nebulas"]
+            ],
+        )
+
+    overlays = build_visibility_overlays(build_turn_coverage(turn))
+    assert [map_region_overlay_to_wire(overlay) for overlay in overlays] == case["regionOverlays"]
 
 
 def test_visibility_includes_partner_ship_as_origin(sample_turn):
