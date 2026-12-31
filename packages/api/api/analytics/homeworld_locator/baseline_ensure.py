@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from dataclasses import replace
 
@@ -66,9 +67,11 @@ from api.concepts.homeworld_layout import (
 )
 from api.concepts.visibility_coverage import planet_scan_origins, visibility_owner_ids
 from api.config import get_config
-from api.exceptions import ValidationError
+from api.exceptions import DiscardedWorkRefused, ValidationError
 from api.models.game import TurnInfo
 from api.services.game_service import GameService
+
+logger = logging.getLogger(__name__)
 
 
 def _starbase_planet_ids(turn: TurnInfo) -> set[int]:
@@ -340,30 +343,34 @@ def ensure_homeworld_baseline(
     ctx: AnalyticQueryContext,
     *,
     shell_turn: TurnInfo | None = None,
+    expected_generation: int | None = None,
 ) -> HomeworldBaselineEnsureResult:
     """Run baseline-only ensure: compute then persist game-global + floor.
 
     Does not copy-forward empty aggregates through the shell turn. Reads stored
     turns only (see :func:`resolve_baseline_turn`).
+
+    ``expected_generation`` is the invalidation generation read before
+    ``shell_turn`` was loaded. A save raises ``DiscardedWorkRefused`` once it
+    moved. Saving a baseline can move it too, so a caller that goes on to save
+    evidence names the result's ``evidence_generation`` instead.
     """
     result = compute_homeworld_baseline(ctx, shell_turn=shell_turn)
     services = resolve_homeworld_services(ctx)
     if result.recomputed:
-        services.persistence.invalidate_evidence_from_turn(
-            services.game_id,
-            services.perspective,
-            result.game_state.baseline_turn,
-        )
-        services.persistence.put_baseline(
+        saved_generation = services.persistence.replace_baseline(
             services.game_id,
             services.perspective,
             result.game_state,
             result.floor_aggregate,
+            expected_generation=expected_generation,
         )
-        return result
+        return replace(result, evidence_generation=saved_generation)
+    result = replace(result, evidence_generation=expected_generation)
     rewritten = ensure_evidence_floor_algorithm_current(
         services,
         chain=services.evidence_chain(result.game_state.baseline_turn),
+        expected_generation=expected_generation,
     )
     if not rewritten:
         return result
@@ -386,6 +393,7 @@ def materialize_homeworld_candidates(
     shell_turn: TurnInfo,
     baseline_turn: int,
     baseline_degraded: bool,
+    expected_generation: int | None = None,
 ) -> tuple[tuple[HomeworldCandidateRecord, ...], int | None]:
     """Ordered shell materialize: derive, unique-owner bind, cull, layout prior.
 
@@ -402,6 +410,11 @@ def materialize_homeworld_candidates(
     iterating to fixpoint so a bind-created pin can settle the next sector.
     Definite-keyed culls run after that bind so demoted machine pins near
     asserted definites are dropped; location-asserted planets stay protected.
+
+    A new layout prior selection is written back onto ``aggregate``.
+    ``expected_generation`` is the invalidation generation read before
+    ``aggregate``: once it moved, the selection is returned but not saved, so an
+    aggregate deleted meanwhile is not restored.
     """
     seeded = ensure_candidates_for_asserted_locations(
         inferred=candidates,
@@ -483,18 +496,28 @@ def materialize_homeworld_candidates(
         shell_perspective=services.perspective,
     )
     most_probable_ids = tuple(sorted(row.planet_id for row in annotated if row.is_most_probable))
-    services.persistence.put_evidence_aggregate(
-        services.game_id,
-        services.perspective,
-        replace(
-            aggregate,
-            layout_prior_algorithm_version=LAYOUT_PRIOR_ALGORITHM_VERSION,
-            layout_prior_input_fingerprint=input_fingerprint,
-            layout_prior_evidence_lambda=evidence_lambda,
-            layout_prior_evidence_fingerprint=evidence_fingerprint,
-            most_probable_planet_ids=most_probable_ids,
-        ),
-    )
+    try:
+        services.persistence.put_evidence_aggregate(
+            services.game_id,
+            services.perspective,
+            replace(
+                aggregate,
+                layout_prior_algorithm_version=LAYOUT_PRIOR_ALGORITHM_VERSION,
+                layout_prior_input_fingerprint=input_fingerprint,
+                layout_prior_evidence_lambda=evidence_lambda,
+                layout_prior_evidence_fingerprint=evidence_fingerprint,
+                most_probable_planet_ids=most_probable_ids,
+            ),
+            expected_generation=expected_generation,
+        )
+    except DiscardedWorkRefused:
+        logger.debug(
+            "Layout prior selection of game %s perspective %s turn %s not saved: "
+            "its aggregate was invalidated",
+            services.game_id,
+            services.perspective,
+            aggregate.turn,
+        )
     return annotated, sector_pin_planet_id
 
 
@@ -533,6 +556,7 @@ def read_homeworld_candidate_view(
         return empty_candidate_view(inactive_reason=inactive)
 
     services = resolve_homeworld_services(ctx)
+    expected_generation = services.invalidation_generation()
     state = services.persistence.get_game_state(services.game_id)
     if state is None:
         raise ValidationError("homeworld locator game-global state missing after ensure")
@@ -552,6 +576,7 @@ def read_homeworld_candidate_view(
         shell_turn=shell_turn,
         baseline_turn=state.baseline_turn,
         baseline_degraded=state.baseline_degraded,
+        expected_generation=expected_generation,
     )
     return HomeworldCandidateView(
         candidates=candidates,

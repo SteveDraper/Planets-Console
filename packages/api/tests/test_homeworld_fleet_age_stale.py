@@ -649,7 +649,7 @@ def test_refine_step_completes_without_a_write_back_when_it_did_not_compute() ->
 
     real_rewrite = evidence_ensure.ensure_evidence_floor_algorithm_current
 
-    def save_after_rewrite(rewrite_services, *, chain):
+    def save_after_rewrite(rewrite_services, *, chain, expected_generation):
         rewritten = real_rewrite(rewrite_services, chain=chain)
         _record(persistence, 1)
         return rewritten
