@@ -31,6 +31,10 @@ class HomeworldLocatorComputeServices:
     game_info: GameInfo | None = None
     """Optional roster for Player.id ↔ perspective slot mapping via GameService."""
 
+    def invalidation_generation(self) -> int:
+        """This perspective's evidence generation. Read it before the inputs of a save."""
+        return self.persistence.invalidation_generation(self.game_id, self.perspective)
+
     def evidence_chain(self, baseline_turn: int) -> HomeworldEvidenceChain:
         """This perspective's evidence chain, rooted at ``baseline_turn``.
 

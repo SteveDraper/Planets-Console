@@ -173,6 +173,8 @@ class HomeworldBaselineEnsureResult:
     game_state: HomeworldLocatorGameState
     floor_aggregate: HomeworldEvidenceAggregate
     recomputed: bool
+    evidence_generation: int | None = None
+    """Invalidation generation a later save by the same caller names; None when unguarded."""
 
 
 def candidate_records_from_inferred(

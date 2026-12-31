@@ -46,6 +46,10 @@ _COMPUTE_SERVICES_KEY = "computeServices"
 _QUERY_CONTEXT_KEY = "queryContext"
 _TURN_KEY = "turn"
 
+# Job-wire and persist-payload key: the invalidation generation read before the
+# step's inputs. The save is refused once it has moved.
+_INVALIDATION_GENERATION_KEY = "invalidationGeneration"
+
 
 def _loaded_turn(job_wire: dict[str, Any], *, step_kind: str) -> TurnInfo:
     """The turn the job-wire builder loaded.
@@ -59,6 +63,17 @@ def _loaded_turn(job_wire: dict[str, Any], *, step_kind: str) -> TurnInfo:
             f"got {type(turn).__name__}"
         )
     return turn
+
+
+def _expected_generation(wire: dict[str, Any]) -> int:
+    """The invalidation generation a job wire or persist payload was built under."""
+    generation = wire.get(_INVALIDATION_GENERATION_KEY)
+    if isinstance(generation, bool) or not isinstance(generation, int):
+        raise TypeError(
+            f"homeworld wire requires integer {_INVALIDATION_GENERATION_KEY}, "
+            f"got {type(generation).__name__}"
+        )
+    return generation
 
 
 def build_homeworld_baseline_job_wire(
@@ -79,6 +94,8 @@ def build_homeworld_baseline_job_wire(
         raise ValueError("homeworld baseline requires concrete perspective")
 
     export_scope = compute_scope_to_export_scope(scope)
+    services = resolve_homeworld_services(ctx)
+    generation = services.invalidation_generation()
     turn = ctx.load_turn(export_scope.turn)
     if turn is None:
         raise ValueError(f"stored turn {export_scope.turn} is required for homeworld baseline")
@@ -88,6 +105,7 @@ def build_homeworld_baseline_job_wire(
         "perspective": scope.perspective,
         "shellTurn": scope.turn,
         _TURN_KEY: turn,
+        _INVALIDATION_GENERATION_KEY: generation,
         "analyticId": ANALYTIC_ID,
         _QUERY_CONTEXT_KEY: ctx,
     }
@@ -122,6 +140,7 @@ def run_homeworld_baseline(job_wire: dict[str, Any]) -> StepResult:
             "available": True,
             "gameState": homeworld_locator_game_state_to_json(result.game_state),
             "floorAggregate": homeworld_evidence_aggregate_to_json(result.floor_aggregate),
+            _INVALIDATION_GENERATION_KEY: _expected_generation(job_wire),
         },
     )
 
@@ -146,6 +165,8 @@ def build_homeworld_refine_job_wire(
         raise ValueError("homeworld refine requires concrete perspective")
 
     export_scope = compute_scope_to_export_scope(scope)
+    services = resolve_homeworld_services(ctx)
+    generation = services.invalidation_generation()
     turn = ctx.load_turn(export_scope.turn)
     if turn is None:
         raise ValueError(f"stored turn {export_scope.turn} is required for homeworld refine")
@@ -155,8 +176,9 @@ def build_homeworld_refine_job_wire(
         "perspective": scope.perspective,
         "shellTurn": scope.turn,
         _TURN_KEY: turn,
+        _INVALIDATION_GENERATION_KEY: generation,
         "analyticId": ANALYTIC_ID,
-        _COMPUTE_SERVICES_KEY: resolve_homeworld_services(ctx),
+        _COMPUTE_SERVICES_KEY: services,
     }
 
 
@@ -182,14 +204,17 @@ def run_homeworld_refine(job_wire: dict[str, Any]) -> StepResult:
     if state is None:
         raise ValidationError("homeworld refine requires game-global state")
 
+    expected_generation = _expected_generation(job_wire)
     step = refine_homeworld_evidence_step(
         services,
         turn=turn,
         chain=services.evidence_chain(state.baseline_turn),
+        expected_generation=expected_generation,
     )
     payload = {
         "available": True,
         "evidenceAggregate": homeworld_evidence_aggregate_to_json(step.aggregate),
+        _INVALIDATION_GENERATION_KEY: expected_generation,
     }
     if not step.computed:
         return StepResult(outcome="complete", payload=payload)
@@ -223,6 +248,14 @@ class HomeworldLocatorPersistencePolicy:
         scope: ComputeScope,
         result_wire: object,
     ) -> None:
+        """Save a refine aggregate, or a recomputed baseline in place of its old chain.
+
+        The payload's ``invalidationGeneration`` is required. The save raises
+        ``DiscardedWorkRefused`` once that generation moved, and the orchestrator
+        re-queues the step. A baseline that replaced a stored chain moves the
+        generation itself, so its step is re-queued after the save, finds the
+        baseline current and goes on to refine.
+        """
         if not isinstance(result_wire, dict):
             raise TypeError(
                 f"homeworld persist result wire must be dict, got {type(result_wire).__name__}"
@@ -241,6 +274,7 @@ class HomeworldLocatorPersistencePolicy:
                 export_scope.game_id,
                 export_scope.perspective,
                 aggregate,
+                expected_generation=_expected_generation(result_wire),
             )
             return
 
@@ -254,18 +288,12 @@ class HomeworldLocatorPersistencePolicy:
         services = resolve_homeworld_services(ctx)
         state = homeworld_locator_game_state_from_json(game_state_wire)
         floor = homeworld_evidence_aggregate_from_json(floor_wire)
-        # A baseline payload is always a recompute: clear the chain it replaces,
-        # as ensure_homeworld_baseline does.
-        services.persistence.invalidate_evidence_from_turn(
-            export_scope.game_id,
-            export_scope.perspective,
-            state.baseline_turn,
-        )
-        services.persistence.put_baseline(
+        services.persistence.replace_baseline(
             export_scope.game_id,
             export_scope.perspective,
             state,
             floor,
+            expected_generation=_expected_generation(result_wire),
         )
 
     def invalidation_generation(self, ctx: AnalyticQueryContext, scope: ComputeScope) -> int:

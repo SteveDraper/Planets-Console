@@ -159,6 +159,7 @@ def ensure_evidence_floor_algorithm_current(
     services: HomeworldLocatorComputeServices,
     *,
     chain: HomeworldEvidenceChain,
+    expected_generation: int | None = None,
 ) -> bool:
     """Rewrite+persist the baseline floor when its algorithm version or fleet-age input is stale.
 
@@ -168,6 +169,9 @@ def ensure_evidence_floor_algorithm_current(
     version, the on-disk fleet-age input and the clock generation read before
     it. A current floor does not read ledger files. Returns True when a rewrite
     was persisted. Does not delete later-turn aggregates.
+
+    ``expected_generation`` is the invalidation generation read before this
+    work's inputs; the rewrite raises ``DiscardedWorkRefused`` once it moved.
     """
     baseline_turn = chain.baseline_turn
     state = _game_state_rooting_chain(services, chain=chain, purpose="evidence floor rewrite")
@@ -214,6 +218,7 @@ def ensure_evidence_floor_algorithm_current(
         services.game_id,
         services.perspective,
         computed.aggregate,
+        expected_generation=expected_generation,
     )
     return True
 
@@ -237,8 +242,9 @@ def refine_homeworld_evidence_step(
     *,
     turn: TurnInfo,
     chain: HomeworldEvidenceChain,
+    expected_generation: int | None = None,
 ) -> EvidenceRefineStepResult:
-    """Refine evidence at ``turn`` by one step without persisting.
+    """Refine evidence at ``turn`` by one step without persisting its result.
 
     Probes the shell aggregate once: a current one is returned uncomputed.
     Otherwise brings the floor current, then runs
@@ -246,7 +252,8 @@ def refine_homeworld_evidence_step(
     at the game-global baseline on either path; the game-global state is read
     after the probe so a satisfied return is checked against it too. Assumes
     the prior aggregate is already durable via DAG unwind /
-    ``ENSURE_DEPENDENCIES``.
+    ``ENSURE_DEPENDENCIES``. ``expected_generation`` guards the floor rewrite, the
+    one write this step makes.
     """
     step_t0 = time.perf_counter()
     current = current_shell_evidence_aggregate(
@@ -258,7 +265,9 @@ def refine_homeworld_evidence_step(
         _game_state_rooting_chain(services, chain=chain, purpose="evidence refine")
         step = EvidenceRefineStepResult(aggregate=current, computed=False)
     else:
-        ensure_evidence_floor_algorithm_current(services, chain=chain)
+        ensure_evidence_floor_algorithm_current(
+            services, chain=chain, expected_generation=expected_generation
+        )
         step = compute_homeworld_evidence_refine_step(services, turn=turn, chain=chain)
     return replace(step, step_elapsed_ms=(time.perf_counter() - step_t0) * 1000.0)
 
@@ -389,6 +398,7 @@ def ensure_homeworld_evidence_refined(
     *,
     shell_turn: TurnInfo,
     chain: HomeworldEvidenceChain,
+    expected_generation: int | None = None,
 ) -> HomeworldEvidenceAggregate:
     """Ensure evidence at the shell turn via a single refine step, then persist.
 
@@ -398,11 +408,15 @@ def ensure_homeworld_evidence_refined(
     When this turn is refined, ship ages are read from each roster player's
     on-disk ledger, including an approximate or generation-behind file. A
     missing file contributes no ages. A satisfied turn does not read ledgers.
+
+    ``expected_generation`` is the invalidation generation read before
+    ``shell_turn`` was loaded. A save raises ``DiscardedWorkRefused`` once it moved.
     """
     step = refine_homeworld_evidence_step(
         services,
         turn=shell_turn,
         chain=chain,
+        expected_generation=expected_generation,
     )
     persist_ms = 0.0
     if step.computed:
@@ -411,6 +425,7 @@ def ensure_homeworld_evidence_refined(
             services.game_id,
             services.perspective,
             step.aggregate,
+            expected_generation=expected_generation,
         )
         persist_ms = (time.perf_counter() - persist_t0) * 1000.0
     record_evidence_refine_step_report(services, turn=shell_turn, step=step, persist_ms=persist_ms)

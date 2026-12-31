@@ -198,6 +198,8 @@ def materialize_homeworld_export_tree(
     ctx: AnalyticQueryContext,
     scope: ExportScope,
 ) -> dict[str, Any]:
+    services = resolve_homeworld_services(ctx)
+    expected_generation = services.invalidation_generation()
     turn = ctx.load_turn(scope.turn)
     if turn is None:
         raise ValidationError(f"Turn {scope.turn} is not stored")
@@ -210,13 +212,15 @@ def materialize_homeworld_export_tree(
             "available": False,
         }
 
-    services = resolve_homeworld_services(ctx)
-    result = ensure_homeworld_baseline(ctx, shell_turn=turn)
+    result = ensure_homeworld_baseline(
+        ctx, shell_turn=turn, expected_generation=expected_generation
+    )
     # Single-step refine at shell; prior turns already ensured via DAG unwind.
     shell_aggregate = ensure_homeworld_evidence_refined(
         services,
         shell_turn=turn,
         chain=services.evidence_chain(result.game_state.baseline_turn),
+        expected_generation=result.evidence_generation,
     )
     return {
         "meta": build_export_meta_branch(host_turn=scope.turn),

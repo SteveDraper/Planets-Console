@@ -362,13 +362,19 @@ class OrchestratorLifecycleMixin:
     ) -> None:
         """Apply a finished pool or inline step to its running execution. Caller holds the lock.
 
-        A step that raised fails the node. An epoch-stale step that returned is
-        re-queued, whatever it returned, through the start-or-requeue gate.
+        A step that raised fails the node, except an epoch-stale one whose own
+        write was refused with ``DiscardedWorkRefused``. That one, and an
+        epoch-stale step that returned, whatever it returned, is re-queued
+        through the start-or-requeue gate.
         Otherwise its result wire is read, and a malformed one fails the node
         with :class:`MalformedStepResultError` exactly as a raising step does.
         """
         step_result: StepResult | None = None
-        is_epoch_stale = failure is None and self._is_epoch_stale(node)
+        is_epoch_stale = (
+            failure is None or isinstance(failure, DiscardedWorkRefused)
+        ) and self._is_epoch_stale(node)
+        if is_epoch_stale:
+            failure = None
         if failure is None and not is_epoch_stale:
             try:
                 step_result = coerce_step_result(result_wire)

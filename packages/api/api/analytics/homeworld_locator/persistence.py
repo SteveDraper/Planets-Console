@@ -26,7 +26,7 @@ from api.analytics.persistence_paths import (
     perspective_turns_prefix,
     turn_scoped_analytic_document_key,
 )
-from api.errors import NotFoundError, ValidationError
+from api.errors import DiscardedWorkRefused, NotFoundError, ValidationError
 from api.evidence_losses import EvidenceLosses
 from api.storage.base import StorageBackend
 from api.storage.operations import delete_if_present, list_int_segments
@@ -45,6 +45,12 @@ class HomeworldLocatorPersistenceService:
     read it without the lock and never write it; each aggregate carries the
     generation its refine observed.
 
+    **Invalidation generation:** each ``(game_id, perspective)`` has an in-memory
+    counter. ``invalidate_evidence_from_turn`` deletes and bumps it in one
+    generation-lock hold, whether or not an aggregate was stored. An evidence
+    write that names the generation it was computed under is compared and written
+    in one hold too, so no aggregate built before an invalidation lands after it.
+
     ``evidence_losses`` counts, per ``(game_id,)``, the writes and deletes of the
     game-global state, and per ``(game_id, perspective)`` the evidence aggregates
     deleted.
@@ -53,7 +59,9 @@ class HomeworldLocatorPersistenceService:
     def __init__(self, storage: StorageBackend) -> None:
         self._storage = storage
         self._invalidation_generation: dict[tuple[int, int], int] = {}
-        self._generation_lock = threading.Lock()
+        # Re-entrant so a baseline replacement can hold it across the invalidation
+        # and the writes. Holders do storage I/O only, so it stays a leaf lock.
+        self._generation_lock = threading.RLock()
         self._change_clock_lock = threading.Lock()
         self.evidence_losses = EvidenceLosses()
 
@@ -109,11 +117,22 @@ class HomeworldLocatorPersistenceService:
         game_id: int,
         perspective: int,
         aggregate: HomeworldEvidenceAggregate,
+        *,
+        expected_generation: int | None = None,
     ) -> None:
-        self._storage.put(
-            self.evidence_document_key(game_id, perspective, aggregate.turn),
-            homeworld_evidence_aggregate_to_json(aggregate),
-        )
+        """Store one evidence aggregate.
+
+        ``expected_generation`` is the invalidation generation read before the
+        inputs of ``aggregate``. The compare and the write happen in one
+        generation-lock hold; a mismatch raises ``DiscardedWorkRefused`` and
+        writes nothing. Only a caller with no in-flight inputs omits it.
+        """
+        with self._generation_lock:
+            self._refuse_moved_generation(game_id, perspective, expected_generation)
+            self._storage.put(
+                self.evidence_document_key(game_id, perspective, aggregate.turn),
+                homeworld_evidence_aggregate_to_json(aggregate),
+            )
 
     def has_baseline_floor(
         self,
@@ -144,6 +163,31 @@ class HomeworldLocatorPersistenceService:
             )
         self.put_game_state(game_id, state)
         self.put_evidence_aggregate(game_id, perspective, floor_aggregate)
+
+    def replace_baseline(
+        self,
+        game_id: int,
+        perspective: int,
+        state: HomeworldLocatorGameState,
+        floor_aggregate: HomeworldEvidenceAggregate,
+        *,
+        expected_generation: int | None = None,
+    ) -> int:
+        """Store a recomputed baseline in place of the evidence chain it supersedes.
+
+        One generation-lock hold compares ``expected_generation`` (as
+        :meth:`put_evidence_aggregate` does), deletes the evidence from the baseline
+        turn and stores the baseline. The generation is bumped only when an
+        aggregate was deleted: work built on the old baseline has read one, and a
+        first baseline has no such work to discard. Returns the generation after
+        the save, which later work of the same caller names.
+        """
+        with self._generation_lock:
+            self._refuse_moved_generation(game_id, perspective, expected_generation)
+            if self._delete_evidence_from_turn(game_id, perspective, state.baseline_turn):
+                self.bump_invalidation_generation(game_id, perspective)
+            self.put_baseline(game_id, perspective, state, floor_aggregate)
+            return self.invalidation_generation(game_id, perspective)
 
     def get_fleet_age_change_clock(
         self,
@@ -209,21 +253,18 @@ class HomeworldLocatorPersistenceService:
         perspective: int,
         turn_number: int,
     ) -> list[int]:
-        """Delete evidence aggregates at turns ``>= turn_number`` (fleet-like)."""
+        """Delete evidence aggregates at turns ``>= turn_number`` and bump the generation.
+
+        Both happen in one generation-lock hold. The bump does not depend on a
+        file being deleted: a step in flight may have read the replaced inputs
+        before it stored anything. It comes first, so a delete that fails partway
+        has still discarded that step.
+        """
         if turn_number < 1:
             raise ValidationError("turn_number must be >= 1")
-        cleared: list[int] = []
-        for stored_turn in self._stored_turn_numbers(game_id, perspective):
-            if stored_turn < turn_number:
-                continue
-            if delete_if_present(
-                self._storage, self.evidence_document_key(game_id, perspective, stored_turn)
-            ):
-                self.evidence_losses.record((game_id, perspective))
-                cleared.append(stored_turn)
-        if cleared:
+        with self._generation_lock:
             self.bump_invalidation_generation(game_id, perspective)
-        return cleared
+            return self._delete_evidence_from_turn(game_id, perspective, turn_number)
 
     def clear_baseline_for_recompute(self, game_id: int, perspective: int) -> None:
         """Clear inferred game-global state and all evidence aggregates for one perspective."""
@@ -240,6 +281,39 @@ class HomeworldLocatorPersistenceService:
     def invalidation_generation(self, game_id: int, perspective: int) -> int:
         with self._generation_lock:
             return self._invalidation_generation.get((game_id, perspective), 0)
+
+    def _delete_evidence_from_turn(
+        self,
+        game_id: int,
+        perspective: int,
+        turn_number: int,
+    ) -> list[int]:
+        """Delete aggregates at turns ``>= turn_number``; return them. Caller holds the lock."""
+        cleared: list[int] = []
+        for stored_turn in self._stored_turn_numbers(game_id, perspective):
+            if stored_turn < turn_number:
+                continue
+            if delete_if_present(
+                self._storage, self.evidence_document_key(game_id, perspective, stored_turn)
+            ):
+                self.evidence_losses.record((game_id, perspective))
+                cleared.append(stored_turn)
+        return cleared
+
+    def _refuse_moved_generation(
+        self,
+        game_id: int,
+        perspective: int,
+        expected_generation: int | None,
+    ) -> None:
+        """Raise when the generation is no longer the expected one. Caller holds the lock."""
+        if expected_generation is None:
+            return
+        if self.invalidation_generation(game_id, perspective) != expected_generation:
+            raise DiscardedWorkRefused(
+                f"homeworld evidence write refused for game {game_id} perspective {perspective}: "
+                "its inputs were invalidated while it was computed"
+            )
 
     def _stored_turn_numbers(self, game_id: int, perspective: int) -> list[int]:
         """The raw storage listing, which keeps a superseded pre-host turn N.
