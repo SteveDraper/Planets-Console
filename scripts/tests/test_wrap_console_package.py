@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 import wrap_console_package as wrap
+from api.console_release import SemVer
 from bundle_console_package import BUNDLE_NAME, DIST_DIR_RELATIVE
 from server.package_identity import (
     CONSOLE_PACKAGE_DISPLAY_NAME,
@@ -19,33 +22,26 @@ _ISS_PATH = REPO_ROOT / "scripts" / "console_package.iss"
 _WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "console-package-release.yml"
 
 
-def test_release_asset_names_and_title_follow_adr():
-    version = "0.1.0"
-    assert wrap.macos_dmg_asset_name(version) == "Planets-Console-0.1.0-macos-arm64.dmg"
-    assert wrap.windows_setup_asset_name(version) == "Planets-Console-0.1.0-windows-x64-setup.exe"
-    assert wrap.release_title(version) == f"{CONSOLE_PACKAGE_DISPLAY_NAME} {version}"
-    assert wrap.release_tag(version) == "v0.1.0"
-
-
-def test_release_metadata_uses_pyproject_version():
-    version = version_from_pyproject(REPO_ROOT)
-    meta = wrap.release_metadata(version)
-    assert meta["version"] == version
-    assert meta["release_tag"] == f"v{version}"
-    assert meta["release_title"] == f"{CONSOLE_PACKAGE_DISPLAY_NAME} {version}"
-    assert meta["macos_dmg_asset"] == f"Planets-Console-{version}-macos-arm64.dmg"
-    assert meta["windows_setup_asset"] == f"Planets-Console-{version}-windows-x64-setup.exe"
+def test_release_metadata_names_version_tag_title_and_both_assets():
+    assert wrap.release_metadata(SemVer(0, 1, 0)) == {
+        "version": "0.1.0",
+        "release_tag": "v0.1.0",
+        "release_title": f"{CONSOLE_PACKAGE_DISPLAY_NAME} 0.1.0",
+        "macos_dmg_asset": "Planets-Console-0.1.0-macos-arm64.dmg",
+        "windows_setup_asset": "Planets-Console-0.1.0-windows-x64-setup.exe",
+    }
 
 
 def test_require_tag_matches_version_accepts_v_prefix_and_full_ref():
-    wrap.require_tag_matches_version("v1.2.3", "1.2.3")
-    wrap.require_tag_matches_version("refs/tags/v1.2.3", "1.2.3")
+    version = SemVer(1, 2, 3)
+    wrap.require_tag_matches_version("v1.2.3", version)
+    wrap.require_tag_matches_version("refs/tags/v1.2.3", version)
     with pytest.raises(ValueError, match="v1.2.3"):
-        wrap.require_tag_matches_version("v1.2.3-rc1", "1.2.3")
+        wrap.require_tag_matches_version("v1.2.3-rc1", version)
     with pytest.raises(ValueError, match="v0.1.0"):
-        wrap.require_tag_matches_version("v0.2.0", "0.1.0")
+        wrap.require_tag_matches_version("v0.2.0", SemVer(0, 1, 0))
     with pytest.raises(ValueError, match="must equal"):
-        wrap.require_tag_matches_version("main", "1.2.3")
+        wrap.require_tag_matches_version("main", version)
 
 
 def test_emit_github_output_appends_key_value_lines(tmp_path):
@@ -63,6 +59,18 @@ def test_emit_github_output_appends_key_value_lines(tmp_path):
 def test_main_check_tag_matches_pyproject():
     version = version_from_pyproject(REPO_ROOT)
     assert wrap.main(["--repo-root", str(REPO_ROOT), "--check-tag", f"v{version}"]) == 0
+
+
+def test_check_tag_runs_without_site_packages():
+    """The release workflow runs this script with ``uv run --no-project``."""
+    version = version_from_pyproject(REPO_ROOT)
+    script = REPO_ROOT / "scripts" / "wrap_console_package.py"
+    completed = subprocess.run(
+        [sys.executable, "-I", "-S", str(script), "--check-tag", f"v{version}"],
+        capture_output=True,
+        text=True,
+    )
+    assert completed.returncode == 0, completed.stderr
 
 
 def test_main_check_tag_mismatch_is_nonzero(capsys):
@@ -158,7 +166,7 @@ def test_iscc_compile_args_pass_defines(tmp_path):
     args = wrap.iscc_compile_args(
         iscc,
         iss,
-        version="0.1.0",
+        version=SemVer(0, 1, 0),
         source_dir=source,
         output_dir=output,
         output_base_filename="Planets-Console-0.1.0-windows-x64-setup",
@@ -176,7 +184,7 @@ def test_iscc_compile_args_pass_defines(tmp_path):
 
 def test_wrap_console_package_rejects_unsupported_platform():
     with pytest.raises(RuntimeError, match="linux"):
-        wrap.wrap_console_package(REPO_ROOT, platform="linux")
+        wrap.wrap_console_package(REPO_ROOT, SemVer(0, 1, 0), platform="linux")
 
 
 def test_release_workflow_pinned_runners_tag_and_dispatch():

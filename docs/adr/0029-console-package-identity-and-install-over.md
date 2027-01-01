@@ -2,7 +2,7 @@
 
 Status: accepted
 
-v1 **console package** identity is display name **Planets Console**, `CFBundleIdentifier` `com.github.stevedraper.planets-console`, `AppUserModelID` `SteveDraper.PlanetsConsole`, and Inno `AppId` `{933C1FA0-3D30-4611-AE34-2F7C14C5253B}`. Version is root `pyproject.toml`; Git tags `v*.*.*` must match (`v` + version). Release assets are `Planets-Console-<version>-macos-arm64.dmg` and `Planets-Console-<version>-windows-x64-setup.exe`. The **console data directory** is `~/Library/Application Support/Planets Console/` and `%LOCALAPPDATA%\Planets Console\`.
+v1 **console package** identity is display name **Planets Console**, `CFBundleIdentifier` `com.github.stevedraper.planets-console`, `AppUserModelID` `SteveDraper.PlanetsConsole`, and Inno `AppId` `{933C1FA0-3D30-4611-AE34-2F7C14C5253B}`. Version is root `pyproject.toml`; Git tags `v*.*.*` must match (`v` + version). Release assets are `Planets-Console-<version>-macos-arm64.dmg` and `Planets-Console-<version>-windows-x64-setup.exe`. `packages/api/api/console_release.py` is the one definition of the tag rule and the asset names. The **console data directory** is `~/Library/Application Support/Planets Console/` and `%LOCALAPPDATA%\Planets Console\`.
 
 **Install-over** replaces the **console package** without touching that directory. **Listen-then-open** waits for `GET /health` on `127.0.0.1` (never `localhost`) then opens the default browser. A second activation reuses the **process host** and opens that URL again. Unsigned Gatekeeper / SmartScreen bypass is the v1 README path; Windows 11 Smart App Control with no **Run anyway** is unsupported. User-facing steps live on [User-facing v1 install and upgrade procedure](https://github.com/SteveDraper/Planets-Console/issues/430).
 

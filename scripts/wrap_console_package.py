@@ -16,12 +16,22 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 _SCRIPTS_DIR = Path(__file__).resolve().parent
+_API_SRC = REPO_ROOT / "packages" / "api"
 _SERVER_SRC = REPO_ROOT / "packages" / "server"
+if str(_API_SRC) not in sys.path:
+    sys.path.insert(0, str(_API_SRC))
 if str(_SERVER_SRC) not in sys.path:
     sys.path.insert(0, str(_SERVER_SRC))
 if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
+from api.console_release import (  # noqa: E402
+    ConsolePlatform,
+    SemVer,
+    installer_asset_name,
+    parse_semver,
+    release_tag,
+)
 from server.package_identity import (  # noqa: E402
     CONSOLE_PACKAGE_DISPLAY_NAME,
     INNO_APP_ID,
@@ -30,7 +40,6 @@ from server.package_identity import (  # noqa: E402
 
 ISS_RELATIVE = Path("scripts") / "console_package.iss"
 INSTALLER_OUTPUT_RELATIVE = Path("dist") / "console-package-installers"
-ASSET_NAME_PREFIX = "Planets-Console"
 
 
 def _bundle_layout() -> tuple[str, Path, Path]:
@@ -39,20 +48,8 @@ def _bundle_layout() -> tuple[str, Path, Path]:
     return BUNDLE_NAME, DIST_DIR_RELATIVE, WORK_DIR_RELATIVE
 
 
-def release_tag(version: str) -> str:
-    return f"v{version}"
-
-
-def release_title(version: str) -> str:
+def release_title(version: SemVer) -> str:
     return f"{CONSOLE_PACKAGE_DISPLAY_NAME} {version}"
-
-
-def macos_dmg_asset_name(version: str) -> str:
-    return f"{ASSET_NAME_PREFIX}-{version}-macos-arm64.dmg"
-
-
-def windows_setup_asset_name(version: str) -> str:
-    return f"{ASSET_NAME_PREFIX}-{version}-windows-x64-setup.exe"
 
 
 def normalize_tag_name(tag: str) -> str:
@@ -62,7 +59,7 @@ def normalize_tag_name(tag: str) -> str:
     return tag
 
 
-def require_tag_matches_version(tag: str, version: str) -> None:
+def require_tag_matches_version(tag: str, version: SemVer) -> None:
     """Refuse a git tag that is not ``v`` plus the root pyproject version."""
     actual = normalize_tag_name(tag)
     expected = release_tag(version)
@@ -72,13 +69,13 @@ def require_tag_matches_version(tag: str, version: str) -> None:
         )
 
 
-def release_metadata(version: str) -> dict[str, str]:
+def release_metadata(version: SemVer) -> dict[str, str]:
     return {
-        "version": version,
+        "version": str(version),
         "release_tag": release_tag(version),
         "release_title": release_title(version),
-        "macos_dmg_asset": macos_dmg_asset_name(version),
-        "windows_setup_asset": windows_setup_asset_name(version),
+        "macos_dmg_asset": installer_asset_name(version, ConsolePlatform.MACOS_ARM64),
+        "windows_setup_asset": installer_asset_name(version, ConsolePlatform.WINDOWS_X64),
     }
 
 
@@ -144,16 +141,15 @@ def find_hdiutil() -> Path:
     raise FileNotFoundError("hdiutil is required to wrap the macOS console package")
 
 
-def wrap_macos_dmg(repo_root: Path) -> Path:
+def wrap_macos_dmg(repo_root: Path, version: SemVer) -> Path:
     app = macos_app_path(repo_root)
     if not app.is_dir():
         raise FileNotFoundError(
             f"bundler .app is missing at {app}; run: make bundle_console_package"
         )
-    version = version_from_pyproject(repo_root)
     output_dir = installer_output_dir(repo_root)
     output_dir.mkdir(parents=True, exist_ok=True)
-    output_dmg = output_dir / macos_dmg_asset_name(version)
+    output_dmg = output_dir / installer_asset_name(version, ConsolePlatform.MACOS_ARM64)
     _, _, work_dir = _bundle_layout()
     stage = repo_root / work_dir / "dmg-stage"
     stage_macos_dmg_root(app, stage)
@@ -203,7 +199,7 @@ def iscc_compile_args(
     iscc: Path,
     iss: Path,
     *,
-    version: str,
+    version: SemVer,
     source_dir: Path,
     output_dir: Path,
     output_base_filename: str,
@@ -221,7 +217,7 @@ def iscc_compile_args(
     ]
 
 
-def wrap_windows_setup(repo_root: Path) -> Path:
+def wrap_windows_setup(repo_root: Path, version: SemVer) -> Path:
     onedir = windows_onedir_path(repo_root)
     exe = onedir / _windows_exe_name()
     if not exe.is_file():
@@ -231,10 +227,9 @@ def wrap_windows_setup(repo_root: Path) -> Path:
     iss = iss_path(repo_root)
     if not iss.is_file():
         raise FileNotFoundError(f"Inno script is missing: {iss}")
-    version = version_from_pyproject(repo_root)
     output_dir = installer_output_dir(repo_root)
     output_dir.mkdir(parents=True, exist_ok=True)
-    output_base = windows_setup_asset_name(version).removesuffix(".exe")
+    output_exe = output_dir / installer_asset_name(version, ConsolePlatform.WINDOWS_X64)
     subprocess.run(
         iscc_compile_args(
             find_iscc(),
@@ -242,23 +237,22 @@ def wrap_windows_setup(repo_root: Path) -> Path:
             version=version,
             source_dir=onedir,
             output_dir=output_dir,
-            output_base_filename=output_base,
+            output_base_filename=output_exe.stem,
         ),
         check=True,
         cwd=repo_root,
     )
-    output_exe = output_dir / windows_setup_asset_name(version)
     if not output_exe.is_file():
         raise FileNotFoundError(f"ISCC did not write {output_exe}")
     return output_exe
 
 
-def wrap_console_package(repo_root: Path, *, platform: str | None = None) -> Path:
+def wrap_console_package(repo_root: Path, version: SemVer, *, platform: str | None = None) -> Path:
     plat = platform if platform is not None else sys.platform
     if plat == "darwin":
-        return wrap_macos_dmg(repo_root)
+        return wrap_macos_dmg(repo_root, version)
     if plat == "win32":
-        return wrap_windows_setup(repo_root)
+        return wrap_windows_setup(repo_root, version)
     raise RuntimeError(f"installer wrapper does not support platform {plat!r}")
 
 
@@ -284,7 +278,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     repo_root = args.repo_root.resolve()
-    version = version_from_pyproject(repo_root)
+    version = parse_semver(version_from_pyproject(repo_root))
     if args.check_tag is not None:
         try:
             require_tag_matches_version(args.check_tag, version)
@@ -300,7 +294,7 @@ def main(argv: list[str] | None = None) -> int:
         emit_github_output(Path(output_path), release_metadata(version))
         return 0
     try:
-        wrapped = wrap_console_package(repo_root)
+        wrapped = wrap_console_package(repo_root, version)
     except (FileNotFoundError, RuntimeError, subprocess.CalledProcessError) as exc:
         print(exc, file=sys.stderr)
         return 1
