@@ -166,11 +166,16 @@ def test_validate_compute_registration_skips_when_profile_absent():
     assert validate_turn_analytic_compute_registration(registration) is None
 
 
+class _PolicyWithoutEvidenceWatch(StubPersistencePolicy):
+    watch_evidence = None
+
+
 @pytest.mark.parametrize(
     ("overrides", "match"),
     [
         ({"scope_key_spec": None}, "scope_key_spec"),
         ({"persistence_policy": None}, "persistence_policy"),
+        ({"persistence_policy": _PolicyWithoutEvidenceWatch()}, "watch_evidence"),
         (
             {
                 "compute_profile": AnalyticComputeProfile(steps=()),
@@ -263,7 +268,7 @@ def test_production_compute_registry_imports_fleet_and_scores():
     assert "scores" in COMPUTE_REGISTRY
 
 
-def test_production_fleet_and_scores_share_the_walk_watch_and_homeworld_is_unwatched():
+def test_production_fleet_and_scores_share_the_walk_watch_and_the_rest_are_unwatched():
     from api.analytics.walk_shell_watch import WALK_SHELL_STREAM_WATCH
     from api.compute.registry import COMPUTE_REGISTRY
 
@@ -275,6 +280,8 @@ def test_production_fleet_and_scores_share_the_walk_watch_and_homeworld_is_unwat
         "fleet": WALK_SHELL_STREAM_WATCH,
         "scores": WALK_SHELL_STREAM_WATCH,
         "homeworld-locator": UNWATCHED,
+        "visibility": UNWATCHED,
+        "visibility-history": UNWATCHED,
     }
 
 

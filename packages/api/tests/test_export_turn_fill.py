@@ -12,6 +12,7 @@ from api.analytics.export_turn_fill import (
     missing_dependency_chain_turns,
 )
 from api.analytics.export_types import ExportScope
+from api.exceptions import RESULT_FAILURE_CLIENT_DETAIL, client_error_detail
 from api.models.game import TurnInfo
 from api_test_support.export_chain_test_fixtures import (
     PROCESS_SCOPE_NODE_VIEWS,
@@ -368,12 +369,14 @@ def test_missing_turns_start_at_the_accelerated_ensure_floor(sample_turn):
     assert missing_dependency_chain_turns(ctx, _scope(ctx, 5)) == ()
 
 
-def _walk_reporting(*reasons):
+def _walk_reporting(*reasons, unavailable_turn: int | None):
     """Return a ``walk_dependency_tree`` stand-in whose walks stop for ``reasons`` in order."""
     remaining = list(reasons)
 
     def walk_dependency_tree(_ctx, _analytic_id, _scope, **_kwargs) -> DependencyWalkResult:
-        return DependencyWalkResult(turn_unavailable=remaining.pop(0))
+        return DependencyWalkResult(
+            turn_unavailable=remaining.pop(0), unavailable_turn=unavailable_turn
+        )
 
     return walk_dependency_tree
 
@@ -389,7 +392,15 @@ def _fetch_until(turns: dict[int, TurnInfo], sample_turn, failing_turn: int):
 
 
 @pytest.mark.parametrize(
-    ("stored", "ensure_turn_through", "walk_reasons", "reason", "missing_turn", "detail"),
+    (
+        "stored",
+        "ensure_turn_through",
+        "walk_reasons",
+        "reason",
+        "missing_turn",
+        "detail",
+        "client_detail",
+    ),
     [
         (
             (1, 3),
@@ -398,6 +409,7 @@ def _fetch_until(turns: dict[int, TurnInfo], sample_turn, failing_turn: int):
             "turn_not_stored",
             2,
             "turn 2 is not stored (sign in to auto-fetch missing turns for the evidence chain)",
+            "Turn 2 is not stored. Log in to Planets.nu to load it.",
         ),
         (
             (1, 4),
@@ -406,6 +418,10 @@ def _fetch_until(turns: dict[int, TurnInfo], sample_turn, failing_turn: int):
             "turn_fetch_failed",
             2,
             "could not load turn 2 from Planets.nu (required for the evidence chain)",
+            (
+                "Turn 2 could not be loaded from Planets.nu. "
+                "Try again, or log in again if it keeps failing."
+            ),
         ),
         (
             (1, 5),
@@ -417,6 +433,10 @@ def _fetch_until(turns: dict[int, TurnInfo], sample_turn, failing_turn: int):
                 "could not load turn 4 from Planets.nu (required for the evidence chain; "
                 "auto-fetched turns 2,3 before failure)"
             ),
+            (
+                "Turn 4 could not be loaded from Planets.nu. "
+                "Try again, or log in again if it keeps failing."
+            ),
         ),
         (
             (1, 2, 3),
@@ -425,6 +445,16 @@ def _fetch_until(turns: dict[int, TurnInfo], sample_turn, failing_turn: int):
             "turn_not_stored",
             None,
             "an intermediate turn in the evidence chain is not stored",
+            "An earlier turn is not stored. Load all turns, then try again.",
+        ),
+        (
+            (1, 2, 3),
+            None,
+            ("turn_not_stored", "turn_not_stored"),
+            "turn_not_stored",
+            5,
+            "turn 5 is not stored (evidence chain requires contiguous turns)",
+            "Turn 5 is not stored. Load that turn, then try again.",
         ),
         (
             (1, 2, 3),
@@ -433,12 +463,14 @@ def _fetch_until(turns: dict[int, TurnInfo], sample_turn, failing_turn: int):
             "ensure_cycle",
             None,
             "turn unavailable (ensure_cycle)",
+            RESULT_FAILURE_CLIENT_DETAIL,
         ),
     ],
     ids=[
         "no_login_hook",
         "first_fetch_fails",
         "fetch_fails_after_partial_fill",
+        "walk_hole_of_unknown_turn",
         "walk_hole_outside_the_chain",
         "walk_reason_other_than_a_hole",
     ],
@@ -452,6 +484,7 @@ def test_prepare_error_carries_one_detail_per_reason(
     reason,
     missing_turn,
     detail,
+    client_detail,
 ):
     from api.analytics.export_turn_fill import (
         DependencyChainFillError,
@@ -462,7 +495,8 @@ def test_prepare_error_carries_one_detail_per_reason(
     shell_turn = max(stored)
     ctx = make_fixture_query_context(turns[shell_turn], stored_turns=turns)
     monkeypatch.setattr(
-        "api.analytics.export_turn_fill.walk_dependency_tree", _walk_reporting(*walk_reasons)
+        "api.analytics.export_turn_fill.walk_dependency_tree",
+        _walk_reporting(*walk_reasons, unavailable_turn=missing_turn),
     )
     if ensure_turn_through is not None:
         ctx.ensure_turn = _fetch_until(turns, sample_turn, ensure_turn_through)
@@ -481,3 +515,4 @@ def test_prepare_error_carries_one_detail_per_reason(
     assert error.missing_turn == missing_turn
     assert error.detail == detail
     assert str(error) == f"cannot plan compute DAG: {detail}"
+    assert client_error_detail(error, "") == client_detail

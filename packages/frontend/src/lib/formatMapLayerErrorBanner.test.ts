@@ -10,14 +10,26 @@ describe('formatMapLayerErrorBanner', () => {
         analyticName: 'Homeworld locator',
         error: new BffHttpError(
           422,
-          'homeworld locator cannot refine turn 60: turn 59 is not stored (evidence chain requires contiguous turns)',
+          'Turn 59 is not stored. Log in to Planets.nu to load it.',
           'GET /bff/analytics/homeworld-locator/map'
         ),
       },
     ])
-    expect(text).toMatch(/Homeworld locator/i)
-    expect(text).toMatch(/turn 59 is not stored/i)
-    expect(text).not.toMatch(/^422$/)
+    expect(text).toBe(
+      'Homeworld locator: Turn 59 is not stored. Log in to Planets.nu to load it.'
+    )
+  })
+
+  it('does not repeat the name when the detail starts with it', () => {
+    expect(
+      formatMapLayerErrorBanner([
+        {
+          analyticId: 'homeworld-locator',
+          analyticName: 'Homeworld locator',
+          error: new Error('homeworld locator is not available'),
+        },
+      ])
+    ).toBe('homeworld locator is not available')
   })
 
   it('prefixes catalog name when detail does not already name it', () => {

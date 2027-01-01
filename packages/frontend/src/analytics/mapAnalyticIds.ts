@@ -13,6 +13,9 @@ export const FLEET_ANALYTIC_ID = 'fleet'
 /** Canonical id for the Visibility map overlay analytic. */
 export const VISIBILITY_ANALYTIC_ID = 'visibility'
 
+/** Canonical id for the companion of Visibility that adds coverage up over turns. */
+export const VISIBILITY_HISTORY_ANALYTIC_ID = 'visibility-history'
+
 /** Canonical id for the Homeworld locator map/table analytic. */
 export const HOMEWORLD_LOCATOR_ANALYTIC_ID = 'homeworld-locator'
 

@@ -22,7 +22,7 @@ import {
   REGISTERED_MAP_ANALYTIC_IDS,
   isRegisteredMapAnalytic,
 } from './mapAnalyticRegistry'
-import { visibilityMapAnalytic } from './visibility/mapAnalytic'
+import { visibilityMapAnalytic, visibilityMapQueryKey } from './visibility/mapAnalytic'
 import { homeworldLocatorMapAnalytic } from './homeworld-locator/mapAnalytic'
 import { minefieldsMapAnalytic } from './minefields/mapAnalytic'
 import { teamInformationMapAnalytic, teamInformationMapQueryKey } from './team-information/mapAnalytic'
@@ -159,6 +159,15 @@ describe('map analytic registry', () => {
       sampleScope,
       'sectors-v7',
     ])
+    expect(spec.enabled).toBe(true)
+  })
+
+  it('wires visibility to the query its tile reads and a custom merger', () => {
+    const registration = mapAnalyticRegistrationFor(VISIBILITY_ANALYTIC_ID)
+    expect(registration.mergeLayer).not.toBe(defaultMapLayerMerger)
+
+    const spec = mapAnalyticQuerySpecFor(VISIBILITY_ANALYTIC_ID, queryContext)
+    expect(spec.queryKey).toEqual(visibilityMapQueryKey(sampleScope))
     expect(spec.enabled).toBe(true)
   })
 

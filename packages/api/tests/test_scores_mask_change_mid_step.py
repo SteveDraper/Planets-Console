@@ -37,6 +37,7 @@ from api.analytics.military_score_inference.row_run import RowRun
 from api.analytics.military_score_inference.solver import STATUS_NO_EXACT_SOLUTION
 from api.analytics.scores.export_services import resolve_scores_services
 from api.analytics.scores.tier_row_run_registry import get_row_run
+from api.analytics.visibility.persistence import VisibilityPersistenceService
 from api.compute.running_step import RunningStepDisposition
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.services.turn_analytic_service import AnalyticStateServices, TurnAnalyticService
@@ -97,6 +98,7 @@ def _save_mask_through_core(ladder: ShellLadder, *, perspective: int) -> None:
             inference_scheduler=scores_services.scheduler,
             fleet_persistence=fleet,
             homeworld_persistence=HomeworldLocatorPersistenceService(storage),
+            visibility_persistence=VisibilityPersistenceService(storage),
             turn_settings=turn_settings,
         ),
         orchestrator=lambda: ladder.orchestrator,

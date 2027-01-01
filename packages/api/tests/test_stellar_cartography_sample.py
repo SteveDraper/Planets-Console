@@ -4,7 +4,9 @@ import json
 import math
 from pathlib import Path
 
+import numpy as np
 import pytest
+from api.concepts.stellar_cartography.nebula_visibility import nebula_visibility_ly
 from api.concepts.stellar_cartography.sample_at import (
     NEBULA_VISIBILITY_MAX_LY,
     sample_at,
@@ -37,18 +39,10 @@ def test_nebula_name_at_center(stellar_cartography_turn):
     assert nebulae[0]["lines"] == [nebula.name, f"{visibility} ly"]
 
 
-def test_nebula_visibility_can_exceed_hundred_ly():
-    from api.concepts.stellar_cartography.nebula_visibility import nebula_visibility_ly
-
-    assert nebula_visibility_ly(38) == 103
-    assert nebula_visibility_ly(39) == 100
-
-
-def test_nebula_visibility_capped_at_two_fifty_ly():
-    from api.concepts.stellar_cartography.nebula_visibility import nebula_visibility_ly
-
-    assert nebula_visibility_ly(1) == 250
-    assert nebula_visibility_ly(15) == 250
+def test_nebula_visibility_at_each_density():
+    # Outside fog, capped at 250, above 100, then half-to-even rounding (4000 / 320 = 12.5).
+    densities = np.array([0.0, 1.0, 15.0, 38.0, 39.0, 319.0])
+    assert nebula_visibility_ly(densities).tolist() == [math.inf, 250, 250, 103, 100, 12]
 
 
 def test_nebula_groups_overlapping_centers_by_name(stellar_cartography_turn):

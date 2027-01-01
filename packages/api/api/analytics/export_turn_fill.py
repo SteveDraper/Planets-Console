@@ -35,7 +35,11 @@ from api.analytics.export_dependency_walk import (
 from api.analytics.export_types import ExportScope, UnavailableReason
 from api.concepts.accelerated_scoreboard import first_reliable_accelerated_scoreboard_turn
 from api.concepts.ship_id_holds import OPENING_TURN
-from api.errors import ValidationError
+from api.exceptions import (
+    RESULT_FAILURE_CLIENT_DETAIL,
+    ValidationError,
+    turn_not_stored_client_detail,
+)
 from api.services.opening_turn_attempts import OpeningTurnAttempts
 
 logger = logging.getLogger(__name__)
@@ -146,7 +150,11 @@ class DependencyChainFillError(ValidationError):
     ``detail`` states the failure without a caller's framing; ``str(error)`` is
     ``"cannot plan compute DAG: " + detail``. A caller that reports the failure
     in its own words prefixes ``detail`` instead of rebuilding it.
+    ``client_detail`` is the player's text: it names the missing turn when that
+    is known, and says what to do about it.
     """
+
+    client_detail: str
 
     def __init__(
         self,
@@ -154,8 +162,9 @@ class DependencyChainFillError(ValidationError):
         *,
         reason: ChainFillReason,
         missing_turn: int | None,
+        client_detail: str,
     ) -> None:
-        super().__init__(f"cannot plan compute DAG: {detail}")
+        super().__init__(f"cannot plan compute DAG: {detail}", client_detail=client_detail)
         self.detail = detail
         self.reason = reason
         self.missing_turn = missing_turn
@@ -168,6 +177,9 @@ def _fill_error(fill: DependencyChainTurnFill) -> DependencyChainFillError:
             f"turn {missing_turn} is not stored {SIGN_IN_TO_FILL_CHAIN_GUIDANCE}",
             reason="turn_not_stored",
             missing_turn=missing_turn,
+            client_detail=(
+                f"{turn_not_stored_client_detail(missing_turn)} Log in to Planets.nu to load it."
+            ),
         )
     detail = f"could not load turn {missing_turn} from Planets.nu (required for the evidence chain"
     if fill.fetched_turns:
@@ -178,28 +190,33 @@ def _fill_error(fill: DependencyChainTurnFill) -> DependencyChainFillError:
         detail,
         reason="turn_fetch_failed",
         missing_turn=missing_turn,
+        client_detail=(
+            f"Turn {missing_turn} could not be loaded from Planets.nu. "
+            "Try again, or log in again if it keeps failing."
+        ),
     )
 
 
 def _walk_unavailable_error(
-    ctx: AnalyticQueryContext,
-    scope: ExportScope,
     reason: UnavailableReason,
+    missing_turn: int | None,
 ) -> DependencyChainFillError:
-    missing_turn: int | None = None
-    if reason == "turn_not_stored":
-        missing = missing_dependency_chain_turns(ctx, scope)
-        missing_turn = missing[0] if missing else None
-        if missing_turn is not None:
-            detail = f"turn {missing_turn} is not stored (evidence chain requires contiguous turns)"
-        else:
-            detail = "an intermediate turn in the evidence chain is not stored"
-    else:
+    if reason != "turn_not_stored":
         detail = f"turn unavailable ({reason})"
+        client_detail = RESULT_FAILURE_CLIENT_DETAIL
+    elif missing_turn is not None:
+        detail = f"turn {missing_turn} is not stored (evidence chain requires contiguous turns)"
+        client_detail = (
+            f"{turn_not_stored_client_detail(missing_turn)} Load that turn, then try again."
+        )
+    else:
+        detail = "an intermediate turn in the evidence chain is not stored"
+        client_detail = "An earlier turn is not stored. Load all turns, then try again."
     return DependencyChainFillError(
         detail,
         reason=reason,
         missing_turn=missing_turn,
+        client_detail=client_detail,
     )
 
 
@@ -252,7 +269,7 @@ def prepare_dependency_chain_turns(
             raise _fill_error(fill)
         walk = walk_dependencies()
     if walk.turn_unavailable is not None:
-        raise _walk_unavailable_error(ctx, scope, walk.turn_unavailable)
+        raise _walk_unavailable_error(walk.turn_unavailable, walk.unavailable_turn)
     return walk
 
 

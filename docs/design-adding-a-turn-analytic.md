@@ -261,6 +261,7 @@ Registry tests assert each layer follows `TURN_ANALYTIC_CATALOG` order; catalog/
 
 - **`base`** -- always fetched in map mode; omitted from sidebar (see base-map).
 - **`selectable`** -- user enables/disables in the analytics bar.
+- **`companion`** -- requestable like any other analytic, but omitted from the sidebar, because its controls live in another analytic's tile. Use it when a part of one analytic needs its own dependencies or saved results (`visibility-history` chains over turns, and `visibility` must not). The tile's own feature module makes the request; the shared map queries do not fetch a companion.
 
 ---
 

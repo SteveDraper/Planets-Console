@@ -6,6 +6,6 @@ export const visibilityShellAnalytic: ShellAnalyticChrome = {
     if (ctx.viewMode !== 'map') {
       return null
     }
-    return <VisibilityMapTile {...sidebarTileChrome(ctx)} />
+    return <VisibilityMapTile {...sidebarTileChrome(ctx)} analyticScope={ctx.analyticScope} />
   },
 }

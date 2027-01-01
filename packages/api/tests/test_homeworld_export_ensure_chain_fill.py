@@ -13,7 +13,7 @@ from api.analytics.homeworld_locator.evidence_refine_timing_history import (
     recent_ensure_failure_reports,
 )
 from api.concepts.homeworld_layout import is_homeworld_locator_available
-from api.errors import ValidationError
+from api.errors import ValidationError, client_error_detail
 from api.models.game import TurnInfo
 
 from tests.homeworld_locator_test_helpers import load_sample_turn
@@ -80,7 +80,9 @@ def test_chain_fill_failure_is_recorded_with_the_homeworld_prefix(
         export_ensure,
         "ensure_export_scope_via_orchestrator",
         _orchestrator_ensure_raising(
-            DependencyChainFillError(detail, reason=reason, missing_turn=missing_turn)
+            DependencyChainFillError(
+                detail, reason=reason, missing_turn=missing_turn, client_detail="What to do."
+            )
         ),
     )
     expected_message = f"homeworld locator cannot refine turn {SCOPE.turn}: {detail}"
@@ -89,6 +91,7 @@ def test_chain_fill_failure_is_recorded_with_the_homeworld_prefix(
         exports.ensure_homeworld_export(ensure_context, SCOPE)
 
     assert str(raised.value) == expected_message
+    assert client_error_detail(raised.value, "") == "What to do."
     assert not isinstance(raised.value, DependencyChainFillError)
     failures = recent_ensure_failure_reports(game_id=SCOPE.game_id, perspective=SCOPE.perspective)
     assert [(failure.reason, failure.missing_turn, failure.message) for failure in failures] == [
@@ -96,6 +99,16 @@ def test_chain_fill_failure_is_recorded_with_the_homeworld_prefix(
     ]
     assert failures[0].shell_turn == SCOPE.turn
     assert ensure_context.invalidated_scopes == []
+
+
+def test_an_unstored_shell_turn_is_named_to_the_client(ensure_context: _EnsureContext) -> None:
+    unstored_scope = ExportScope(game_id=SCOPE.game_id, perspective=SCOPE.perspective, turn=6)
+
+    with pytest.raises(ValidationError) as raised:
+        exports.ensure_homeworld_export(ensure_context, unstored_scope)
+
+    assert str(raised.value) == "homeworld locator cannot refine turn 6: turn 6 is not stored"
+    assert client_error_detail(raised.value, "") == "Turn 6 is not stored."
 
 
 def test_successful_ensure_invalidates_the_export_scope_cache(

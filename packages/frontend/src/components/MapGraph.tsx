@@ -42,6 +42,7 @@ import {
   FLEET_ANALYTIC_ID,
   MINEFIELDS_ANALYTIC_ID,
   TEAM_INFORMATION_ANALYTIC_ID,
+  VISIBILITY_ANALYTIC_ID,
 } from '../analytics/mapAnalyticIds'
 import { buildHomeworldRegionOverlaysForPaint } from '../analytics/homeworld-locator/homeworldRegionPaint'
 import {
@@ -55,6 +56,7 @@ import {
   territoryOverlaysForHighlight,
 } from '../analytics/team-information/teamTerritoryPaint'
 import { useLeagueTeamNames } from '../analytics/team-information/useLeagueTeamNames'
+import { useVisibilityHistoryForMapFrame } from '../analytics/visibility/useVisibilityHistoryForMapFrame'
 import { applyVisibilityRegionPreferences } from '../analytics/visibility/visibilityRegionPreferences'
 import { homeworldOverlaysReadyForMaterialize } from '../lib/homeworldRegionSelection'
 import { isHomeworldSectorOverlay } from '../lib/homeworldSectorIndex'
@@ -268,6 +270,11 @@ function MapGraphFlow({
   const fleetEnabled = enabledAnalyticIds.includes(FLEET_ANALYTIC_ID)
   const minefieldsEnabled = enabledAnalyticIds.includes(MINEFIELDS_ANALYTIC_ID)
   const teamInformationEnabled = enabledAnalyticIds.includes(TEAM_INFORMATION_ANALYTIC_ID)
+  const visibilityHistoryOverlays = useVisibilityHistoryForMapFrame({
+    analyticScope,
+    fetchEnabled: enabledAnalyticIds.includes(VISIBILITY_ANALYTIC_ID),
+    displayMapFrameIsLive,
+  })
   const hoveredTerritory = useTeamInformationHighlightStore((s) => s.hoveredTerritory)
   const teamNamesByLeagueTeamId = useLeagueTeamNames(
     analyticScope.gameId,
@@ -319,12 +326,18 @@ function MapGraphFlow({
     () =>
       applyPlayerTerritoryFillColors(
         mapRegionOverlaysForPaint(
-          data.regionOverlays,
+          // Applied first: the paint pipeline keeps only overlays it was given, and a
+          // cumulative region can have no single-turn overlay to stand in for.
+          applyVisibilityRegionPreferences(
+            data.regionOverlays,
+            visibilityHistoryOverlays,
+            visibilityKinds
+          ),
           byTeam,
           ownedPlanetsOnly,
           (nonTerritory) =>
             buildHomeworldRegionOverlaysForPaint({
-              overlays: applyVisibilityRegionPreferences(nonTerritory, visibilityKinds),
+              overlays: nonTerritory,
               effectiveSelectedSectorIndexes: selectedSectorIndexes,
               showEnvelopeOverlays,
             })
@@ -336,6 +349,7 @@ function MapGraphFlow({
       data.regionOverlays,
       ownedPlanetsOnly,
       paintSnapshot,
+      visibilityHistoryOverlays,
       visibilityKinds,
       selectedSectorIndexes,
       showEnvelopeOverlays,

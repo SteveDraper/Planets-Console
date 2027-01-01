@@ -26,3 +26,23 @@ def delete_if_present(storage: StorageBackend, key: str) -> bool:
     except NotFoundError:
         return False
     return True
+
+
+def read_json_fields(
+    storage: StorageBackend,
+    key: str,
+    names: tuple[str, ...],
+) -> dict[str, object] | None:
+    """The named fields of the JSON object at ``key``, or ``None`` when any is absent.
+
+    Only the named fields are copied out of the stored document. Each field is a
+    storage read of its own, so a caller that needs them from one write must
+    keep writers out for the call.
+    """
+    fields: dict[str, object] = {}
+    for name in names:
+        try:
+            fields[name] = storage.get(f"{key}/{name}")
+        except NotFoundError:
+            return None
+    return fields

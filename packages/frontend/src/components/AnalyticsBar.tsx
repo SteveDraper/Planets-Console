@@ -15,9 +15,9 @@ type AnalyticsBarProps = {
   reportShellError: (message: string) => void
 }
 
-/** Only analytics the user can toggle; base map is excluded from the pane. */
+/** Only analytics the user can toggle; the base map and companions have no row. */
 function selectableAnalytics(analytics: AnalyticItem[]): AnalyticItem[] {
-  return analytics.filter((a) => a.type !== 'base')
+  return analytics.filter((a) => a.type === 'selectable')
 }
 
 export function AnalyticsBar({

@@ -6,6 +6,8 @@ from pathlib import Path
 from typing import get_args
 
 import pytest
+from api.analytics.catalog import AnalyticType
+from api.compute.batch_compute import ensure_table_map_compute
 from api.compute.runtime import reset_orchestrators_for_tests
 from api.config import ApiConfig
 from api.config import set_config as set_api_config
@@ -78,7 +80,7 @@ def test_list_analytics_returns_analytics_list():
         assert "supportsTable" in a
         assert "supportsMap" in a
         assert "type" in a
-        assert a["type"] in ("base", "selectable")
+        assert a["type"] in get_args(AnalyticType)
 
 
 def test_list_analytics_includes_scores_table_analytic():
@@ -294,6 +296,20 @@ def test_list_analytics_includes_visibility_map_analytic():
     }
 
 
+def test_list_analytics_marks_visibility_history_as_a_companion():
+    response = client.get("/analytics")
+    assert response.status_code == 200
+    analytics = response.json()["analytics"]
+    history = next(a for a in analytics if a["id"] == "visibility-history")
+    assert history == {
+        "id": "visibility-history",
+        "name": "Visibility history",
+        "supportsTable": False,
+        "supportsMap": True,
+        "type": "companion",
+    }
+
+
 def test_list_analytics_includes_homeworld_locator_analytic():
     response = client.get("/analytics")
     assert response.status_code == 200
@@ -343,10 +359,15 @@ def test_minefields_table_returns_validation_error():
     assert response.status_code == 422
 
 
-def test_visibility_map_returns_region_overlays():
-    storage = get_storage()
+def test_visibility_map_returns_region_overlays(monkeypatch):
+    # The map shows saved coverage, so this test needs the real ensure to save it.
+    monkeypatch.setattr(
+        "api.services.turn_analytic_service.ensure_table_map_compute", ensure_table_map_compute
+    )
     with open(ASSETS_DIR / "turn_stellar_cartography_sample.json") as f:
-        storage.put(f"games/{GAME_ID}/{PERSPECTIVE}/turns/{HOST_TURN}", json.load(f))
+        turn = json.load(f)
+    turn["settings"]["turn"] = HOST_TURN
+    get_storage().put(f"games/{GAME_ID}/{PERSPECTIVE}/turns/{HOST_TURN}", turn)
     response = client.get(f"/analytics/visibility/map?{SCOPE_QS}")
     assert response.status_code == 200
     data = response.json()
@@ -360,7 +381,11 @@ def test_visibility_map_returns_region_overlays():
         "potential-sensor-sweep",
         "active-minefield-detect",
         "potential-minefield-detect",
+        "wormhole-scan",
+        "planet-scan",
     }
+    assert "ship-scan" in data["availableRegionKinds"]
+    assert "planet-scan" not in data["availableRegionKinds"]
     assert overlay.get("geometry", {}).get("type") == "coverage"
     assert "disks" in overlay["geometry"]
     assert "patches" in overlay["geometry"]

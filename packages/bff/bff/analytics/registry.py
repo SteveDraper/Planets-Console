@@ -17,6 +17,7 @@ from . import (
     stellar_cartography,
     team_information,
     visibility,
+    visibility_history,
 )
 
 _BFF_DESCRIPTORS_BY_ID: dict[str, AnalyticDescriptor] = {
@@ -26,6 +27,7 @@ _BFF_DESCRIPTORS_BY_ID: dict[str, AnalyticDescriptor] = {
     stellar_cartography.DESCRIPTOR.id: stellar_cartography.DESCRIPTOR,
     fleet.DESCRIPTOR.id: fleet.DESCRIPTOR,
     visibility.DESCRIPTOR.id: visibility.DESCRIPTOR,
+    visibility_history.DESCRIPTOR.id: visibility_history.DESCRIPTOR,
     homeworld_locator.DESCRIPTOR.id: homeworld_locator.DESCRIPTOR,
     minefields.DESCRIPTOR.id: minefields.DESCRIPTOR,
     team_information.DESCRIPTOR.id: team_information.DESCRIPTOR,

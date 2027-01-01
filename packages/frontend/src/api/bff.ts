@@ -122,15 +122,18 @@ export function isBffNotFoundError(err: unknown): boolean {
   return err instanceof BffHttpError && err.status === 404
 }
 
-/** base = always-on map (planets + edges), not shown in pane. selectable = user can toggle. */
-export type AnalyticType = 'base' | 'selectable'
+/**
+ * base = always-on map (planets + edges), not shown in pane. selectable = user can toggle.
+ * companion = its controls live in another analytic's tile, so it has no row of its own.
+ */
+export type AnalyticType = 'base' | 'selectable' | 'companion'
 
 export type AnalyticItem = {
   id: string
   name: string
   supportsTable: boolean
   supportsMap: boolean
-  type?: AnalyticType
+  type: AnalyticType
 }
 
 export type AnalyticsListResponse = {
@@ -572,12 +575,6 @@ function analyticScopeParams(scope: AnalyticShellScope): URLSearchParams {
   return params
 }
 
-function analyticMapQueryString(scope: AnalyticShellScope, analyticId: string): string {
-  const params = analyticScopeParams(scope)
-  appendRegisteredMapQueryParams(analyticId, params)
-  return `?${params.toString()}`
-}
-
 export async function fetchAnalyticTable(
   analyticId: string,
   scope: AnalyticShellScope
@@ -855,23 +852,37 @@ export async function fetchFleetComponentCatalog(
   return catalog
 }
 
-export async function fetchAnalyticMap(
+/** Map or table GET without normalizing, for analytics whose response has fields of its own. */
+export async function fetchAnalyticWire(
   analyticId: string,
-  scope: AnalyticShellScope
-): Promise<MapDataResponse> {
-  const path = `/bff/analytics/${encodeURIComponent(analyticId)}/map`
-  const qs = analyticMapQueryString(scope, analyticId)
+  view: 'map' | 'table',
+  scope: AnalyticShellScope,
+  signal?: AbortSignal
+): Promise<unknown> {
+  const path = `/bff/analytics/${encodeURIComponent(analyticId)}/${view}`
+  const params = analyticScopeParams(scope)
+  if (view === 'map') {
+    appendRegisteredMapQueryParams(analyticId, params)
+  } else {
+    appendRegisteredTableQueryParams(analyticId, params)
+  }
   const endpointLabel = `GET ${path}`
   const r = await bffRequest(
-    { path: `${path}${qs}`, gameId: scope.gameId },
-    { cache: 'no-store' },
+    { path: `${path}?${params.toString()}`, gameId: scope.gameId },
+    { cache: 'no-store', signal },
     endpointLabel
   )
   if (!r.ok) {
     await throwBffHttpErrorFromResponse(r, endpointLabel)
   }
-  const raw = await r.json()
-  return normalizeMapDataResponse(raw)
+  return r.json()
+}
+
+export async function fetchAnalyticMap(
+  analyticId: string,
+  scope: AnalyticShellScope
+): Promise<MapDataResponse> {
+  return normalizeMapDataResponse(await fetchAnalyticWire(analyticId, 'map', scope))
 }
 
 export async function fetchStellarCartographySample(

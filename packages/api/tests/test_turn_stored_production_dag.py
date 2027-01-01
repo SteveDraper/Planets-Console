@@ -201,7 +201,10 @@ def test_a_held_readmit_whose_submit_fails_closes_its_row_with_an_error(dag, mon
     def prepare(ctx, analytic_id, export_scope, **kwargs):
         if waking.is_set() and analytic_id == "scores":
             raise DependencyChainFillError(
-                "turn 5 could not be fetched", reason="turn_fetch_failed", missing_turn=5
+                "turn 5 could not be fetched",
+                reason="turn_fetch_failed",
+                missing_turn=5,
+                client_detail="Turn 5 could not be loaded.",
             )
         return real_prepare(ctx, analytic_id, export_scope, **kwargs)
 

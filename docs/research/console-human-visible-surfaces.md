@@ -135,7 +135,8 @@ Shared catalog: `TURN_ANALYTIC_CATALOG` in [`packages/api/api/analytics/catalog.
 | `connections` | Connections | selectable | No | Yes -- `routes` (empty nodes/edges) | No -- sync |
 | `stellar-cartography` | Stellar Cartography | selectable | No | Yes -- overlay circles, wormhole geometry | No -- sync |
 | `fleet` | Fleet | selectable | Yes (stream in SPA) | Yes (overlays from stream) | **Yes** (`route_table_map=True`) |
-| `visibility` | Visibility | selectable | No | Yes -- `regionOverlays` | No -- sync |
+| `visibility` | Visibility | selectable | No | Yes -- `regionOverlays` | **Yes** |
+| `visibility-history` | Visibility history | companion (no sidebar row; its controls are in the Visibility tile) | No | Yes -- `regionOverlays`, requested only while a cumulative choice is on | **Yes** |
 | `homeworld-locator` | Homeworld locator | selectable | Catalog `supportsTable=false`; SPA still GETs `/table` for the map-mode panel | Yes -- markers/rows/regionOverlays | **Yes** |
 
 Generic BFF reads (every selectable analytic plus base-map):
@@ -144,7 +145,7 @@ Generic BFF reads (every selectable analytic plus base-map):
 |-------|-------|-----|---------|-------------|---------|
 | `GET /bff/analytics` | BFF | Yes | `{analytics: [{id, name, supportsTable, supportsMap, type}]}` | No | No |
 | `GET /bff/analytics/{analytic_id}/table?gameId&turn&perspective&username?` | BFF | Yes for `scores`; fleet tile uses stream instead; homeworld panel uses table GET in map mode | Analytic-specific JSON (see below) | **Requires stored turn** (`get_turn_info`). Login `username` auto-fetches missing prior turns on the compute DAG (homeworld chain, fleet self-chain). | Fleet + homeworld: orchestrator ensure then shape. Scores: **sync** scoreboard projection. |
-| `GET /bff/analytics/{analytic_id}/map?gameId&turn&perspective&...` | BFF | Yes for all map analytics | Analytic-specific map JSON | Same as table (stored turn; username auto-fetch of DAG holes) | Fleet + homeworld: orchestrator. Others: sync. |
+| `GET /bff/analytics/{analytic_id}/map?gameId&turn&perspective&...` | BFF | Yes for all map analytics | Analytic-specific map JSON | Same as table (stored turn; username auto-fetch of DAG holes) | Fleet, homeworld, visibility and visibility-history: orchestrator. Others: sync. |
 | `GET /api/v1/games/{game_id}/{perspective}/turns/{turn_number}/analytics/{analytic_id}` | Core | No | Same Core dict BFF reshapes | Same | Same `TurnAnalyticService.get_turn_analytics` |
 
 Connections map extra query params (BFF aliases): `warpSpeed` (1-9), `gravitonicMovement`, `flareMode` (`off`/`include`/`only`), `flareDepth` (1-3), `includeIllustrativeRoutes`. Scores table extra: `includeBuildInference` (adds stub inference column; live results come from the stream).
@@ -160,7 +161,8 @@ Optional `username` on table/map **and** every table-stream that admits compute 
 | `connections` | N/A | `{analyticId, nodes: [], edges: [], routes}` -- planet-pair reachability; SPA draws edges on base-map nodes. |
 | `stellar-cartography` | N/A | Overlay circles (debris, nebulae, ion, clusters, black holes) + wormhole graph geometry. |
 | `fleet` | GET table: `{analyticId, defaultActiveOnly, players[], componentCatalog?}`. SPA **does not** use GET table for the live tile. | GET map: `{analyticId, players: [{playerId, nodes: [], overlayCircles: []}]}` -- placeholders. Live map rings/trails come from the **table stream**. |
-| `visibility` | N/A | `{analyticId, regionOverlays, nodes: [], edges: []}` -- ship-scan and Sensor Sweep coverage. |
+| `visibility` | N/A | `{analyticId, regionOverlays, availableRegionKinds, nodes: [], edges: []}` -- this turn's coverage for each region kind. |
+| `visibility-history` | N/A | `{analyticId, regionOverlays, nodes: [], edges: []}` -- Wormholes and Planets coverage over every turn through this one. |
 | `homeworld-locator` | Same payload as map (passthrough). | `{analyticId, available, inactiveReason?, baselineDegraded, baselineTurn?, markers?, rows?, regionOverlays?, nodes: [], edges: []}`. |
 
 ---
@@ -293,8 +295,8 @@ These are observations, not catalog-shape or parity decisions:
 
 1. **Human parity is BFF-shaped.** The SPA never calls `/api`. Matching the human app means matching `/bff/...` (and the few root aliases), not the Core path layout.
 2. **Raw `TurnInfo` is not a human surface.** Ensure returns it; the UI throws most of it away. Analytics and concept queries are what the human actually sees.
-3. **Three analytics hit the orchestrator** on the human path: **fleet** (stream + table/map GET), **homeworld-locator** (map/table GET, refresh), **scores inference** (stream, not the scoreboard table GET).
-4. **Sync analytics** (base-map, connections, stellar-cartography, visibility, scores table) need a stored turn and then run in-request from `TurnInfo` / concepts -- no orchestrator wait.
+3. **These analytics hit the orchestrator** on the human path: **fleet** (stream + table/map GET), **homeworld-locator** (map/table GET, refresh), **visibility** and **visibility-history** (map GET), **scores inference** (stream, not the scoreboard table GET).
+4. **Sync analytics** (base-map, connections, stellar-cartography, scores table) need a stored turn and then run in-request from `TurnInfo` / concepts -- no orchestrator wait.
 5. **Query-shaped HTTP already exists** for warp-well point/cells, SC sample/summary, and flare-point tables. Only SC sample/summary are wired in the SPA; warp-well HTTP is redundant with base-map cells; flare-points have no BFF.
 6. **Writes that are not Planets.nu orders** (still human-visible): credential exchange/drop, hull-catalog mask, inference pause/recompute, homeworld assertions/refresh, compute-diagnostics freeze. Map destination still excludes **submitting orders**.
 7. **Streaming** is how the human sees long-running fleet and scores work (NDJSON), not a single JSON GET.

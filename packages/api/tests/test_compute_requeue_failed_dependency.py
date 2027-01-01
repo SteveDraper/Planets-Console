@@ -33,6 +33,7 @@ from api.compute.wire import StepResult
 
 from tests.compute_lifecycle_records import record_lifecycle
 from tests.compute_orchestrator_fixtures import (
+    BACKGROUND_LANE_WAIT_SECONDS,
     inline_compute_registration,
     make_export_scope,
 )
@@ -562,6 +563,32 @@ def test_a_recovery_submit_raising_after_registration_settles_on_the_replacement
     recreated_shared = setup.orchestrator.nodes[setup.shared]
     assert recreated_shared is not complete_shared
     _assert_branch_waits_then_settles_on(setup, recreated_shared)
+
+
+def test_a_recovery_submit_failing_on_the_lane_releases_a_caller_waiting_on_a_dependent(
+    sample_turn, hold_background_lane
+):
+    """The lane is held until this thread's drain ends, so only the lane can run the cascade."""
+    setup = running_branch(sample_turn)
+    orchestrator = setup.orchestrator
+    release_lane = hold_background_lane(orchestrator)
+    root_waiter = orchestrator.submit(ComputeRequest(ctx=setup.ctx, scope=setup.root))
+    submit_failure = RuntimeError("recovery submit failed on the lane")
+
+    def defer_to_the_lane_then_fail() -> None:
+        setup.shared_root_plan.arm(on_enter=_raise(submit_failure))
+        orchestrator.observers.require_turn_fetch_permit()
+
+    setup.shared_root_plan.arm(on_enter=defer_to_the_lane_then_fail)
+
+    persist_branch_step_deferred(setup, shared_recovery(setup))
+    assert orchestrator.nodes[setup.branch].state == "waiting_deps"
+    release_lane.set()
+
+    with pytest.raises(RuntimeError) as released_with:
+        root_waiter.wait(timeout=BACKGROUND_LANE_WAIT_SECONDS)
+    assert released_with.value is submit_failure
+    _assert_branch_failed_with(setup, submit_failure)
 
 
 @dataclass(frozen=True)

@@ -8,8 +8,11 @@ exclusive blit authority (clip disks against them, then paint each patch once).
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
+
+import numpy as np
+from numpy.typing import ArrayLike, NDArray
 
 from api.concepts.stellar_cartography.nebula_visibility import (
     NebulaCenter,
@@ -17,11 +20,6 @@ from api.concepts.stellar_cartography.nebula_visibility import (
     nebula_density_at,
     nebula_visibility_ly,
 )
-
-# Optional hook: (base_range, density) -> effective range at a modulated cell.
-# When omitted, each origin uses default V(P) capping, with a Nebula Scanner
-# floor when ``CoverageOrigin.has_nebula_scanner`` is set.
-EffectiveRangeFn = Callable[[float, float], float]
 
 # Inclusive map-cell AABB: (min_x, min_y, max_x, max_y).
 CellAabb = tuple[int, int, int, int]
@@ -244,57 +242,14 @@ class MapRegionOverlay:
     fill_pattern: str | None = None
 
 
-def default_effective_range(base_range: float, density: float) -> float:
-    """Effective reach at a cell: ``min(base_range, V(P))`` when density > 0."""
-    if density <= 0:
-        return base_range
-    visibility = nebula_visibility_ly(density)
-    if visibility is None:
-        return base_range
-    return min(base_range, float(visibility))
-
-
-def nebula_scanner_effective_range(base_range: float, density: float) -> float:
-    """Nebula Scanner reach: ``max(min(base, V(P)), min(base, 100))`` in density.
-
-    Outside density the ideal ``base_range`` applies. The 100 ly floor only
-    raises reach where density would cut deeper; if ``base_range < 100``, the
-    floor is capped by ``base_range``.
-    """
-    if density <= 0:
-        return base_range
-    capped = default_effective_range(base_range, density)
-    return max(capped, min(base_range, NEBULA_SCANNER_FLOOR_LY))
-
-
-def _origin_effective_range(
-    origin: CoverageOrigin,
-    density: float,
-    *,
-    effective_range: EffectiveRangeFn | None,
-) -> float:
-    if effective_range is not None:
-        return effective_range(origin.base_range, density)
-    if origin.has_nebula_scanner:
-        return nebula_scanner_effective_range(origin.base_range, density)
-    return default_effective_range(origin.base_range, density)
-
-
-def _encode_coverage_rle(cells: Sequence[bool]) -> tuple[CoverageRleRun, ...]:
-    if not cells:
-        return ()
-    runs: list[CoverageRleRun] = []
-    current = cells[0]
-    length = 1
-    for covered in cells[1:]:
-        if covered == current:
-            length += 1
-            continue
-        runs.append(CoverageRleRun(length=length, covered=current))
-        current = covered
-        length = 1
-    runs.append(CoverageRleRun(length=length, covered=current))
-    return tuple(runs)
+def _encode_coverage_rle(cells: NDArray[np.bool_]) -> tuple[CoverageRleRun, ...]:
+    """Run-length encode a non-empty flat mask."""
+    starts = np.concatenate(([0], np.flatnonzero(cells[1:] != cells[:-1]) + 1))
+    lengths = np.diff(starts, append=cells.size)
+    return tuple(
+        CoverageRleRun(length=length, covered=covered)
+        for length, covered in zip(lengths.tolist(), cells[starts].tolist(), strict=True)
+    )
 
 
 def _disk_intersects_nebula(origin: CoverageOrigin, nebula: NebulaCenter) -> bool:
@@ -316,7 +271,16 @@ def _nebula_aabb(nebula: NebulaCenter) -> CellAabb:
     )
 
 
-def _aabbs_overlap(a: CellAabb, b: CellAabb) -> bool:
+def _origin_aabb(origin: CoverageOrigin) -> tuple[float, float, float, float]:
+    """AABB of the ideal disk; no effective reach extends past it."""
+    r = origin.base_range
+    return (origin.x - r, origin.y - r, origin.x + r, origin.y + r)
+
+
+def aabbs_overlap(
+    a: tuple[float, float, float, float],
+    b: tuple[float, float, float, float],
+) -> bool:
     return not (a[2] < b[0] or b[2] < a[0] or a[3] < b[1] or b[3] < a[1])
 
 
@@ -324,7 +288,7 @@ def _aabb_union(a: CellAabb, b: CellAabb) -> CellAabb:
     return (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]))
 
 
-def _merge_until_disjoint(boxes: Sequence[CellAabb]) -> list[CellAabb]:
+def merge_until_disjoint(boxes: Sequence[CellAabb]) -> list[CellAabb]:
     """Merge AABBs until no two results overlap.
 
     Needed because AABB-union of an overlap connected component can still
@@ -337,7 +301,7 @@ def _merge_until_disjoint(boxes: Sequence[CellAabb]) -> list[CellAabb]:
         next_out: list[CellAabb] = []
         for box in out:
             for i, existing in enumerate(next_out):
-                if _aabbs_overlap(box, existing):
+                if aabbs_overlap(box, existing):
                     next_out[i] = _aabb_union(existing, box)
                     changed = True
                     break
@@ -362,92 +326,71 @@ def _merged_patch_aabbs(
         boxes.append(_nebula_aabb(nebula))
     if not boxes:
         return []
-    return _merge_until_disjoint(boxes)
+    return merge_until_disjoint(boxes)
 
 
-def _cell_covered(
-    x: int,
-    y: int,
+def cells_covered(
+    xs: ArrayLike,
+    ys: ArrayLike,
     origins: Sequence[CoverageOrigin],
     nebulas: Sequence[NebulaCenter],
-    *,
-    effective_range: EffectiveRangeFn | None,
-) -> bool:
-    density = nebula_density_at(nebulas, x, y)
-    for origin in origins:
-        if origin.base_range <= 0:
-            continue
-        if density <= 0:
-            reach = origin.base_range
-        else:
-            reach = _origin_effective_range(origin, density, effective_range=effective_range)
-        if distance_ly(origin.x, origin.y, x, y) <= reach:
-            return True
-    return False
+) -> NDArray[np.bool_]:
+    """Whether each map point ``(xs[i], ys[i])`` is inside any origin's effective reach.
 
-
-def point_covered_by_origins(
-    x: float,
-    y: float,
-    origins: Sequence[CoverageOrigin],
-    nebulas: Sequence[NebulaCenter],
-    *,
-    effective_range: EffectiveRangeFn | None = None,
-) -> bool:
-    """True when map point ``(x, y)`` is inside any origin's effective reach.
-
-    Coordinates are rounded to integer map cells (same grid as hybrid patches).
+    Points are rounded to integer map cells (same grid as hybrid patches). An
+    origin reaches ``min(base_range, V(P))``; Nebula Scanner raises ``V(P)`` to
+    at least ``NEBULA_SCANNER_FLOOR_LY``.
     """
-    return _cell_covered(
-        int(round(x)),
-        int(round(y)),
-        origins,
-        nebulas,
-        effective_range=effective_range,
+    cell_xs = np.rint(np.asarray(xs, dtype=np.float64))
+    cell_ys = np.rint(np.asarray(ys, dtype=np.float64))
+    covered = np.zeros(cell_xs.shape, dtype=np.bool_)
+    if not covered.size:
+        return covered
+
+    bounds = (
+        float(cell_xs.min()),
+        float(cell_ys.min()),
+        float(cell_xs.max()),
+        float(cell_ys.max()),
     )
+    near_nebulas = [n for n in nebulas if aabbs_overlap(_nebula_aabb(n), bounds)]
+    visibility = nebula_visibility_ly(nebula_density_at(near_nebulas, cell_xs, cell_ys))
+    scanner_visibility = np.maximum(visibility, NEBULA_SCANNER_FLOOR_LY)
+    for origin in origins:
+        if origin.base_range <= 0 or not aabbs_overlap(_origin_aabb(origin), bounds):
+            continue
+        reach = np.minimum(
+            origin.base_range,
+            scanner_visibility if origin.has_nebula_scanner else visibility,
+        )
+        covered |= np.hypot(cell_xs - origin.x, cell_ys - origin.y) <= reach
+        if covered.all():
+            break
+    return covered
 
 
-def _build_patch_for_aabb(
-    aabb: CellAabb,
-    origins: Sequence[CoverageOrigin],
-    nebulas: Sequence[NebulaCenter],
-    *,
-    effective_range: EffectiveRangeFn | None,
-) -> MapRegionOverlayPatch | None:
+def aabb_cells(aabb: CellAabb) -> tuple[NDArray[np.int_], NDArray[np.int_]]:
+    """Map x and y of every cell in the box, each shaped ``(height, width)``."""
     min_x, min_y, max_x, max_y = aabb
-    width = max_x - min_x + 1
-    height = max_y - min_y + 1
-    if width <= 0 or height <= 0:
-        return None
+    xs, ys = np.meshgrid(np.arange(min_x, max_x + 1), np.arange(min_y, max_y + 1))
+    return xs, ys
 
-    cells: list[bool] = []
-    for row in range(height):
-        y = min_y + row
-        for col in range(width):
-            x = min_x + col
-            cells.append(
-                _cell_covered(
-                    x,
-                    y,
-                    origins,
-                    nebulas,
-                    effective_range=effective_range,
-                )
-            )
+
+def encode_patch(aabb: CellAabb, covered: NDArray[np.bool_]) -> MapRegionOverlayPatch:
+    """Patch over ``aabb`` from its ``(height, width)`` coverage mask."""
+    height, width = covered.shape
     return MapRegionOverlayPatch(
-        origin_x=min_x,
-        origin_y=min_y,
+        origin_x=aabb[0],
+        origin_y=aabb[1],
         width=width,
         height=height,
-        coverage_rle=_encode_coverage_rle(cells),
+        coverage_rle=_encode_coverage_rle(covered.ravel()),
     )
 
 
 def build_hybrid_coverage(
     origins: Sequence[CoverageOrigin],
     nebulas: Sequence[NebulaCenter],
-    *,
-    effective_range: EffectiveRangeFn | None = None,
 ) -> HybridCoverage:
     """Build ideal disks plus nebula-local patches for the given origins.
 
@@ -457,22 +400,15 @@ def build_hybrid_coverage(
     V(P)-modulated reach where density > 0.
     """
     active_origins = [o for o in origins if o.base_range > 0]
-    disks = tuple(MapRegionOverlayDisk(x=o.x, y=o.y, radius=o.base_range) for o in active_origins)
-    if not active_origins:
-        return HybridCoverage(disks=(), patches=())
-
-    patches: list[MapRegionOverlayPatch] = []
-    for aabb in _merged_patch_aabbs(active_origins, nebulas):
-        patch = _build_patch_for_aabb(
-            aabb,
-            active_origins,
-            nebulas,
-            effective_range=effective_range,
-        )
-        if patch is not None:
-            patches.append(patch)
-
-    return HybridCoverage(disks=disks, patches=tuple(patches))
+    return HybridCoverage(
+        disks=tuple(
+            MapRegionOverlayDisk(x=o.x, y=o.y, radius=o.base_range) for o in active_origins
+        ),
+        patches=tuple(
+            encode_patch(aabb, cells_covered(*aabb_cells(aabb), active_origins, nebulas))
+            for aabb in _merged_patch_aabbs(active_origins, nebulas)
+        ),
+    )
 
 
 def _disks_to_wire(disks: tuple[MapRegionOverlayDisk, ...]) -> list[dict]:
@@ -662,17 +598,22 @@ def disks_to_boundary_overlay(
     )
 
 
-def decode_patch_coverage(patch: MapRegionOverlayPatch) -> list[bool]:
-    """Expand RLE to a flat row-major boolean mask (tests / tooling)."""
-    expected = patch.width * patch.height
-    cells: list[bool] = []
-    for run in patch.coverage_rle:
-        if run.length < 0:
-            raise ValueError(f"negative RLE length: {run.length}")
-        cells.extend([run.covered] * run.length)
-    if len(cells) != expected:
-        raise ValueError(f"RLE length {len(cells)} does not match patch size {expected}")
-    return cells
+def patch_aabb(patch: MapRegionOverlayPatch) -> CellAabb:
+    return (
+        patch.origin_x,
+        patch.origin_y,
+        patch.origin_x + patch.width - 1,
+        patch.origin_y + patch.height - 1,
+    )
+
+
+def decode_patch_coverage(patch: MapRegionOverlayPatch) -> NDArray[np.bool_]:
+    """Expand RLE to a ``(height, width)`` boolean mask."""
+    cells = np.repeat(
+        [run.covered for run in patch.coverage_rle],
+        [run.length for run in patch.coverage_rle],
+    )
+    return cells.reshape(patch.height, patch.width)
 
 
 def patch_cell_covered(patch: MapRegionOverlayPatch, x: int, y: int) -> bool | None:
@@ -683,5 +624,4 @@ def patch_cell_covered(patch: MapRegionOverlayPatch, x: int, y: int) -> bool | N
     row = y - patch.origin_y
     if col >= patch.width or row >= patch.height:
         return None
-    cells = decode_patch_coverage(patch)
-    return cells[row * patch.width + col]
+    return bool(decode_patch_coverage(patch)[row, col])

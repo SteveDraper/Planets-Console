@@ -29,6 +29,14 @@ const catalog: AnalyticItem[] = [
     supportsMap: false,
     type: 'selectable',
   },
+  { id: 'base-map', name: 'Map', supportsTable: false, supportsMap: true, type: 'base' },
+  {
+    id: 'visibility-history',
+    name: 'Visibility history',
+    supportsTable: false,
+    supportsMap: true,
+    type: 'companion',
+  },
 ]
 
 function renderBar(
@@ -69,6 +77,13 @@ describe('AnalyticsBar shell registration', () => {
     expect(screen.getByText('Mystery')).toBeInTheDocument()
     const mystery = screen.getByText('Mystery').closest('label')
     expect(mystery?.querySelector('input[type="checkbox"]')).not.toBeNull()
+  })
+
+  it.each(['tabular', 'map'] as const)('lists only selectable analytics in %s mode', (viewMode) => {
+    renderBar(viewMode)
+    expect(screen.getAllByRole('listitem')).toHaveLength(2)
+    expect(screen.queryByText('Map')).not.toBeInTheDocument()
+    expect(screen.queryByText('Visibility history')).not.toBeInTheDocument()
   })
 
   it('scrolls inside the bar so a tall list stays in the sidebar column', () => {

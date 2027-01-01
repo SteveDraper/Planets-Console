@@ -29,7 +29,7 @@ from api.analytics.fleet.serialization import (
     persisted_fleet_ledger_to_json,
     persisted_ledger_metadata_from_json,
 )
-from api.analytics.fleet.stored_documents import read_json_fields, read_json_object
+from api.analytics.fleet.stored_documents import read_json_object
 from api.analytics.fleet.types import (
     STAMP_CURRENT_EVIDENCE_MARK,
     FleetEvidenceMark,
@@ -49,7 +49,7 @@ from api.evidence_losses import EvidenceLosses
 from api.exceptions import FLEET_FAILURE_CLIENT_DETAIL, DiscardedWorkRefused, ValidationError
 from api.serialization.per_game_settings import BACKFILL_EARLIER_TURNS
 from api.storage.base import StorageBackend
-from api.storage.operations import delete_if_present, list_int_segments
+from api.storage.operations import delete_if_present, list_int_segments, read_json_fields
 
 OnLedgerPersistedCallback = Callable[[FleetLedgerPersistedEvent], None]
 

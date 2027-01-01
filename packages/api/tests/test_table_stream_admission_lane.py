@@ -58,7 +58,10 @@ CONSUMER_THREAD_NAME = "table-stream-consumer"
 LANE = BACKGROUND_LANE_THREAD_NAME
 
 _CHAIN_FILL_ERROR = DependencyChainFillError(
-    "turn 5 could not be fetched", reason="turn_fetch_failed", missing_turn=5
+    "turn 5 could not be fetched",
+    reason="turn_fetch_failed",
+    missing_turn=5,
+    client_detail="Turn 5 could not be loaded.",
 )
 
 

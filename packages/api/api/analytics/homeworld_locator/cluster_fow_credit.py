@@ -12,6 +12,8 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+import numpy as np
+
 from api.analytics.homeworld_locator.models import ClusterNeighborCounts
 from api.concepts.homeworld_layout import (
     CLOSE_PLANETS_MAX_LY,
@@ -21,8 +23,8 @@ from api.concepts.homeworld_layout import (
 )
 from api.concepts.map_region_coverage import (
     CoverageOrigin,
+    cells_covered,
     iter_annulus_polar_sample_points,
-    point_covered_by_origins,
 )
 from api.concepts.stellar_cartography.nebula_visibility import NebulaCenter, distance_ly
 from api.concepts.warp_well import planet_is_planetoid
@@ -154,8 +156,8 @@ def observed_area_fraction(
 
     if not inside:
         return 0.0
-    covered = sum(1 for x, y in inside if point_covered_by_origins(x, y, origins, nebulas))
-    return covered / len(inside)
+    xs, ys = zip(*inside, strict=True)
+    return int(np.count_nonzero(cells_covered(xs, ys, origins, nebulas))) / len(inside)
 
 
 def estimate_traditional_planet_density(
@@ -212,23 +214,20 @@ def unobserved_annulus_area_ly2(
     if not origins:
         return geometric
 
-    total = 0
-    unobserved = 0
-    for x, y in iter_annulus_polar_sample_points(
-        center=(float(candidate.x), float(candidate.y)),
-        angle_start=0.0,
-        angle_end=2.0 * math.pi,
-        r_inner=r_inner,
-        r_outer=r_outer,
-        closed_angle=False,
-        exclude_inner_boundary=r_inner > 0.0,
-    ):
-        total += 1
-        if not point_covered_by_origins(x, y, origins, nebulas):
-            unobserved += 1
-    if total == 0:
-        return 0.0
-    return geometric * (unobserved / total)
+    xs, ys = zip(
+        *iter_annulus_polar_sample_points(
+            center=(float(candidate.x), float(candidate.y)),
+            angle_start=0.0,
+            angle_end=2.0 * math.pi,
+            r_inner=r_inner,
+            r_outer=r_outer,
+            closed_angle=False,
+            exclude_inner_boundary=r_inner > 0.0,
+        ),
+        strict=True,
+    )
+    covered = cells_covered(xs, ys, origins, nebulas)
+    return geometric * (int(np.count_nonzero(~covered)) / covered.size)
 
 
 def cluster_band_fow_credit(

@@ -190,7 +190,7 @@ describe('MapShellContent', () => {
       showDeferredPending: false,
       displayMapFrameIsLive: true,
       layerError: new Error(
-        'Homeworld locator: turn 59 is not stored (evidence chain requires contiguous turns)'
+        'Homeworld locator: Turn 59 is not stored. Log in to Planets.nu to load it.'
       ),
     })
 

@@ -70,7 +70,7 @@ export function omitHiddenTerritoryOverlays(
 
 /**
  * Paint pipeline: territory kinds stay out of ``paintNonTerritory``
- * (Visibility kind preferences and homeworld selection). The selected kind
+ * (homeworld selection). The selected kind
  * is inserted back in its original order. Legend visibility is a later filter
  * (``omitHiddenTerritoryOverlays``) so hover can still see hidden owners.
  */

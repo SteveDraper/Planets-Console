@@ -72,8 +72,8 @@ Turn snapshots are necessary but a poor sole interface for an advisor or playing
 **Console overlap**
 
 - `api/concepts/stellar_cartography/nebula_visibility.py` -- density, `V(P)` formula (4000/(density+1), cap 250 ly).
-- `api/concepts/visibility_coverage.py` -- hybrid overlays: ship-scan, sensor-sweep, minefield-detect kinds; nebula modulation; disk-only mine detect.
-- `api/analytics/visibility.py` -- wires coverage for Visibility analytic.
+- `api/concepts/visibility_coverage.py` -- region kind table and scan origins: ship-scan, planet-scan, sensor-sweep, wormhole-scan, minefield-detect kinds; nebula modulation; disk-only mine detect.
+- `api/analytics/visibility/` -- builds coverage and overlays for Visibility analytic.
 - Turn concept: stellar-cartography `sample_at` includes nebula visibility tooltip math.
 
 **Gaps**
