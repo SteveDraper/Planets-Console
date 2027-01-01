@@ -21,7 +21,7 @@ policy for that work:
    which plans, submits and drains nothing), and every fleet ledger stored at
    t or later is deleted with its player's epochs bumped, so work the wake
    registers sees the bumped epochs;
-3. every other invalidator runs (homeworld evidence, visibility coverage);
+3. every other invalidator runs (homeworld evidence, visibility coverage and history);
 4. the scores re-admit, the only part that starts compute, runs with
    ``force_schedule`` through ``run_after_root_plans``: at once when no root
    plan is open on this thread, otherwise once the outermost one closes.

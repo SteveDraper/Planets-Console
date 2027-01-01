@@ -46,7 +46,7 @@ from api.analytics.visibility.persistence import (
     VisibilityCoverageMissingError,
     VisibilityPersistenceService,
 )
-from api.analytics.visibility.types import TurnCoverage
+from api.analytics.visibility.types import SINGLE_TURN_COVERAGE, TurnCoverage
 from api.compute.errors import ComputeRequesterEndedError, PersistDependencyRecoveryExhaustedError
 from api.compute.orchestrator_observers import ScopeLifecycleSnapshot
 from api.compute.scope import ComputeScope
@@ -507,13 +507,17 @@ LISTED_ERRORS: dict[str, tuple[Trigger, type[PlanetsConsoleError]]] = {
     "visibility turn not stored": (_visibility_turn_not_stored, NotFoundError),
     "visibility coverage missing": (
         lambda case: VisibilityPersistenceService(MemoryAssetBackend()).get_coverage(
-            GAME_ID, PERSPECTIVE, TURN
+            SINGLE_TURN_COVERAGE, GAME_ID, PERSPECTIVE, TURN
         ),
         VisibilityCoverageMissingError,
     ),
     "visibility put at a moved generation": (
         lambda case: VisibilityPersistenceService(MemoryAssetBackend()).put_coverage(
-            GAME_ID, PERSPECTIVE, TurnCoverage(turn=TURN, coverages={}), expected_generation=7
+            SINGLE_TURN_COVERAGE,
+            GAME_ID,
+            PERSPECTIVE,
+            TurnCoverage(turn=TURN, coverages={}),
+            expected_generation=7,
         ),
         DiscardedWorkRefused,
     ),

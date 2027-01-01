@@ -122,15 +122,18 @@ export function isBffNotFoundError(err: unknown): boolean {
   return err instanceof BffHttpError && err.status === 404
 }
 
-/** base = always-on map (planets + edges), not shown in pane. selectable = user can toggle. */
-export type AnalyticType = 'base' | 'selectable'
+/**
+ * base = always-on map (planets + edges), not shown in pane. selectable = user can toggle.
+ * companion = its controls live in another analytic's tile, so it has no row of its own.
+ */
+export type AnalyticType = 'base' | 'selectable' | 'companion'
 
 export type AnalyticItem = {
   id: string
   name: string
   supportsTable: boolean
   supportsMap: boolean
-  type?: AnalyticType
+  type: AnalyticType
 }
 
 export type AnalyticsListResponse = {

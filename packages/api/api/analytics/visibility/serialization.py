@@ -8,14 +8,13 @@ saved as the first run's value and the run lengths.
 from __future__ import annotations
 
 from api.analytics.visibility.constants import COVERAGE_ALGORITHM_VERSION
-from api.analytics.visibility.types import TurnCoverage
+from api.analytics.visibility.types import SavedCoverageType, TurnCoverage
 from api.concepts.map_region_coverage import (
     CoverageRleRun,
     HybridCoverage,
     MapRegionOverlayDisk,
     MapRegionOverlayPatch,
 )
-from api.concepts.visibility_coverage import VisibilityRegionKind
 from api.exceptions import ValidationError
 
 COVERAGE_VERSION_FIELD = "algorithmVersion"
@@ -37,22 +36,25 @@ def turn_coverage_to_json(turn_coverage: TurnCoverage) -> dict[str, object]:
     }
 
 
-def turn_coverage_from_json(document: object) -> TurnCoverage:
-    """Decode a current-version document.
+def turn_coverage_from_json(coverage_type: SavedCoverageType, document: object) -> TurnCoverage:
+    """Decode a current-version document of ``coverage_type``.
 
     Raises ``ValidationError`` when the document is malformed, has another
-    version, or does not hold exactly the region kinds.
+    version, or does not hold exactly the region kinds of its type.
     """
     fields = _object(document, "document")
     if not is_current_coverage_version(fields.get(COVERAGE_VERSION_FIELD)):
         raise _invalid(f"must have {COVERAGE_VERSION_FIELD} {COVERAGE_ALGORITHM_VERSION}")
     coverages = _object(fields.get("coverages"), "coverages")
-    if coverages.keys() != set(VisibilityRegionKind):
-        raise _invalid(f"must hold exactly the region kinds, got {sorted(coverages)}")
+    if coverages.keys() != set(coverage_type.region_kinds):
+        raise _invalid(
+            f"must hold exactly the region kinds of {coverage_type.analytic_id}, "
+            f"got {sorted(coverages)}"
+        )
     return TurnCoverage(
         turn=_integer(fields.get("turn"), "turn", minimum=1),
         coverages={
-            kind: _hybrid_coverage_from_json(coverages[kind]) for kind in VisibilityRegionKind
+            kind: _hybrid_coverage_from_json(coverages[kind]) for kind in coverage_type.region_kinds
         },
     )
 

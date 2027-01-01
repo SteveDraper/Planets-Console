@@ -3,7 +3,9 @@
 from dataclasses import dataclass
 from typing import Literal, TypeVar
 
-AnalyticType = Literal["base", "selectable"]
+# base: the map itself, always shown. selectable: the user turns it on or off.
+# companion: requestable, but its controls live in another analytic's tile.
+AnalyticType = Literal["base", "selectable", "companion"]
 
 
 @dataclass(frozen=True)
@@ -59,6 +61,13 @@ TURN_ANALYTIC_CATALOG: tuple[TurnAnalyticCatalogEntry, ...] = (
         supports_table=False,
         supports_map=True,
         type="selectable",
+    ),
+    TurnAnalyticCatalogEntry(
+        id="visibility-history",
+        name="Visibility history",
+        supports_table=False,
+        supports_map=True,
+        type="companion",
     ),
     TurnAnalyticCatalogEntry(
         id="homeworld-locator",

@@ -2,9 +2,9 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, get_args
 
-from api.analytics.catalog import TurnAnalyticCatalogEntry
+from api.analytics.catalog import AnalyticType, TurnAnalyticCatalogEntry
 from api.analytics.compute_context import AnalyticComputeContext
 from api.analytics.exports.catalog import AnalyticExportCatalog
 from api.compute.priority_band import UNWATCHED, ShellStreamWatch
@@ -59,7 +59,7 @@ def resolve_registration_export_catalog(
     )
 
 
-_VALID_ANALYTIC_TYPES = frozenset({"base", "selectable"})
+_VALID_ANALYTIC_TYPES = frozenset(get_args(AnalyticType))
 
 
 def validate_turn_analytic_registrations(
@@ -79,8 +79,8 @@ def validate_turn_analytic_registrations(
         require_non_empty_string(entry.name, field="name", analytic_id=analytic_id)
         if entry.type not in _VALID_ANALYTIC_TYPES:
             raise RuntimeError(
-                f"Turn analytic {analytic_id!r} catalog entry type must be 'base' or "
-                f"'selectable', got {entry.type!r}"
+                f"Turn analytic {analytic_id!r} catalog entry type must be one of "
+                f"{sorted(_VALID_ANALYTIC_TYPES)!r}, got {entry.type!r}"
             )
         if not entry.supports_table and not entry.supports_map:
             raise RuntimeError(

@@ -281,6 +281,7 @@ def test_production_fleet_and_scores_share_the_walk_watch_and_the_rest_are_unwat
         "scores": WALK_SHELL_STREAM_WATCH,
         "homeworld-locator": UNWATCHED,
         "visibility": UNWATCHED,
+        "visibility-history": UNWATCHED,
     }
 
 

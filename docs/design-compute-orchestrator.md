@@ -372,7 +372,7 @@ Declared per analytic on `AnalyticComputeProfile` (`ComputeStepSpec` per `step_k
 | Backend | Use | v1 default examples |
 |---------|-----|-------------------|
 | **inline** | Work that needs in-process state (query context, adapter locks) and runs on the thread that hands it off | cache probe, materialize-from-persistence, JSONPath projection, homeworld baseline and refine, scores materialize, fleet finalization |
-| **thread** | Work that should not hold the handing-off thread. A compute pool worker builds the wire, runs the step and reports its finish, sharing memory with the rest of the process | scores tier steps (CP-SAT releases the GIL), fleet observation leg (its wire build loads a turn), visibility coverage |
+| **thread** | Work that should not hold the handing-off thread. A compute pool worker builds the wire, runs the step and reports its finish, sharing memory with the rest of the process | scores tier steps (CP-SAT releases the GIL), fleet observation leg (its wire build loads a turn), visibility coverage and history |
 
 A step runs on the backend it declares, packaged or not. Prior-mining extraction uses its own process pool (`prior_mining/extraction_pool.py`), outside the orchestrator.
 
@@ -384,7 +384,7 @@ Registry built at import; unknown `step_kind` or backend → `RuntimeError` at s
 
 Thread steps:
 
-- Receive **serializable `JobWire`** (orchestrator may prefetch `turn_wire`, `prior_ledger_wire`, dependency slices). The visibility coverage job instead carries the loaded, read-only `TurnInfo`.
+- Receive **serializable `JobWire`** (orchestrator may prefetch `turn_wire`, `prior_ledger_wire`, dependency slices). The visibility coverage job instead carries the loaded, read-only `TurnInfo`, and the visibility history job the two saved coverages it joins.
 - Return **`ResultWire`** with an explicit **step outcome** (`continue`, `persist`, `complete`, or `park`); see [Compute step outcome](#compute-step-outcome).
 - **Never** receive `AnalyticQueryContext`, schedulers, or gap-fill coordinators on the job wire.
 - **Never** block on cross-node ensure or call `ensure_fleet_export`.
@@ -596,7 +596,7 @@ Cancel silence is one operation (`stream_drain.seal_canceled`) with two justifie
 | **Phase 2 ([#202](https://github.com/SteveDraper/Planets-Console/issues/202))** | `TurnAnalyticService.get_turn_analytics` batch compute |
 | **Phase 3** | BFF uniform proxy; analytic MCP `query_compute` |
 
-Phase 2: `get_turn_analytics` builds the analytic query context, then `ensure_table_map_compute` fans out to roster player scopes when `player_id` is in the scope key (fleet) or one unscoped node (homeworld-locator, visibility). It calls `ensure_scopes` (`interactive_ensure`, submit-all-then-wait) so cache misses share the DAG instead of serializing per player. Durable hits short-circuit on the **inline** backend via `PersistencePolicy.is_satisfied`. `compute()` then shapes the table/map wire from persistence / `TurnInfo`.
+Phase 2: `get_turn_analytics` builds the analytic query context, then `ensure_table_map_compute` fans out to roster player scopes when `player_id` is in the scope key (fleet) or one unscoped node (homeworld-locator, visibility, visibility-history). It calls `ensure_scopes` (`interactive_ensure`, submit-all-then-wait) so cache misses share the DAG instead of serializing per player. Durable hits short-circuit on the **inline** backend via `PersistencePolicy.is_satisfied`. `compute()` then shapes the table/map wire from persistence / `TurnInfo`.
 
 Self-chained analytics (`turn_delta=-1`) need contiguous stored turns from the ensure floor through the shell turn. `submit` and `ensure_scopes` call `prepare_dependency_chain_turns` **before** taking the orchestrator lock, using the login-backed `AnalyticQueryContext.ensure_turn` hook. `TurnAnalyticService` builds that context once for `(game_id, perspective, turn, username)` and every in-process compute caller uses it (table/map, fleet table-stream, scores table-stream, catalog export ensure, homeworld rematerialize). Stream adapters keep that leader ctx (scores may `replace` only the scheduler-bound scores bundle) and must not reconstruct from an analytic service bundle in a way that drops `ensure_turn`. Scores table-stream admit raises if the leader ctx is missing; scores-stream fleet warm submits that same factory ctx. That fetches missing TurnInfo via `ensure_turn` / loadturn and returns the complete dependency walk (`DependencyWalkResult`). Each scope a walk queues (`PendingEnsure`) carries its direct dependency scopes at or above the ensure floor, so `plan_compute_dag` builds nodes and edges from a walk alone: it takes no query context and reads no storage. The orchestrator plans from the walk the fill returns, so nothing walks or loads a turn under its lock. If auto-fetch is unavailable or a fetch fails, Core raises `ValidationError` (422), not an uncaught `ValueError` 500.
 

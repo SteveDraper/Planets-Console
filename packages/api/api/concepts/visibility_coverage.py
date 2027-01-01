@@ -240,6 +240,8 @@ class VisibilityRegionSpec:
     scan origins at the kind's range. ``fill_color`` is the wire default; the SPA
     may override it with client preferences. ``is_available`` tells whether the
     kind means anything under a game's settings; one that does not covers nothing.
+    ``is_cumulative_capable`` tells whether the kind's coverage is also added up
+    over turns.
     """
 
     kind: VisibilityRegionKind
@@ -247,6 +249,7 @@ class VisibilityRegionSpec:
     is_nebula_modulated: bool
     fill_color: str
     is_available: Callable[[GameSettings], bool] = lambda settings: True
+    is_cumulative_capable: bool = False
 
 
 # Row order is paint order: planet-scan and ship-scan under potentials under actives.
@@ -263,6 +266,7 @@ VISIBILITY_REGION_SPECS: tuple[VisibilityRegionSpec, ...] = (
         is_nebula_modulated=True,
         fill_color="#a3e635",
         is_available=is_planet_visibility_limited,
+        is_cumulative_capable=True,
     ),
     VisibilityRegionSpec(
         kind=VisibilityRegionKind.SHIP_SCAN,
@@ -319,6 +323,7 @@ VISIBILITY_REGION_SPECS: tuple[VisibilityRegionSpec, ...] = (
         ),
         is_nebula_modulated=True,
         fill_color="#f97316",
+        is_cumulative_capable=True,
     ),
     VisibilityRegionSpec(
         kind=VisibilityRegionKind.ACTIVE_MINEFIELD_DETECT,

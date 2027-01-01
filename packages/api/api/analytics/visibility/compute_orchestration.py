@@ -5,13 +5,18 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from api.analytics.export_context import AnalyticQueryContext, export_service_for
+from api.analytics.export_types import ExportScope
 from api.analytics.visibility.compute import build_turn_coverage
 from api.analytics.visibility.compute_services import (
     VisibilityComputeServices,
     resolve_visibility_services,
 )
 from api.analytics.visibility.constants import ANALYTIC_ID
-from api.analytics.visibility.types import TurnCoverage
+from api.analytics.visibility.types import (
+    SINGLE_TURN_COVERAGE,
+    SavedCoverageType,
+    TurnCoverage,
+)
 from api.compute.profile import AnalyticComputeProfile, ComputeStepSpec
 from api.compute.scope import ComputeScope, ScopeKeySpec, compute_scope_to_export_scope
 from api.compute.wire import StepResult
@@ -48,6 +53,20 @@ class CalculatedCoverage:
     invalidation_generation: int
 
 
+def require_stored_turn(
+    ctx: AnalyticQueryContext, analytic_id: str, scope: ExportScope
+) -> TurnInfo:
+    """The stored turn a job of ``analytic_id`` needs; raises ``NotFoundError`` without it."""
+    turn = ctx.load_turn(scope.turn)
+    if turn is None:
+        raise NotFoundError(
+            f"{analytic_id} needs turn {scope.turn} of game {scope.game_id} "
+            f"perspective {scope.perspective}, which is not stored",
+            client_detail=turn_not_stored_client_detail(scope.turn),
+        )
+    return turn
+
+
 def build_visibility_coverage_job(
     scope: ComputeScope,
     *,
@@ -57,13 +76,7 @@ def build_visibility_coverage_job(
     """Load the scope's turn, after the generation its save is checked against."""
     export_scope = compute_scope_to_export_scope(scope)
     generation = VISIBILITY_PERSISTENCE_POLICY.invalidation_generation(ctx, scope)
-    turn = ctx.load_turn(export_scope.turn)
-    if turn is None:
-        raise NotFoundError(
-            f"visibility needs turn {export_scope.turn} of game {export_scope.game_id} "
-            f"perspective {export_scope.perspective}, which is not stored",
-            client_detail=turn_not_stored_client_detail(export_scope.turn),
-        )
+    turn = require_stored_turn(ctx, ANALYTIC_ID, export_scope)
     return CoverageJob(turn=turn, turn_number=export_scope.turn, invalidation_generation=generation)
 
 
@@ -84,41 +97,21 @@ def settled_visibility_result_wire(result_wire: object) -> dict[str, object]:
     return {}
 
 
-class VisibilityPersistencePolicy:
-    """Orchestrator persistence hooks for visibility scopes."""
+class SavedCoveragePolicy:
+    """Orchestrator persistence hooks that every saved coverage type shares."""
+
+    def __init__(self, coverage_type: SavedCoverageType) -> None:
+        self._coverage_type = coverage_type
 
     def is_satisfied(self, ctx: AnalyticQueryContext, scope: ComputeScope) -> bool:
         export_scope = compute_scope_to_export_scope(scope)
         return resolve_visibility_services(ctx).persistence.has_current_coverage(
-            export_scope.game_id, export_scope.perspective, export_scope.turn
+            self._coverage_type, export_scope.game_id, export_scope.perspective, export_scope.turn
         )
 
     def satisfied_result_wire(self, ctx: AnalyticQueryContext, scope: ComputeScope) -> None:
         del ctx, scope
         return None
-
-    def persist(
-        self,
-        ctx: AnalyticQueryContext,
-        scope: ComputeScope,
-        result_wire: object,
-    ) -> None:
-        """Save calculated coverage.
-
-        Raises ``DiscardedWorkRefused`` when a turn was stored since the job was
-        built, and the orchestrator re-queues the step.
-        """
-        if not isinstance(result_wire, CalculatedCoverage):
-            raise TypeError(
-                f"visibility persist requires CalculatedCoverage, got {type(result_wire).__name__}"
-            )
-        export_scope = compute_scope_to_export_scope(scope)
-        resolve_visibility_services(ctx).persistence.put_coverage(
-            export_scope.game_id,
-            export_scope.perspective,
-            result_wire.turn_coverage,
-            expected_generation=result_wire.invalidation_generation,
-        )
 
     def invalidation_generation(self, ctx: AnalyticQueryContext, scope: ComputeScope) -> int:
         export_scope = compute_scope_to_export_scope(scope)
@@ -136,5 +129,48 @@ class VisibilityPersistencePolicy:
             (export_scope.game_id, export_scope.perspective)
         )
 
+    def _save(
+        self,
+        ctx: AnalyticQueryContext,
+        scope: ComputeScope,
+        turn_coverage: TurnCoverage,
+        *,
+        expected_generation: int,
+    ) -> None:
+        """Save calculated coverage.
 
-VISIBILITY_PERSISTENCE_POLICY = VisibilityPersistencePolicy()
+        Raises ``DiscardedWorkRefused`` when a turn was stored since the job was
+        built, and the orchestrator re-queues the step.
+        """
+        export_scope = compute_scope_to_export_scope(scope)
+        resolve_visibility_services(ctx).persistence.put_coverage(
+            self._coverage_type,
+            export_scope.game_id,
+            export_scope.perspective,
+            turn_coverage,
+            expected_generation=expected_generation,
+        )
+
+
+class VisibilityPersistencePolicy(SavedCoveragePolicy):
+    """Persistence hooks for single-turn visibility scopes."""
+
+    def persist(
+        self,
+        ctx: AnalyticQueryContext,
+        scope: ComputeScope,
+        result_wire: object,
+    ) -> None:
+        if not isinstance(result_wire, CalculatedCoverage):
+            raise TypeError(
+                f"visibility persist requires CalculatedCoverage, got {type(result_wire).__name__}"
+            )
+        self._save(
+            ctx,
+            scope,
+            result_wire.turn_coverage,
+            expected_generation=result_wire.invalidation_generation,
+        )
+
+
+VISIBILITY_PERSISTENCE_POLICY = VisibilityPersistencePolicy(SINGLE_TURN_COVERAGE)

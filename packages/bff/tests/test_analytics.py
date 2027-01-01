@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import get_args
 
 import pytest
+from api.analytics.catalog import AnalyticType
 from api.compute.batch_compute import ensure_table_map_compute
 from api.compute.runtime import reset_orchestrators_for_tests
 from api.config import ApiConfig
@@ -79,7 +80,7 @@ def test_list_analytics_returns_analytics_list():
         assert "supportsTable" in a
         assert "supportsMap" in a
         assert "type" in a
-        assert a["type"] in ("base", "selectable")
+        assert a["type"] in get_args(AnalyticType)
 
 
 def test_list_analytics_includes_scores_table_analytic():
@@ -292,6 +293,20 @@ def test_list_analytics_includes_visibility_map_analytic():
         "supportsTable": False,
         "supportsMap": True,
         "type": "selectable",
+    }
+
+
+def test_list_analytics_marks_visibility_history_as_a_companion():
+    response = client.get("/analytics")
+    assert response.status_code == 200
+    analytics = response.json()["analytics"]
+    history = next(a for a in analytics if a["id"] == "visibility-history")
+    assert history == {
+        "id": "visibility-history",
+        "name": "Visibility history",
+        "supportsTable": False,
+        "supportsMap": True,
+        "type": "companion",
     }
 
 

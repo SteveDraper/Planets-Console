@@ -19,6 +19,7 @@ from api.analytics.visibility.persistence import (
     VisibilityCoverageMissingError,
     VisibilityPersistenceService,
 )
+from api.analytics.visibility.types import SINGLE_TURN_COVERAGE
 from api.compute.registry import COMPUTE_REGISTRY
 from api.compute.runtime import get_compute_orchestrator
 from api.compute.scope import ComputeScope
@@ -63,7 +64,9 @@ def _view(game: StoredGame, turn: int = TURN) -> dict:
 
 
 def _coverage_key(turn: int = TURN) -> str:
-    return VisibilityPersistenceService.coverage_key(GAME_ID, PERSPECTIVE, turn)
+    return VisibilityPersistenceService.coverage_key(
+        SINGLE_TURN_COVERAGE, GAME_ID, PERSPECTIVE, turn
+    )
 
 
 def _replace_turn(game: StoredGame) -> None:

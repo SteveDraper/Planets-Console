@@ -53,12 +53,19 @@ Hull catalog mask overrides remain game-global at `games/{gameId}/analytics/scor
 
 ## Visibility coverage persistence
 
-Logical path: `games/{gameId}/{perspective}/turns/{turn}/analytics/visibility` (one document per turn, and no dependency on any other turn).
+Two analytics, each with one document per turn:
 
-- **Model:** the document holds the algorithm version, the host turn, and coverage geometry (disks and nebula patches) for exactly the known region kinds. A kind that covers nothing is saved as empty. Color and opacity are not saved: the map handler adds them on read. A malformed document of the current version is an error, never an empty map.
-- **Version:** `COVERAGE_ALGORITHM_VERSION` is bumped when a coverage rule changes or a region kind is added or removed. A document of another version counts as not saved, and the next view replaces it.
-- **Invalidation:** **TurnInfo** store/replace at *T* deletes the coverage of *T* only. In the same lock hold, and before the delete, it bumps the perspective's in-memory invalidation generation, even when no coverage was stored.
-- **Guarded saves:** the compute step reads that generation before its turn. The save compares it and writes in one hold of the same lock, and raises `DiscardedWorkRefused` when it moved, so the orchestrator re-queues the step.
+- `games/{gameId}/{perspective}/turns/{turn}/analytics/visibility`: the coverage of that turn alone, with no dependency on any other turn.
+- `games/{gameId}/{perspective}/turns/{turn}/analytics/visibility-history`: the **cumulative** coverage, which is everywhere covered on any turn through that one, for the cumulative-capable region kinds only.
+
+They are separate because their dependencies and lifetimes differ. One analytic would make a single-turn view calculate every earlier turn.
+
+- **Model:** the document holds the algorithm version, the host turn, and coverage geometry (disks and nebula patches) for exactly the region kinds of its analytic. A kind that covers nothing is saved as empty. Color and opacity are not saved: the map handler adds them on read. A malformed document of the current version is an error, never an empty map.
+- **Version:** `COVERAGE_ALGORITHM_VERSION` is bumped when a coverage rule changes or a region kind is added or removed. It covers both documents. A document of another version counts as not saved, and the next view replaces it.
+- **Invalidation:** **TurnInfo** store/replace at *T* deletes the single-turn coverage of *T* only, and the history of *T* and every later turn. In the same lock hold, and before the deletes, it bumps the perspective's in-memory invalidation generation, even when no coverage was stored.
+- **Guarded saves:** each compute step reads that generation before its turn or any saved input. The save compares it and writes in one hold of the same lock, and raises `DiscardedWorkRefused` when it moved, so the orchestrator re-queues the step.
+- **History chain:** the history of *T* is the union of the saved coverage of *T* and the saved history of the prior turn, so a view calculates only the turns after the newest saved history, and an interrupted chain resumes from what it saved. The chain starts at turn 1, or at the first reliable scoreboard turn *N* of an accelerated-start game once the viewed turn reaches *N* (`prior_chain_turn`). Missing turns are fetched by the shared chain fill.
+- **Missing history input:** the history step reads both inputs from storage, never from the orchestrator's dependency outputs, which leave out a dependency that was already saved at planning. An input that is gone by then is never read as empty: the save raises `PersistDeferredError`, the orchestrator rebuilds the input, and the step runs again.
 - **Lost between ensure and read:** a map request whose coverage a turn write deletes after the ensure fails with a retryable 503.
 - **Accepted:** an old turn file without a range setting takes it from **GameInfo**, so a **GameInfo** refresh that changes the range leaves that turn's saved coverage as it was.
 

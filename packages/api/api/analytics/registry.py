@@ -23,6 +23,9 @@ from api.analytics.registration import (
 from api.analytics.scores import REGISTRATION as SCORES_REGISTRATION
 from api.analytics.stellar_cartography import REGISTRATION as STELLAR_CARTOGRAPHY_REGISTRATION
 from api.analytics.team_information import REGISTRATION as TEAM_INFORMATION_REGISTRATION
+from api.analytics.visibility.registration import (
+    HISTORY_REGISTRATION as VISIBILITY_HISTORY_REGISTRATION,
+)
 from api.analytics.visibility.registration import REGISTRATION as VISIBILITY_REGISTRATION
 from api.errors import ValidationError
 from api.models.game import TurnInfo
@@ -34,6 +37,7 @@ _IMPORTED_REGISTRATIONS: tuple[TurnAnalyticRegistration, ...] = (
     STELLAR_CARTOGRAPHY_REGISTRATION,
     FLEET_REGISTRATION,
     VISIBILITY_REGISTRATION,
+    VISIBILITY_HISTORY_REGISTRATION,
     HOMEWORLD_LOCATOR_REGISTRATION,
     MINEFIELDS_REGISTRATION,
     TEAM_INFORMATION_REGISTRATION,

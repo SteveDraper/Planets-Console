@@ -89,7 +89,7 @@ Each BFF analytic module exports a single `DESCRIPTOR: AnalyticDescriptor` (`bff
 
 | Field | Purpose |
 |-------|---------|
-| `id`, `name`, `supports_table`, `supports_map`, `type` | From `TurnAnalyticCatalogEntry` via `from_catalog_entry` (`type` is `base` or `selectable`) |
+| `id`, `name`, `supports_table`, `supports_map`, `type` | From `TurnAnalyticCatalogEntry` via `from_catalog_entry` (`type` is `base`, `selectable` or `companion`) |
 | `get_table` | Optional handler: Core fetch + BFF table shaping |
 | `get_map` | Optional handler: Core fetch + BFF map shaping (receives `ConnectionsMapQuery`; ignore when unused) |
 | `map_diagnostic_values` | Optional hook for request diagnostics on map GETs |
@@ -151,6 +151,7 @@ Unregistered selectable ids keep generic checkbox + generic table -- not an erro
 | `stellar-cartography` | `stellar_cartography.py` | `stellar_cartography.py` | no | yes (overlay + edges) | shell chrome + map registry (`src/analytics/stellar-cartography/`) |
 | `fleet` | `fleet.py` | `fleet.py` | yes | yes (per-player overlay) | shell chrome + shell-lived stream (`src/analytics/fleet/`) |
 | `visibility` | `visibility/` | `visibility.py` | no | yes (region overlays, styled from coverage saved per turn: [ADR 0002](adr/0002-analytic-persistence.md)) | shell chrome + map registry (`src/analytics/visibility/`) |
+| `visibility-history` | `visibility/` | `visibility_history.py` | no | yes (region overlays of everywhere covered through the turn, chained from the prior turn) | none: a `companion` of `visibility`, not listed in the sidebar |
 | `homeworld-locator` | `homeworld_locator/` | `homeworld_locator.py` | yes | yes (markers) | shell chrome + `availability` (`src/analytics/homeworld-locator/`) |
 | `minefields` | `minefields.py` | `minefields.py` | no | yes (minefield pane) | shell chrome + `availability` + map registry (`src/analytics/minefields/`) |
 | `team-information` | `team_information.py` | `team_information.py` | no | yes (region overlays; player or league-team partition) | shell chrome + map registry (`src/analytics/team-information/`); display name Territory |
