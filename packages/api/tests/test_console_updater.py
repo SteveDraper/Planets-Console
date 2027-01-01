@@ -50,6 +50,14 @@ _WAIT_SECONDS = 30.0
 """Only a broken test waits this long."""
 
 
+def _failed(reason: ConsoleUpdateFailureReason) -> ConsoleUpdateFailed:
+    return ConsoleUpdateFailed(
+        version=_NEWER,
+        reason=reason,
+        release_page_url="https://github.com/SteveDraper/Planets-Console/releases/tag/v0.1.12",
+    )
+
+
 @dataclass
 class PublishedRelease:
     """GitHub's replies for one release with an installer for the test platform."""
@@ -187,9 +195,7 @@ _REACH = {
     ConsoleUpdatePreparing(version=_NEWER): _reach_preparing,
     ConsoleUpdateReady(version=_NEWER): _reach_ready,
     ConsoleUpdateRestarting(version=_NEWER): _reach_restarting,
-    ConsoleUpdateFailed(
-        version=_NEWER, reason=ConsoleUpdateFailureReason.FOLDER_NOT_WRITABLE
-    ): _reach_failed,
+    _failed(ConsoleUpdateFailureReason.FOLDER_NOT_WRITABLE): _reach_failed,
 }
 _COMMANDS: dict[str, Callable[[ConsoleUpdater], ConsoleUpdateState]] = {
     "start": lambda updater: updater.start(_NEWER),
@@ -415,7 +421,7 @@ def test_a_failed_attempt_says_why_and_removes_its_workspace(bench, break_update
     break_update(bench)
     bench.check_and_start()
     bench.finish()
-    assert bench.updater.state == ConsoleUpdateFailed(version=_NEWER, reason=reason)
+    assert bench.updater.state == _failed(reason)
     assert bench.installer.leftover_workspaces() == []
 
 
@@ -426,9 +432,7 @@ def test_a_disk_that_fills_during_the_download_is_reported(bench, monkeypatch):
     monkeypatch.setattr("api.services.console_updater.download_release_asset", write_to_full_disk)
     bench.check_and_start()
     bench.finish()
-    assert bench.updater.state == ConsoleUpdateFailed(
-        version=_NEWER, reason=ConsoleUpdateFailureReason.DISK_FULL
-    )
+    assert bench.updater.state == _failed(ConsoleUpdateFailureReason.DISK_FULL)
     assert bench.installer.leftover_workspaces() == []
 
 
@@ -449,9 +453,7 @@ def test_a_workspace_that_cannot_be_removed_does_not_hide_the_failure(bench, cap
     bench.installer.discard_step.error = PermissionError("in use")
     bench.check_and_start()
     bench.finish()
-    assert bench.updater.state == ConsoleUpdateFailed(
-        version=_NEWER, reason=ConsoleUpdateFailureReason.INSTALLER_INVALID
-    )
+    assert bench.updater.state == _failed(ConsoleUpdateFailureReason.INSTALLER_INVALID)
     assert "in use" in caplog.text
 
 
@@ -481,7 +483,7 @@ def test_restarting_is_shown_only_once_the_restart_has_begun(bench):
 def test_a_restart_that_cannot_begin_fails_and_removes_the_workspace(bench):
     _reach_ready(bench)
     bench.installer.restart_step.error = RuntimeError("already stopping")
-    failed = ConsoleUpdateFailed(version=_NEWER, reason=ConsoleUpdateFailureReason.RESTART_FAILED)
+    failed = _failed(ConsoleUpdateFailureReason.RESTART_FAILED)
     assert bench.updater.restart() == failed
     assert bench.updater.state == failed
     assert bench.installer.leftover_workspaces() == []

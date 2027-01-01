@@ -43,3 +43,11 @@ export function formatStoredGameRowLabel(
     }
   }
 }
+
+export function formatMegabytes(bytes: number): string {
+  return (bytes / 1_000_000).toLocaleString(undefined, {
+    style: 'unit',
+    unit: 'megabyte',
+    maximumFractionDigits: 0,
+  })
+}

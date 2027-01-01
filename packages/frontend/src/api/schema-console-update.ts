@@ -230,6 +230,11 @@ export interface components {
             /** Version */
             version: string;
             reason: components["schemas"]["ConsoleUpdateFailureReason"];
+            /**
+             * Releasepageurl
+             * @description GitHub page with the release notes and downloads.
+             */
+            releasePageUrl: string;
         };
         /**
          * ConsoleUpdateFailureReason

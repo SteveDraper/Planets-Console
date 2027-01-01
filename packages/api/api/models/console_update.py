@@ -116,6 +116,7 @@ class ConsoleUpdateFailed:
 
     version: SemVer
     reason: ConsoleUpdateFailureReason
+    release_page_url: str
 
 
 ConsoleUpdateState = (

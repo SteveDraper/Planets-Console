@@ -15,6 +15,7 @@ import { CheckForUpdatesModal } from './CheckForUpdatesModal'
 import { DiagnosticsModal } from './DiagnosticsModal'
 import { HeaderMenuItem } from './HeaderMenuItem'
 import { SettingsModal } from './SettingsModal'
+import { useConsoleUpdateState } from './useConsoleUpdateState'
 type ViewMode = 'tabular' | 'map'
 
 type HeaderProps = {
@@ -89,6 +90,10 @@ export function Header({
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
   const [isAboutOpen, setIsAboutOpen] = useState(false)
   const [isCheckForUpdatesOpen, setIsCheckForUpdatesOpen] = useState(false)
+  const consoleUpdate = useConsoleUpdateState({
+    isEnabled: canCheckForUpdates,
+    isDialogOpen: isCheckForUpdatesOpen,
+  })
   const [isDiagnosticsOpen, setIsDiagnosticsOpen] = useState(false)
   const [isHeaderMenuOpen, setIsHeaderMenuOpen] = useState(false)
   const headerMenuIdRoot = useId()
@@ -409,7 +414,9 @@ export function Header({
                     setIsCheckForUpdatesOpen(true)
                   }}
                 >
-                  Check for updates...
+                  {consoleUpdate.data?.status === 'ready'
+                    ? 'Restart to update...'
+                    : 'Check for updates...'}
                 </HeaderMenuItem>
               )}
               <div

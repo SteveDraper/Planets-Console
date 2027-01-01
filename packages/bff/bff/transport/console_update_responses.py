@@ -23,6 +23,10 @@ from api.models.console_update import (
 )
 from pydantic import BaseModel, Field
 
+_ReleasePageUrl = Annotated[
+    str, Field(description="GitHub page with the release notes and downloads.")
+]
+
 
 class ConsoleUpToDateResponse(BaseModel):
     """No release is newer than the installed version."""
@@ -35,7 +39,7 @@ class _NewerReleaseResponse(BaseModel):
     installedVersion: str
     latestVersion: str
     publishedAt: datetime
-    releasePageUrl: str = Field(description="GitHub page with the release notes and downloads.")
+    releasePageUrl: _ReleasePageUrl
 
 
 class ConsoleUpdateAvailableResponse(_NewerReleaseResponse):
@@ -149,6 +153,7 @@ class ConsoleUpdateFailedResponse(BaseModel):
     status: Literal["failed"] = "failed"
     version: str
     reason: ConsoleUpdateFailureReason
+    releasePageUrl: _ReleasePageUrl
 
 
 ConsoleUpdateStateResponse = Annotated[
@@ -179,6 +184,10 @@ def console_update_state_response(state: ConsoleUpdateState) -> ConsoleUpdateSta
         case ConsoleUpdateRestarting():
             return ConsoleUpdateRestartingResponse(version=str(state.version))
         case ConsoleUpdateFailed():
-            return ConsoleUpdateFailedResponse(version=str(state.version), reason=state.reason)
+            return ConsoleUpdateFailedResponse(
+                version=str(state.version),
+                reason=state.reason,
+                releasePageUrl=state.release_page_url,
+            )
         case _:
             assert_never(state)

@@ -191,9 +191,7 @@ class ConsoleUpdater:
             _discard_workspace(staged.offer.installer, staged.workspace)
             with self._lock:
                 self._staged = None
-                self._state = ConsoleUpdateFailed(
-                    version=version, reason=ConsoleUpdateFailureReason.RESTART_FAILED
-                )
+                self._state = _failed(version, ConsoleUpdateFailureReason.RESTART_FAILED)
                 return self._state
         with self._lock:
             self._state = ConsoleUpdateRestarting(version=version)
@@ -294,12 +292,18 @@ class ConsoleUpdater:
             if attempt.cancelled.is_set():
                 return
             self._attempt = None
-            self._state = ConsoleUpdateFailed(version=version, reason=reason)
+            self._state = _failed(version, reason)
 
 
 def _downloading(offer: _Offer, received_bytes: int) -> ConsoleUpdateDownloading:
     return ConsoleUpdateDownloading(
         version=offer.version, received_bytes=received_bytes, total_bytes=offer.size
+    )
+
+
+def _failed(version: SemVer, reason: ConsoleUpdateFailureReason) -> ConsoleUpdateFailed:
+    return ConsoleUpdateFailed(
+        version=version, reason=reason, release_page_url=release_page_url(version)
     )
 
 

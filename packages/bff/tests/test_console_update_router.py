@@ -36,17 +36,18 @@ _LOOPBACK_ORIGIN = "http://127.0.0.1:8000"
 
 client = TestClient(app, base_url=_LOOPBACK_ORIGIN)
 
+_RELEASE_PAGE_URL = "https://github.com/SteveDraper/Planets-Console/releases/tag/v0.1.12"
 _NEWER_RELEASE = {
     "installed_version": SemVer(0, 1, 9),
     "latest_version": SemVer(0, 1, 12),
     "published_at": datetime(2026, 12, 30, 0, 40, 23, tzinfo=UTC),
-    "release_page_url": "https://github.com/SteveDraper/Planets-Console/releases/tag/v0.1.12",
+    "release_page_url": _RELEASE_PAGE_URL,
 }
 _NEWER_RELEASE_JSON = {
     "installedVersion": "0.1.9",
     "latestVersion": "0.1.12",
     "publishedAt": "2026-12-30T00:40:23Z",
-    "releasePageUrl": "https://github.com/SteveDraper/Planets-Console/releases/tag/v0.1.12",
+    "releasePageUrl": _RELEASE_PAGE_URL,
 }
 
 
@@ -177,8 +178,15 @@ def _post_command(command: str, headers: dict[str, str]) -> httpx.Response:
         (ConsoleUpdateRestarting(version=_VERSION), {"status": "restarting", "version": "0.1.12"}),
         *(
             (
-                ConsoleUpdateFailed(version=_VERSION, reason=reason),
-                {"status": "failed", "version": "0.1.12", "reason": reason.value},
+                ConsoleUpdateFailed(
+                    version=_VERSION, reason=reason, release_page_url=_RELEASE_PAGE_URL
+                ),
+                {
+                    "status": "failed",
+                    "version": "0.1.12",
+                    "reason": reason.value,
+                    "releasePageUrl": _RELEASE_PAGE_URL,
+                },
             )
             for reason in ConsoleUpdateFailureReason
         ),
