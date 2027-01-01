@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ClipboardCopy } from 'lucide-react'
 import type { AnalyticShellScope } from '../api/bff'
@@ -31,30 +31,22 @@ import {
 } from './diagnostics/diagnosticsTabs'
 
 type DiagnosticsModalProps = {
-  isOpen: boolean
   onClose: () => void
   analyticScope: AnalyticShellScope | null
   computeDiagnosticsEnabled: boolean
-  getFocusRestoreFallback?: () => HTMLElement | null
+  /** Element that gets focus when the dialog closes. */
+  returnFocusRef: RefObject<HTMLElement | null>
 }
 
-export function DiagnosticsModal({ isOpen, ...dialogProps }: DiagnosticsModalProps) {
-  if (!isOpen) return null
-  return <DiagnosticsDialog {...dialogProps} />
-}
-
-type DiagnosticsDialogProps = Omit<DiagnosticsModalProps, 'isOpen'>
-
-/** Mounted only while the modal is open, so every open starts from fresh state. */
-function DiagnosticsDialog({
+/** Mount it only while the dialog is open, so every open starts from fresh state. */
+export function DiagnosticsModal({
   onClose,
   analyticScope,
   computeDiagnosticsEnabled,
-  getFocusRestoreFallback,
-}: DiagnosticsDialogProps) {
+  returnFocusRef,
+}: DiagnosticsModalProps) {
   const queryClient = useQueryClient()
   const dialogRef = useRef<HTMLDivElement>(null)
-  const returnFocusRef = useRef<HTMLElement | null>(null)
   const [selectedTab, setSelectedTab] = useState<DiagnosticsTabId>('requests')
   const [items, setItems] = useState<Awaited<
     ReturnType<typeof loadDiagnosticsRecentItems>
@@ -82,15 +74,12 @@ function DiagnosticsDialog({
     ? null
     : (homeworldDiagnosticsQuery.data ?? null)
 
-  const closeAndReturnFocus = useCallback(() => {
-    const target = returnFocusRef.current
+  function closeAndReturnFocus() {
     onClose()
-    restoreFocusToElementOrFallback(target, getFocusRestoreFallback)
-  }, [onClose, getFocusRestoreFallback])
+    restoreFocusToElementOrFallback(() => returnFocusRef.current)
+  }
 
   useLayoutEffect(() => {
-    returnFocusRef.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null
     const el = dialogRef.current
     if (!el) return
     const focusables = el.querySelectorAll<HTMLElement>(

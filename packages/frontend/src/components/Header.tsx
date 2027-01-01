@@ -477,13 +477,14 @@ export function Header({
           returnFocusRef={headerMenuTriggerRef}
         />
       )}
-      <DiagnosticsModal
-        isOpen={isDiagnosticsOpen}
-        onClose={() => setIsDiagnosticsOpen(false)}
-        analyticScope={analyticScope}
-        computeDiagnosticsEnabled={computeDiagnosticsEnabled}
-        getFocusRestoreFallback={() => headerMenuTriggerRef.current}
-      />
+      {isDiagnosticsOpen && (
+        <DiagnosticsModal
+          onClose={() => setIsDiagnosticsOpen(false)}
+          analyticScope={analyticScope}
+          computeDiagnosticsEnabled={computeDiagnosticsEnabled}
+          returnFocusRef={headerMenuTriggerRef}
+        />
+      )}
     </header>
   )
 }
