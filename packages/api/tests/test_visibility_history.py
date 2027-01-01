@@ -431,19 +431,21 @@ def test_a_turn_fetched_after_later_histories_were_saved_replaces_them(game, tur
         (
             "",
             "turn_not_stored",
-            "turn 3 is not stored (sign in to auto-fetch missing turns for the evidence chain)",
+            "Turn 3 is not stored. Log in to Planets.nu to load it.",
         ),
         (
             USERNAME,
             "turn_fetch_failed",
-            "could not load turn 3 from Planets.nu (required for the evidence chain)",
+            (
+                "Turn 3 could not be loaded from Planets.nu. "
+                "Try again, or log in again if it keeps failing."
+            ),
         ),
     ],
 )
 def test_a_turn_that_cannot_be_fetched_is_named_and_leaves_visibility_working(
     game, turns, calculated, username, reason, shown
 ):
-    """The Visibility panel reads the turn from this client text (visibilityHistoryErrorText.ts)."""
     game.store_turns([1, 2, 4])
     game.planets.failing_turns = {3}
 
@@ -452,7 +454,7 @@ def test_a_turn_that_cannot_be_fetched_is_named_and_leaves_visibility_working(
 
     assert error.value.missing_turn == 3
     assert error.value.reason == reason
-    assert client_error_detail(error.value, "") == f"cannot plan compute DAG: {shown}"
+    assert client_error_detail(error.value, "") == shown
     assert calculated == CalculatedTurns()
     assert _disks(_view(game, 4, ANALYTIC_ID), "wormhole-scan") == _expected_disks(turns, [4])
 

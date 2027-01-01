@@ -177,7 +177,7 @@ describe('VisibilityMapTile', () => {
 
     it('names the missing turn when the area cannot be calculated', async () => {
       vi.mocked(fetchVisibilityHistoryMap).mockRejectedValue(
-        new Error('cannot plan compute DAG: turn 3 is not stored (sign in to auto-fetch)')
+        new Error('Turn 3 is not stored. Log in to Planets.nu to load it.')
       )
       const { loadMap } = renderTile()
       await expandLayers()
@@ -186,7 +186,7 @@ describe('VisibilityMapTile', () => {
       await userEvent.click(screen.getByRole('checkbox', wormholes))
 
       expect(await screen.findByRole('alert')).toHaveTextContent(
-        'Cumulative area could not be calculated. Turn 3 is not stored.'
+        'Cumulative area could not be calculated. Turn 3 is not stored. Log in to Planets.nu to load it.'
       )
       await userEvent.click(screen.getByRole('checkbox', wormholes))
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()

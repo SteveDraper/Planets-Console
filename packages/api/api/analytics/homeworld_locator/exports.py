@@ -36,7 +36,7 @@ from api.concepts.homeworld_layout import (
     homeworld_settings_fingerprint,
     is_homeworld_locator_available,
 )
-from api.errors import NotFoundError, ValidationError
+from api.exceptions import NotFoundError, ValidationError, turn_not_stored_client_detail
 
 PATH_PREFIX_SCOPE_RULES: tuple[PathPrefixScopeRule, ...] = ()
 
@@ -140,6 +140,7 @@ def _record_ensure_failure_and_raise(
     reason: ChainFillReason,
     message: str,
     missing_turn: int | None,
+    client_detail: str,
 ) -> NoReturn:
     """Record homeworld ensure-failure diagnostics, then surface the failure to the caller."""
     record_ensure_failure_report(
@@ -152,7 +153,7 @@ def _record_ensure_failure_and_raise(
             missing_turn=missing_turn,
         )
     )
-    raise ValidationError(message)
+    raise ValidationError(message, client_detail=client_detail)
 
 
 def ensure_homeworld_export(ctx: AnalyticQueryContext, scope: ExportScope) -> bool:
@@ -175,6 +176,7 @@ def ensure_homeworld_export(ctx: AnalyticQueryContext, scope: ExportScope) -> bo
                 f"turn {scope.turn} is not stored"
             ),
             missing_turn=scope.turn,
+            client_detail=turn_not_stored_client_detail(scope.turn),
         )
     if not is_homeworld_locator_available(turn.settings):
         return True
@@ -189,6 +191,7 @@ def ensure_homeworld_export(ctx: AnalyticQueryContext, scope: ExportScope) -> bo
             reason=error.reason,
             message=f"homeworld locator cannot refine turn {scope.turn}: {error.detail}",
             missing_turn=error.missing_turn,
+            client_detail=error.client_detail,
         )
     ctx.invalidate_export_scope_cache(ANALYTIC_ID, scope)
     return satisfied

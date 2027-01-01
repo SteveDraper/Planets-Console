@@ -58,7 +58,10 @@ from tests.table_stream_test_helpers import end_stream_inline, wake_rows
 pytestmark = pytest.mark.allows_contained_callback_errors
 
 _CHAIN_FILL_ERROR = DependencyChainFillError(
-    "turn 5 could not be fetched", reason="turn_fetch_failed", missing_turn=5
+    "turn 5 could not be fetched",
+    reason="turn_fetch_failed",
+    missing_turn=5,
+    client_detail="Turn 5 could not be loaded.",
 )
 
 
@@ -144,7 +147,7 @@ def _assert_scores_row_closed_with_the_error(
     assert _errors(controller) == [
         {
             "type": "error",
-            "detail": str(_CHAIN_FILL_ERROR),
+            "detail": _CHAIN_FILL_ERROR.client_detail,
             "playerId": player_id,
             "runId": failed_run_id,
         }
@@ -336,7 +339,7 @@ def test_fleet_failed_readmit_closes_the_row_and_releases_its_run(fleet_controll
 
     failed_session = controller.scheduled_rows[player_id].session
     assert _errors(controller) == [
-        {"type": "error", "detail": str(_CHAIN_FILL_ERROR), "playerId": player_id}
+        {"type": "error", "detail": _CHAIN_FILL_ERROR.client_detail, "playerId": player_id}
     ]
     assert stream_drain.is_closed(failed_session.run_id)
     assert failed_session.run_id not in controller.scheduler._runs
@@ -359,7 +362,7 @@ def test_fleet_readmit_whose_fill_fails_on_the_lane_closes_the_row(
     failed_session = controller.scheduled_rows[player_id].session
     assert fill_threads == [threading.current_thread().name, BACKGROUND_LANE_THREAD_NAME]
     assert _errors(controller) == [
-        {"type": "error", "detail": str(_CHAIN_FILL_ERROR), "playerId": player_id}
+        {"type": "error", "detail": _CHAIN_FILL_ERROR.client_detail, "playerId": player_id}
     ]
     assert stream_drain.is_closed(failed_session.run_id)
     assert failed_session.run_id not in controller.scheduler._runs
