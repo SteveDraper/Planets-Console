@@ -22,7 +22,7 @@ from api.handlers.stellar_cartography import (
     turn_summary as stellar_cartography_turn_summary_handler,
 )
 from api.handlers.warp_well import coordinate_in_well, warp_well_cells
-from api.models.console_update import ConsoleUpdateCheck
+from api.models.console_update import ConsoleUpdateCheck, ConsoleUpdateState
 from api.models.game import GameInfo, TurnInfo
 from api.models.search_effort_level import SearchEffortLevel
 from api.planets_nu import PlanetsNuClient
@@ -50,6 +50,7 @@ from api.transport.concept_warp_well import (
     WarpWellCellsResponse,
     WarpWellTypeParam,
 )
+from api.transport.console_update import StartConsoleUpdateBody
 from api.transport.fleet_age_refetch import FleetAgeRefetchCheckResponse
 from api.transport.game_info_update import GameInfoUpdateRequest, RefreshGameInfoParams
 from api.transport.homeworld_assertions import (
@@ -126,6 +127,21 @@ class CoreClient:
 
     def check_for_console_update(self) -> ConsoleUpdateCheck:
         return self._invoke(lambda: get_console_updater().check())
+
+    def get_console_update_state(self) -> ConsoleUpdateState:
+        return self._invoke(lambda: get_console_updater().state)
+
+    def start_console_update(self, body: StartConsoleUpdateBody) -> ConsoleUpdateState:
+        return self._invoke(lambda: get_console_updater().start(body.version))
+
+    def cancel_console_update(self) -> ConsoleUpdateState:
+        return self._invoke(lambda: get_console_updater().cancel())
+
+    def dismiss_console_update_failure(self) -> ConsoleUpdateState:
+        return self._invoke(lambda: get_console_updater().dismiss())
+
+    def restart_into_console_update(self) -> ConsoleUpdateState:
+        return self._invoke(lambda: get_console_updater().restart())
 
     def list_stored_games(self) -> dict[str, list[dict[str, str]]]:
         return self._invoke(self._games.list_stored_games)

@@ -12,6 +12,7 @@ from api.errors import PlanetsConsoleError, make_http_exception_handler
 
 __all__ = [
     "BFFError",
+    "BFFForbiddenError",
     "BFFNotFoundError",
     "BFFValidationError",
     "make_http_exception_handler",
@@ -34,6 +35,12 @@ class BFFValidationError(BFFError):
     """Invalid analytic id or unsupported view mode for a registered analytic."""
 
     http_error: int = 422
+
+
+class BFFForbiddenError(BFFError):
+    """The request came from a page that may not make it."""
+
+    http_error: int = 403
 
 
 class BFFNotFoundError(BFFError):

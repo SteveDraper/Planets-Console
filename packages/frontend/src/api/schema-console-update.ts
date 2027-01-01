@@ -24,6 +24,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/console-update/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Console Update State
+         * @description The state of this process's one update. Makes no request to GitHub.
+         */
+        get: operations["get_console_update_state_console_update_state_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/console-update/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Console Update
+         * @description Download and prepare a version, or join the update under way.
+         *
+         *     409 when the last check did not offer that version.
+         */
+        post: operations["start_console_update_console_update_start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/console-update/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Console Update
+         * @description Abandon a download or preparation.
+         */
+        post: operations["cancel_console_update_console_update_cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/console-update/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dismiss Console Update Failure
+         * @description Clear a failure, so that an update can be started again.
+         */
+        post: operations["dismiss_console_update_failure_console_update_dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/console-update/restart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restart Into Console Update
+         * @description Restart into the prepared version.
+         */
+        post: operations["restart_into_console_update_console_update_restart_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -92,6 +194,72 @@ export interface components {
             status: "update_available";
             /** Downloadsizebytes */
             downloadSizeBytes: number;
+            /**
+             * Caninstall
+             * @description Whether the console can install it, rather than only link to the download.
+             */
+            canInstall: boolean;
+        };
+        /**
+         * ConsoleUpdateDownloadingResponse
+         * @description The installer is being downloaded.
+         */
+        ConsoleUpdateDownloadingResponse: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            status: "downloading";
+            /** Version */
+            version: string;
+            /** Receivedbytes */
+            receivedBytes: number;
+            /** Totalbytes */
+            totalBytes: number;
+        };
+        /**
+         * ConsoleUpdateFailedResponse
+         * @description The update ended without changing the installed version.
+         */
+        ConsoleUpdateFailedResponse: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            status: "failed";
+            /** Version */
+            version: string;
+            reason: components["schemas"]["ConsoleUpdateFailureReason"];
+        };
+        /**
+         * ConsoleUpdateFailureReason
+         * @description Why an update could not be installed.
+         * @enum {string}
+         */
+        ConsoleUpdateFailureReason: "not_in_applications" | "folder_not_writable" | "download_failed" | "download_corrupt" | "disk_full" | "installer_invalid" | "restart_failed" | "unexpected";
+        /**
+         * ConsoleUpdateIdleResponse
+         * @description No update is under way.
+         */
+        ConsoleUpdateIdleResponse: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            status: "idle";
+        };
+        /**
+         * ConsoleUpdatePreparingResponse
+         * @description The downloaded installer is being unpacked and checked.
+         */
+        ConsoleUpdatePreparingResponse: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            status: "preparing";
+            /** Version */
+            version: string;
         };
         /**
          * ConsoleUpdateRateLimitedResponse
@@ -110,6 +278,32 @@ export interface components {
             retryAt: string | null;
         };
         /**
+         * ConsoleUpdateReadyResponse
+         * @description The new version waits for a restart to be installed.
+         */
+        ConsoleUpdateReadyResponse: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            status: "ready";
+            /** Version */
+            version: string;
+        };
+        /**
+         * ConsoleUpdateRestartingResponse
+         * @description The console is about to exit, and the new version will open. Final.
+         */
+        ConsoleUpdateRestartingResponse: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            status: "restarting";
+            /** Version */
+            version: string;
+        };
+        /**
          * ConsoleUpdateUnavailableResponse
          * @description The latest release could not be read from GitHub.
          */
@@ -119,6 +313,32 @@ export interface components {
              * @enum {string}
              */
             status: "unavailable";
+        };
+        /** HTTPValidationError */
+        HTTPValidationError: {
+            /** Detail */
+            detail?: components["schemas"]["ValidationError"][];
+        };
+        /**
+         * StartConsoleUpdateBody
+         * @description The version to install, as the update check reported it.
+         */
+        StartConsoleUpdateBody: {
+            /** Version */
+            version: string;
+        };
+        /** ValidationError */
+        ValidationError: {
+            /** Location */
+            loc: (string | number)[];
+            /** Message */
+            msg: string;
+            /** Error Type */
+            type: string;
+            /** Input */
+            input?: unknown;
+            /** Context */
+            ctx?: Record<string, never>;
         };
     };
     responses: never;
@@ -145,6 +365,119 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConsoleUpToDateResponse"] | components["schemas"]["ConsoleUpdateAvailableResponse"] | components["schemas"]["ConsoleInstallerMissingResponse"] | components["schemas"]["ConsoleUpdateRateLimitedResponse"] | components["schemas"]["ConsoleUpdateUnavailableResponse"];
+                };
+            };
+        };
+    };
+    get_console_update_state_console_update_state_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsoleUpdateIdleResponse"] | components["schemas"]["ConsoleUpdateDownloadingResponse"] | components["schemas"]["ConsoleUpdatePreparingResponse"] | components["schemas"]["ConsoleUpdateReadyResponse"] | components["schemas"]["ConsoleUpdateRestartingResponse"] | components["schemas"]["ConsoleUpdateFailedResponse"];
+                };
+            };
+        };
+    };
+    start_console_update_console_update_start_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartConsoleUpdateBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsoleUpdateIdleResponse"] | components["schemas"]["ConsoleUpdateDownloadingResponse"] | components["schemas"]["ConsoleUpdatePreparingResponse"] | components["schemas"]["ConsoleUpdateReadyResponse"] | components["schemas"]["ConsoleUpdateRestartingResponse"] | components["schemas"]["ConsoleUpdateFailedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_console_update_console_update_cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsoleUpdateIdleResponse"] | components["schemas"]["ConsoleUpdateDownloadingResponse"] | components["schemas"]["ConsoleUpdatePreparingResponse"] | components["schemas"]["ConsoleUpdateReadyResponse"] | components["schemas"]["ConsoleUpdateRestartingResponse"] | components["schemas"]["ConsoleUpdateFailedResponse"];
+                };
+            };
+        };
+    };
+    dismiss_console_update_failure_console_update_dismiss_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsoleUpdateIdleResponse"] | components["schemas"]["ConsoleUpdateDownloadingResponse"] | components["schemas"]["ConsoleUpdatePreparingResponse"] | components["schemas"]["ConsoleUpdateReadyResponse"] | components["schemas"]["ConsoleUpdateRestartingResponse"] | components["schemas"]["ConsoleUpdateFailedResponse"];
+                };
+            };
+        };
+    };
+    restart_into_console_update_console_update_restart_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsoleUpdateIdleResponse"] | components["schemas"]["ConsoleUpdateDownloadingResponse"] | components["schemas"]["ConsoleUpdatePreparingResponse"] | components["schemas"]["ConsoleUpdateReadyResponse"] | components["schemas"]["ConsoleUpdateRestartingResponse"] | components["schemas"]["ConsoleUpdateFailedResponse"];
                 };
             };
         };

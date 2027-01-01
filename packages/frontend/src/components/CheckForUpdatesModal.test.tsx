@@ -58,6 +58,7 @@ describe('CheckForUpdatesModal', () => {
       publishedAt: PUBLISHED_AT,
       releasePageUrl: RELEASE_PAGE_URL,
       downloadSizeBytes: 85_300_000,
+      canInstall: false,
     })
     renderDialog()
     expect(

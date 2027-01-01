@@ -1,4 +1,4 @@
-"""BFF transport models for the console update check, one per outcome."""
+"""BFF transport models for console updates: one per check outcome and per update state."""
 
 from __future__ import annotations
 
@@ -9,7 +9,15 @@ from api.models.console_update import (
     ConsoleInstallerMissing,
     ConsoleUpdateAvailable,
     ConsoleUpdateCheck,
+    ConsoleUpdateDownloading,
+    ConsoleUpdateFailed,
+    ConsoleUpdateFailureReason,
+    ConsoleUpdateIdle,
+    ConsoleUpdatePreparing,
     ConsoleUpdateRateLimited,
+    ConsoleUpdateReady,
+    ConsoleUpdateRestarting,
+    ConsoleUpdateState,
     ConsoleUpdateUnavailable,
     ConsoleUpToDate,
 )
@@ -35,6 +43,9 @@ class ConsoleUpdateAvailableResponse(_NewerReleaseResponse):
 
     status: Literal["update_available"] = "update_available"
     downloadSizeBytes: int
+    canInstall: bool = Field(
+        description="Whether the console can install it, rather than only link to the download."
+    )
 
 
 class ConsoleInstallerMissingResponse(_NewerReleaseResponse):
@@ -79,6 +90,7 @@ def console_update_check_response(check: ConsoleUpdateCheck) -> ConsoleUpdateChe
                 publishedAt=check.published_at,
                 releasePageUrl=check.release_page_url,
                 downloadSizeBytes=check.download_size_bytes,
+                canInstall=check.can_install,
             )
         case ConsoleInstallerMissing():
             return ConsoleInstallerMissingResponse(
@@ -93,3 +105,80 @@ def console_update_check_response(check: ConsoleUpdateCheck) -> ConsoleUpdateChe
             return ConsoleUpdateUnavailableResponse()
         case _:
             assert_never(check)
+
+
+class ConsoleUpdateIdleResponse(BaseModel):
+    """No update is under way."""
+
+    status: Literal["idle"] = "idle"
+
+
+class ConsoleUpdateDownloadingResponse(BaseModel):
+    """The installer is being downloaded."""
+
+    status: Literal["downloading"] = "downloading"
+    version: str
+    receivedBytes: int
+    totalBytes: int
+
+
+class ConsoleUpdatePreparingResponse(BaseModel):
+    """The downloaded installer is being unpacked and checked."""
+
+    status: Literal["preparing"] = "preparing"
+    version: str
+
+
+class ConsoleUpdateReadyResponse(BaseModel):
+    """The new version waits for a restart to be installed."""
+
+    status: Literal["ready"] = "ready"
+    version: str
+
+
+class ConsoleUpdateRestartingResponse(BaseModel):
+    """The console is about to exit, and the new version will open. Final."""
+
+    status: Literal["restarting"] = "restarting"
+    version: str
+
+
+class ConsoleUpdateFailedResponse(BaseModel):
+    """The update ended without changing the installed version."""
+
+    status: Literal["failed"] = "failed"
+    version: str
+    reason: ConsoleUpdateFailureReason
+
+
+ConsoleUpdateStateResponse = Annotated[
+    ConsoleUpdateIdleResponse
+    | ConsoleUpdateDownloadingResponse
+    | ConsoleUpdatePreparingResponse
+    | ConsoleUpdateReadyResponse
+    | ConsoleUpdateRestartingResponse
+    | ConsoleUpdateFailedResponse,
+    Field(discriminator="status"),
+]
+
+
+def console_update_state_response(state: ConsoleUpdateState) -> ConsoleUpdateStateResponse:
+    match state:
+        case ConsoleUpdateIdle():
+            return ConsoleUpdateIdleResponse()
+        case ConsoleUpdateDownloading():
+            return ConsoleUpdateDownloadingResponse(
+                version=str(state.version),
+                receivedBytes=state.received_bytes,
+                totalBytes=state.total_bytes,
+            )
+        case ConsoleUpdatePreparing():
+            return ConsoleUpdatePreparingResponse(version=str(state.version))
+        case ConsoleUpdateReady():
+            return ConsoleUpdateReadyResponse(version=str(state.version))
+        case ConsoleUpdateRestarting():
+            return ConsoleUpdateRestartingResponse(version=str(state.version))
+        case ConsoleUpdateFailed():
+            return ConsoleUpdateFailedResponse(version=str(state.version), reason=state.reason)
+        case _:
+            assert_never(state)
