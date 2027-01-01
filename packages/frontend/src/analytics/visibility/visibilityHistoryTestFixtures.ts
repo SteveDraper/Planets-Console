@@ -9,7 +9,7 @@ export function coverageOverlayAt(kind: string, x: number): MapRegionOverlay {
   return {
     kind,
     id: `visibility-${kind}`,
-    fillColor: '#f97316',
+    fillColor: '#ff00ff',
     fillOpacity: 0.28,
     geometry: { type: 'coverage', disks: [{ x, y: 0, radius: 10 }], patches: [] },
   }

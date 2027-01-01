@@ -89,9 +89,9 @@ describe('applyVisibilityRegionPreferences', () => {
 
   describe('with cumulative kinds', () => {
     const shipScan = coverageOverlay('ship-scan', '#38bdf8')
-    const wormholes = coverageOverlay('wormhole-scan', '#f97316')
+    const wormholes = coverageOverlay('wormhole-scan', '#ff00ff')
     const planets = coverageOverlay('planet-scan', '#a3e635')
-    const wormholeHistory = coverageOverlay('wormhole-scan-cumulative', '#f97316')
+    const wormholeHistory = coverageOverlay('wormhole-scan-cumulative', '#ff00ff')
     const planetHistory = coverageOverlay('planet-scan-cumulative', '#a3e635')
 
     function kindsShown(

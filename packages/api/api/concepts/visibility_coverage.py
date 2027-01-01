@@ -322,7 +322,7 @@ VISIBILITY_REGION_SPECS: tuple[VisibilityRegionSpec, ...] = (
             sensor_mission_range=float(turn.settings.wormholescanrange),
         ),
         is_nebula_modulated=True,
-        fill_color="#f97316",
+        fill_color="#ff00ff",
         is_cumulative_capable=True,
     ),
     VisibilityRegionSpec(

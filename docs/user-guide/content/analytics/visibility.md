@@ -13,7 +13,7 @@
 | **Potential Sensor Sweep** | Amber | Would be covered if every ship that could do so had that mission. |
 | **Active minefield detect** | Green | Where ships on a Mine Sweep mission detect minefields this turn. |
 | **Potential minefield detect** | Pink | Would be covered if every ship had that mission. |
-| **Wormholes** | Orange | Where ships on a Sensor Sweep or Bioscan mission detect wormholes this turn. |
+| **Wormholes** | Magenta | Where ships on a Sensor Sweep or Bioscan mission detect wormholes this turn. |
 | **Planets** | Lime | Where your planets and ships can see planets. |
 
 Clear a layer to hide it. Select its swatch to change its color.

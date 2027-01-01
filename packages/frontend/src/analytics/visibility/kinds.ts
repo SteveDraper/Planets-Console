@@ -75,14 +75,14 @@ export const VISIBILITY_KIND_LABELS: Record<VisibilityRegionKind, string> = {
   'planet-scan': 'Planets',
 }
 
-/** Wire / fresh-install default base colors (distinct per kind). */
+/** Wire / fresh-install default base colors (distinct per kind and from ion storms). */
 export const DEFAULT_VISIBILITY_KIND_COLORS: Record<VisibilityRegionKind, string> = {
   'ship-scan': '#38bdf8',
   'active-sensor-sweep': '#a78bfa',
   'potential-sensor-sweep': '#fbbf24',
   'active-minefield-detect': '#34d399',
   'potential-minefield-detect': '#fb7185',
-  'wormhole-scan': '#f97316',
+  'wormhole-scan': '#ff00ff',
   'planet-scan': '#a3e635',
 }
 
