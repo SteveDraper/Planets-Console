@@ -1,8 +1,9 @@
 """BFF shell bootstrap routes."""
 
 import pytest
-from api.config import ApiConfig
+from api.config import ApiConfig, InstalledConsolePackage
 from api.config import set_config as set_api_config
+from api.console_release import ConsolePlatform, SemVer
 from api.storage_factory import clear_backend_cache
 from bff.app import app
 from bff.config import BffConfig
@@ -35,7 +36,16 @@ def test_shell_bootstrap_null_when_unconfigured():
     assert response.json() == {
         "showInitialGame": None,
         "computeDiagnosticsEnabled": False,
+        "canCheckForUpdates": False,
     }
+
+
+def test_shell_bootstrap_can_check_for_updates_when_a_package_is_installed():
+    package = InstalledConsolePackage(SemVer(0, 1, 9), ConsolePlatform.MACOS_ARM64)
+    set_api_config(ApiConfig(installed_console_package=package))
+    response = client.get("/shell/bootstrap")
+    assert response.status_code == 200
+    assert response.json()["canCheckForUpdates"] is True
 
 
 def test_shell_bootstrap_returns_trimmed_game_id():
@@ -45,6 +55,7 @@ def test_shell_bootstrap_returns_trimmed_game_id():
     assert response.json() == {
         "showInitialGame": "628580",
         "computeDiagnosticsEnabled": False,
+        "canCheckForUpdates": False,
     }
 
 

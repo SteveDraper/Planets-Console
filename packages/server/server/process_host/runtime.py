@@ -8,12 +8,13 @@ import os
 import signal
 import sys
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TextIO
 
 import uvicorn
 from api import config as api_config
+from api.console_release import ConsolePlatform, parse_semver
 from bff import config as bff_config
 
 from server.app import create_app
@@ -21,7 +22,7 @@ from server.cli import GRACEFUL_SHUTDOWN_TIMEOUT_SECONDS
 from server.config import load_packaged_config
 from server.console_data_directory import console_data_directory
 from server.package_identity import CONSOLE_PACKAGE_DISPLAY_NAME, console_package_version
-from server.process_host.bundled_paths import apply_frontend_dist_env
+from server.process_host.bundled_paths import apply_frontend_dist_env, is_frozen
 from server.process_host.loopback import (
     LOOPBACK_HOST,
     PREFERRED_PORT,
@@ -45,6 +46,11 @@ _LOGGER = logging.getLogger("server.process_host")
 NO_BROWSER_FLAG = "--no-browser"
 # When set to a file path, SIGUSR1 appends an all-thread Python traceback there.
 TRACE_DUMP_ENV = "PLANETS_CONSOLE_TRACE_DUMP"
+# ``sys.platform`` to the package built for it.
+_CONSOLE_PLATFORMS = {
+    "darwin": ConsolePlatform.MACOS_ARM64,
+    "win32": ConsolePlatform.WINDOWS_X64,
+}
 # faulthandler writes this fd from the signal handler, so it stays open for the process.
 _trace_dump_file: TextIO | None = None
 
@@ -203,8 +209,18 @@ def _configure_packaged_server(port: int) -> None:
             f"server.port={port}",
         ]
     )
-    api_config.set_config(root.api)
+    api_config.set_config(replace(root.api, installed_console_package=_installed_console_package()))
     bff_config.set_config(root.bff)
+
+
+def _installed_console_package() -> api_config.InstalledConsolePackage | None:
+    """The console package this process runs from, or None when run from source."""
+    if not is_frozen():
+        return None
+    return api_config.InstalledConsolePackage(
+        version=parse_semver(console_package_version()),
+        platform=_CONSOLE_PLATFORMS[sys.platform],
+    )
 
 
 def _build_uvicorn_server(port: int) -> uvicorn.Server:

@@ -44,6 +44,7 @@ def _minimal_openapi(*, paths: dict, schemas: dict | None = None) -> dict:
         ("/diagnostics/recent", "diagnostics", True),
         ("/diagnostics", "diagnostics", True),
         ("/diagnostic", "diagnostics", False),
+        ("/console-update/check", "console-update", True),
         ("/territory-movie-pages", "territory-movie", True),
         ("/territory-movie-pages/abc", "territory-movie", True),
         ("/territory-movie", "territory-movie", False),

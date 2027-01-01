@@ -70,6 +70,11 @@ export interface components {
              * @default false
              */
             computeDiagnosticsEnabled: boolean;
+            /**
+             * Cancheckforupdates
+             * @description When true, this is an installed app and GET /console-update/check works.
+             */
+            canCheckForUpdates: boolean;
         };
         /** ValidationError */
         ValidationError: {

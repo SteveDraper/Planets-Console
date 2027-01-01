@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
+from datetime import datetime
 
 from api.compute.persistence import PersistDeferredError, PersistDependencyRecovery
 
@@ -179,6 +180,20 @@ class UpstreamPlanetsError(CoreAPIError):
     """Planets.nu HTTP or transport failure, or an unusable response body."""
 
     http_error: int = 502
+
+
+class UpstreamGitHubError(CoreAPIError):
+    """GitHub HTTP or transport failure, or an unusable response body."""
+
+    http_error: int = 502
+
+
+class GitHubRateLimitedError(UpstreamGitHubError):
+    """GitHub asked for a wait; ``retry_at`` is when it ends, or None when not stated."""
+
+    def __init__(self, *, retry_at: datetime | None) -> None:
+        super().__init__("GitHub rate limit reached.")
+        self.retry_at = retry_at
 
 
 class PreHostTurnRejectedError(UpstreamPlanetsError):
