@@ -18,12 +18,7 @@ from api.exceptions import NotFoundError
 from api.services.console_update_service import get_console_updater
 from api.services.console_updater import ConsoleUpdater
 from bff import config as bff_config
-from server.package_identity import (
-    CONSOLE_PACKAGE_DISPLAY_NAME,
-    VERSION_SIDECAR_NAME,
-    write_version_sidecar,
-)
-from server.process_host import macos_installer
+from server.package_identity import CONSOLE_PACKAGE_DISPLAY_NAME
 from server.process_host.loopback import HealthWaitError
 from server.process_host.macos_installer import MacosConsoleInstaller
 from server.process_host.runtime import (
@@ -39,7 +34,7 @@ from server.process_host.runtime import (
 )
 from server.process_host.support import HostFailure, show_failure_dialog
 
-from tests.process_host_helpers import FakeUvicornServer, stub_primary_server, swap_folders
+from tests.process_host_helpers import FakeUvicornServer, freeze_process_host, stub_primary_server
 
 
 @pytest.fixture
@@ -255,13 +250,8 @@ def test_run_as_primary_installs_the_updater_before_serving_when_frozen(
         "run",
         lambda _server: updaters_when_serving.append(get_console_updater()),
     )
-    write_version_sidecar(tmp_path / VERSION_SIDECAR_NAME, "0.1.9")
-    monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
-    monkeypatch.setattr(sys, "platform", os_platform)
     app_program = tmp_path / "Planets Console.app" / "Contents" / "MacOS" / "Planets Console"
-    monkeypatch.setattr(sys, "executable", str(app_program))
-    monkeypatch.setattr(macos_installer, "load_folder_exchange", lambda: swap_folders)
+    freeze_process_host(monkeypatch, tmp_path, os_platform=os_platform, program=app_program)
 
     _run_as_primary(MagicMock(), tmp_path / "process-host.log")
 

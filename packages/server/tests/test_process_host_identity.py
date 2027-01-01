@@ -24,6 +24,7 @@ from server.process_host.bundled_paths import (
     FRONTEND_DIST_ENV,
     apply_frontend_dist_env,
     resource_root,
+    running_macos_app,
     spa_dist_dir,
 )
 from server.process_host.native_windows import SC_RESTORE, _sys_command
@@ -91,6 +92,13 @@ def test_version_from_pyproject_raises_when_version_missing(tmp_path):
     )
     with pytest.raises(ValueError, match="version"):
         version_from_pyproject(tmp_path)
+
+
+def test_running_macos_app_is_the_app_folder_that_holds_the_program(tmp_path, monkeypatch):
+    app = tmp_path / "Applications" / "Planets Console.app"
+    monkeypatch.setattr(sys, "executable", str(app / "Contents" / "MacOS" / "Planets Console"))
+
+    assert running_macos_app() == app
 
 
 def test_apply_frontend_dist_env_uses_meipass_when_frozen(tmp_path, monkeypatch):

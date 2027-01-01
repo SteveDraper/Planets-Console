@@ -9,17 +9,20 @@ import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 from api.console_installer import ConsoleInstallError
 from api.console_release import SemVer
 from api.github_releases import release_page_url
 from api.models.console_update import ConsoleUpdateFailureReason
+from api.services.console_update_service import get_console_updater
 from api_test_support.console_installer_contract import ConsoleInstallerContract
 from server.package_identity import CFBUNDLE_IDENTIFIER
-from server.process_host import macos_installer
+from server.process_host import macos_installer, runtime
 from server.process_host.macos_installer import (
     CommandError,
     MacosConsoleInstaller,
@@ -28,7 +31,7 @@ from server.process_host.macos_installer import (
 )
 from server.process_host.support import HostFailure
 
-from tests.process_host_helpers import swap_folders
+from tests.process_host_helpers import freeze_process_host, stub_primary_server, swap_folders
 
 _APP_NAME = "Planets Console.app"
 _NEW_VERSION = SemVer(0, 1, 12)
@@ -434,6 +437,53 @@ class TestRestart:
 
         assert "App Management" in str(caught.value)
         assert release_page_url(_NEW_VERSION) in str(caught.value)
+
+    def test_the_process_host_updates_the_app_it_runs_from(
+        self,
+        installed_app,
+        commands,
+        support_log,
+        waiting_processes,
+        tmp_path,
+        monkeypatch,
+        stub_hard_exit,
+        empty_updater_slot,
+    ):
+        (tmp_path / "open").write_text('#!/bin/sh\necho "opened $2" >&2\n')
+        stub_primary_server(
+            monkeypatch, tmp_path, wait_for_health=lambda port: None, open_spa=lambda port: None
+        )
+        freeze_process_host(
+            monkeypatch,
+            tmp_path,
+            os_platform="darwin",
+            program=installed_app / "Contents" / "MacOS" / "Planets Console",
+        )
+        monkeypatch.setattr(
+            macos_installer,
+            "MacosConsoleInstaller",
+            partial(MacosConsoleInstaller, run_command=commands),
+        )
+        monkeypatch.setattr(runtime, "show_failure_dialog", pytest.fail)
+        monkeypatch.setattr(runtime, "_request_native_quit", lambda: None)
+
+        def update_then_quit(session: runtime.ProcessHostSession) -> None:
+            installer = get_console_updater()._installer
+            workspace = installer.open_workspace()
+            assert workspace.parent == installed_app.parent
+            installer.prepare(workspace / "new.dmg", _NEW_VERSION, workspace).restart()
+            assert session.after_stop is not None
+            assert _app_version(installed_app) == "0.1.11"
+
+        monkeypatch.setattr(runtime, "_run_native_loop", update_then_quit)
+
+        runtime._run_as_primary(MagicMock(), support_log)
+
+        assert _app_version(installed_app) == str(_NEW_VERSION)
+        [waiting] = waiting_processes
+        waiting.stdin.close()
+        assert waiting.wait(timeout=10) == 0
+        assert support_log.read_text() == f"earlier line\nopened {installed_app}\n"
 
 
 def test_a_failed_command_reports_what_it_printed():

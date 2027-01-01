@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
+
+from server.package_identity import VERSION_SIDECAR_NAME, write_version_sidecar
 
 
 class FakeUvicornServer:
@@ -28,6 +31,18 @@ def stub_primary_server(monkeypatch, tmp_path, *, wait_for_health, open_spa) -> 
     monkeypatch.setattr("server.process_host.runtime.wait_for_health", wait_for_health)
     monkeypatch.setattr("server.process_host.runtime.open_spa", open_spa)
     monkeypatch.setattr("server.process_host.runtime._run_native_loop", lambda session: None)
+
+
+def freeze_process_host(monkeypatch, tmp_path, *, os_platform: str, program: Path) -> None:
+    """Make the host see itself as version 0.1.9 of the package, run from ``program``."""
+    write_version_sidecar(tmp_path / VERSION_SIDECAR_NAME, "0.1.9")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
+    monkeypatch.setattr(sys, "platform", os_platform)
+    monkeypatch.setattr(sys, "executable", str(program))
+    monkeypatch.setattr(
+        "server.process_host.macos_installer.load_folder_exchange", lambda: swap_folders
+    )
 
 
 def swap_folders(first: Path, second: Path) -> None:

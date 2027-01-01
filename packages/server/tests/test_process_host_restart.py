@@ -14,7 +14,7 @@ from server.process_host.runtime import ProcessHostSession, _run_as_primary
 from server.process_host.single_instance import LOCK_FILE_NAME, SingleInstanceLock
 from server.process_host.support import HostFailure
 
-from tests.process_host_helpers import stub_primary_server
+from tests.process_host_helpers import FakeUvicornServer, stub_primary_server
 
 _WAIT_SECONDS = 10.0
 
@@ -227,6 +227,16 @@ class _InstallerWithLeftovers:
             raise OSError("busy")
 
 
+@dataclass
+class _ServerThatRecordsServing(FakeUvicornServer):
+    events: list[str]
+    is_serving: threading.Event = field(default_factory=threading.Event)
+
+    def run(self) -> None:
+        self.events.append("serving")
+        self.is_serving.set()
+
+
 class TestLeftoversOfEarlierUpdates:
     @pytest.fixture
     def run_host_with(self, tmp_path, monkeypatch, stub_hard_exit):
@@ -237,6 +247,17 @@ class TestLeftoversOfEarlierUpdates:
                 wait_for_health=lambda port: installer.events.append("healthy"),
                 open_spa=lambda port: None,
             )
+            server = _ServerThatRecordsServing(installer.events)
+
+            class ThreadStartedOnceServing(threading.Thread):
+                """Serves before ``start`` returns, so that the order of events is fixed."""
+
+                def start(self) -> None:
+                    super().start()
+                    assert server.is_serving.wait(_WAIT_SECONDS)
+
+            monkeypatch.setattr(runtime.threading, "Thread", ThreadStartedOnceServing)
+            monkeypatch.setattr(runtime, "_build_uvicorn_server", lambda port: server)
             monkeypatch.setattr(runtime, "_console_installer", lambda session, log_path: installer)
             if installer.leftovers:
                 monkeypatch.setattr(
@@ -253,7 +274,13 @@ class TestLeftoversOfEarlierUpdates:
 
         run_host_with(installer)
 
-        assert installer.events == ["listed", "healthy", "discarded first", "discarded second"]
+        assert installer.events == [
+            "listed",
+            "serving",
+            "healthy",
+            "discarded first",
+            "discarded second",
+        ]
 
     def test_one_that_cannot_be_deleted_does_not_keep_the_others(self, run_host_with):
         installer = _InstallerWithLeftovers(
@@ -269,5 +296,5 @@ class TestLeftoversOfEarlierUpdates:
 
         run_host_with(installer)
 
-        assert installer.events == ["listed", "healthy"]
+        assert installer.events == ["listed", "serving", "healthy"]
         assert stub_hard_exit == [0]
