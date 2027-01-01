@@ -168,7 +168,7 @@ describe('Header', () => {
     expect(screen.getByText(getAppVersionDisplayString())).toBeInTheDocument()
   })
 
-  it.each(['About', 'Settings...'])(
+  it.each(['About', 'Diagnostics', 'Settings...'])(
     'returns focus to the menu button when %s closes',
     async (menuItem) => {
       const user = userEvent.setup()
