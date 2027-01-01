@@ -714,16 +714,18 @@ class OrchestratorSubmissionMixin:
         handled as for every dependency submit (:meth:`_submit_dependencies`).
         Any other error settles ``node`` by
         :meth:`_settle_failed_recovery_submit` and is re-raised, so the
-        post-lock drain logs it. A submit deferred to the lane settles the same
-        way there, then logs.
+        post-lock drain logs it and then runs the cascade the settle queued. A
+        submit deferred to the lane settles the same way there, then logs and
+        drains, since a top-level lane item runs inside no drain.
         """
 
-        def settle_then_log(failed_request: ComputeRequest, error: Exception) -> None:
+        def settle_log_and_drain(failed_request: ComputeRequest, error: Exception) -> None:
             self._settle_failed_recovery_submit(node, generation, deferral, error)
             log_deferred_submit_failure(failed_request, error)
+            self._observers.drain_post_lock_callbacks()
 
         try:
-            self._submit_dependencies((request,), on_deferred_failure=settle_then_log)
+            self._submit_dependencies((request,), on_deferred_failure=settle_log_and_drain)
         except Exception as error:
             self._settle_failed_recovery_submit(node, generation, deferral, error)
             raise
@@ -747,8 +749,8 @@ class OrchestratorSubmissionMixin:
         on the replacement or on the live dependency it waits on, or it has
         moved on. A failed node's marker is never read again, so it needs no
         clear. ``_fail_node`` releases the node's waiters with ``error``,
-        publishes its outcome, and cascades ``error`` to waiting dependents,
-        whose dispatch pass it schedules.
+        and queues, for the caller's drain, its outcome and the cascade of
+        ``error`` to waiting dependents.
         """
         with self._condition:
             if (
