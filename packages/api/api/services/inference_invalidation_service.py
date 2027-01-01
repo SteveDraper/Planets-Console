@@ -785,14 +785,22 @@ class InferenceInvalidationService:
             failures=failures,
         ).wake
 
+    def _scores_turn_reading(self, game_id: int, perspective: int, fleet_turn: int) -> int | None:
+        """The turn whose scores rows read the ledgers of ``fleet_turn``, or None.
+
+        That is the turn whose ``prior_chain_turn`` is ``fleet_turn``. The first
+        reliable scoreboard turn of an accelerated game reads no fleet ledger.
+        The fleet turn's settings decide; a turn that is not stored raises
+        ``NotFoundError``.
+        """
+        host_turn = fleet_turn + 1
+        settings = self._stored_turn_facts.settings(game_id, perspective, fleet_turn)
+        return host_turn if prior_chain_turn(settings, host_turn) == fleet_turn else None
+
     def on_fleet_ledger_persisted(self, event: FleetLedgerPersistedEvent) -> None:
         """Drop one player's scores@N inference row when fleet@(N-1) is persisted.
 
-        Only a fleet turn that is scores@N's prior chain turn
-        (``prior_chain_turn``) reaches it: at the first reliable scoreboard turn
-        of an accelerated game scores@N reads no fleet ledger, so the persist
-        leaves its row alone. The fleet turn's settings decide; a turn that is
-        not stored raises ``NotFoundError``.
+        A ledger that no scores row reads (:meth:`_scores_turn_reading`) drops nothing.
 
         The row is always deleted. Own-DAG elision (``is_fleet_persist_elided``)
         skips only the reschedule, for a scores dependent of that fleet scope on
@@ -807,11 +815,8 @@ class InferenceInvalidationService:
         re-admit, whose submit may fetch missing chain turns, is posted to the
         orchestrator's background lane, so it runs after the delete.
         """
-        host_turn = event.fleet_turn + 1
-        settings = self._stored_turn_facts.settings(
-            event.game_id, event.perspective, event.fleet_turn
-        )
-        if prior_chain_turn(settings, host_turn) != event.fleet_turn:
+        host_turn = self._scores_turn_reading(event.game_id, event.perspective, event.fleet_turn)
+        if host_turn is None:
             return
         failures = FailureCollector()
         superseded = self._persistence.delete_row(
