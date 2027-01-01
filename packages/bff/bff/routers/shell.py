@@ -1,6 +1,7 @@
 """SPA shell bootstrap: config surfaced for first paint without hard-coding in the frontend."""
 
 from api.services.compute_diagnostics_service import compute_diagnostics_enabled
+from api.services.console_update_service import can_check_for_console_update
 from fastapi import APIRouter
 from pydantic import ConfigDict, Field
 
@@ -29,6 +30,10 @@ class ShellBootstrapResponse(OmitNullDiagnosticsBase):
         serialization_alias="computeDiagnosticsEnabled",
         description="When true, the diagnostics modal exposes compute orchestrator controls.",
     )
+    can_check_for_updates: bool = Field(
+        serialization_alias="canCheckForUpdates",
+        description="When true, this is an installed app and GET /console-update/check works.",
+    )
 
 
 @router.get("/bootstrap", response_model=ShellBootstrapResponse)
@@ -46,6 +51,7 @@ def get_shell_bootstrap(include: IncludeDiagnostics = False) -> object:
         return ShellBootstrapResponse(
             show_initial_game=show,
             compute_diagnostics_enabled=compute_diagnostics_enabled(),
+            can_check_for_updates=can_check_for_console_update(),
         )
 
     result = with_timed_child(root, "get_shell_bootstrap", "total", work)

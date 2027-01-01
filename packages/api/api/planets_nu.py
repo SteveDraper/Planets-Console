@@ -12,20 +12,12 @@ import httpx
 
 from api.config import get_config
 from api.errors import UpstreamPlanetsError, ValidationError
+from api.httpx_errors import safe_httpx_error_summary
 
 logger = logging.getLogger(__name__)
 
 _DEFAULT_MAX_ATTEMPTS = 3
 _DEFAULT_RETRY_BACKOFF_SECONDS = 2.0
-
-
-def _safe_httpx_error_summary(exc: httpx.HTTPError) -> str:
-    """Describe an httpx error without str(exc); httpx often embeds full URLs with query params."""
-    if isinstance(exc, httpx.HTTPStatusError):
-        return f"{exc.request.method} {exc.request.url.path} -> HTTP {exc.response.status_code}"
-    if isinstance(exc, httpx.RequestError):
-        return f"{exc.request.method} {exc.request.url.path}: {type(exc).__name__}"
-    return type(exc).__name__
 
 
 def _is_transient_request_error(exc: httpx.HTTPError) -> bool:
@@ -80,7 +72,7 @@ class PlanetsNuClient:
                     operation,
                     attempt,
                     self._max_attempts,
-                    _safe_httpx_error_summary(exc),
+                    safe_httpx_error_summary(exc),
                     delay,
                 )
                 time.sleep(delay)
@@ -126,7 +118,7 @@ class PlanetsNuClient:
                 unexpected_payload_message="Planets.nu login returned an unexpected payload.",
             )
         except httpx.HTTPError as exc:
-            logger.warning("Planets.nu login HTTP error: %s", _safe_httpx_error_summary(exc))
+            logger.warning("Planets.nu login HTTP error: %s", safe_httpx_error_summary(exc))
             raise UpstreamPlanetsError("Planets.nu login request failed.") from exc
 
         if not data.get("success"):
@@ -150,7 +142,7 @@ class PlanetsNuClient:
                 unexpected_payload_message="Planets.nu loadinfo returned an unexpected payload.",
             )
         except httpx.HTTPError as exc:
-            logger.warning("Planets.nu loadinfo HTTP error: %s", _safe_httpx_error_summary(exc))
+            logger.warning("Planets.nu loadinfo HTTP error: %s", safe_httpx_error_summary(exc))
             raise UpstreamPlanetsError("Planets.nu load game info request failed.") from exc
 
     def load_profile(self, username: str) -> dict[str, Any]:
@@ -167,7 +159,7 @@ class PlanetsNuClient:
                 unexpected_payload_message="Planets.nu loadprofile returned an unexpected payload.",
             )
         except httpx.HTTPError as exc:
-            logger.warning("Planets.nu loadprofile HTTP error: %s", _safe_httpx_error_summary(exc))
+            logger.warning("Planets.nu loadprofile HTTP error: %s", safe_httpx_error_summary(exc))
             raise UpstreamPlanetsError("Planets.nu load profile request failed.") from exc
 
     def load_turn(
@@ -205,7 +197,7 @@ class PlanetsNuClient:
                 unexpected_payload_message="Planets.nu loadturn returned an unexpected payload.",
             )
         except httpx.HTTPError as exc:
-            logger.warning("Planets.nu loadturn HTTP error: %s", _safe_httpx_error_summary(exc))
+            logger.warning("Planets.nu loadturn HTTP error: %s", safe_httpx_error_summary(exc))
             raise UpstreamPlanetsError("Planets.nu load turn request failed.") from exc
 
     def load_all(self, game_id: int) -> bytes:
@@ -220,7 +212,7 @@ class PlanetsNuClient:
             )
             body = response.content
         except httpx.HTTPError as exc:
-            logger.warning("Planets.nu loadall HTTP error: %s", _safe_httpx_error_summary(exc))
+            logger.warning("Planets.nu loadall HTTP error: %s", safe_httpx_error_summary(exc))
             raise UpstreamPlanetsError("Planets.nu loadall request failed.") from exc
 
         if not body:
@@ -256,7 +248,7 @@ class PlanetsNuClient:
                 invalid_json_message="Planets.nu games list returned invalid JSON.",
             )
         except httpx.HTTPError as exc:
-            logger.warning("Planets.nu games list HTTP error: %s", _safe_httpx_error_summary(exc))
+            logger.warning("Planets.nu games list HTTP error: %s", safe_httpx_error_summary(exc))
             raise UpstreamPlanetsError("Planets.nu games list request failed.") from exc
 
         if isinstance(data, list):

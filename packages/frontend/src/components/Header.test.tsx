@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { checkForConsoleUpdate } from '../api/consoleUpdateClient'
 import { Header } from './Header'
 import { getAppVersionDisplayString } from '../lib/appVersion'
 import { LAST_LOGIN_USERNAME_STORAGE_KEY } from '../lib/rememberedLoginUsername'
@@ -16,6 +17,8 @@ vi.mock('../api/credentialsClient', () => ({
   dropCredentials: vi.fn().mockResolvedValue(undefined),
 }))
 
+vi.mock('../api/consoleUpdateClient')
+
 const headerQueryClient = new QueryClient({
   defaultOptions: { queries: { retry: false } },
 })
@@ -23,9 +26,10 @@ const headerQueryClient = new QueryClient({
 const defaultHeaderProps = {
   analyticScope: null,
   computeDiagnosticsEnabled: false,
+  canCheckForUpdates: false,
 } as const
 
-function renderHeader() {
+function renderHeader({ canCheckForUpdates = false }: { canCheckForUpdates?: boolean } = {}) {
   return render(
     <QueryClientProvider client={headerQueryClient}>
       <Header
@@ -46,6 +50,7 @@ function renderHeader() {
         shellSelectedViewpointOrdinal={null}
         onShellViewpointChange={() => {}}
         {...defaultHeaderProps}
+        canCheckForUpdates={canCheckForUpdates}
       />
     </QueryClientProvider>
   )
@@ -161,6 +166,44 @@ describe('Header', () => {
     expect(screen.getByText('Planets Console')).toBeInTheDocument()
     expect(screen.getByText('Steve Draper')).toBeInTheDocument()
     expect(screen.getByText(getAppVersionDisplayString())).toBeInTheDocument()
+  })
+
+  it.each(['About', 'Settings...'])(
+    'returns focus to the menu button when %s closes',
+    async (menuItem) => {
+      const user = userEvent.setup()
+      renderHeader()
+      await openHeaderMenu(user)
+      await user.click(screen.getByRole('button', { name: menuItem }))
+      expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus()
+      await user.click(screen.getByRole('button', { name: 'Close' }))
+      await waitFor(() => expect(screen.getByRole('button', { name: /open menu/i })).toHaveFocus())
+    }
+  )
+
+  it('leaves the update check out of the menu when it cannot be used', async () => {
+    const user = userEvent.setup()
+    renderHeader({ canCheckForUpdates: false })
+    await openHeaderMenu(user)
+    expect(screen.queryByRole('button', { name: /check for updates/i })).not.toBeInTheDocument()
+  })
+
+  it('checks for updates only when the menu item is chosen, and can close while checking', async () => {
+    const user = userEvent.setup()
+    const checkMock = vi.mocked(checkForConsoleUpdate).mockReturnValue(new Promise(() => {}))
+    renderHeader({ canCheckForUpdates: true })
+    await openHeaderMenu(user)
+    expect(checkMock).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: 'Check for updates...' }))
+    expect(screen.getByRole('dialog', { name: 'Check for updates' })).toHaveTextContent(
+      'Checking for updates…'
+    )
+    expect(checkMock).toHaveBeenCalledTimes(1)
+
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: /open menu/i })).toHaveFocus())
   })
 
   it('renders viewpoint as a dropdown and reports changes', async () => {

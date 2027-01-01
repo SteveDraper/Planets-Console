@@ -3,7 +3,7 @@
 Subset a full BFF OpenAPI JSON dump into per-slice documents for frontend codegen.
 
 Each slice aligns with a BFF router mount (games, analytics, shell, diagnostics,
-credentials, territory-movie).
+credentials, console-update, territory-movie).
 Paths are selected by prefix; ``/health`` is included in the shell slice only.
 Each output document embeds the full transitive ``#/components/schemas/*`` closure
 for its paths (duplicate shared schemas across slices is intentional).
@@ -34,6 +34,7 @@ SLICE_PATH_PREFIXES: dict[str, tuple[str, ...]] = {
     "shell": ("/shell", "/health"),
     "diagnostics": ("/diagnostics",),
     "credentials": ("/credentials",),
+    "console-update": ("/console-update",),
     "territory-movie": ("/territory-movie-pages",),
 }
 

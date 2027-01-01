@@ -1,6 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, type ReactElement } from 'react'
-import { useModalKeydownFocusTrap } from '../lib/modalKeydownFocusTrap'
-import { restoreFocusToElementOrFallback } from '../lib/restoreFocus'
+import type { ReactElement, RefObject } from 'react'
 import { cn } from '../lib/utils'
 import {
   DIPLOMACY_COLOR_THRESHOLD_OPTIONS,
@@ -19,6 +17,7 @@ import {
 } from '../stores/displayPreferences'
 import { usePlayerColorsStore } from '../stores/playerColors'
 import { useShellStore } from '../stores/shell'
+import { ModalFrame } from './ModalFrame'
 import { useBackfillEarlierTurnsSetting } from './useBackfillEarlierTurnsSetting'
 import {
   isSearchEffortLevel,
@@ -27,10 +26,8 @@ import {
 } from './useSearchEffortLevelSetting'
 
 type SettingsModalProps = {
-  isOpen: boolean
   onClose: () => void
-  /** When the opener (e.g. a menu item) unmounts before close, focus moves here instead. */
-  getFocusRestoreFallback?: () => HTMLElement | null
+  returnFocusRef: RefObject<HTMLElement | null>
 }
 
 const PLAYER_LABEL_OPTIONS: { value: PlayerListLabelMode; label: string }[] = [
@@ -341,84 +338,19 @@ const SETTINGS_SECTIONS: SettingsSectionDef[] = [
   },
 ].sort((a, b) => a.title.localeCompare(b.title))
 
-export function SettingsModal({
-  isOpen,
-  onClose,
-  getFocusRestoreFallback,
-}: SettingsModalProps) {
-  const dialogRef = useRef<HTMLDivElement>(null)
-  const returnFocusRef = useRef<HTMLElement | null>(null)
-
-  const closeAndReturnFocus = useCallback(() => {
-    const target = returnFocusRef.current
-    onClose()
-    restoreFocusToElementOrFallback(target, getFocusRestoreFallback)
-  }, [onClose, getFocusRestoreFallback])
-
-  useLayoutEffect(() => {
-    if (!isOpen) return
-    returnFocusRef.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null
-    const el = dialogRef.current
-    if (!el) return
-    const focusables = el.querySelectorAll<HTMLElement>(
-      'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-    )
-    focusables[0]?.focus()
-  }, [isOpen])
-
-  useModalKeydownFocusTrap(isOpen, dialogRef, closeAndReturnFocus)
-
-  if (!isOpen) return null
-
+export function SettingsModal({ onClose, returnFocusRef }: SettingsModalProps) {
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60"
-      aria-hidden="false"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) {
-          closeAndReturnFocus()
-        }
-      }}
-    >
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="settings-dialog-title"
-        onClick={(e) => e.stopPropagation()}
-        className={cn(
-          'flex max-h-[min(90vh,32rem)] w-full max-w-lg flex-col gap-3 overflow-y-auto',
-          'rounded border border-[#52575d] bg-[#40454a] p-4 shadow-lg',
-          'focus:outline-none'
-        )}
-      >
-        <div className="flex items-start justify-between gap-2">
-          <h2 id="settings-dialog-title" className="text-sm font-medium text-slate-200">
-            Settings
-          </h2>
-          <button
-            type="button"
-            onClick={closeAndReturnFocus}
-            className="rounded px-2 py-1 text-xs text-slate-400 hover:bg-white/10 hover:text-slate-200"
-          >
-            Close
-          </button>
-        </div>
-        <div className="flex flex-col gap-2">
-          {SETTINGS_SECTIONS.map(({ id, title, Content }) => (
-            <details
-              key={id}
-              className="rounded border border-[#52575d] bg-[#35393e] px-2 py-1"
-            >
-              <summary className="cursor-pointer select-none text-xs font-medium text-slate-200">
-                {title}
-              </summary>
-              <Content />
-            </details>
-          ))}
-        </div>
+    <ModalFrame title="Settings" onClose={onClose} returnFocusRef={returnFocusRef}>
+      <div className="flex flex-col gap-2">
+        {SETTINGS_SECTIONS.map(({ id, title, Content }) => (
+          <details key={id} className="rounded border border-[#52575d] bg-[#35393e] px-2 py-1">
+            <summary className="cursor-pointer select-none text-xs font-medium text-slate-200">
+              {title}
+            </summary>
+            <Content />
+          </details>
+        ))}
       </div>
-    </div>
+    </ModalFrame>
   )
 }

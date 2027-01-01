@@ -9,6 +9,7 @@ from bff.config import get_config
 from bff.errors import BFFError, BFFNotFoundError, BFFValidationError, make_http_exception_handler
 from bff.routers import (
     analytics,
+    console_update,
     credentials,
     diagnostics,
     diagnostics_compute,
@@ -121,6 +122,7 @@ app.include_router(diagnostics_homeworld.router, prefix="/diagnostics", tags=["d
 app.include_router(games.router, prefix="/games", tags=["games"])
 app.include_router(shell.router, prefix="/shell", tags=["shell"])
 app.include_router(credentials.router, prefix="/credentials", tags=["credentials"])
+app.include_router(console_update.router, prefix="/console-update", tags=["console-update"])
 app.include_router(territory_movie_pages.router, tags=["territory-movie"])
 
 

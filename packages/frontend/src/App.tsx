@@ -307,6 +307,7 @@ function ConsoleShell() {
         onShellViewpointChange={handleShellViewpointChange}
         analyticScope={analyticScope}
         computeDiagnosticsEnabled={Boolean(shellBootstrap?.computeDiagnosticsEnabled)}
+        canCheckForUpdates={Boolean(shellBootstrap?.canCheckForUpdates)}
         forceLoginModalOpen={forceLoginModalOpen}
         onForceLoginModalOpenConsumed={clearForceLoginModalOpen}
         onIdentityEstablished={handleIdentityEstablished}

@@ -46,6 +46,8 @@ If Planets Console is already running, clicking it again in the Dock, Start Menu
 
 ### Update
 
+To see whether a newer release is out, open the three-dot menu in the header and choose **Check for updates...**. The console contacts GitHub only when you choose it.
+
 To install a newer release, download it and install again in the same place. Do **not** uninstall first. Your data folder is left alone.
 
 ### Uninstall and your data

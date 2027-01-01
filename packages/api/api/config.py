@@ -2,7 +2,12 @@
 
 from dataclasses import dataclass, field
 
+from api.console_release import ConsolePlatform, SemVer
+
 _config: "ApiConfig | None" = None
+
+SET_IN_CODE = "set_in_code"
+"""Field metadata key: the process sets this field, so config files and overrides cannot."""
 
 
 @dataclass(frozen=True)
@@ -44,6 +49,14 @@ class HomeworldLocatorConfig:
     only overlay emission is forced empty. Default false preserves legacy
     sector wedges.
     """
+
+
+@dataclass(frozen=True)
+class InstalledConsolePackage:
+    """The console package this process runs from."""
+
+    version: SemVer
+    platform: ConsolePlatform
 
 
 @dataclass(frozen=True)
@@ -91,6 +104,11 @@ class ApiConfig:
 
     homeworld_locator: HomeworldLocatorConfig = field(default_factory=HomeworldLocatorConfig)
     """Homeworld locator policy (baseline clans, soft evidence λ, FoW, sidebar, layout-prior)."""
+
+    installed_console_package: InstalledConsolePackage | None = field(
+        default=None, metadata={SET_IN_CODE: True}
+    )
+    """Set by the process host of an installed console package; None for every other launch."""
 
 
 def get_config() -> ApiConfig:

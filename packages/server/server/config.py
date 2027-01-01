@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, is_dataclass
+from dataclasses import dataclass, fields, is_dataclass
 from pathlib import Path
 from typing import Any, get_type_hints
 
-from api.config import ApiConfig, HomeworldLocatorConfig
+from api.config import SET_IN_CODE, ApiConfig, HomeworldLocatorConfig
 from bff.config import BffConfig
 from omegaconf import OmegaConf
 
@@ -110,12 +110,17 @@ def _apply_override(conf: Any, key: str, value: str | tuple[str, str]) -> None:
 
 
 def _unrecognized_config_keys(raw: dict[Any, Any], config_cls: type) -> list[str]:
-    """Return dotted paths of ``raw`` keys that are not fields of ``config_cls``.
+    """Return dotted paths of ``raw`` keys that are not settable fields of ``config_cls``.
 
     Descends into fields that are themselves config dataclasses. An unrecognized
     section is listed once, without its contents.
     """
-    field_types = get_type_hints(config_cls)
+    type_hints = get_type_hints(config_cls)
+    field_types = {
+        config_field.name: type_hints[config_field.name]
+        for config_field in fields(config_cls)
+        if not config_field.metadata.get(SET_IN_CODE)
+    }
     unrecognized: list[str] = []
     for key, value in raw.items():
         if key not in field_types:

@@ -8,42 +8,30 @@ from subprocess import CompletedProcess
 
 import make_release as release
 import pytest
+from api.console_release import SemVer
 from server.package_identity import version_from_pyproject
 
 
-def test_parse_semver_requires_major_minor_revision():
-    assert release.parse_semver("0.1.0") == release.SemVer(0, 1, 0)
-    assert release.parse_semver("1.2.3") == release.SemVer(1, 2, 3)
-    with pytest.raises(ValueError, match="major.minor.revision"):
-        release.parse_semver("0.1")
-    with pytest.raises(ValueError, match="major.minor.revision"):
-        release.parse_semver("v0.1.0")
-    with pytest.raises(ValueError, match="major.minor.revision"):
-        release.parse_semver("0.1.0-rc1")
-
-
 def test_bump_revision_by_default():
-    assert release.bump_semver(release.SemVer(0, 1, 0)) == release.SemVer(0, 1, 1)
-    assert release.bump_semver(release.SemVer(2, 3, 9)) == release.SemVer(2, 3, 10)
+    assert release.bump_semver(SemVer(0, 1, 0)) == SemVer(0, 1, 1)
+    assert release.bump_semver(SemVer(2, 3, 9)) == SemVer(2, 3, 10)
 
 
 def test_bump_minor_resets_revision():
-    assert release.bump_semver(release.SemVer(0, 1, 7), minor=True) == release.SemVer(0, 2, 0)
+    assert release.bump_semver(SemVer(0, 1, 7), minor=True) == SemVer(0, 2, 0)
 
 
 def test_bump_major_resets_minor_and_revision():
-    assert release.bump_semver(release.SemVer(0, 9, 4), major=True) == release.SemVer(1, 0, 0)
+    assert release.bump_semver(SemVer(0, 9, 4), major=True) == SemVer(1, 0, 0)
 
 
 def test_bump_rejects_major_and_minor_together():
     with pytest.raises(ValueError, match="at most one"):
-        release.bump_semver(release.SemVer(0, 1, 0), major=True, minor=True)
+        release.bump_semver(SemVer(0, 1, 0), major=True, minor=True)
 
 
-def test_release_branch_and_tag_names():
-    version = release.SemVer(0, 1, 1)
-    assert release.release_branch_name(version) == "release_0.1.1"
-    assert release.release_git_tag(version) == "v0.1.1"
+def test_release_branch_name():
+    assert release.release_branch_name(SemVer(0, 1, 1)) == "release_0.1.1"
 
 
 def test_replace_pyproject_version_rewrites_the_single_project_version():

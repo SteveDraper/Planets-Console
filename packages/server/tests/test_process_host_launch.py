@@ -13,8 +13,13 @@ from unittest.mock import MagicMock
 
 import pytest
 from api import config as api_config
+from api.console_release import ConsolePlatform, SemVer
 from bff import config as bff_config
-from server.package_identity import CONSOLE_PACKAGE_DISPLAY_NAME
+from server.package_identity import (
+    CONSOLE_PACKAGE_DISPLAY_NAME,
+    VERSION_SIDECAR_NAME,
+    write_version_sidecar,
+)
 from server.process_host.loopback import HealthWaitError
 from server.process_host.runtime import (
     TRACE_DUMP_ENV,
@@ -260,6 +265,36 @@ def test_configure_packaged_server_storage_root_is_console_data_directory(
     assert api_config.get_config().storage_backend == "file"
     assert api_config.get_config().storage_root == str(data_dir)
     assert api_config.get_config().storage_root != "./.data"
+
+
+@pytest.mark.parametrize(
+    ("os_platform", "console_platform"),
+    [("darwin", ConsolePlatform.MACOS_ARM64), ("win32", ConsolePlatform.WINDOWS_X64)],
+)
+def test_configure_packaged_server_registers_the_installed_package_when_frozen(
+    tmp_path, monkeypatch, restore_layer_config, os_platform, console_platform
+):
+    monkeypatch.setattr("server.console_data_directory.console_data_directory", lambda: tmp_path)
+    write_version_sidecar(tmp_path / VERSION_SIDECAR_NAME, "0.1.9")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
+    monkeypatch.setattr(sys, "platform", os_platform)
+
+    _configure_packaged_server(8123)
+
+    assert api_config.get_config().installed_console_package == api_config.InstalledConsolePackage(
+        version=SemVer(0, 1, 9), platform=console_platform
+    )
+
+
+def test_configure_packaged_server_registers_nothing_when_run_from_source(
+    tmp_path, monkeypatch, restore_layer_config
+):
+    monkeypatch.setattr("server.console_data_directory.console_data_directory", lambda: tmp_path)
+
+    _configure_packaged_server(8123)
+
+    assert api_config.get_config().installed_console_package is None
 
 
 def test_main_shows_start_failure_and_returns_one(monkeypatch):

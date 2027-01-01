@@ -11,7 +11,9 @@ import { useSessionStore } from '../stores/session'
 import { GameControl, type GameSelectionOptions } from './GameControl'
 import { LoginModal } from './LoginModal'
 import { AboutModal } from './AboutModal'
+import { CheckForUpdatesModal } from './CheckForUpdatesModal'
 import { DiagnosticsModal } from './DiagnosticsModal'
+import { HeaderMenuItem } from './HeaderMenuItem'
 import { SettingsModal } from './SettingsModal'
 type ViewMode = 'tabular' | 'map'
 
@@ -44,6 +46,8 @@ type HeaderProps = {
   onShellViewpointChange: (ordinal: number) => void
   analyticScope: AnalyticShellScope | null
   computeDiagnosticsEnabled: boolean
+  /** True in an installed app, which can look up newer releases. */
+  canCheckForUpdates: boolean
   /** When true, open the login modal (e.g. silent restore probe failed). */
   forceLoginModalOpen?: boolean
   onForceLoginModalOpenConsumed?: () => void
@@ -72,6 +76,7 @@ export function Header({
   onShellViewpointChange,
   analyticScope,
   computeDiagnosticsEnabled,
+  canCheckForUpdates,
   forceLoginModalOpen = false,
   onForceLoginModalOpenConsumed,
   onIdentityEstablished,
@@ -83,6 +88,7 @@ export function Header({
   const [loginModalKey, setLoginModalKey] = useState(0)
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
   const [isAboutOpen, setIsAboutOpen] = useState(false)
+  const [isCheckForUpdatesOpen, setIsCheckForUpdatesOpen] = useState(false)
   const [isDiagnosticsOpen, setIsDiagnosticsOpen] = useState(false)
   const [isHeaderMenuOpen, setIsHeaderMenuOpen] = useState(false)
   const headerMenuIdRoot = useId()
@@ -388,38 +394,43 @@ export function Header({
                 'bg-[#40454a] py-1 shadow-lg'
               )}
             >
-              <button
-                type="button"
-                className="w-full px-3 py-2 text-left text-xs text-slate-200 hover:bg-white/10"
-                onClick={() => {
+              <HeaderMenuItem
+                onSelect={() => {
                   closeHeaderMenu()
                   setIsAboutOpen(true)
                 }}
               >
                 About
-              </button>
+              </HeaderMenuItem>
+              {canCheckForUpdates && (
+                <HeaderMenuItem
+                  onSelect={() => {
+                    closeHeaderMenu()
+                    setIsCheckForUpdatesOpen(true)
+                  }}
+                >
+                  Check for updates...
+                </HeaderMenuItem>
+              )}
               <div
                 role="separator"
                 aria-orientation="horizontal"
                 className="my-1 h-px bg-[#52575d]"
               />
-              <button
-                type="button"
-                className="w-full px-3 py-2 text-left text-xs text-slate-200 hover:bg-white/10"
-                onClick={() => {
+              <HeaderMenuItem
+                onSelect={() => {
                   closeHeaderMenu()
                   setIsDiagnosticsOpen(true)
                 }}
               >
                 Diagnostics
-              </button>
+              </HeaderMenuItem>
               <div
                 role="separator"
                 aria-orientation="horizontal"
                 className="my-1 h-px bg-[#52575d]"
               />
-              <button
-                type="button"
+              <HeaderMenuItem
                 disabled={
                   isLoadAllTurnsDisabled ||
                   isLoadAllTurnsPending ||
@@ -427,46 +438,45 @@ export function Header({
                   selectedGameId == null ||
                   onLoadAllTurns == null
                 }
-                className={cn(
-                  'w-full px-3 py-2 text-left text-xs text-slate-200 hover:bg-white/10',
-                  'disabled:cursor-not-allowed disabled:opacity-50'
-                )}
-                onClick={() => {
+                onSelect={() => {
                   closeHeaderMenu()
                   onLoadAllTurns?.()
                 }}
               >
                 {isLoadAllTurnsPending ? 'Loading all turns…' : 'Load all turns'}
-              </button>
+              </HeaderMenuItem>
               <div
                 role="separator"
                 aria-orientation="horizontal"
                 className="my-1 h-px bg-[#52575d]"
               />
-              <button
-                type="button"
-                className="w-full px-3 py-2 text-left text-xs text-slate-200 hover:bg-white/10"
-                onClick={() => {
+              <HeaderMenuItem
+                onSelect={() => {
                   closeHeaderMenu()
                   setIsSettingsOpen(true)
                 }}
               >
                 Settings...
-              </button>
+              </HeaderMenuItem>
             </div>
           )}
         </div>
       </div>
-      <SettingsModal
-        isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
-        getFocusRestoreFallback={() => headerMenuTriggerRef.current}
-      />
-      <AboutModal
-        isOpen={isAboutOpen}
-        onClose={() => setIsAboutOpen(false)}
-        getFocusRestoreFallback={() => headerMenuTriggerRef.current}
-      />
+      {isSettingsOpen && (
+        <SettingsModal
+          onClose={() => setIsSettingsOpen(false)}
+          returnFocusRef={headerMenuTriggerRef}
+        />
+      )}
+      {isAboutOpen && (
+        <AboutModal onClose={() => setIsAboutOpen(false)} returnFocusRef={headerMenuTriggerRef} />
+      )}
+      {isCheckForUpdatesOpen && (
+        <CheckForUpdatesModal
+          onClose={() => setIsCheckForUpdatesOpen(false)}
+          returnFocusRef={headerMenuTriggerRef}
+        />
+      )}
       <DiagnosticsModal
         isOpen={isDiagnosticsOpen}
         onClose={() => setIsDiagnosticsOpen(false)}

@@ -22,10 +22,12 @@ from api.handlers.stellar_cartography import (
     turn_summary as stellar_cartography_turn_summary_handler,
 )
 from api.handlers.warp_well import coordinate_in_well, warp_well_cells
+from api.models.console_update import ConsoleUpdateCheck
 from api.models.game import GameInfo, TurnInfo
 from api.models.search_effort_level import SearchEffortLevel
 from api.planets_nu import PlanetsNuClient
 from api.services.backfill_walk_stop import WalkStopFollowUp, stop_backfill_walks
+from api.services.console_update_service import check_for_console_update
 from api.services.credential_service import CredentialService
 from api.services.game_service import GameService
 from api.services.in_flight_orchestrator import process_in_flight_orchestrator
@@ -121,6 +123,9 @@ class CoreClient:
 
     def drop_credentials(self, username: str) -> None:
         self._invoke(lambda: self._credentials.drop(username))
+
+    def check_for_console_update(self) -> ConsoleUpdateCheck:
+        return self._invoke(check_for_console_update)
 
     def list_stored_games(self) -> dict[str, list[dict[str, str]]]:
         return self._invoke(self._games.list_stored_games)

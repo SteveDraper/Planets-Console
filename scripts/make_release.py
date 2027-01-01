@@ -27,14 +27,17 @@ import re
 import subprocess
 import sys
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+_API_SRC = REPO_ROOT / "packages" / "api"
 _SERVER_SRC = REPO_ROOT / "packages" / "server"
+if str(_API_SRC) not in sys.path:
+    sys.path.insert(0, str(_API_SRC))
 if str(_SERVER_SRC) not in sys.path:
     sys.path.insert(0, str(_SERVER_SRC))
 
+from api.console_release import SemVer, parse_semver, release_tag  # noqa: E402
 from server.package_identity import version_from_pyproject  # noqa: E402
 
 APP_VERSION_JSON_RELATIVE = Path("packages") / "frontend" / "src" / "assets" / "appVersion.json"
@@ -57,26 +60,6 @@ class ReleaseError(Exception):
     """User-facing failure while cutting a release."""
 
 
-@dataclass(frozen=True)
-class SemVer:
-    major: int
-    minor: int
-    revision: int
-
-    def __str__(self) -> str:
-        return f"{self.major}.{self.minor}.{self.revision}"
-
-
-def parse_semver(raw: str) -> SemVer:
-    """Parse ``major.minor.revision`` with non-negative integers and no suffix."""
-    parts = raw.split(".")
-    if len(parts) != 3 or not all(part.isdigit() for part in parts):
-        raise ValueError(
-            f"version {raw!r} must be major.minor.revision (non-negative integers, no suffix)"
-        )
-    return SemVer(int(parts[0]), int(parts[1]), int(parts[2]))
-
-
 def bump_semver(current: SemVer, *, major: bool = False, minor: bool = False) -> SemVer:
     """Return the next version. ``major`` and ``minor`` together are illegal."""
     if major and minor:
@@ -90,10 +73,6 @@ def bump_semver(current: SemVer, *, major: bool = False, minor: bool = False) ->
 
 def release_branch_name(version: SemVer) -> str:
     return f"release_{version}"
-
-
-def release_git_tag(version: SemVer | str) -> str:
-    return f"v{version}"
 
 
 def replace_pyproject_version(text: str, new_version: str) -> str:
@@ -214,7 +193,7 @@ def cut_release(
 
     current = parse_semver(version_from_pyproject(root))
     new = bump_semver(current, major=major, minor=minor)
-    tag = release_git_tag(new)
+    tag = release_tag(new)
     branch = release_branch_name(new)
     if _tag_exists(run, root, tag):
         raise ReleaseError(f"git tag {tag} already exists")
