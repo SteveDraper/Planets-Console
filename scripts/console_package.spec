@@ -16,16 +16,15 @@ from bundle_console_package import (
     analysis_binaries,
     collect_policy,
     macos_info_plist,
-    prepare_placeholder_icon,
     validate_inputs,
 )
+from console_icon import require_console_icon
 
 policy = collect_policy(repo_root)
 validate_inputs(repo_root, policy)
 work_dir = repo_root / WORK_DIR_RELATIVE
 work_dir.mkdir(parents=True, exist_ok=True)
-icon_path = prepare_placeholder_icon(work_dir)
-icon = str(icon_path) if icon_path is not None else None
+icon = str(require_console_icon(repo_root, sys.platform))
 
 workspace_pathex = [
     str(repo_root / "packages" / "server"),

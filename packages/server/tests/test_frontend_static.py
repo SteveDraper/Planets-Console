@@ -62,3 +62,21 @@ def test_js_assets_stay_javascript_when_platform_maps_js_to_text_plain(
         for suffix, media_type in previous.items():
             if media_type is not None:
                 mimetypes.add_type(media_type, suffix)
+
+
+def test_browser_tab_icon_is_served_as_svg_not_as_the_spa_page(
+    _api_config_and_storage, tmp_path, monkeypatch
+):
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("<html></html>", encoding="utf-8")
+    (dist / "favicon.svg").write_text("<svg/>", encoding="utf-8")
+    monkeypatch.setenv("FRONTEND_DIST", str(dist))
+    from server.app import create_app
+
+    with TestClient(create_app(), base_url="http://127.0.0.1:8000") as client:
+        response = client.get("/favicon.svg")
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("image/svg+xml")
+        assert response.text == "<svg/>"
+        assert client.get("/some/page").text == "<html></html>"

@@ -145,6 +145,8 @@ def test_inno_script_is_per_user_start_menu_no_desktop():
     assert "#error MyAppName must be defined (ISCC /DMyAppName=...)" in text
     assert "#error MyAppExeName must be defined (ISCC /DMyAppExeName=...)" in text
     assert "#error MyAppId must be defined (ISCC /DMyAppId=...)" in text
+    assert "#error MyAppIcon must be defined (ISCC /DMyAppIcon=...)" in text
+    assert "SetupIconFile={#MyAppIcon}" in text
     assert "AppId={#MyAppId}" in text
     assert CONSOLE_PACKAGE_DISPLAY_NAME not in text
     assert INNO_APP_ID not in text
@@ -163,10 +165,12 @@ def test_iscc_compile_args_pass_defines(tmp_path):
     iss = _ISS_PATH
     source = tmp_path / "Planets Console"
     output = tmp_path / "out"
+    icon = tmp_path / "planets-console.ico"
     args = wrap.iscc_compile_args(
         iscc,
         iss,
         version=SemVer(0, 1, 0),
+        icon=icon,
         source_dir=source,
         output_dir=output,
         output_base_filename="Planets-Console-0.1.0-windows-x64-setup",
@@ -176,6 +180,7 @@ def test_iscc_compile_args_pass_defines(tmp_path):
     assert f"/DMyAppName={CONSOLE_PACKAGE_DISPLAY_NAME}" in args
     assert f"/DMyAppExeName={BUNDLE_NAME}.exe" in args
     assert f"/DMyAppId={{{INNO_APP_ID}" in args
+    assert f"/DMyAppIcon={icon}" in args
     assert f"/DSourceDir={source}" in args
     assert f"/DOutputDir={output}" in args
     assert "/DOutputBaseFilename=Planets-Console-0.1.0-windows-x64-setup" in args

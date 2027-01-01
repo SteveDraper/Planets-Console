@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2=".5" y2="1"><stop offset="0" stop-color="#5b36c9"/><stop offset=".55" stop-color="#b23fb0"/><stop offset="1" stop-color="#ff7a59"/></linearGradient>
+<radialGradient id="body" cx=".33" cy=".28" r=".85"><stop offset="0" stop-color="#fffaf0"/><stop offset=".55" stop-color="#ffdf9e"/><stop offset="1" stop-color="#e58a4e"/></radialGradient>
+<clipPath id="front"><rect x="0" y="512" width="1024" height="512"/></clipPath><clipPath id="disc"><circle cx="512" cy="512" r="205"/></clipPath>
+</defs>
+<rect x="100" y="100" width="824" height="824" rx="186" fill="url(#bg)"/><g transform="rotate(-24 512 512)"><ellipse cx="512" cy="512" rx="345" ry="88" fill="none" stroke="#fff" stroke-width="40"/><circle cx="512" cy="512" r="205" fill="url(#body)"/><g clip-path="url(#front)"><g clip-path="url(#disc)"><ellipse cx="512" cy="512" rx="345" ry="88" fill="none" stroke="#7a2f9e" stroke-width="80"/></g><ellipse cx="512" cy="512" rx="345" ry="88" fill="none" stroke="#fff" stroke-width="40"/></g></g><g fill="#fff"><circle cx="270" cy="270" r="13"/><circle cx="745" cy="790" r="11"/><circle cx="385" cy="195" r="8"/><circle cx="235" cy="800" r="8"/><circle cx="820" cy="600" r="8"/></g><rect x="105" y="105" width="814" height="814" rx="181" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="10"/>
+</svg>
