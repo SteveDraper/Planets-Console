@@ -29,7 +29,6 @@ from tests.production_dag_harness import (
     wait_until,
 )
 from tests.production_dag_streams import OpenStream, open_stream, settle
-from tests.scores_held_worker_helpers import WorkerGate
 from tests.scores_rerun_helpers import (
     CUT_OFF,
     SavedRow,
@@ -38,6 +37,7 @@ from tests.scores_rerun_helpers import (
     record_saves,
 )
 from tests.turn_stored_harness_helpers import GAME_ID, PERSPECTIVE
+from tests.worker_gate import WorkerGate
 
 BALANCED, THOROUGH = SearchEffortLevel.BALANCED, SearchEffortLevel.THOROUGH
 

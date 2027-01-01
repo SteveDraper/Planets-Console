@@ -188,6 +188,10 @@ class UpstreamGitHubError(CoreAPIError):
     http_error: int = 502
 
 
+class GitHubDownloadCorruptError(UpstreamGitHubError):
+    """A downloaded release asset is not the file that the release describes."""
+
+
 class GitHubRateLimitedError(UpstreamGitHubError):
     """GitHub asked for a wait; ``retry_at`` is when it ends, or None when not stated."""
 

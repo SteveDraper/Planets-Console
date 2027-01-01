@@ -31,7 +31,6 @@ from api.streaming.table_stream.controller_base import AdmissionInstallMode
 
 from tests.scores_exports_helpers import minimal_stream_query_context
 from tests.scores_held_worker_helpers import (
-    WorkerGate,
     hold_first_ladder_claim,
     patch_tier_step_that_completes_the_ladder,
 )
@@ -43,6 +42,7 @@ from tests.scores_row_lifecycle_test_helpers import (
     wait_for_row_complete,
 )
 from tests.table_stream_test_helpers import end_stream_inline
+from tests.worker_gate import WorkerGate
 
 pytestmark = pytest.mark.usefixtures("no_scores_row_runs")
 

@@ -57,7 +57,7 @@ At most one **process host** per user for the **console package**. A second acti
 _Avoid_: mutex (implementation), allow a second server on another loopback port
 
 **Console updater**:
-The one object in a running **console package** that compares it with the latest GitHub Release. A process started from source has none, so it offers no update check.
+The one object in a running **console package** that compares it with the latest GitHub Release, and that holds the state of the one update the process can have under way. A process started from source has none, so it offers no update check.
 _Avoid_: installer wrapper (the build step), auto-updater (it acts only when asked), update service
 
 **Listen-then-open**:

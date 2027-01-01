@@ -56,7 +56,9 @@ def _reset(monkeypatch):
             {"status": "up_to_date", "installedVersion": "0.1.12"},
         ),
         (
-            ConsoleUpdateAvailable(**_NEWER_RELEASE, download_size_bytes=80370018),
+            ConsoleUpdateAvailable(
+                **_NEWER_RELEASE, download_size_bytes=80370018, can_install=False
+            ),
             {
                 "status": "update_available",
                 **_NEWER_RELEASE_JSON,

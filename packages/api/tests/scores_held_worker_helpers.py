@@ -2,31 +2,13 @@
 
 from __future__ import annotations
 
-import threading
 from collections.abc import Callable
-from dataclasses import dataclass, field
 
 import pytest
 from api.analytics.military_score_inference.policy_ladder_state import PolicyLadderState
 from api.analytics.scores import compute_orchestration
 
-HOLD_SECONDS = 5.0
-
-
-@dataclass(frozen=True)
-class WorkerGate:
-    """Where a worker waits: ``held`` is set once it waits, ``release`` lets it go.
-
-    The worker goes on by itself after ``hold_seconds``.
-    """
-
-    held: threading.Event = field(default_factory=threading.Event)
-    release: threading.Event = field(default_factory=threading.Event)
-    hold_seconds: float = HOLD_SECONDS
-
-    def hold(self) -> None:
-        self.held.set()
-        self.release.wait(timeout=self.hold_seconds)
+from tests.worker_gate import WorkerGate
 
 
 def tier_step_that_completes_the_ladder(

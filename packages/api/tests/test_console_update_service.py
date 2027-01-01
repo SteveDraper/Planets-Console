@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -25,6 +24,9 @@ from api.services.console_update_service import (
 )
 from api.services.console_updater import ConsoleUpdater
 
+from tests.console_installer_fakes import FakeConsoleInstaller
+from tests.github_transport_fixtures import GitHubReply
+
 _INSTALLED = SemVer(0, 1, 9)
 _NEWER = SemVer(0, 1, 12)
 _PUBLISHED_AT = datetime(2026, 12, 30, 0, 40, 23, tzinfo=UTC)
@@ -35,8 +37,6 @@ _INSTALLER_SIZES = {
     ConsolePlatform.WINDOWS_X64: 91_000_000,
 }
 
-GitHubReply = Callable[[httpx.Request], httpx.Response]
-
 
 @pytest.fixture(autouse=True)
 def _empty_updater_slot():
@@ -44,36 +44,25 @@ def _empty_updater_slot():
     reset_console_updater_for_tests()
 
 
-@pytest.fixture
-def github(monkeypatch) -> Callable[[GitHubReply], list[httpx.Request]]:
-    """Answer every httpx request with ``reply``; returns the list of requests made."""
-
-    def answer_with(reply: GitHubReply) -> list[httpx.Request]:
-        requests: list[httpx.Request] = []
-
-        def handle_request(_transport, request: httpx.Request) -> httpx.Response:
-            requests.append(request)
-            return reply(request)
-
-        monkeypatch.setattr(httpx.HTTPTransport, "handle_request", handle_request)
-        return requests
-
-    return answer_with
-
-
 def _install(platform: ConsolePlatform = ConsolePlatform.MACOS_ARM64) -> None:
     install_console_updater(ConsoleUpdater(_INSTALLED, platform))
 
 
 def _release(
-    version: SemVer, platforms: tuple[ConsolePlatform, ...] = tuple(ConsolePlatform)
+    version: SemVer,
+    platforms: tuple[ConsolePlatform, ...] = tuple(ConsolePlatform),
+    asset_fields: dict[str, object] | None = None,
 ) -> GitHubReply:
     payload = {
         "tag_name": f"v{version}",
         "published_at": "2026-12-30T00:40:23Z",
         "html_url": "https://example.com/not-the-release-page",
         "assets": [
-            {"name": installer_asset_name(version, platform), "size": _INSTALLER_SIZES[platform]}
+            {
+                "name": installer_asset_name(version, platform),
+                "size": _INSTALLER_SIZES[platform],
+                **(asset_fields or {}),
+            }
             for platform in platforms
         ],
     }
@@ -100,12 +89,48 @@ def test_newer_release_offers_the_installer_for_this_platform(github, platform):
         published_at=_PUBLISHED_AT,
         release_page_url=_RELEASE_PAGE_URL,
         download_size_bytes=_INSTALLER_SIZES[platform],
+        can_install=False,
     )
     [request] = requests
     assert request.method == "GET"
     assert str(request.url) == _LATEST_RELEASE_URL
     assert request.headers["User-Agent"] == "Planets-Console"
     assert set(request.extensions["timeout"].values()) == {10.0}
+
+
+@pytest.mark.parametrize(
+    ("asset_fields", "can_install"),
+    [
+        ({"digest": f"sha256:{'0a' * 32}"}, True),
+        ({"digest": f"sha256:{'0A' * 32}"}, True),
+        ({}, False),
+        ({"digest": None}, False),
+        ({"digest": ""}, False),
+        ({"digest": "0a" * 32}, False),
+        ({"digest": f"sha512:{'0a' * 32}"}, False),
+        ({"digest": f"sha256:{'0a' * 31}"}, False),
+        ({"digest": f"sha256:{'0g' * 32}"}, False),
+        ({"digest": f"sha256:{'0a' * 32}\n"}, False),
+    ],
+)
+def test_only_a_release_with_a_sha256_digest_can_be_installed(
+    github, tmp_path, asset_fields, can_install
+):
+    updater = ConsoleUpdater(
+        _INSTALLED, ConsolePlatform.MACOS_ARM64, FakeConsoleInstaller(tmp_path)
+    )
+    github(_release(_NEWER, asset_fields=asset_fields))
+    check = updater.check()
+    assert isinstance(check, ConsoleUpdateAvailable)
+    assert check.can_install is can_install
+
+
+def test_nothing_can_be_installed_without_an_installer_for_the_platform(github):
+    _install()
+    github(_release(_NEWER, asset_fields={"digest": f"sha256:{'0a' * 32}"}))
+    check = get_console_updater().check()
+    assert isinstance(check, ConsoleUpdateAvailable)
+    assert not check.can_install
 
 
 def test_a_moved_repository_is_followed_to_its_latest_release(github):
