@@ -14,6 +14,12 @@ from unittest.mock import MagicMock
 import pytest
 from api import config as api_config
 from api.console_release import ConsolePlatform, SemVer
+from api.exceptions import NotFoundError
+from api.services.console_update_service import (
+    get_console_updater,
+    reset_console_updater_for_tests,
+)
+from api.services.console_updater import ConsoleUpdater
 from bff import config as bff_config
 from server.package_identity import (
     CONSOLE_PACKAGE_DISPLAY_NAME,
@@ -267,34 +273,51 @@ def test_configure_packaged_server_storage_root_is_console_data_directory(
     assert api_config.get_config().storage_root != "./.data"
 
 
+@pytest.fixture
+def empty_updater_slot():
+    yield
+    reset_console_updater_for_tests()
+
+
 @pytest.mark.parametrize(
     ("os_platform", "console_platform"),
     [("darwin", ConsolePlatform.MACOS_ARM64), ("win32", ConsolePlatform.WINDOWS_X64)],
 )
-def test_configure_packaged_server_registers_the_installed_package_when_frozen(
-    tmp_path, monkeypatch, restore_layer_config, os_platform, console_platform
+def test_run_as_primary_installs_the_updater_before_serving_when_frozen(
+    tmp_path, monkeypatch, stub_hard_exit, empty_updater_slot, os_platform, console_platform
 ):
-    monkeypatch.setattr("server.console_data_directory.console_data_directory", lambda: tmp_path)
+    updaters_when_serving: list[ConsoleUpdater] = []
+    _stub_primary_server(
+        monkeypatch, tmp_path, wait_for_health=lambda port: None, open_spa=lambda port: None
+    )
+    monkeypatch.setattr(
+        _FakeUvicornServer,
+        "run",
+        lambda _server: updaters_when_serving.append(get_console_updater()),
+    )
     write_version_sidecar(tmp_path / VERSION_SIDECAR_NAME, "0.1.9")
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
     monkeypatch.setattr(sys, "platform", os_platform)
 
-    _configure_packaged_server(8123)
+    _run_as_primary(MagicMock(), tmp_path / "process-host.log")
 
-    assert api_config.get_config().installed_console_package == api_config.InstalledConsolePackage(
-        version=SemVer(0, 1, 9), platform=console_platform
+    [updater] = updaters_when_serving
+    assert updater.version == SemVer(0, 1, 9)
+    assert updater.platform == console_platform
+
+
+def test_run_as_primary_installs_no_updater_when_run_from_source(
+    tmp_path, monkeypatch, stub_hard_exit, empty_updater_slot
+):
+    _stub_primary_server(
+        monkeypatch, tmp_path, wait_for_health=lambda port: None, open_spa=lambda port: None
     )
 
+    _run_as_primary(MagicMock(), tmp_path / "process-host.log")
 
-def test_configure_packaged_server_registers_nothing_when_run_from_source(
-    tmp_path, monkeypatch, restore_layer_config
-):
-    monkeypatch.setattr("server.console_data_directory.console_data_directory", lambda: tmp_path)
-
-    _configure_packaged_server(8123)
-
-    assert api_config.get_config().installed_console_package is None
+    with pytest.raises(NotFoundError):
+        get_console_updater()
 
 
 def test_main_shows_start_failure_and_returns_one(monkeypatch):

@@ -8,13 +8,15 @@ import os
 import signal
 import sys
 import threading
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TextIO
 
 import uvicorn
 from api import config as api_config
 from api.console_release import ConsolePlatform, parse_semver
+from api.services.console_update_service import install_console_updater
+from api.services.console_updater import ConsoleUpdater
 from bff import config as bff_config
 
 from server.app import create_app
@@ -177,6 +179,7 @@ def _run_as_primary(lock: SingleInstanceLock, log_path: Path) -> int:
     _configure_packaged_server(port)
     server = _build_uvicorn_server(port)
     session = ProcessHostSession(port=port, server=server, stop_event=threading.Event())
+    _install_console_updater_when_frozen()
     thread = threading.Thread(target=server.run, name="uvicorn-process-host", daemon=True)
     thread.start()
     try:
@@ -209,17 +212,18 @@ def _configure_packaged_server(port: int) -> None:
             f"server.port={port}",
         ]
     )
-    api_config.set_config(replace(root.api, installed_console_package=_installed_console_package()))
+    api_config.set_config(root.api)
     bff_config.set_config(root.bff)
 
 
-def _installed_console_package() -> api_config.InstalledConsolePackage | None:
-    """The console package this process runs from, or None when run from source."""
+def _install_console_updater_when_frozen() -> None:
     if not is_frozen():
-        return None
-    return api_config.InstalledConsolePackage(
-        version=parse_semver(console_package_version()),
-        platform=_CONSOLE_PLATFORMS[sys.platform],
+        return
+    install_console_updater(
+        ConsoleUpdater(
+            version=parse_semver(console_package_version()),
+            platform=_CONSOLE_PLATFORMS[sys.platform],
+        )
     )
 
 

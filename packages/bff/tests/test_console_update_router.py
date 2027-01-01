@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 
 import pytest
 from api import config as api_config
-from api.console_release import SemVer
+from api.console_release import ConsolePlatform, SemVer
 from api.models.console_update import (
     ConsoleInstallerMissing,
     ConsoleUpdateAvailable,
@@ -14,6 +14,11 @@ from api.models.console_update import (
     ConsoleUpdateUnavailable,
     ConsoleUpToDate,
 )
+from api.services.console_update_service import (
+    install_console_updater,
+    reset_console_updater_for_tests,
+)
+from api.services.console_updater import ConsoleUpdater
 from api.storage_factory import clear_backend_cache
 from bff.app import app
 from fastapi.testclient import TestClient
@@ -39,6 +44,7 @@ def _reset(monkeypatch):
     clear_backend_cache()
     monkeypatch.setattr(api_config, "_config", api_config.ApiConfig())
     yield
+    reset_console_updater_for_tests()
     clear_backend_cache()
 
 
@@ -73,7 +79,8 @@ def _reset(monkeypatch):
     ],
 )
 def test_check_response_per_outcome(monkeypatch, check, expected):
-    monkeypatch.setattr("bff.core_client.check_for_console_update", lambda: check)
+    install_console_updater(ConsoleUpdater(SemVer(0, 1, 9), ConsolePlatform.MACOS_ARM64))
+    monkeypatch.setattr(ConsoleUpdater, "check", lambda _updater: check)
     response = client.get("/console-update/check")
     assert response.status_code == 200
     assert response.json() == expected
@@ -92,13 +99,13 @@ def refuse(_transport, request):
 
 httpx.HTTPTransport.handle_request = refuse
 
-from api import config
 from api.console_release import ConsolePlatform, SemVer
+from api.services.console_update_service import install_console_updater
+from api.services.console_updater import ConsoleUpdater
 from bff.app import app
 from fastapi.testclient import TestClient
 
-package = config.InstalledConsolePackage(SemVer(0, 1, 9), ConsolePlatform.MACOS_ARM64)
-config.set_config(config.ApiConfig(installed_console_package=package))
+install_console_updater(ConsoleUpdater(SemVer(0, 1, 9), ConsolePlatform.MACOS_ARM64))
 response = TestClient(app).get("/shell/bootstrap")
 assert response.json()["canCheckForUpdates"] is True
 """

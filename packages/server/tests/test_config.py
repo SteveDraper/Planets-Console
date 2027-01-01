@@ -457,15 +457,6 @@ def test_load_config_unrecognized_key_warning_omits_the_value(tmp_path, caplog):
     assert "hunter2" not in caplog.text
 
 
-def test_load_config_ignores_an_installed_console_package_and_warns(tmp_path, caplog):
-    cfg = tmp_path / "config.yaml"
-    cfg.write_text("api:\n  installed_console_package:\n    version: 0.0.1\n", encoding="utf-8")
-    with caplog.at_level(logging.WARNING, logger="server.config"):
-        root = load_config(default_config_path=cfg)
-    assert root.api.installed_console_package is None
-    assert "api.installed_console_package" in caplog.text
-
-
 def test_load_config_unresolvable_interpolation_in_ignored_section_still_loads(tmp_path, caplog):
     cfg = tmp_path / "config.yaml"
     cfg.write_text("notes:\n  path: ${missing.key}\n", encoding="utf-8")

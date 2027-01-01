@@ -56,6 +56,10 @@ _Avoid_: host (VGA Planets rules or Planets.nu), desktop app, native SPA window,
 At most one **process host** per user for the **console package**. A second activation reuses that process instead of starting another server. See [ADR 0027](docs/adr/0027-console-package-bundler-and-process-host.md).
 _Avoid_: mutex (implementation), allow a second server on another loopback port
 
+**Console updater**:
+The one object in a running **console package** that compares it with the latest GitHub Release. A process started from source has none, so it offers no update check.
+_Avoid_: installer wrapper (the build step), auto-updater (it acts only when asked), update service
+
 **Listen-then-open**:
 The **process host** rule that the default browser opens only after `GET /health` succeeds on the bound `127.0.0.1` port, not after a timer. See [ADR 0029](docs/adr/0029-console-package-identity-and-install-over.md).
 _Avoid_: sleep-then-open, localhost (IPv6)

@@ -27,7 +27,7 @@ from api.models.game import GameInfo, TurnInfo
 from api.models.search_effort_level import SearchEffortLevel
 from api.planets_nu import PlanetsNuClient
 from api.services.backfill_walk_stop import WalkStopFollowUp, stop_backfill_walks
-from api.services.console_update_service import check_for_console_update
+from api.services.console_update_service import get_console_updater
 from api.services.credential_service import CredentialService
 from api.services.game_service import GameService
 from api.services.in_flight_orchestrator import process_in_flight_orchestrator
@@ -125,7 +125,7 @@ class CoreClient:
         self._invoke(lambda: self._credentials.drop(username))
 
     def check_for_console_update(self) -> ConsoleUpdateCheck:
-        return self._invoke(check_for_console_update)
+        return self._invoke(lambda: get_console_updater().check())
 
     def list_stored_games(self) -> dict[str, list[dict[str, str]]]:
         return self._invoke(self._games.list_stored_games)
