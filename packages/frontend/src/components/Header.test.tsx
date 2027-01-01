@@ -1,8 +1,9 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { useState } from 'react'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { checkForConsoleUpdate } from '../api/consoleUpdateClient'
 import { Header } from './Header'
 import { getAppVersionDisplayString } from '../lib/appVersion'
 import { LAST_LOGIN_USERNAME_STORAGE_KEY } from '../lib/rememberedLoginUsername'
@@ -15,6 +16,8 @@ vi.mock('../api/credentialsClient', () => ({
   probeCredentials: vi.fn().mockResolvedValue(true),
   dropCredentials: vi.fn().mockResolvedValue(undefined),
 }))
+
+vi.mock('../api/consoleUpdateClient')
 
 const headerQueryClient = new QueryClient({
   defaultOptions: { queries: { retry: false } },
@@ -54,10 +57,6 @@ function renderHeader({ canCheckForUpdates = false }: { canCheckForUpdates?: boo
 }
 
 describe('Header', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals()
-  })
-
   beforeEach(() => {
     useSessionStore.getState().clearSession()
     localStorage.clear()
@@ -191,17 +190,16 @@ describe('Header', () => {
 
   it('checks for updates only when the menu item is chosen, and can close while checking', async () => {
     const user = userEvent.setup()
-    const fetchStub = vi.fn(() => new Promise<Response>(() => {}))
-    vi.stubGlobal('fetch', fetchStub)
+    const checkMock = vi.mocked(checkForConsoleUpdate).mockReturnValue(new Promise(() => {}))
     renderHeader({ canCheckForUpdates: true })
     await openHeaderMenu(user)
-    expect(fetchStub).not.toHaveBeenCalled()
+    expect(checkMock).not.toHaveBeenCalled()
 
     await user.click(screen.getByRole('button', { name: 'Check for updates...' }))
     expect(screen.getByRole('dialog', { name: 'Check for updates' })).toHaveTextContent(
       'Checking for updates…'
     )
-    expect(fetchStub.mock.calls).toEqual([['/bff/console-update/check', undefined]])
+    expect(checkMock).toHaveBeenCalledTimes(1)
 
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()

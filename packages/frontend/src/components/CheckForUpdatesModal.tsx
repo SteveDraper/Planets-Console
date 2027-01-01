@@ -1,5 +1,5 @@
-import type { ReactElement, ReactNode, RefObject } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useRef, type ReactElement, type ReactNode, type RefObject } from 'react'
+import { useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { checkForConsoleUpdate, type ConsoleUpdateCheck } from '../api/consoleUpdateClient'
 import { ModalFrame } from './ModalFrame'
 
@@ -13,16 +13,7 @@ type CheckForUpdatesModalProps = {
 
 /** Mounted only while the dialog is open, so the check runs when the user asks for it. */
 export function CheckForUpdatesModal({ onClose, returnFocusRef }: CheckForUpdatesModalProps) {
-  return (
-    <ModalFrame title="Check for updates" onClose={onClose} returnFocusRef={returnFocusRef}>
-      <div aria-live="polite" className="flex flex-col items-start gap-3 text-xs text-slate-300">
-        <UpdateCheck />
-      </div>
-    </ModalFrame>
-  )
-}
-
-function UpdateCheck() {
+  const resultRef = useRef<HTMLDivElement>(null)
   const check = useQuery({
     queryKey: ['console-update-check'],
     queryFn: checkForConsoleUpdate,
@@ -32,19 +23,45 @@ function UpdateCheck() {
     // The server is on this computer, so it answers even when the browser is offline.
     networkMode: 'always',
   })
-  const tryAgain = () => void check.refetch()
 
+  function tryAgain() {
+    // The button goes away while checking, which would drop keyboard focus out of the dialog.
+    resultRef.current?.focus()
+    void check.refetch()
+  }
+
+  return (
+    <ModalFrame title="Check for updates" onClose={onClose} returnFocusRef={returnFocusRef}>
+      <div
+        ref={resultRef}
+        tabIndex={-1}
+        aria-live="polite"
+        className="flex flex-col items-start gap-3 text-xs text-slate-300 focus:outline-none"
+      >
+        <UpdateCheck check={check} onTryAgain={tryAgain} />
+      </div>
+    </ModalFrame>
+  )
+}
+
+function UpdateCheck({
+  check,
+  onTryAgain,
+}: {
+  check: UseQueryResult<ConsoleUpdateCheck>
+  onTryAgain: () => void
+}) {
   if (check.isPending || check.isFetching) {
     return <p>Checking for updates…</p>
   }
   if (check.isError) {
     return (
-      <FailedCheck onTryAgain={tryAgain}>
+      <FailedCheck onTryAgain={onTryAgain}>
         Planets Console did not complete the check. If the app is no longer running, open it again.
       </FailedCheck>
     )
   }
-  return <UpdateCheckOutcome outcome={check.data} onTryAgain={tryAgain} />
+  return <UpdateCheckOutcome outcome={check.data} onTryAgain={onTryAgain} />
 }
 
 function UpdateCheckOutcome({

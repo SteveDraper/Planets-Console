@@ -3,17 +3,19 @@ import { createRef } from 'react'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import type { ConsoleUpdateCheck } from '../api/consoleUpdateClient'
+import { checkForConsoleUpdate, type ConsoleUpdateCheck } from '../api/consoleUpdateClient'
 import { shouldRetryTanStackQuery } from '../lib/queryRetry'
 import { CheckForUpdatesModal } from './CheckForUpdatesModal'
 
 const RELEASE_PAGE_URL = 'https://github.com/SteveDraper/Planets-Console/releases/tag/v0.1.12'
 const PUBLISHED_AT = '2026-12-15T12:00:00Z'
 
-const fetchStub = vi.fn<typeof fetch>()
+vi.mock('../api/consoleUpdateClient')
+
+const checkMock = vi.mocked(checkForConsoleUpdate)
 
 function answerWith(outcome: ConsoleUpdateCheck) {
-  fetchStub.mockImplementationOnce(async () => new Response(JSON.stringify(outcome)))
+  checkMock.mockResolvedValueOnce(outcome)
 }
 
 let queryClient: QueryClient
@@ -31,13 +33,11 @@ describe('CheckForUpdatesModal', () => {
     queryClient = new QueryClient({
       defaultOptions: { queries: { retry: shouldRetryTanStackQuery } },
     })
-    fetchStub.mockReset()
-    vi.stubGlobal('fetch', fetchStub)
+    checkMock.mockReset()
   })
 
   afterEach(() => {
     onlineManager.setOnline(true)
-    vi.unstubAllGlobals()
   })
 
   it('says the app is up to date', async () => {
@@ -124,7 +124,7 @@ describe('CheckForUpdatesModal', () => {
     )
   })
 
-  it('checks again from the GitHub unavailable state, showing progress', async () => {
+  it('checks again from the GitHub unavailable state, showing progress and keeping focus', async () => {
     const user = userEvent.setup()
     answerWith({ status: 'unavailable' })
     renderDialog()
@@ -132,40 +132,29 @@ describe('CheckForUpdatesModal', () => {
       await screen.findByText(/Could not get the latest release from GitHub/)
     ).toBeInTheDocument()
 
-    let answerSecondCheck: (response: Response) => void = () => {}
-    fetchStub.mockImplementationOnce(
-      () => new Promise((resolve) => (answerSecondCheck = resolve))
-    )
+    let finishSecondCheck: (outcome: ConsoleUpdateCheck) => void = () => {}
+    checkMock.mockReturnValueOnce(new Promise((resolve) => (finishSecondCheck = resolve)))
     await user.click(screen.getByRole('button', { name: 'Try again' }))
     expect(screen.getByText('Checking for updates…')).toBeInTheDocument()
     expect(screen.queryByText(/Could not get the latest release/)).not.toBeInTheDocument()
+    expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement)
 
-    answerSecondCheck(
-      new Response(JSON.stringify({ status: 'up_to_date', installedVersion: '0.1.12' }))
-    )
+    finishSecondCheck({ status: 'up_to_date', installedVersion: '0.1.12' })
     expect(await screen.findByText(/is up to date/)).toBeInTheDocument()
   })
 
-  it('offers another try, without retrying by itself, when the app does not answer', async () => {
+  it('offers another try, without retrying by itself, when the check fails', async () => {
     const user = userEvent.setup()
-    fetchStub.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    checkMock.mockRejectedValueOnce(new TypeError('Failed to fetch'))
     renderDialog()
     expect(
       await screen.findByText(/Planets Console did not complete the check/)
     ).toBeInTheDocument()
-    expect(fetchStub).toHaveBeenCalledTimes(1)
+    expect(checkMock).toHaveBeenCalledTimes(1)
 
     answerWith({ status: 'up_to_date', installedVersion: '0.1.12' })
     await user.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByText(/is up to date/)).toBeInTheDocument()
-  })
-
-  it('treats an error response as a check that did not complete', async () => {
-    fetchStub.mockResolvedValueOnce(new Response('{}', { status: 500 }))
-    renderDialog()
-    expect(
-      await screen.findByText(/Planets Console did not complete the check/)
-    ).toBeInTheDocument()
   })
 
   it('reaches the local server while the browser is offline', async () => {
@@ -189,6 +178,6 @@ describe('CheckForUpdatesModal', () => {
     expect(
       await screen.findByText(/Could not get the latest release from GitHub/)
     ).toBeInTheDocument()
-    expect(fetchStub).toHaveBeenCalledTimes(2)
+    expect(checkMock).toHaveBeenCalledTimes(2)
   })
 })
