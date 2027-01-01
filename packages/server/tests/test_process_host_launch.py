@@ -15,10 +15,7 @@ import pytest
 from api import config as api_config
 from api.console_release import ConsolePlatform, SemVer
 from api.exceptions import NotFoundError
-from api.services.console_update_service import (
-    get_console_updater,
-    reset_console_updater_for_tests,
-)
+from api.services.console_update_service import get_console_updater
 from api.services.console_updater import ConsoleUpdater
 from bff import config as bff_config
 from server.package_identity import (
@@ -26,7 +23,9 @@ from server.package_identity import (
     VERSION_SIDECAR_NAME,
     write_version_sidecar,
 )
+from server.process_host import macos_installer
 from server.process_host.loopback import HealthWaitError
+from server.process_host.macos_installer import MacosConsoleInstaller
 from server.process_host.runtime import (
     TRACE_DUMP_ENV,
     ProcessHostSession,
@@ -38,7 +37,9 @@ from server.process_host.runtime import (
     exit_without_interpreter_teardown,
     main,
 )
-from server.process_host.support import StartFailure, show_start_failure
+from server.process_host.support import HostFailure, show_failure_dialog
+
+from tests.process_host_helpers import FakeUvicornServer, stub_primary_server, swap_folders
 
 
 @pytest.fixture
@@ -48,41 +49,6 @@ def restore_layer_config():
     yield
     api_config._config = api_before
     bff_config._config = bff_before
-
-
-class _FakeUvicornServer:
-    should_exit = False
-
-    def run(self) -> None:
-        return None
-
-
-@pytest.fixture
-def stub_hard_exit(monkeypatch):
-    codes: list[int] = []
-    monkeypatch.setattr(
-        "server.process_host.runtime.exit_without_interpreter_teardown",
-        lambda code: codes.append(code),
-    )
-    return codes
-
-
-def _stub_primary_server(monkeypatch, tmp_path, *, wait_for_health, open_spa) -> None:
-    dist = tmp_path / "spa"
-    dist.mkdir()
-    monkeypatch.setattr("server.process_host.runtime.apply_frontend_dist_env", lambda: dist)
-    monkeypatch.setattr(
-        "server.process_host.runtime.next_free_loopback_port",
-        lambda start=8000: 8123,
-    )
-    monkeypatch.setattr("server.process_host.runtime._configure_packaged_server", lambda port: None)
-    monkeypatch.setattr(
-        "server.process_host.runtime._build_uvicorn_server",
-        lambda port: _FakeUvicornServer(),
-    )
-    monkeypatch.setattr("server.process_host.runtime.wait_for_health", wait_for_health)
-    monkeypatch.setattr("server.process_host.runtime.open_spa", open_spa)
-    monkeypatch.setattr("server.process_host.runtime._run_native_loop", lambda session: None)
 
 
 def test_run_as_primary_opens_spa_only_after_health_on_loopback(
@@ -101,7 +67,7 @@ def test_run_as_primary_opens_spa_only_after_health_on_loopback(
             events.append(("start",))
             super().start()
 
-    _stub_primary_server(
+    stub_primary_server(
         monkeypatch,
         tmp_path,
         wait_for_health=wait_for_health,
@@ -128,7 +94,7 @@ def test_run_as_primary_no_browser_skips_spa_open(tmp_path, monkeypatch, stub_ha
     def open_spa(port):
         events.append(("open", port))
 
-    _stub_primary_server(
+    stub_primary_server(
         monkeypatch,
         tmp_path,
         wait_for_health=wait_for_health,
@@ -152,7 +118,7 @@ def test_run_as_primary_does_not_open_spa_when_health_never_succeeds(
     def wait_for_health(port, **_kwargs):
         raise HealthWaitError(f"Timed out waiting for GET http://127.0.0.1:{port}/health")
 
-    _stub_primary_server(
+    stub_primary_server(
         monkeypatch,
         tmp_path,
         wait_for_health=wait_for_health,
@@ -161,7 +127,7 @@ def test_run_as_primary_does_not_open_spa_when_health_never_succeeds(
     lock = MagicMock()
     log_path = tmp_path / "logs" / "process-host.log"
 
-    with pytest.raises(StartFailure, match="did not become ready") as caught:
+    with pytest.raises(HostFailure, match="did not become ready") as caught:
         _run_as_primary(lock, log_path)
 
     assert opened == []
@@ -215,7 +181,7 @@ def test_run_as_primary_arms_trace_dump_before_native_loop(tmp_path, monkeypatch
     def wait_for_health(port, **_kwargs):
         return None
 
-    _stub_primary_server(
+    stub_primary_server(
         monkeypatch,
         tmp_path,
         wait_for_health=wait_for_health,
@@ -273,12 +239,6 @@ def test_configure_packaged_server_storage_root_is_console_data_directory(
     assert api_config.get_config().storage_root != "./.data"
 
 
-@pytest.fixture
-def empty_updater_slot():
-    yield
-    reset_console_updater_for_tests()
-
-
 @pytest.mark.parametrize(
     ("os_platform", "console_platform"),
     [("darwin", ConsolePlatform.MACOS_ARM64), ("win32", ConsolePlatform.WINDOWS_X64)],
@@ -287,11 +247,11 @@ def test_run_as_primary_installs_the_updater_before_serving_when_frozen(
     tmp_path, monkeypatch, stub_hard_exit, empty_updater_slot, os_platform, console_platform
 ):
     updaters_when_serving: list[ConsoleUpdater] = []
-    _stub_primary_server(
+    stub_primary_server(
         monkeypatch, tmp_path, wait_for_health=lambda port: None, open_spa=lambda port: None
     )
     monkeypatch.setattr(
-        _FakeUvicornServer,
+        FakeUvicornServer,
         "run",
         lambda _server: updaters_when_serving.append(get_console_updater()),
     )
@@ -299,18 +259,22 @@ def test_run_as_primary_installs_the_updater_before_serving_when_frozen(
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
     monkeypatch.setattr(sys, "platform", os_platform)
+    app_program = tmp_path / "Planets Console.app" / "Contents" / "MacOS" / "Planets Console"
+    monkeypatch.setattr(sys, "executable", str(app_program))
+    monkeypatch.setattr(macos_installer, "load_folder_exchange", lambda: swap_folders)
 
     _run_as_primary(MagicMock(), tmp_path / "process-host.log")
 
     [updater] = updaters_when_serving
     assert updater.version == SemVer(0, 1, 9)
     assert updater.platform == console_platform
+    assert isinstance(updater._installer, MacosConsoleInstaller) == (os_platform == "darwin")
 
 
 def test_run_as_primary_installs_no_updater_when_run_from_source(
     tmp_path, monkeypatch, stub_hard_exit, empty_updater_slot
 ):
-    _stub_primary_server(
+    stub_primary_server(
         monkeypatch, tmp_path, wait_for_health=lambda port: None, open_spa=lambda port: None
     )
 
@@ -324,10 +288,10 @@ def test_main_shows_start_failure_and_returns_one(monkeypatch):
     shown: list[str] = []
     monkeypatch.setattr(
         "server.process_host.runtime._run",
-        lambda: (_ for _ in ()).throw(StartFailure("Could not bind 127.0.0.1")),
+        lambda: (_ for _ in ()).throw(HostFailure("Could not bind 127.0.0.1")),
     )
     monkeypatch.setattr(
-        "server.process_host.runtime.show_start_failure",
+        "server.process_host.runtime.show_failure_dialog",
         shown.append,
     )
 
@@ -341,7 +305,7 @@ def test_main_unexpected_error_shows_dialog_pointing_at_data_folder(monkeypatch)
         "server.process_host.runtime._run",
         lambda: (_ for _ in ()).throw(RuntimeError("boom")),
     )
-    monkeypatch.setattr("server.process_host.runtime.show_start_failure", shown.append)
+    monkeypatch.setattr("server.process_host.runtime.show_failure_dialog", shown.append)
 
     assert main() == 1
     assert shown
@@ -359,7 +323,7 @@ def test_run_writes_support_log_under_data_directory_when_spa_missing(tmp_path, 
         lambda: tmp_path / "missing-spa",
     )
     try:
-        with pytest.raises(StartFailure, match="web UI"):
+        with pytest.raises(HostFailure, match="web UI"):
             _run()
         log_path = tmp_path / "logs" / "process-host.log"
         assert log_path.is_file()
@@ -380,7 +344,7 @@ def test_start_failure_macos_dialog_contract(monkeypatch):
         return subprocess.CompletedProcess(args, 0)
 
     monkeypatch.setattr("server.process_host.support.subprocess.run", fake_run)
-    show_start_failure('Could not bind "loopback"')
+    show_failure_dialog('Could not bind "loopback"')
 
     args = captured["args"]
     assert args[0] == "osascript"
@@ -392,6 +356,16 @@ def test_start_failure_macos_dialog_contract(monkeypatch):
     assert 'default button "OK"' in script
     assert "with icon stop" in script
     assert captured["kwargs"]["capture_output"] is True
+
+
+def test_a_dialog_that_nobody_answers_does_not_raise(monkeypatch):
+    def time_out(args, **kwargs):
+        raise subprocess.TimeoutExpired(args, kwargs["timeout"])
+
+    monkeypatch.setattr("server.process_host.support.sys.platform", "darwin")
+    monkeypatch.setattr("server.process_host.support.subprocess.run", time_out)
+
+    show_failure_dialog("Could not bind 127.0.0.1")
 
 
 def test_start_failure_windows_dialog_contract(monkeypatch):
@@ -410,7 +384,7 @@ def test_start_failure_windows_dialog_contract(monkeypatch):
         SimpleNamespace(user32=FakeUser32()),
         raising=False,
     )
-    show_start_failure("Could not bind 127.0.0.1")
+    show_failure_dialog("Could not bind 127.0.0.1")
 
     assert called["args"] == (
         None,
@@ -430,7 +404,7 @@ def test_macos_launch_runs_the_application_that_app_nap_leaves_alone(monkeypatch
             return self
 
     application = MagicMock()
-    session = ProcessHostSession(port=8000, server=None, stop_event=threading.Event())
+    session = ProcessHostSession(port=8000, server=MagicMock())
     monkeypatch.setattr("server.process_host.runtime.sys.platform", "darwin")
     monkeypatch.setitem(sys.modules, "objc", SimpleNamespace(super=super))
     monkeypatch.setitem(sys.modules, "Foundation", SimpleNamespace(NSObject=FakeNSObject))
@@ -447,7 +421,7 @@ def test_macos_launch_runs_the_application_that_app_nap_leaves_alone(monkeypatch
 
 def test_windows_launch_does_not_touch_macos_app_nap(monkeypatch):
     sessions: list[ProcessHostSession] = []
-    session = ProcessHostSession(port=8000, server=None, stop_event=threading.Event())
+    session = ProcessHostSession(port=8000, server=MagicMock())
     shared_dock_application = MagicMock()
     monkeypatch.setattr("server.process_host.runtime.sys.platform", "win32")
     monkeypatch.setattr("server.process_host.native_windows.run_win32_loop", sessions.append)

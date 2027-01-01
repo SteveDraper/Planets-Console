@@ -1,4 +1,4 @@
-"""Support log file and native start-failure dialog."""
+"""Support log file and native failure dialog."""
 
 from __future__ import annotations
 
@@ -16,8 +16,8 @@ LOG_FILE_NAME = "process-host.log"
 _LOGGER = logging.getLogger("server.process_host")
 
 
-class StartFailure(RuntimeError):
-    """Packaged launch failed; the process host should show a dialog and exit."""
+class HostFailure(RuntimeError):
+    """The process host cannot go on. Its message is for the user, in the failure dialog."""
 
 
 def configure_support_logging(data_dir: Path) -> Path:
@@ -34,13 +34,13 @@ def configure_support_logging(data_dir: Path) -> Path:
     return log_path
 
 
-def show_start_failure(
+def show_failure_dialog(
     message: str,
     *,
     display: Callable[[str], None] | None = None,
 ) -> None:
-    """Show a native dialog for a start failure. ``display`` is the test seam."""
-    _LOGGER.error("Start failure: %s", message)
+    """Tell the user in a native dialog why the process host ends. ``display`` is the test seam."""
+    _LOGGER.error("Process host failure: %s", message)
     if display is not None:
         display(message)
         return
@@ -50,7 +50,7 @@ def show_start_failure(
     if sys.platform == "win32":
         _show_windows_dialog(message)
         return
-    _LOGGER.error("No native start-failure dialog on this platform")
+    _LOGGER.error("No native failure dialog on this platform")
 
 
 def _show_macos_dialog(message: str) -> None:
@@ -66,8 +66,10 @@ def _show_macos_dialog(message: str) -> None:
             capture_output=True,
             timeout=120,
         )
+    except subprocess.TimeoutExpired:
+        _LOGGER.warning("Nobody closed the macOS failure dialog")
     except OSError:
-        _LOGGER.exception("Failed to show macOS start-failure dialog")
+        _LOGGER.exception("Failed to show macOS failure dialog")
 
 
 def _show_windows_dialog(message: str) -> None:
@@ -81,7 +83,7 @@ def _show_windows_dialog(message: str) -> None:
             0x10,  # MB_ICONERROR
         )
     except OSError:
-        _LOGGER.exception("Failed to show Windows start-failure dialog")
+        _LOGGER.exception("Failed to show Windows failure dialog")
 
 
 def _osascript_string(value: str) -> str:

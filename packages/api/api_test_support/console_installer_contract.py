@@ -1,7 +1,4 @@
-"""What every ``ConsoleInstaller`` must do, as tests that each implementation's suite inherits.
-
-Imports nothing from ``tests``, so that a suite in another package can load this file.
-"""
+"""What every ``ConsoleInstaller`` must do, as tests that each implementation's suite inherits."""
 
 from __future__ import annotations
 

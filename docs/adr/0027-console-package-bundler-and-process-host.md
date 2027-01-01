@@ -6,6 +6,8 @@ v1 **console package** on macOS Apple Silicon and Windows x64 is produced by one
 
 Unsigned v1 is acceptable. No Electron/Tauri SPA window. No tray in v1. **Installer wrapper**s and CI are [ADR 0028](0028-console-package-ci-and-installer-wrappers.md). **Listen-then-open** and reopen copy are [ADR 0029](0029-console-package-identity-and-install-over.md); the **process host** must still handle Mac reopen without creating a native window.
 
+**Step after Quit:** a restart into an update is a normal Quit with one action recorded beforehand (`ProcessHostSession.stop_then`). The host asks the native loop for the same Quit that the user gives, stops and joins uvicorn, runs the action while it still holds the single-instance lock, releases the lock, and hard-exits. The action may replace the app's own files, so nothing after it imports a module. If it fails, the host shows the native failure dialog after releasing the lock, and still exits. Each platform needs its own way to ask for a Quit; macOS has one, Windows does not yet.
+
 ## Considered options
 
 - **Nuitka 4.2+ standalone** -- works on both OSes; slower CI compile, AGPL-with-exception, fewer FastAPI/uvicorn collect hooks. Rejected for v1.

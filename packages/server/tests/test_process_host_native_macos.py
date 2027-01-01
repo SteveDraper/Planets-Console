@@ -11,6 +11,7 @@ from server.process_host.native_macos import (
     handle_macos_quit,
     handle_macos_reopen,
     macos_quit_menu_item,
+    request_native_quit,
     run_work_while_appkit_runs,
     shared_dock_application,
 )
@@ -47,6 +48,25 @@ def test_macos_quit_menu_item_is_cmd_q_terminate():
     assert title == f"Quit {CONSOLE_PACKAGE_DISPLAY_NAME}"
     assert action == "terminate:"
     assert key_equivalent == "q"
+
+
+def test_requested_quit_is_the_menu_quit_on_the_main_thread(monkeypatch):
+    requests: list[tuple[object, ...]] = []
+    application = SimpleNamespace(
+        performSelectorOnMainThread_withObject_waitUntilDone_=lambda *request: requests.append(
+            request
+        ),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "AppKit",
+        SimpleNamespace(NSApplication=SimpleNamespace(sharedApplication=lambda: application)),
+    )
+
+    request_native_quit()
+
+    _, menu_action, _ = macos_quit_menu_item()
+    assert requests == [(menu_action, None, False)]
 
 
 def test_run_work_while_appkit_runs_does_not_open_spa():

@@ -3,8 +3,8 @@
 import pytest
 from api.console_installer import ConsoleInstallError
 from api.models.console_update import ConsoleUpdateFailureReason
+from api_test_support.console_installer_contract import ConsoleInstallerContract
 
-from tests.console_installer_contract import ConsoleInstallerContract
 from tests.console_installer_fakes import FakeConsoleInstaller, FakeStep
 
 

@@ -23,6 +23,11 @@ def resource_root() -> Path:
     return _source_repo_root()
 
 
+def running_macos_app() -> Path:
+    """The ``.app`` folder that a frozen macOS process host runs from."""
+    return Path(sys.executable).parents[2]
+
+
 def _source_repo_root() -> Path:
     start = Path(__file__).resolve().parent
     for candidate in (start, *start.parents):
