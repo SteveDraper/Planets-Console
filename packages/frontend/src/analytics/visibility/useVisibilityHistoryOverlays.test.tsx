@@ -15,7 +15,7 @@ import {
 } from './kinds'
 import { visibilityMapQueryKey } from './mapAnalytic'
 import { useVisibilityHistoryForMapFrame } from './useVisibilityHistoryForMapFrame'
-import { useVisibilityHistoryOverlays } from './useVisibilityHistoryOverlays'
+import { useVisibilityHistoryOverlays, visibilityHistoryQuerySpec } from './useVisibilityHistoryOverlays'
 import {
   settleQueries,
   visibilityHistoryResponse,
@@ -49,6 +49,7 @@ function renderHistory(overrides: Partial<HookProps> = {}) {
   )
   return {
     ...hook,
+    client,
     show: (props: Partial<HookProps>) =>
       hook.rerender({ scope: sampleScope, fetchEnabled: true, isLive: true, ...props }),
     /** Put a Visibility response in the cache, as the map layer's fetch does. */
@@ -86,7 +87,7 @@ function holdHistoryRequests() {
   }
 }
 
-const NOT_SHOWN = { overlays: [], isCalculating: false, error: null }
+const NOT_SHOWN = { overlays: [], isCalculating: false, failure: null }
 
 beforeEach(() => {
   vi.mocked(fetchVisibilityMap).mockReset()
@@ -147,7 +148,7 @@ describe('when a kind is cumulative', () => {
     const { result, loadVisibility } = renderHistory()
     await loadVisibility()
 
-    expect(result.current.history).toEqual({ overlays: [], isCalculating: true, error: null })
+    expect(result.current.history).toEqual({ overlays: [], isCalculating: true, failure: null })
 
     await requests.finish(sampleScope)
     await waitFor(() => expect(result.current.history.isCalculating).toBe(false))
@@ -163,7 +164,7 @@ describe('when a kind is cumulative', () => {
     const { result, loadVisibility } = renderHistory()
     await loadVisibility()
 
-    await waitFor(() => expect(result.current.history.error?.message).toBe('turn 3'))
+    await waitFor(() => expect(result.current.history.failure?.error.message).toBe('turn 3'))
     expect(result.current.history.overlays).toEqual([])
     expect(result.current.history.isCalculating).toBe(false)
 
@@ -171,7 +172,41 @@ describe('when a kind is cumulative', () => {
     expect(result.current.history).toEqual(NOT_SHOWN)
     setCumulative('wormhole-scan')
     await waitFor(() => expect(result.current.history.overlays).toHaveLength(1))
-    expect(result.current.history.error).toBeNull()
+    expect(result.current.history.failure).toBeNull()
+  })
+
+  it.each([
+    ['the first request', false],
+    ['a refetch of a loaded history', true],
+  ])('retries once, without the old error, after %s fails', async (_failed, wasLoaded) => {
+    setCumulative('wormhole-scan')
+    const { result, client, loadVisibility } = renderHistory()
+    const { queryKey } = visibilityHistoryQuerySpec(sampleScope, true)
+    if (wasLoaded) {
+      await loadVisibility()
+      await waitFor(() => expect(result.current.frameOverlays).toHaveLength(1))
+    }
+    vi.mocked(fetchVisibilityHistoryMap).mockRejectedValueOnce(new Error('turn 3'))
+    if (wasLoaded) await settleQueries(() => void client.invalidateQueries({ queryKey }))
+    else await loadVisibility()
+    await waitFor(() => expect(result.current.history.failure?.error.message).toBe('turn 3'))
+
+    const requests = holdHistoryRequests()
+    vi.mocked(fetchVisibilityHistoryMap).mockClear()
+    const { retry } = result.current.history.failure!
+    await settleQueries(() => {
+      retry()
+      retry()
+    })
+    expect(result.current.history).toEqual({ overlays: [], isCalculating: true, failure: null })
+    expect(result.current.frameOverlays).toEqual([])
+    expect(fetchVisibilityHistoryMap).toHaveBeenCalledTimes(1)
+    expect(requests.signal(sampleScope).aborted).toBe(false)
+
+    await requests.finish(sampleScope)
+    const { regionOverlays } = visibilityHistoryResponse(sampleScope)
+    await waitFor(() => expect(result.current.frameOverlays).toEqual(regionOverlays))
+    expect(result.current.history.failure).toBeNull()
   })
 
   it('shows nothing once the toggle goes off, even if its request then finishes', async () => {

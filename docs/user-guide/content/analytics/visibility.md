@@ -27,7 +27,7 @@ All layers are on at first, and colors mix where layers overlap. In the picture 
 **Wormholes** and **Planets** each have a **Cumulative** checkbox, off at first. Tick it to shade everywhere that layer has covered on any turn up to the one you are viewing, not only this turn. Later turns are never included. An area stays shaded after your ships leave it.
 
 - The first time can take a while, because every earlier turn is worked out and any missing turns are downloaded from Planets.nu. The panel shows **Calculating cumulative area**, and you see this turn's area until it is ready. The result is saved, so later views only add the new turns.
-- If an earlier turn is missing and cannot be downloaded, the panel names it and the map keeps showing this turn's area. Once you have fixed the cause, such as by logging in, clear both **Cumulative** boxes, then tick them again to retry.
+- If an earlier turn is missing and cannot be downloaded, the panel names it and the map keeps showing this turn's area. Once you have fixed the cause, such as by logging in, select **Retry**.
 - In games with an accelerated start, the area starts again at the turn where the accelerated start ends: turn 3 if it covers 3 turns. From then on, anything you saw only on earlier turns is left out, so the area can shrink when you step to that turn.
 
 ## Using it

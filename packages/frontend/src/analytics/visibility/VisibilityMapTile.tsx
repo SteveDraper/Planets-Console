@@ -39,10 +39,19 @@ export function VisibilityMapTile({
           Calculating cumulative area
         </p>
       ) : null}
-      {history.error != null ? (
-        <p className="text-[11px] leading-snug text-red-300/90" role="alert">
-          {visibilityHistoryErrorText(history.error)}
-        </p>
+      {history.failure != null ? (
+        <div className="flex flex-col items-start gap-1">
+          <p className="text-[11px] leading-snug text-red-300/90" role="alert">
+            {visibilityHistoryErrorText(history.failure.error)}
+          </p>
+          <button
+            type="button"
+            onClick={history.failure.retry}
+            className="rounded border border-[#52575d] px-1.5 py-0.5 text-[10px] text-slate-200 hover:bg-black/20"
+          >
+            Retry
+          </button>
+        </div>
       ) : null}
       <p className="text-[10px] leading-snug text-slate-500">{VISIBILITY_EXCLUSIONS_HELP}</p>
     </AnalyticSidebarTile>

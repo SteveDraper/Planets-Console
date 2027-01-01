@@ -36,13 +36,14 @@ export type VisibilityHistory = {
   /** Empty unless the history of this scope is needed and loaded. */
   overlays: readonly MapRegionOverlay[]
   isCalculating: boolean
-  error: Error | null
+  /** Set only while the last request has failed and no other is running. */
+  failure: { error: Error; retry: () => void } | null
 }
 
 const NOT_NEEDED: VisibilityHistory = {
   overlays: NO_OVERLAYS,
   isCalculating: false,
-  error: null,
+  failure: null,
 }
 
 /**
@@ -70,9 +71,14 @@ export function useVisibilityHistoryOverlays(
   const history = useQuery(visibilityHistoryQuerySpec(analyticScope, isNeeded))
 
   if (!isNeeded) return NOT_NEEDED
+  // A failed refetch keeps the error status, unlike a failed first request, while it runs again.
+  const isRetrying = history.isError && history.isFetching
   return {
     overlays: (history.isSuccess ? history.data.regionOverlays : null) ?? NO_OVERLAYS,
-    isCalculating: history.isPending,
-    error: history.error,
+    isCalculating: history.isPending || isRetrying,
+    failure:
+      history.isError && !isRetrying
+        ? { error: history.error, retry: () => void history.refetch({ cancelRefetch: false }) }
+        : null,
   }
 }

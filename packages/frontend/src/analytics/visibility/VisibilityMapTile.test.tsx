@@ -169,10 +169,12 @@ describe('VisibilityMapTile', () => {
 
       await userEvent.click(screen.getByRole('checkbox', wormholes))
       expect(screen.getByRole('status')).toHaveTextContent('Calculating cumulative area')
+      expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
 
       await settleQueries(() => finish())
       await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument())
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
     })
 
     it('names the missing turn when the area cannot be calculated', async () => {
@@ -190,6 +192,30 @@ describe('VisibilityMapTile', () => {
       )
       await userEvent.click(screen.getByRole('checkbox', wormholes))
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+    })
+
+    it('offers Retry after each failure, until the area is loaded', async () => {
+      vi.mocked(fetchVisibilityHistoryMap)
+        .mockRejectedValueOnce(new Error('Turn 3 is not stored.'))
+        .mockRejectedValueOnce(new Error('Turn 4 is not stored.'))
+        .mockImplementation(async (scope) => visibilityHistoryResponse(scope))
+      const { loadMap } = renderTile()
+      await expandLayers()
+      await loadMap(VISIBILITY_REGION_KINDS)
+      await userEvent.click(screen.getByRole('checkbox', wormholes))
+      expect(await screen.findByRole('alert')).toHaveTextContent('Turn 3 is not stored.')
+
+      await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+      await waitFor(() =>
+        expect(screen.getByRole('alert')).toHaveTextContent('Turn 4 is not stored.')
+      )
+
+      await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+      await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+      await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument())
+      expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+      expect(fetchVisibilityHistoryMap).toHaveBeenCalledTimes(3)
     })
   })
 })
