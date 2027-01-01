@@ -190,7 +190,7 @@ class InferenceRowScheduler(
     ) -> bool:
         """Return whether scores@N's row is rescheduled after one fleet ledger persist.
 
-        The caller has already deleted the row; this answers only the reschedule.
+        The ledger save has already deleted the row; this answers only the reschedule.
         Own-DAG elision (``is_fleet_persist_elided``) skips it for a scores@N
         dependent that has not dispatched, when the write is its own fleet
         node's: that dependent dispatches anyway and, with no stored row, computes

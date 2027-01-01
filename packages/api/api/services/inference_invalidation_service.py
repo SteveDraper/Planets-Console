@@ -9,7 +9,10 @@ from functools import partial
 from api.analytics.fleet.compute_orchestration import wake_fleet_scope
 from api.analytics.fleet.fleet_table_stream_registry import reschedule_fleet_table_player
 from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
-from api.analytics.fleet.ledger_persisted_event import FleetLedgerPersistedEvent
+from api.analytics.fleet.ledger_persisted_event import (
+    DependentRowDrop,
+    FleetLedgerPersistedEvent,
+)
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.fleet_walk_analytics import FLEET_WALK_ANALYTIC_IDS
 from api.analytics.military_score_inference.inference_scheduler import (
@@ -624,9 +627,10 @@ class InferenceInvalidationService:
         self._persistence.on_row_persisted = self.on_scores_row_persisted
 
     def wire_scores_invalidation_to_fleet_persistence(self) -> None:
-        """Register per-player scores row invalidation on fleet ledger persist callbacks."""
+        """Have a final fleet save drop the scores row that read it, then reschedule that row."""
         if self._fleet_persistence is None:
             return
+        self._fleet_persistence.plan_dependent_row_drop = self.plan_scores_row_drop
         self._fleet_persistence.on_ledger_persisted = self.on_fleet_ledger_persisted
 
     def on_scores_row_persisted(
@@ -797,32 +801,44 @@ class InferenceInvalidationService:
         settings = self._stored_turn_facts.settings(game_id, perspective, fleet_turn)
         return host_turn if prior_chain_turn(settings, host_turn) == fleet_turn else None
 
+    def plan_scores_row_drop(
+        self, game_id: int, perspective: int, fleet_turn: int, player_id: int, /
+    ) -> DependentRowDrop | None:
+        """The delete of the player's scores row that read the ``fleet_turn`` ledger, or None.
+
+        The fleet save runs it in its generation-lock hold
+        (:meth:`FleetSnapshotPersistenceService.put_ledger`); a failed delete fails
+        that save.
+
+        The delete's report is not cascaded (:meth:`cascade_superseded`). Only the
+        first reliable turn's row makes fleet ledgers stale, and that row reads no
+        fleet ledger (:meth:`_scores_turn_reading`), so it is never the row dropped.
+        """
+        host_turn = self._scores_turn_reading(game_id, perspective, fleet_turn)
+        if host_turn is None:
+            return None
+
+        def drop_scores_row() -> None:
+            self._persistence.delete_row(game_id, perspective, host_turn, player_id)
+
+        return drop_scores_row
+
     def on_fleet_ledger_persisted(self, event: FleetLedgerPersistedEvent) -> None:
-        """Drop one player's scores@N inference row when fleet@(N-1) is persisted.
+        """Reschedule one player's scores@N row after the fleet@(N-1) save that dropped it.
 
-        A ledger that no scores row reads (:meth:`_scores_turn_reading`) drops nothing.
+        A ledger that no scores row reads (:meth:`_scores_turn_reading`) reschedules
+        nothing. Own-DAG elision (``is_fleet_persist_elided``) skips a scores
+        dependent of that fleet scope on the same orchestrator DAG that has not
+        dispatched, and only for that fleet node's own write.
 
-        The row is always deleted. Own-DAG elision (``is_fleet_persist_elided``)
-        skips only the reschedule, for a scores dependent of that fleet scope on
-        the same orchestrator DAG that has not dispatched, and only for that
-        fleet node's own write.
-
-        The row delete and the elision check run on the persisting thread. The
-        delete's report is cascaded (:meth:`cascade_superseded`) before the
-        elision check; the deleted row is never row N here, since row N has no
-        prior chain turn, so that cascade deletes nothing. Its failure is
-        contained and raised after the reschedule is posted. The row's
-        re-admit, whose submit may fetch missing chain turns, is posted to the
-        orchestrator's background lane, so it runs after the delete.
+        The elision check runs on the persisting thread, after the fleet node
+        completes: it reads the node's state and published ledger. The re-admit,
+        whose submit may fetch missing chain turns, is posted to the
+        orchestrator's background lane.
         """
         host_turn = self._scores_turn_reading(event.game_id, event.perspective, event.fleet_turn)
         if host_turn is None:
             return
-        failures = FailureCollector()
-        superseded = self._persistence.delete_row(
-            event.game_id, event.perspective, host_turn, event.player_id
-        )
-        self._post_wake(self.cascade_superseded(superseded, failures))
         scope = self._scope(event.game_id, event.perspective, host_turn)
         if self._scheduler_instance().should_reschedule_scores_row_after_fleet_persist(
             scope, event
@@ -830,8 +846,6 @@ class InferenceInvalidationService:
             self._current_orchestrator().run_in_background_lane(
                 partial(reschedule_inference_row, scope, event.player_id)
             )
-        if failures.first_error is not None:
-            raise failures.first_error
 
     def bind_scheduler(self, scheduler: InferenceRowScheduler) -> None:
         self._scheduler = scheduler
