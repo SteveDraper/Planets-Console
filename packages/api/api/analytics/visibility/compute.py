@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from api.analytics.compute_context import AnalyticComputeContext
+from api.analytics.visibility.compute_services import resolve_visibility_services
 from api.analytics.visibility.constants import ANALYTIC_ID
 from api.analytics.visibility.overlays import build_visibility_overlays
 from api.analytics.visibility.types import TurnCoverage
@@ -11,11 +12,11 @@ from api.concepts.visibility_coverage import VISIBILITY_REGION_SPECS, visibility
 from api.models.game import TurnInfo
 
 
-def build_turn_coverage(turn: TurnInfo) -> TurnCoverage:
-    """Calculate the coverage of every visibility region kind for one turn."""
+def build_turn_coverage(turn: TurnInfo, turn_number: int) -> TurnCoverage:
+    """Calculate the coverage of every visibility region kind for stored turn ``turn_number``."""
     owner_ids = visibility_owner_ids(turn.player.id, turn.relations)
     return TurnCoverage(
-        turn=turn.settings.turn,
+        turn=turn_number,
         coverages={
             spec.kind: build_hybrid_coverage(
                 spec.origins(turn, owner_ids),
@@ -27,11 +28,20 @@ def build_turn_coverage(turn: TurnInfo) -> TurnCoverage:
 
 
 def compute_visibility_map(ctx: AnalyticComputeContext) -> dict:
-    """Return hybrid ``regionOverlays`` for every visibility region kind."""
-    overlays = build_visibility_overlays(build_turn_coverage(ctx.turn))
+    """Return hybrid ``regionOverlays`` from the turn's saved coverage.
+
+    Raises ``VisibilityCoverageMissingError`` when the coverage is not saved.
+    """
+    scope = ctx.exports
+    turn_coverage = resolve_visibility_services(scope).persistence.get_coverage(
+        scope.game_id, scope.perspective, scope.ambient_turn
+    )
     return {
         "analyticId": ANALYTIC_ID,
-        "regionOverlays": [map_region_overlay_to_wire(overlay) for overlay in overlays],
+        "regionOverlays": [
+            map_region_overlay_to_wire(overlay)
+            for overlay in build_visibility_overlays(turn_coverage)
+        ],
         "nodes": [],
         "edges": [],
     }

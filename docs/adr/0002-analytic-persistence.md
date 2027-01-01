@@ -51,6 +51,17 @@ Hull catalog mask overrides remain game-global at `games/{gameId}/analytics/scor
 - **Guarded saves:** a compute step reads that generation before its turn and saved inputs, and carries it in its result. The save compares it and writes in one hold of the same lock, so an aggregate built from a replaced turn is never saved after the clear: the write raises `DiscardedWorkRefused` and the orchestrator re-queues the step. A recomputed baseline compares, clears the chain it replaces and writes in one hold. It bumps only when it cleared an aggregate; that bump re-queues its own step once, which then finds the baseline current. A refused layout-prior write-back is dropped and the view is still served.
 - **Ownership:** thin shared path helpers (`api.analytics.persistence_paths`) + homeworld-owned persistence -- not a generic analytic merge service.
 
+## Visibility coverage persistence
+
+Logical path: `games/{gameId}/{perspective}/turns/{turn}/analytics/visibility` (one document per turn, and no dependency on any other turn).
+
+- **Model:** the document holds the algorithm version, the host turn, and coverage geometry (disks and nebula patches) for exactly the known region kinds. A kind that covers nothing is saved as empty. Color and opacity are not saved: the map handler adds them on read. A malformed document of the current version is an error, never an empty map.
+- **Version:** `COVERAGE_ALGORITHM_VERSION` is bumped when a coverage rule changes or a region kind is added or removed. A document of another version counts as not saved, and the next view replaces it.
+- **Invalidation:** **TurnInfo** store/replace at *T* deletes the coverage of *T* only. In the same lock hold, and before the delete, it bumps the perspective's in-memory invalidation generation, even when no coverage was stored.
+- **Guarded saves:** the compute step reads that generation before its turn. The save compares it and writes in one hold of the same lock, and raises `DiscardedWorkRefused` when it moved, so the orchestrator re-queues the step.
+- **Lost between ensure and read:** a map request whose coverage a turn write deletes after the ensure fails with a retryable 503.
+- **Accepted:** an old turn file without a range setting takes it from **GameInfo**, so a **GameInfo** refresh that changes the range leaves that turn's saved coverage as it was.
+
 ## Fleet ledger persistence (ADR 0004)
 
 Logical path: `games/{gameId}/{perspective}/turns/{turn}/analytics/fleet/{playerId}` (one file per player). A legacy shared `.../analytics/fleet` document is split into these files by the storage migration in [ADR 0033](0033-storage-versioned-breakpoint-migrations.md) when the directory opens, then removed. Fleet reads do not detect that shape.

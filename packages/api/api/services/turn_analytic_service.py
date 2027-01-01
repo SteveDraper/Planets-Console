@@ -27,6 +27,9 @@ from api.analytics.registry import dispatch_turn_analytic
 from api.analytics.scores.export_services import ScoresExportContext
 from api.analytics.scores.hull_mask_overrides import HullMaskOverrides
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
+from api.analytics.visibility.compute_services import VisibilityComputeServices
+from api.analytics.visibility.constants import ANALYTIC_ID as VISIBILITY_ANALYTIC_ID
+from api.analytics.visibility.persistence import VisibilityPersistenceService
 from api.compute.batch_compute import ensure_table_map_compute
 from api.compute.diagnostics import ShellContextKey, get_compute_diagnostics_controller
 from api.diagnostics import NOOP_DIAGNOSTICS, Diagnostics
@@ -68,6 +71,7 @@ class AnalyticStateServices(NamedTuple):
     inference_scheduler: InferenceRowScheduler
     fleet_persistence: FleetSnapshotPersistenceService
     homeworld_persistence: HomeworldLocatorPersistenceService
+    visibility_persistence: VisibilityPersistenceService
     turn_settings: TurnSettingsReader
 
 
@@ -93,6 +97,7 @@ class TurnAnalyticService:
         self._inference_scheduler = state.inference_scheduler
         self._fleet_persistence = state.fleet_persistence
         self._homeworld_persistence = state.homeworld_persistence
+        self._visibility_persistence = state.visibility_persistence
         self._turn_settings = state.turn_settings
 
     def _load_scoreboard_turn(
@@ -261,6 +266,7 @@ class TurnAnalyticService:
                 game_id,
                 perspective,
             ),
+            VISIBILITY_ANALYTIC_ID: VisibilityComputeServices(self._visibility_persistence),
         }
 
     def _ensure_turn_loader(

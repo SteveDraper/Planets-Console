@@ -9,6 +9,10 @@ from pathlib import Path
 import pytest
 from api.analytics.visibility.compute import build_turn_coverage
 from api.analytics.visibility.overlays import build_visibility_overlays
+from api.analytics.visibility.serialization import (
+    turn_coverage_from_json,
+    turn_coverage_to_json,
+)
 from api.concepts.map_region_coverage import map_region_overlay_to_wire
 from api.concepts.ship_missions import MINE_SWEEP_MISSION, SENSOR_SWEEP_MISSION
 from api.concepts.visibility_coverage import (
@@ -236,7 +240,7 @@ def test_overlays_follow_paint_order(sample_turn):
     ships[ships.index(owned[1])] = replace(owned[1], mission=MINE_SWEEP_MISSION)
     turn = replace(sample_turn, ships=ships)
 
-    overlays = build_visibility_overlays(build_turn_coverage(turn))
+    overlays = build_visibility_overlays(build_turn_coverage(turn, turn.settings.turn))
     assert [overlay.kind for overlay in overlays] == [
         VisibilityRegionKind.SHIP_SCAN,
         VisibilityRegionKind.POTENTIAL_SENSOR_SWEEP,
@@ -248,7 +252,7 @@ def test_overlays_follow_paint_order(sample_turn):
 
 def test_kind_without_origins_has_empty_coverage_and_no_overlay(sample_turn):
     turn = replace(sample_turn, ships=[])
-    turn_coverage = build_turn_coverage(turn)
+    turn_coverage = build_turn_coverage(turn, turn.settings.turn)
     assert turn_coverage.turn == sample_turn.settings.turn
     assert set(turn_coverage.coverages) == set(VisibilityRegionKind)
     assert turn_coverage.coverages[VisibilityRegionKind.ACTIVE_SENSOR_SWEEP].disks == ()
@@ -258,7 +262,7 @@ def test_kind_without_origins_has_empty_coverage_and_no_overlay(sample_turn):
 
 
 @pytest.mark.parametrize("case", _RECORDED_REGION_OVERLAYS, ids=lambda case: case["name"])
-def test_region_overlays_match_recording(case: dict):
+def test_overlays_from_saved_coverage_match_recording(case: dict):
     turn = turn_info_from_json(json.loads((ASSETS_DIR / case["turnAsset"]).read_text()))
     turn = replace(
         turn,
@@ -276,7 +280,10 @@ def test_region_overlays_match_recording(case: dict):
             ],
         )
 
-    overlays = build_visibility_overlays(build_turn_coverage(turn))
+    saved = json.loads(
+        json.dumps(turn_coverage_to_json(build_turn_coverage(turn, turn.settings.turn)))
+    )
+    overlays = build_visibility_overlays(turn_coverage_from_json(saved))
     assert [map_region_overlay_to_wire(overlay) for overlay in overlays] == case["regionOverlays"]
 
 

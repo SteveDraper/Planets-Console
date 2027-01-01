@@ -14,6 +14,7 @@ from api.analytics.military_score_inference.inference_scheduler import (
 )
 from api.analytics.on_walk_live import submit_on_walks_for_live_streams
 from api.analytics.scores.hull_mask_overrides import HullMaskOverrides
+from api.analytics.visibility.persistence import VisibilityPersistenceService
 from api.compute.runtime import peek_compute_orchestrator
 from api.compute.turn_cache import TurnInfoCache
 from api.concepts.homeworld_layout import homeworld_settings_fingerprint
@@ -88,6 +89,7 @@ def build_analytic_state_services(
         inference_scheduler=inference_scheduler,
         fleet_persistence=fleet_persistence,
         homeworld_persistence=homeworld_persistence,
+        visibility_persistence=VisibilityPersistenceService(storage),
         turn_settings=stored_turn_facts.settings,
     )
 
@@ -127,7 +129,10 @@ def build_service_stack(storage: StorageBackend) -> ServiceStack:
 
     turn_stored = TurnStoredFanOut(
         analytic_state.inference_invalidation,
-        (invalidate_homeworld_evidence,),
+        (
+            invalidate_homeworld_evidence,
+            analytic_state.visibility_persistence.invalidate_from_turn_write,
+        ),
         peek_compute_orchestrator,
     )
     turns = TurnLoadService(

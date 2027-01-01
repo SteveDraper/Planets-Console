@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import get_args
 
 import pytest
+from api.compute.batch_compute import ensure_table_map_compute
 from api.compute.runtime import reset_orchestrators_for_tests
 from api.config import ApiConfig
 from api.config import set_config as set_api_config
@@ -343,10 +344,15 @@ def test_minefields_table_returns_validation_error():
     assert response.status_code == 422
 
 
-def test_visibility_map_returns_region_overlays():
-    storage = get_storage()
+def test_visibility_map_returns_region_overlays(monkeypatch):
+    # The map shows saved coverage, so this test needs the real ensure to save it.
+    monkeypatch.setattr(
+        "api.services.turn_analytic_service.ensure_table_map_compute", ensure_table_map_compute
+    )
     with open(ASSETS_DIR / "turn_stellar_cartography_sample.json") as f:
-        storage.put(f"games/{GAME_ID}/{PERSPECTIVE}/turns/{HOST_TURN}", json.load(f))
+        turn = json.load(f)
+    turn["settings"]["turn"] = HOST_TURN
+    get_storage().put(f"games/{GAME_ID}/{PERSPECTIVE}/turns/{HOST_TURN}", turn)
     response = client.get(f"/analytics/visibility/map?{SCOPE_QS}")
     assert response.status_code == 200
     data = response.json()

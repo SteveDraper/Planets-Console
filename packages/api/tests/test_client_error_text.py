@@ -38,6 +38,15 @@ from api.analytics.military_score_inference.inference_stream_domain_events impor
 from api.analytics.military_score_inference.inference_stream_rows import build_inference_row_plan
 from api.analytics.scores import exports as scores_exports
 from api.analytics.scores.epoch import ScoresEpochPersistGuard
+from api.analytics.visibility.compute_orchestration import (
+    VISIBILITY_PERSISTENCE_POLICY,
+    build_visibility_coverage_job,
+)
+from api.analytics.visibility.persistence import (
+    VisibilityCoverageMissingError,
+    VisibilityPersistenceService,
+)
+from api.analytics.visibility.types import TurnCoverage
 from api.compute.errors import ComputeRequesterEndedError, PersistDependencyRecoveryExhaustedError
 from api.compute.orchestrator_observers import ScopeLifecycleSnapshot
 from api.compute.scope import ComputeScope
@@ -404,6 +413,16 @@ def _ensure_cycle(case: Case) -> object:
     )
 
 
+def _visibility_turn_not_stored(case: Case) -> object:
+    case.monkeypatch.setattr(
+        type(VISIBILITY_PERSISTENCE_POLICY), "invalidation_generation", lambda *_: 0
+    )
+    ctx = MagicMock()
+    ctx.load_turn.return_value = None
+    scope = ComputeScope("visibility", GAME_ID, PERSPECTIVE, TURN)
+    return build_visibility_coverage_job(scope, ctx=ctx)
+
+
 def _raises(error: Exception) -> Trigger:
     """For an error whose text its class builds, or whose raise needs a whole running DAG."""
 
@@ -484,6 +503,19 @@ LISTED_ERRORS: dict[str, tuple[Trigger, type[PlanetsConsoleError]]] = {
             )
         ),
         CoreAPIError,
+    ),
+    "visibility turn not stored": (_visibility_turn_not_stored, NotFoundError),
+    "visibility coverage missing": (
+        lambda case: VisibilityPersistenceService(MemoryAssetBackend()).get_coverage(
+            GAME_ID, PERSPECTIVE, TURN
+        ),
+        VisibilityCoverageMissingError,
+    ),
+    "visibility put at a moved generation": (
+        lambda case: VisibilityPersistenceService(MemoryAssetBackend()).put_coverage(
+            GAME_ID, PERSPECTIVE, TurnCoverage(turn=TURN, coverages={}), expected_generation=7
+        ),
+        DiscardedWorkRefused,
     ),
     "scores revision unsettled": (_scores_revision_unsettled, ConflictError),
     "arrival fits no military value": (

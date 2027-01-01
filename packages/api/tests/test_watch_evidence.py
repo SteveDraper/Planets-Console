@@ -19,6 +19,10 @@ from api.analytics.homeworld_locator.persistence import HomeworldLocatorPersiste
 from api.analytics.options import TurnAnalyticsOptions
 from api.analytics.scores.compute_orchestration import SCORES_PERSISTENCE_POLICY
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
+from api.analytics.visibility.compute_orchestration import VISIBILITY_PERSISTENCE_POLICY
+from api.analytics.visibility.compute_services import VisibilityComputeServices
+from api.analytics.visibility.constants import ANALYTIC_ID as VISIBILITY_ANALYTIC_ID
+from api.analytics.visibility.persistence import VisibilityPersistenceService
 from api.compute.persistence import PersistencePolicy
 from api.compute.scope import WILDCARD, ComputeScope
 from api.evidence_losses import EvidenceKey, EvidenceLosses
@@ -164,6 +168,21 @@ def test_homeworld_watches_the_game_state_and_the_roots_perspective(sample_turn)
     assert not sees(GAME_ID + 1)
 
 
+def test_visibility_watches_the_roots_perspective(sample_turn):
+    visibility = VisibilityPersistenceService(MemoryAssetBackend(initial={}))
+    ctx = _context(sample_turn, {VISIBILITY_ANALYTIC_ID: VisibilityComputeServices(visibility)})
+    scope = _scope(VISIBILITY_ANALYTIC_ID, sample_turn.settings.turn, WILDCARD)
+
+    def sees(*key: int) -> bool:
+        return _sees_loss(
+            VISIBILITY_PERSISTENCE_POLICY, ctx, scope, visibility.evidence_losses, key
+        )
+
+    assert sees(GAME_ID, PERSPECTIVE)
+    assert not sees(GAME_ID, PERSPECTIVE + 1)
+    assert not sees(GAME_ID + 1, PERSPECTIVE)
+
+
 @pytest.mark.parametrize(
     ("policy", "scope"),
     [
@@ -173,6 +192,11 @@ def test_homeworld_watches_the_game_state_and_the_roots_perspective(sample_turn)
             HOMEWORLD_PERSISTENCE_POLICY,
             _scope(HOMEWORLD_ANALYTIC_ID, 111, WILDCARD),
             id="homeworld",
+        ),
+        pytest.param(
+            VISIBILITY_PERSISTENCE_POLICY,
+            _scope(VISIBILITY_ANALYTIC_ID, 111, WILDCARD),
+            id="visibility",
         ),
     ],
 )
