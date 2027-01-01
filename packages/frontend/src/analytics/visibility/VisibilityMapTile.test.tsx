@@ -1,11 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AnalyticShellScope } from '../../api/bff'
 import { sampleScope } from '../../lib/mapAnalyticQueryTestFixtures'
 import { useVisibilityPreferencesStore } from '../../stores/visibilityPreferences'
-import { fetchVisibilityMap, type VisibilityMapDataResponse } from './api'
+import { fetchVisibilityHistoryMap, fetchVisibilityMap } from './api'
 import {
   ALWAYS_AVAILABLE_VISIBILITY_REGION_KINDS,
   defaultVisibilityKindPreferences,
@@ -13,20 +13,15 @@ import {
   type VisibilityRegionKind,
 } from './kinds'
 import { visibilityMapQueryKey } from './mapAnalytic'
+import { visibilityShellAnalytic } from './shell'
+import {
+  settleQueries,
+  visibilityHistoryResponse,
+  visibilityMapResponse,
+} from './visibilityHistoryTestFixtures'
 import { VisibilityMapTile } from './VisibilityMapTile'
 
-vi.mock('./api', () => ({ fetchVisibilityMap: vi.fn() }))
-
-function mapResponse(
-  availableRegionKinds: readonly VisibilityRegionKind[]
-): VisibilityMapDataResponse {
-  return {
-    analyticId: 'visibility',
-    nodes: [],
-    edges: [],
-    availableRegionKinds: [...availableRegionKinds],
-  }
-}
+vi.mock('./api', () => ({ fetchVisibilityMap: vi.fn(), fetchVisibilityHistoryMap: vi.fn() }))
 
 function renderTile({ enabled = true }: { enabled?: boolean } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -47,8 +42,8 @@ function renderTile({ enabled = true }: { enabled?: boolean } = {}) {
     showScope: (analyticScope: AnalyticShellScope) => rerender(tile(analyticScope)),
     /** Put a response in the cache, as the map layer's fetch does. */
     loadMap: async (kinds: readonly VisibilityRegionKind[]) => {
-      await act(async () => {
-        client.setQueryData(visibilityMapQueryKey(sampleScope), mapResponse(kinds))
+      await settleQueries(() => {
+        client.setQueryData(visibilityMapQueryKey(sampleScope), visibilityMapResponse(kinds))
       })
     },
   }
@@ -61,13 +56,35 @@ async function expandLayers() {
 describe('VisibilityMapTile', () => {
   beforeEach(() => {
     vi.mocked(fetchVisibilityMap).mockReset()
+    vi.mocked(fetchVisibilityHistoryMap).mockReset()
     useVisibilityPreferencesStore.setState({ kinds: defaultVisibilityKindPreferences() })
   })
 
   it.each([true, false])('requests nothing itself when enabled is %s', async (enabled) => {
     renderTile({ enabled })
-    await act(async () => {})
+    await settleQueries()
     expect(fetchVisibilityMap).not.toHaveBeenCalled()
+    expect(fetchVisibilityHistoryMap).not.toHaveBeenCalled()
+  })
+
+  it('has no tile, and so requests nothing, in tabular mode', () => {
+    const tile = visibilityShellAnalytic.renderSidebar?.({
+      viewMode: 'tabular',
+      catalogItem: {
+        id: 'visibility',
+        name: 'Visibility',
+        supportsTable: false,
+        supportsMap: true,
+        type: 'selectable',
+      },
+      enabled: true,
+      onToggle: () => {},
+      turnDataReady: true,
+      analyticScope: sampleScope,
+      isFuture: false,
+      reportShellError: () => {},
+    })
+    expect(tile).toBeNull()
   })
 
   it('disables only Planets until the map layer says which kinds the game has', async () => {
@@ -109,5 +126,70 @@ describe('VisibilityMapTile', () => {
 
     showScope({ ...sampleScope, gameId: '999999' })
     expect(screen.getByRole('checkbox', { name: 'Planets' })).toBeDisabled()
+  })
+
+  describe('cumulative', () => {
+    const wormholes = { name: 'Wormholes cumulative' }
+    const planets = { name: 'Planets cumulative' }
+
+    it('is offered for Wormholes and Planets only, off at first', async () => {
+      const { loadMap } = renderTile()
+      await expandLayers()
+      await loadMap(VISIBILITY_REGION_KINDS)
+
+      expect(screen.getAllByRole('checkbox', { name: /cumulative$/ })).toHaveLength(2)
+      expect(screen.getByRole('checkbox', wormholes)).not.toBeChecked()
+      expect(screen.getByRole('checkbox', planets)).not.toBeChecked()
+    })
+
+    it('can be set only for a layer that is available and on', async () => {
+      const { loadMap } = renderTile()
+      await expandLayers()
+      await loadMap(ALWAYS_AVAILABLE_VISIBILITY_REGION_KINDS)
+      expect(screen.getByRole('checkbox', planets)).toBeDisabled()
+      expect(screen.getByRole('checkbox', wormholes)).toBeEnabled()
+
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Wormholes' }))
+
+      expect(screen.getByRole('checkbox', wormholes)).toBeDisabled()
+    })
+
+    it('says that the area is being calculated until it is loaded', async () => {
+      let finish = () => {}
+      vi.mocked(fetchVisibilityHistoryMap).mockImplementation(
+        (scope) =>
+          new Promise((resolve) => {
+            finish = () => resolve(visibilityHistoryResponse(scope))
+          })
+      )
+      const { loadMap } = renderTile()
+      await expandLayers()
+      await loadMap(VISIBILITY_REGION_KINDS)
+      expect(screen.queryByRole('status')).not.toBeInTheDocument()
+
+      await userEvent.click(screen.getByRole('checkbox', wormholes))
+      expect(screen.getByRole('status')).toHaveTextContent('Calculating cumulative area')
+
+      await settleQueries(() => finish())
+      await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument())
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+
+    it('names the missing turn when the area cannot be calculated', async () => {
+      vi.mocked(fetchVisibilityHistoryMap).mockRejectedValue(
+        new Error('cannot plan compute DAG: turn 3 is not stored (sign in to auto-fetch)')
+      )
+      const { loadMap } = renderTile()
+      await expandLayers()
+      await loadMap(VISIBILITY_REGION_KINDS)
+
+      await userEvent.click(screen.getByRole('checkbox', wormholes))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Cumulative area could not be calculated. Turn 3 is not stored.'
+      )
+      await userEvent.click(screen.getByRole('checkbox', wormholes))
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
   })
 })

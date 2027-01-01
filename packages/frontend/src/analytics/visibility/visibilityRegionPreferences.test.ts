@@ -48,6 +48,7 @@ describe('applyVisibilityRegionPreferences', () => {
         coverageOverlay('potential-sensor-sweep', '#fbbf24'),
         coverageOverlay('other', '#00ff00'),
       ],
+      [],
       prefs
     )
     expect(out.map((o) => o.kind)).toEqual([
@@ -71,6 +72,7 @@ describe('applyVisibilityRegionPreferences', () => {
         homeworld,
         coverageOverlay('active-minefield-detect', '#a3e635'),
       ],
+      [],
       prefs
     )
     expect(out).toEqual([homeworld])
@@ -80,8 +82,67 @@ describe('applyVisibilityRegionPreferences', () => {
     const prefs = defaultVisibilityKindPreferences()
     prefs['ship-scan'].fillColor = '#ff0000'
     const homeworld = boundaryOverlay('homeworld-sector', '#f97316')
-    const out = applyVisibilityRegionPreferences([homeworld], prefs)
+    const out = applyVisibilityRegionPreferences([homeworld], [], prefs)
     expect(out[0]).toBe(homeworld)
     expect(out[0].fillColor).toBe('#f97316')
+  })
+
+  describe('with cumulative kinds', () => {
+    const shipScan = coverageOverlay('ship-scan', '#38bdf8')
+    const wormholes = coverageOverlay('wormhole-scan', '#f97316')
+    const planets = coverageOverlay('planet-scan', '#a3e635')
+    const wormholeHistory = coverageOverlay('wormhole-scan-cumulative', '#f97316')
+    const planetHistory = coverageOverlay('planet-scan-cumulative', '#a3e635')
+
+    function kindsShown(
+      overlays: MapRegionOverlay[],
+      historyOverlays: MapRegionOverlay[],
+      adjust: (prefs: ReturnType<typeof defaultVisibilityKindPreferences>) => void
+    ) {
+      const prefs = defaultVisibilityKindPreferences()
+      adjust(prefs)
+      return applyVisibilityRegionPreferences(overlays, historyOverlays, prefs).map((o) => o.kind)
+    }
+
+    it('replaces only the single-turn overlay of a kind set to cumulative', () => {
+      expect(
+        kindsShown([planets, shipScan, wormholes], [planetHistory, wormholeHistory], (prefs) => {
+          prefs['wormhole-scan'].cumulative = true
+        })
+      ).toEqual(['wormhole-scan-cumulative', 'planet-scan', 'ship-scan'])
+    })
+
+    it('shows earlier coverage of a kind that covers nothing this turn', () => {
+      expect(
+        kindsShown([shipScan], [wormholeHistory], (prefs) => {
+          prefs['wormhole-scan'].cumulative = true
+        })
+      ).toEqual(['wormhole-scan-cumulative', 'ship-scan'])
+    })
+
+    it('keeps the single-turn overlay while there is no history', () => {
+      expect(
+        kindsShown([shipScan, wormholes], [], (prefs) => {
+          prefs['wormhole-scan'].cumulative = true
+        })
+      ).toEqual(['ship-scan', 'wormhole-scan'])
+    })
+
+    it('draws neither overlay of a disabled kind', () => {
+      expect(
+        kindsShown([shipScan, wormholes], [wormholeHistory], (prefs) => {
+          prefs['wormhole-scan'].cumulative = true
+          prefs['wormhole-scan'].enabled = false
+        })
+      ).toEqual(['ship-scan'])
+    })
+
+    it('gives the cumulative overlay the color chosen for its kind', () => {
+      const prefs = defaultVisibilityKindPreferences()
+      prefs['planet-scan'].cumulative = true
+      prefs['planet-scan'].fillColor = '#123456'
+      const [overlay] = applyVisibilityRegionPreferences([], [planetHistory], prefs)
+      expect(overlay).toEqual({ ...planetHistory, fillColor: '#123456' })
+    })
   })
 })

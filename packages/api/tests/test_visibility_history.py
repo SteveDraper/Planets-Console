@@ -34,6 +34,7 @@ from api.compute.registry import COMPUTE_REGISTRY
 from api.compute.runtime import get_compute_orchestrator
 from api.compute.scope import ComputeScope
 from api.concepts.ship_missions import SENSOR_SWEEP_MISSION
+from api.exceptions import client_error_detail
 from api.models.game import TurnInfo
 from api.models.space import Nebula
 from api.storage.operations import list_segments
@@ -425,11 +426,24 @@ def test_a_turn_fetched_after_later_histories_were_saved_replaces_them(game, tur
 
 
 @pytest.mark.parametrize(
-    ("username", "reason"), [("", "turn_not_stored"), (USERNAME, "turn_fetch_failed")]
+    ("username", "reason", "shown"),
+    [
+        (
+            "",
+            "turn_not_stored",
+            "turn 3 is not stored (sign in to auto-fetch missing turns for the evidence chain)",
+        ),
+        (
+            USERNAME,
+            "turn_fetch_failed",
+            "could not load turn 3 from Planets.nu (required for the evidence chain)",
+        ),
+    ],
 )
 def test_a_turn_that_cannot_be_fetched_is_named_and_leaves_visibility_working(
-    game, turns, calculated, username, reason
+    game, turns, calculated, username, reason, shown
 ):
+    """The Visibility panel reads the turn from this client text (visibilityHistoryErrorText.ts)."""
     game.store_turns([1, 2, 4])
     game.planets.failing_turns = {3}
 
@@ -438,6 +452,7 @@ def test_a_turn_that_cannot_be_fetched_is_named_and_leaves_visibility_working(
 
     assert error.value.missing_turn == 3
     assert error.value.reason == reason
+    assert client_error_detail(error.value, "") == f"cannot plan compute DAG: {shown}"
     assert calculated == CalculatedTurns()
     assert _disks(_view(game, 4, ANALYTIC_ID), "wormhole-scan") == _expected_disks(turns, [4])
 

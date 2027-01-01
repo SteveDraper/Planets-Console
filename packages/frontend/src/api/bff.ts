@@ -861,14 +861,15 @@ export async function fetchFleetComponentCatalog(
 /** Map GET without normalizing, for analytics whose response has fields of its own. */
 export async function fetchAnalyticMapWire(
   analyticId: string,
-  scope: AnalyticShellScope
+  scope: AnalyticShellScope,
+  signal?: AbortSignal
 ): Promise<unknown> {
   const path = `/bff/analytics/${encodeURIComponent(analyticId)}/map`
   const qs = analyticMapQueryString(scope, analyticId)
   const endpointLabel = `GET ${path}`
   const r = await bffRequest(
     { path: `${path}${qs}`, gameId: scope.gameId },
-    { cache: 'no-store' },
+    { cache: 'no-store', signal },
     endpointLabel
   )
   if (!r.ok) {
