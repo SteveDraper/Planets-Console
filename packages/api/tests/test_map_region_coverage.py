@@ -11,6 +11,7 @@ from api.concepts.map_region_coverage import (
     MapRegionOverlayDisk,
     MapRegionOverlayVertex,
     MapRegionPossibleOwner,
+    aabbs_overlap,
     boundary_to_overlay,
     build_hybrid_coverage,
     cells_covered,
@@ -18,6 +19,7 @@ from api.concepts.map_region_coverage import (
     hybrid_coverage_to_overlay,
     iter_annulus_polar_sample_points,
     map_region_overlay_to_wire,
+    patch_aabb,
     patch_cell_covered,
 )
 from api.concepts.stellar_cartography.nebula_visibility import nebula_visibility_ly
@@ -165,8 +167,8 @@ def test_nebula_dented_coverage_patch_is_local():
     assert corner is True
 
     cells = decode_patch_coverage(patch)
-    assert len(cells) == patch.width * patch.height
-    assert sum(1 for c in cells if c) < len(cells)
+    assert cells.shape == (patch.height, patch.width)
+    assert not cells.all()
 
 
 def test_wire_round_trip_shape():
@@ -397,22 +399,6 @@ def test_boundary_rejects_mismatched_edge_count():
         raise AssertionError("expected ValueError")
 
 
-def _patch_aabb(patch) -> tuple[int, int, int, int]:
-    return (
-        patch.origin_x,
-        patch.origin_y,
-        patch.origin_x + patch.width - 1,
-        patch.origin_y + patch.height - 1,
-    )
-
-
-def _aabbs_overlap(
-    a: tuple[int, int, int, int],
-    b: tuple[int, int, int, int],
-) -> bool:
-    return not (a[2] < b[0] or b[2] < a[0] or a[3] < b[1] or b[3] < a[1])
-
-
 def test_overlapping_nebulas_merge_into_one_non_overlapping_patch():
     origin = CoverageOrigin(x=0, y=0, base_range=200)
     n1 = Nebula(id=1, x=50, y=0, name="A", radius=40, intensity=40)
@@ -439,7 +425,7 @@ def test_disjoint_nebulas_emit_non_overlapping_patches():
 
     assert len(coverage.patches) == 2
     a, b = coverage.patches
-    assert not _aabbs_overlap(_patch_aabb(a), _patch_aabb(b))
+    assert not aabbs_overlap(patch_aabb(a), patch_aabb(b))
     assert patch_cell_covered(a, 100, 0) is not None
     assert patch_cell_covered(b, 100, 0) is None
     assert patch_cell_covered(b, 400, 0) is not None

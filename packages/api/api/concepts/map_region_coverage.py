@@ -277,7 +277,7 @@ def _origin_aabb(origin: CoverageOrigin) -> tuple[float, float, float, float]:
     return (origin.x - r, origin.y - r, origin.x + r, origin.y + r)
 
 
-def _aabbs_overlap(
+def aabbs_overlap(
     a: tuple[float, float, float, float],
     b: tuple[float, float, float, float],
 ) -> bool:
@@ -288,7 +288,7 @@ def _aabb_union(a: CellAabb, b: CellAabb) -> CellAabb:
     return (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]))
 
 
-def _merge_until_disjoint(boxes: Sequence[CellAabb]) -> list[CellAabb]:
+def merge_until_disjoint(boxes: Sequence[CellAabb]) -> list[CellAabb]:
     """Merge AABBs until no two results overlap.
 
     Needed because AABB-union of an overlap connected component can still
@@ -301,7 +301,7 @@ def _merge_until_disjoint(boxes: Sequence[CellAabb]) -> list[CellAabb]:
         next_out: list[CellAabb] = []
         for box in out:
             for i, existing in enumerate(next_out):
-                if _aabbs_overlap(box, existing):
+                if aabbs_overlap(box, existing):
                     next_out[i] = _aabb_union(existing, box)
                     changed = True
                     break
@@ -326,7 +326,7 @@ def _merged_patch_aabbs(
         boxes.append(_nebula_aabb(nebula))
     if not boxes:
         return []
-    return _merge_until_disjoint(boxes)
+    return merge_until_disjoint(boxes)
 
 
 def cells_covered(
@@ -353,11 +353,11 @@ def cells_covered(
         float(cell_xs.max()),
         float(cell_ys.max()),
     )
-    near_nebulas = [n for n in nebulas if _aabbs_overlap(_nebula_aabb(n), bounds)]
+    near_nebulas = [n for n in nebulas if aabbs_overlap(_nebula_aabb(n), bounds)]
     visibility = nebula_visibility_ly(nebula_density_at(near_nebulas, cell_xs, cell_ys))
     scanner_visibility = np.maximum(visibility, NEBULA_SCANNER_FLOOR_LY)
     for origin in origins:
-        if origin.base_range <= 0 or not _aabbs_overlap(_origin_aabb(origin), bounds):
+        if origin.base_range <= 0 or not aabbs_overlap(_origin_aabb(origin), bounds):
             continue
         reach = np.minimum(
             origin.base_range,
@@ -369,19 +369,22 @@ def cells_covered(
     return covered
 
 
-def _build_patch_for_aabb(
-    aabb: CellAabb,
-    origins: Sequence[CoverageOrigin],
-    nebulas: Sequence[NebulaCenter],
-) -> MapRegionOverlayPatch:
+def aabb_cells(aabb: CellAabb) -> tuple[NDArray[np.int_], NDArray[np.int_]]:
+    """Map x and y of every cell in the box, each shaped ``(height, width)``."""
     min_x, min_y, max_x, max_y = aabb
     xs, ys = np.meshgrid(np.arange(min_x, max_x + 1), np.arange(min_y, max_y + 1))
+    return xs, ys
+
+
+def encode_patch(aabb: CellAabb, covered: NDArray[np.bool_]) -> MapRegionOverlayPatch:
+    """Patch over ``aabb`` from its ``(height, width)`` coverage mask."""
+    height, width = covered.shape
     return MapRegionOverlayPatch(
-        origin_x=min_x,
-        origin_y=min_y,
-        width=max_x - min_x + 1,
-        height=max_y - min_y + 1,
-        coverage_rle=_encode_coverage_rle(cells_covered(xs, ys, origins, nebulas).ravel()),
+        origin_x=aabb[0],
+        origin_y=aabb[1],
+        width=width,
+        height=height,
+        coverage_rle=_encode_coverage_rle(covered.ravel()),
     )
 
 
@@ -402,7 +405,7 @@ def build_hybrid_coverage(
             MapRegionOverlayDisk(x=o.x, y=o.y, radius=o.base_range) for o in active_origins
         ),
         patches=tuple(
-            _build_patch_for_aabb(aabb, active_origins, nebulas)
+            encode_patch(aabb, cells_covered(*aabb_cells(aabb), active_origins, nebulas))
             for aabb in _merged_patch_aabbs(active_origins, nebulas)
         ),
     )
@@ -595,17 +598,22 @@ def disks_to_boundary_overlay(
     )
 
 
-def decode_patch_coverage(patch: MapRegionOverlayPatch) -> list[bool]:
-    """Expand RLE to a flat row-major boolean mask (tests / tooling)."""
-    expected = patch.width * patch.height
-    cells: list[bool] = []
-    for run in patch.coverage_rle:
-        if run.length < 0:
-            raise ValueError(f"negative RLE length: {run.length}")
-        cells.extend([run.covered] * run.length)
-    if len(cells) != expected:
-        raise ValueError(f"RLE length {len(cells)} does not match patch size {expected}")
-    return cells
+def patch_aabb(patch: MapRegionOverlayPatch) -> CellAabb:
+    return (
+        patch.origin_x,
+        patch.origin_y,
+        patch.origin_x + patch.width - 1,
+        patch.origin_y + patch.height - 1,
+    )
+
+
+def decode_patch_coverage(patch: MapRegionOverlayPatch) -> NDArray[np.bool_]:
+    """Expand RLE to a ``(height, width)`` boolean mask."""
+    cells = np.repeat(
+        [run.covered for run in patch.coverage_rle],
+        [run.length for run in patch.coverage_rle],
+    )
+    return cells.reshape(patch.height, patch.width)
 
 
 def patch_cell_covered(patch: MapRegionOverlayPatch, x: int, y: int) -> bool | None:
@@ -616,5 +624,4 @@ def patch_cell_covered(patch: MapRegionOverlayPatch, x: int, y: int) -> bool | N
     row = y - patch.origin_y
     if col >= patch.width or row >= patch.height:
         return None
-    cells = decode_patch_coverage(patch)
-    return cells[row * patch.width + col]
+    return bool(decode_patch_coverage(patch)[row, col])

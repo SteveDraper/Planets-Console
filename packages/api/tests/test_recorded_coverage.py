@@ -79,7 +79,7 @@ def test_patches_match_recording(case: dict):
         expected["aabb"] for expected in case["expected"]
     ]
     for patch, expected in zip(patches, case["expected"], strict=True):
-        assert decode_patch_coverage(patch) == _expand_runs(expected["runs"])
+        assert decode_patch_coverage(patch).ravel().tolist() == _expand_runs(expected["runs"])
 
 
 def test_fractional_points_match_recording():
