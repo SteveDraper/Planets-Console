@@ -169,15 +169,18 @@ describe('Header', () => {
     expect(screen.getByText(getAppVersionDisplayString())).toBeInTheDocument()
   })
 
-  it('returns focus to the menu button when About closes', async () => {
-    const user = userEvent.setup()
-    renderHeader()
-    await openHeaderMenu(user)
-    await user.click(screen.getByRole('button', { name: /^about$/i }))
-    expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus()
-    await user.click(screen.getByRole('button', { name: 'Close' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: /open menu/i })).toHaveFocus())
-  })
+  it.each(['About', 'Settings...'])(
+    'returns focus to the menu button when %s closes',
+    async (menuItem) => {
+      const user = userEvent.setup()
+      renderHeader()
+      await openHeaderMenu(user)
+      await user.click(screen.getByRole('button', { name: menuItem }))
+      expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus()
+      await user.click(screen.getByRole('button', { name: 'Close' }))
+      await waitFor(() => expect(screen.getByRole('button', { name: /open menu/i })).toHaveFocus())
+    }
+  )
 
   it('leaves the update check out of the menu when it cannot be used', async () => {
     const user = userEvent.setup()

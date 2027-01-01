@@ -462,11 +462,12 @@ export function Header({
           )}
         </div>
       </div>
-      <SettingsModal
-        isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
-        getFocusRestoreFallback={() => headerMenuTriggerRef.current}
-      />
+      {isSettingsOpen && (
+        <SettingsModal
+          onClose={() => setIsSettingsOpen(false)}
+          returnFocusRef={headerMenuTriggerRef}
+        />
+      )}
       {isAboutOpen && (
         <AboutModal onClose={() => setIsAboutOpen(false)} returnFocusRef={headerMenuTriggerRef} />
       )}

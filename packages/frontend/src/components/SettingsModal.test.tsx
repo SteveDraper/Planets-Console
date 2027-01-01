@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { createRef } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -21,7 +22,7 @@ function renderModal() {
   })
   return render(
     <QueryClientProvider client={client}>
-      <SettingsModal isOpen onClose={() => {}} />
+      <SettingsModal onClose={() => {}} returnFocusRef={createRef<HTMLElement>()} />
     </QueryClientProvider>
   )
 }
