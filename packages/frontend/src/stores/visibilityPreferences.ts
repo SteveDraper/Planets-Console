@@ -12,7 +12,7 @@ const visibilityPreferencesPersistStorage = createLocalStorageOrMemoryStateStora
 
 export const VISIBILITY_PREFERENCES_STORAGE_KEY = 'planets-console-visibility-preferences'
 
-const PERSIST_VERSION = 2
+const PERSIST_VERSION = 3
 
 type VisibilityPreferencesState = {
   kinds: VisibilityKindPreferences

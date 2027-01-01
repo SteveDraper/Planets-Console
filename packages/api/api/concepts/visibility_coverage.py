@@ -1,13 +1,14 @@
 """Visibility region kinds and their scan origins.
 
 Game-domain rules for the Visibility analytic. Origins are the viewpoint
-player plus Share Intel partners. Ship-scan and Sensor Sweep kinds use nebula
-``V(P)`` / Nebula Scanner modulation; minefield detection is ideal disks only
+player plus Share Intel partners. Nebula ``V(P)`` / Nebula Scanner modulation
+applies to every kind except minefield detection, which is ideal disks only
 (nebulae do not shrink mine detect range).
 """
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -20,7 +21,7 @@ from api.concepts.ship_missions import (
     is_sensor_sweep_or_bioscan_mission,
 )
 from api.models.components import Hull
-from api.models.game import TurnInfo
+from api.models.game import GameSettings, TurnInfo
 from api.models.planet import Planet
 from api.models.player import Relation
 from api.models.ship import Ship
@@ -40,6 +41,14 @@ class VisibilityRegionKind(StrEnum):
     POTENTIAL_SENSOR_SWEEP = "potential-sensor-sweep"
     ACTIVE_MINEFIELD_DETECT = "active-minefield-detect"
     POTENTIAL_MINEFIELD_DETECT = "potential-minefield-detect"
+    WORMHOLE_SCAN = "wormhole-scan"
+    PLANET_SCAN = "planet-scan"
+
+
+def is_planet_visibility_limited(settings: GameSettings) -> bool:
+    """Whether a player may be unable to see some planets on the map."""
+    map_diagonal = math.hypot(settings.mapwidth, settings.mapheight)
+    return not settings.allplanetsvisible and settings.planetscanrange < map_diagonal
 
 
 def visibility_owner_ids(
@@ -138,8 +147,7 @@ def planet_scan_origins(
 ) -> list[CoverageOrigin]:
     """Planet and ship origins at planet-scan range (viewpoint + Share Intel owners).
 
-    Same origin set as ship-scan; used for homeworld sector observation
-    completeness. Nebula Scanner still floors ship reach inside density.
+    Same origin set as ship-scan. Nebula Scanner still floors ship reach inside density.
     """
     return _planet_and_ship_scan_origins(
         planets,
@@ -230,17 +238,32 @@ class VisibilityRegionSpec:
 
     ``origins`` takes the turn and the player ids whose units count, and returns
     scan origins at the kind's range. ``fill_color`` is the wire default; the SPA
-    may override it with client preferences.
+    may override it with client preferences. ``is_available`` tells whether the
+    kind means anything under a game's settings; one that does not covers nothing.
     """
 
     kind: VisibilityRegionKind
     origins: Callable[[TurnInfo, frozenset[int]], list[CoverageOrigin]]
     is_nebula_modulated: bool
     fill_color: str
+    is_available: Callable[[GameSettings], bool] = lambda settings: True
 
 
-# Row order is paint order: ship-scan under potentials under actives.
+# Row order is paint order: planet-scan and ship-scan under potentials under actives.
 VISIBILITY_REGION_SPECS: tuple[VisibilityRegionSpec, ...] = (
+    VisibilityRegionSpec(
+        kind=VisibilityRegionKind.PLANET_SCAN,
+        origins=lambda turn, owner_ids: planet_scan_origins(
+            turn.planets,
+            turn.ships,
+            turn.hulls,
+            owner_ids,
+            planet_scan_range=float(turn.settings.planetscanrange),
+        ),
+        is_nebula_modulated=True,
+        fill_color="#a3e635",
+        is_available=is_planet_visibility_limited,
+    ),
     VisibilityRegionSpec(
         kind=VisibilityRegionKind.SHIP_SCAN,
         origins=lambda turn, owner_ids: ship_scan_origins(
@@ -287,6 +310,17 @@ VISIBILITY_REGION_SPECS: tuple[VisibilityRegionSpec, ...] = (
         fill_color="#a78bfa",
     ),
     VisibilityRegionSpec(
+        kind=VisibilityRegionKind.WORMHOLE_SCAN,
+        origins=lambda turn, owner_ids: active_sensor_sweep_origins(
+            turn.ships,
+            turn.hulls,
+            owner_ids,
+            sensor_mission_range=float(turn.settings.wormholescanrange),
+        ),
+        is_nebula_modulated=True,
+        fill_color="#f97316",
+    ),
+    VisibilityRegionSpec(
         kind=VisibilityRegionKind.ACTIVE_MINEFIELD_DETECT,
         origins=lambda turn, owner_ids: active_minefield_detect_origins(
             turn.ships,
@@ -298,3 +332,8 @@ VISIBILITY_REGION_SPECS: tuple[VisibilityRegionSpec, ...] = (
         fill_color="#34d399",
     ),
 )
+
+
+def available_region_kinds(settings: GameSettings) -> tuple[VisibilityRegionKind, ...]:
+    """The region kinds that mean anything under ``settings``, in paint order."""
+    return tuple(spec.kind for spec in VISIBILITY_REGION_SPECS if spec.is_available(settings))

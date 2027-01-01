@@ -855,10 +855,11 @@ export async function fetchFleetComponentCatalog(
   return catalog
 }
 
-export async function fetchAnalyticMap(
+/** Map GET without normalizing, for analytics whose response has fields of its own. */
+export async function fetchAnalyticMapWire(
   analyticId: string,
   scope: AnalyticShellScope
-): Promise<MapDataResponse> {
+): Promise<unknown> {
   const path = `/bff/analytics/${encodeURIComponent(analyticId)}/map`
   const qs = analyticMapQueryString(scope, analyticId)
   const endpointLabel = `GET ${path}`
@@ -870,8 +871,14 @@ export async function fetchAnalyticMap(
   if (!r.ok) {
     await throwBffHttpErrorFromResponse(r, endpointLabel)
   }
-  const raw = await r.json()
-  return normalizeMapDataResponse(raw)
+  return r.json()
+}
+
+export async function fetchAnalyticMap(
+  analyticId: string,
+  scope: AnalyticShellScope
+): Promise<MapDataResponse> {
+  return normalizeMapDataResponse(await fetchAnalyticMapWire(analyticId, scope))
 }
 
 export async function fetchStellarCartographySample(

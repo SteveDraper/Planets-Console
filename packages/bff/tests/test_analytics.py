@@ -366,7 +366,11 @@ def test_visibility_map_returns_region_overlays(monkeypatch):
         "potential-sensor-sweep",
         "active-minefield-detect",
         "potential-minefield-detect",
+        "wormhole-scan",
+        "planet-scan",
     }
+    assert "ship-scan" in data["availableRegionKinds"]
+    assert "planet-scan" not in data["availableRegionKinds"]
     assert overlay.get("geometry", {}).get("type") == "coverage"
     assert "disks" in overlay["geometry"]
     assert "patches" in overlay["geometry"]

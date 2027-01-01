@@ -6,9 +6,18 @@ export const VISIBILITY_REGION_KINDS = [
   'potential-sensor-sweep',
   'active-minefield-detect',
   'potential-minefield-detect',
+  'wormhole-scan',
+  'planet-scan',
 ] as const
 
 export type VisibilityRegionKind = (typeof VISIBILITY_REGION_KINDS)[number]
+
+/**
+ * Kinds offered until Core's ``availableRegionKinds`` is known. Planets is the one
+ * kind that only some games have.
+ */
+export const ALWAYS_AVAILABLE_VISIBILITY_REGION_KINDS: readonly VisibilityRegionKind[] =
+  VISIBILITY_REGION_KINDS.filter((kind) => kind !== 'planet-scan')
 
 export type VisibilityKindPreference = {
   enabled: boolean
@@ -23,6 +32,8 @@ export const VISIBILITY_KIND_LABELS: Record<VisibilityRegionKind, string> = {
   'potential-sensor-sweep': 'Potential Sensor Sweep',
   'active-minefield-detect': 'Active minefield detect',
   'potential-minefield-detect': 'Potential minefield detect',
+  'wormhole-scan': 'Wormholes',
+  'planet-scan': 'Planets',
 }
 
 /** Wire / fresh-install default base colors (distinct per kind). */
@@ -32,6 +43,8 @@ export const DEFAULT_VISIBILITY_KIND_COLORS: Record<VisibilityRegionKind, string
   'potential-sensor-sweep': '#fbbf24',
   'active-minefield-detect': '#34d399',
   'potential-minefield-detect': '#fb7185',
+  'wormhole-scan': '#f97316',
+  'planet-scan': '#a3e635',
 }
 
 export function defaultVisibilityKindPreferences(): VisibilityKindPreferences {
@@ -53,6 +66,11 @@ export function defaultVisibilityKindPreferences(): VisibilityKindPreferences {
       enabled: true,
       fillColor: DEFAULT_VISIBILITY_KIND_COLORS['potential-minefield-detect'],
     },
+    'wormhole-scan': {
+      enabled: true,
+      fillColor: DEFAULT_VISIBILITY_KIND_COLORS['wormhole-scan'],
+    },
+    'planet-scan': { enabled: true, fillColor: DEFAULT_VISIBILITY_KIND_COLORS['planet-scan'] },
   }
 }
 
@@ -61,4 +79,6 @@ export function isVisibilityRegionKind(kind: string): kind is VisibilityRegionKi
 }
 
 export const VISIBILITY_EXCLUSIONS_HELP =
-  'Ship-scan and Sensor Sweep use nebula V(P) (plus Nebula Scanner floors). Minefield detect disks are not nebula-modulated. Coverage ignores cloak, Stealth Armor, Hide in Warp Well, and special detection abilities. Industry/defense-post and ion-storm gates affect reports inside regions, not disk shape.'
+  'Ship scan, Sensor Sweep, Wormholes and Planets use nebula V(P) (plus Nebula Scanner floors). Wormholes covers ships on Sensor Sweep or Bioscan this turn. Minefield detect disks are not nebula-modulated. Coverage ignores cloak, Stealth Armor, Hide in Warp Well, and special detection abilities. Industry/defense-post and ion-storm gates affect reports inside regions, not disk shape.'
+
+export const VISIBILITY_KIND_UNAVAILABLE_HINT = 'Only in games with limited planet visibility'

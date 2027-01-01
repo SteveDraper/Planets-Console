@@ -279,7 +279,8 @@ export interface paths {
          *
          *     **stellar-cartography** returns overlay circles and wormhole graph geometry.
          *
-         *     **visibility** returns hybrid ``regionOverlays`` (ship-scan and Sensor Sweep kinds).
+         *     **visibility** returns hybrid ``regionOverlays`` and the ``availableRegionKinds`` that
+         *     apply under the game's settings.
          *
          *     **homeworld-locator** returns candidate ``markers`` / ``rows`` (empty nodes/edges), optional
          *     boundary ``regionOverlays`` for circular sector paint, plus availability and baseline metadata.

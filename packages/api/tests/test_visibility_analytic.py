@@ -20,6 +20,8 @@ from api.concepts.visibility_coverage import (
     VisibilityRegionKind,
     active_minefield_detect_origins,
     active_sensor_sweep_origins,
+    available_region_kinds,
+    is_planet_visibility_limited,
     planet_scan_origins,
     potential_minefield_detect_origins,
     potential_sensor_sweep_origins,
@@ -27,6 +29,7 @@ from api.concepts.visibility_coverage import (
     visibility_owner_ids,
 )
 from api.models.components import Hull
+from api.models.game import TurnInfo
 from api.models.player import Relation
 from api.models.ship import Ship
 from api.models.space import Nebula
@@ -231,6 +234,113 @@ def test_every_region_kind_has_exactly_one_spec():
     assert sorted(spec.kind for spec in VISIBILITY_REGION_SPECS) == sorted(VisibilityRegionKind)
 
 
+def _with_settings(turn: TurnInfo, **settings: object) -> TurnInfo:
+    return replace(turn, settings=replace(turn.settings, **settings))
+
+
+def _disks(turn: TurnInfo, kind: VisibilityRegionKind) -> set[tuple[int, int, float]]:
+    coverage = build_turn_coverage(turn, turn.settings.turn).coverages[kind]
+    return {(disk.x, disk.y, disk.radius) for disk in coverage.disks}
+
+
+def _sweeping_turn(sample_turn: TurnInfo) -> TurnInfo:
+    """One plain hull on Sensor Sweep, one Bioscan hull on Bioscan, one idle ship."""
+    owner_id = sample_turn.player.id
+    return replace(
+        sample_turn,
+        hulls=[_hull(hull_id=1), _hull(hull_id=9, special="Bioscan - Will detect 20%")],
+        ships=[
+            _ship(
+                ship_id=1, ownerid=owner_id, hullid=1, mission=SENSOR_SWEEP_MISSION, x=2000, y=2000
+            ),
+            _ship(
+                ship_id=2, ownerid=owner_id, hullid=9, mission=SENSOR_SWEEP_MISSION, x=2500, y=2000
+            ),
+            _ship(ship_id=3, ownerid=owner_id, hullid=1, mission=0, x=1500, y=2000),
+        ],
+    )
+
+
+def test_wormhole_scan_covers_sweeping_and_bioscan_ships_at_the_game_range(sample_turn):
+    turn = _with_settings(_sweeping_turn(sample_turn), wormholescanrange=130)
+
+    assert _disks(turn, VisibilityRegionKind.WORMHOLE_SCAN) == {
+        (2000, 2000, 130.0),
+        (2500, 2000, 130.0),
+    }
+    assert _disks(turn, VisibilityRegionKind.ACTIVE_SENSOR_SWEEP) == {
+        (2000, 2000, 200.0),
+        (2500, 2000, 200.0),
+    }
+
+
+def test_planet_scan_covers_the_ship_scan_origins_at_the_game_range(sample_turn):
+    turn = _with_settings(sample_turn, planetscanrange=400)
+
+    planet_scan = _disks(turn, VisibilityRegionKind.PLANET_SCAN)
+
+    assert planet_scan
+    assert planet_scan == {
+        (x, y, 400.0) for x, y, _radius in _disks(turn, VisibilityRegionKind.SHIP_SCAN)
+    }
+
+
+@pytest.mark.parametrize(
+    "kind", [VisibilityRegionKind.WORMHOLE_SCAN, VisibilityRegionKind.PLANET_SCAN]
+)
+def test_a_nebula_reduces_the_new_kinds_and_a_nebula_scanner_limits_the_loss(sample_turn, kind):
+    owner_id = sample_turn.player.id
+    dense_nebula = Nebula(id=1, x=2000, y=2000, radius=150, intensity=1000)
+
+    def covered_cells(hull: Hull) -> int:
+        ship = _ship(
+            ship_id=1,
+            ownerid=owner_id,
+            hullid=hull.id,
+            mission=SENSOR_SWEEP_MISSION,
+            x=2000,
+            y=2000,
+        )
+        turn = _with_settings(
+            replace(sample_turn, planets=[], ships=[ship], hulls=[hull], nebulas=[dense_nebula]),
+            wormholescanrange=100,
+            planetscanrange=100,
+        )
+        patches = build_turn_coverage(turn, turn.settings.turn).coverages[kind].patches
+        return sum(run.length for patch in patches for run in patch.coverage_rle if run.covered)
+
+    with_scanner = covered_cells(_hull(hull_id=27, special="Nebula Scanner - up to 100ly"))
+    without_scanner = covered_cells(_hull(hull_id=1))
+    assert 0 < without_scanner < with_scanner
+
+
+@pytest.mark.parametrize(
+    ("planet_scan_range", "all_planets_visible", "is_limited"),
+    [
+        (4999, False, True),
+        (5000, False, False),
+        (5001, False, False),
+        (4999, True, False),
+    ],
+)
+def test_planet_visibility_is_limited_below_the_map_diagonal(
+    sample_turn, planet_scan_range, all_planets_visible, is_limited
+):
+    turn = _with_settings(
+        sample_turn,
+        mapwidth=3000,
+        mapheight=4000,
+        planetscanrange=planet_scan_range,
+        allplanetsvisible=all_planets_visible,
+    )
+
+    assert is_planet_visibility_limited(turn.settings) is is_limited
+    assert set(VisibilityRegionKind) - set(available_region_kinds(turn.settings)) == (
+        set() if is_limited else {VisibilityRegionKind.PLANET_SCAN}
+    )
+    assert bool(_disks(turn, VisibilityRegionKind.PLANET_SCAN)) is is_limited
+
+
 def test_overlays_follow_paint_order(sample_turn):
     # Put ships on Sensor Sweep and Mine Sweep so active kinds are non-empty.
     ships = list(sample_turn.ships)
@@ -240,12 +350,16 @@ def test_overlays_follow_paint_order(sample_turn):
     ships[ships.index(owned[1])] = replace(owned[1], mission=MINE_SWEEP_MISSION)
     turn = replace(sample_turn, ships=ships)
 
+    turn = _with_settings(turn, planetscanrange=400)
+
     overlays = build_visibility_overlays(build_turn_coverage(turn, turn.settings.turn))
     assert [overlay.kind for overlay in overlays] == [
+        VisibilityRegionKind.PLANET_SCAN,
         VisibilityRegionKind.SHIP_SCAN,
         VisibilityRegionKind.POTENTIAL_SENSOR_SWEEP,
         VisibilityRegionKind.POTENTIAL_MINEFIELD_DETECT,
         VisibilityRegionKind.ACTIVE_SENSOR_SWEEP,
+        VisibilityRegionKind.WORMHOLE_SCAN,
         VisibilityRegionKind.ACTIVE_MINEFIELD_DETECT,
     ]
 
@@ -284,7 +398,11 @@ def test_overlays_from_saved_coverage_match_recording(case: dict):
         json.dumps(turn_coverage_to_json(build_turn_coverage(turn, turn.settings.turn)))
     )
     overlays = build_visibility_overlays(turn_coverage_from_json(saved))
-    assert [map_region_overlay_to_wire(overlay) for overlay in overlays] == case["regionOverlays"]
+    assert [
+        map_region_overlay_to_wire(overlay)
+        for overlay in overlays
+        if overlay.kind != VisibilityRegionKind.WORMHOLE_SCAN
+    ] == case["regionOverlays"]
 
 
 def test_visibility_includes_partner_ship_as_origin(sample_turn):

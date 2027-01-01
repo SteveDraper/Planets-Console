@@ -5,6 +5,7 @@ Runs the real service stack and orchestrator over a memory backend.
 
 from __future__ import annotations
 
+import copy
 from dataclasses import replace
 
 import pytest
@@ -21,6 +22,7 @@ from api.analytics.visibility.persistence import (
 from api.compute.registry import COMPUTE_REGISTRY
 from api.compute.runtime import get_compute_orchestrator
 from api.compute.scope import ComputeScope
+from api.concepts.visibility_coverage import VisibilityRegionKind
 from api.services import turn_analytic_service
 from api.services.turn_load_service import TurnLoadService
 
@@ -161,6 +163,35 @@ def test_a_version_change_calculates_again(game, calculated_planet_counts, monke
     assert _view(game) == first
     assert _view(game) == first
     assert len(calculated_planet_counts) == 2
+
+
+def test_a_document_saved_before_a_kind_was_added_is_calculated_again(
+    game, calculated_planet_counts
+):
+    first = _view(game)
+    document = copy.deepcopy(game.storage.get(_coverage_key()))
+    document["algorithmVersion"] = COVERAGE_ALGORITHM_VERSION - 1
+    for kind in ("wormhole-scan", "planet-scan"):
+        del document["coverages"][kind]
+    game.storage.put(_coverage_key(), document)
+
+    assert _view(game) == first
+    assert len(calculated_planet_counts) == 2
+    assert set(game.storage.get(_coverage_key())["coverages"]) == set(VisibilityRegionKind)
+
+
+def test_the_view_names_the_available_kinds_even_when_they_cover_nothing(game):
+    view = _view(game)
+
+    assert set(view["availableRegionKinds"]) == {
+        "ship-scan",
+        "active-sensor-sweep",
+        "potential-sensor-sweep",
+        "active-minefield-detect",
+        "potential-minefield-detect",
+        "wormhole-scan",
+    }
+    assert "wormhole-scan" not in {overlay["kind"] for overlay in view["regionOverlays"]}
 
 
 def test_coverage_deleted_after_the_ensure_is_an_error_not_an_empty_map(game, monkeypatch):
