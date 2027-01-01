@@ -29,6 +29,7 @@ Names you cannot choose are greyed out.
 ![The three-dot menu, open](images/menu.webp)
 
 - **About**: the version you are running, and credits.
+- **Check for updates...**: asks GitHub whether a newer version is out. If there is one, it shows the version, release date and download size, with a link to the release notes and download. To update, [install it over the version you have](https://github.com/SteveDraper/Planets-Console#update). Only the installed app has this item, so it is not in the picture.
 - **Diagnostics**: technical detail for reporting a problem.
 - **Load all turns**: downloads every turn of the current game.
 - **Settings...**: see [Settings](settings.md).
