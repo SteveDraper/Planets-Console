@@ -102,9 +102,9 @@ class InferenceStreamScopeOutcomesMixin:
         from api.analytics.scores.row_lifecycle import apply_scores_row_lifecycle
 
         with self._lock:
-            cancelled_run_id = apply_scores_row_lifecycle(RowLifecycleOp.CANCEL, stamped)
-            if cancelled_run_id is not None:
-                self._forget_runs_locked((cancelled_run_id,))
+            cancelled = apply_scores_row_lifecycle(RowLifecycleOp.CANCEL, stamped)
+            if cancelled is not None:
+                self._forget_runs_locked((cancelled.run_id,))
 
     def _apply_scope_outcome_to_matching_runs(
         self: InferenceRowScheduler,

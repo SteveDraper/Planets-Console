@@ -107,6 +107,18 @@ class StampedLadderRun:
     execution_generation: int
 
 
+@dataclass(frozen=True, slots=True)
+class DroppedRowRun:
+    """A shell just dropped, with the node execution its ladder stamp named.
+
+    ``claimed_generation`` is the execution that had claimed the run's ladder, or
+    None when the scope's stamp did not name the run.
+    """
+
+    run: RowRun
+    claimed_generation: int | None
+
+
 class ClaimPrecedence(Enum):
     """The role of the caller registering a RowRun for its scope.
 
@@ -204,12 +216,13 @@ def _stamped_run_locked(stamp: TierLadderStamp | None) -> RowRun | None:
     return None if stamp is None else _runs_by_id[stamp.run_id]
 
 
-def _drop_shell_locked(run_id: str) -> RowRun | None:
-    """Drop ``run_id``'s shell and everything keyed by it, returning the shell.
+def _drop_shell_locked(run_id: str) -> DroppedRowRun | None:
+    """Drop ``run_id``'s shell and everything keyed by it.
 
     Removes the shell, its place among its scope's candidates and its tier
-    callbacks, and releases the scope's ladder stamp when the stamp names it.
-    Returns None when no shell is retained. Caller holds ``_lock``.
+    callbacks, and releases the scope's ladder stamp when the stamp names it;
+    the answer then names the execution that stamp had. Returns None when no
+    shell is retained. Caller holds ``_lock``.
     """
     run = _runs_by_id.pop(run_id, None)
     if run is None:
@@ -218,9 +231,10 @@ def _drop_shell_locked(run_id: str) -> RowRun | None:
     _tier_callbacks_by_run_id.pop(run_id, None)
     scope_key = InferenceRowScope.from_session(run.session)
     stamp = _ladder_stamp_by_scope_key.get(scope_key)
-    if stamp is not None and stamp.run_id == run_id:
-        _ladder_stamp_by_scope_key.pop(scope_key, None)
-    return run
+    if stamp is None or stamp.run_id != run_id:
+        return DroppedRowRun(run, claimed_generation=None)
+    _ladder_stamp_by_scope_key.pop(scope_key, None)
+    return DroppedRowRun(run, claimed_generation=stamp.execution_generation)
 
 
 def _release_ladder_stamp_locked(scope_key: InferenceRowScope) -> None:
@@ -503,7 +517,7 @@ def _detach_row_run(run_id: str) -> None:
         _tier_callbacks_by_run_id.pop(run_id, None)
 
 
-def _drop_row_run(run_id: str) -> RowRun | None:
+def _drop_row_run(run_id: str) -> DroppedRowRun | None:
     """Registry-private CANCEL and RETIRE side. Public API: ``apply_scores_row_lifecycle``.
 
     Returns the dropped shell, or None when no shell is retained. The ops
@@ -514,7 +528,7 @@ def _drop_row_run(run_id: str) -> RowRun | None:
         return _drop_shell_locked(run_id)
 
 
-def _drop_stamped_row_run(stamped: StampedLadderRun) -> RowRun | None:
+def _drop_stamped_row_run(stamped: StampedLadderRun) -> DroppedRowRun | None:
     """:func:`_drop_row_run` for the shell a stamp target names, chosen in the same hold.
 
     Drops it, and with it the stamp, only while the scope's ladder stamp has

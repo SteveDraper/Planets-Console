@@ -24,6 +24,7 @@ from api.streaming.table_stream.row_run_lifecycle import RowLifecycleOp
 if TYPE_CHECKING:
     from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
     from api.analytics.military_score_inference.row_run import RowRun
+    from api.analytics.scores.row_lifecycle import CancelledRowRun
 
 # Shared abort detail so scope-outcome listeners can ignore intentional cancels
 # (must not deliver RowFailed / orphan terminals to an open multiplex).
@@ -158,7 +159,10 @@ class InferenceStreamTeardownMixin:
         scope. The last remaining cancel still aborts.
 
         The run leaves ``_runs`` here, so its stream accept, if not yet run,
-        submits nothing.
+        submits nothing. A cancel can also land while that submit is still
+        running. A node that has claimed the run is then aborted by the claim's
+        generation. One that has not is left alone: a replacement run joins it
+        and wins its claim.
 
         The abort reaches the scope-outcome listener, which cancels the run the
         scope's ladder stamp names for that execution. When that was this run,
@@ -186,17 +190,27 @@ class InferenceStreamTeardownMixin:
     ) -> None:
         """Apply lifecycle CANCEL to ``run_id``; ``abort`` its scope unless a sibling owns it."""
         abort_scope: ComputeScope | None = None
-        abort_generation: int | None = None
         with self._lock:
             entry = self._runs.get(run_id)
             root_scope = None if entry is None else entry.root_scope
-            # Use the generation cached at submit/wake -- never call into the
-            # orchestrator while holding the scheduler lock (ABBA with orch drain
-            # paths that take this lock, and with diagnostics snapshot on orch).
-            abort_generation = self._execution_generation_by_run_id.get(run_id)
+            # The run's execution is known from two records, and never by asking the
+            # orchestrator here (ABBA with orch drain paths that take this lock, and
+            # with diagnostics snapshot on orch). The generation cached when a submit
+            # returns covers a node that has not claimed the run yet. The ladder claim
+            # covers a run whose solve started before its submit returned. Generations
+            # only grow, so the later one is the run's current execution.
+            cached_generation = self._execution_generation_by_run_id.get(run_id)
             # Lifecycle CANCEL (shell + seal + token) before dropping scheduler
             # maps, so a late persist is refused.
-            self._remove_run_locked(run_id, op=RowLifecycleOp.CANCEL)
+            claimed_generation = self._remove_run_locked(run_id, op=RowLifecycleOp.CANCEL)
+            abort_generation = max(
+                (
+                    generation
+                    for generation in (cached_generation, claimed_generation)
+                    if generation is not None
+                ),
+                default=None,
+            )
             sibling_still_owns_scope = root_scope is not None and bool(
                 self._run_ids_at_root_scope_locked(root_scope)
             )
@@ -284,8 +298,11 @@ class InferenceStreamTeardownMixin:
         run_id: str,
         *,
         op: RowLifecycleOp = RowLifecycleOp.RETIRE,
-    ) -> None:
+    ) -> int | None:
         """Drop scheduler stream maps; apply scores row lifecycle for ``op``.
+
+        Returns the node execution that had claimed the run a ``CANCEL`` dropped,
+        else None.
 
         Lifecycle (shell + drain/token) is owned by
         :func:`api.analytics.scores.row_lifecycle.apply_scores_row_lifecycle`.
@@ -301,14 +318,16 @@ class InferenceStreamTeardownMixin:
         """
         from api.analytics.scores.row_lifecycle import apply_scores_row_lifecycle
 
+        cancelled: CancelledRowRun | None = None
         if op is RowLifecycleOp.CANCEL:
             # Shell + seal + token before dropping scheduler maps.
-            apply_scores_row_lifecycle(op, run_id)
+            cancelled = apply_scores_row_lifecycle(op, run_id)
 
         self._runs.pop(run_id, None)
         self._execution_generation_by_run_id.pop(run_id, None)
         if op is not RowLifecycleOp.CANCEL:
             apply_scores_row_lifecycle(op, run_id)
+        return None if cancelled is None else cancelled.claimed_generation
 
     def _adapter_row_run(self: InferenceRowScheduler, run_id: str) -> RowRun | None:
         """Resolve RowRun from the single registry owner (any retained phase)."""
