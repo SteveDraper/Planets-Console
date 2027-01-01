@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+from api.console_release import SemVer
 from server.package_identity import VERSION_SIDECAR_NAME, write_version_sidecar
 
 
@@ -33,9 +34,11 @@ def stub_primary_server(monkeypatch, tmp_path, *, wait_for_health, open_spa) -> 
     monkeypatch.setattr("server.process_host.runtime._run_native_loop", lambda session: None)
 
 
-def freeze_process_host(monkeypatch, tmp_path, *, os_platform: str, program: Path) -> None:
-    """Make the host see itself as version 0.1.9 of the package, run from ``program``."""
-    write_version_sidecar(tmp_path / VERSION_SIDECAR_NAME, "0.1.9")
+def freeze_process_host(
+    monkeypatch, tmp_path, *, os_platform: str, program: Path, version: SemVer
+) -> None:
+    """Make the host see itself as ``version`` of the package, run from ``program``."""
+    write_version_sidecar(tmp_path / VERSION_SIDECAR_NAME, str(version))
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
     monkeypatch.setattr(sys, "platform", os_platform)

@@ -258,7 +258,7 @@ class TestLeftoversOfEarlierUpdates:
 
             monkeypatch.setattr(runtime.threading, "Thread", ThreadStartedOnceServing)
             monkeypatch.setattr(runtime, "_build_uvicorn_server", lambda port: server)
-            monkeypatch.setattr(runtime, "_console_installer", lambda session, log_path: installer)
+            monkeypatch.setattr(runtime, "_console_installer", lambda *args: installer)
             if installer.leftovers:
                 monkeypatch.setattr(
                     runtime,

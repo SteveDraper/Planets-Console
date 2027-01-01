@@ -251,12 +251,15 @@ def test_run_as_primary_installs_the_updater_before_serving_when_frozen(
         lambda _server: updaters_when_serving.append(get_console_updater()),
     )
     app_program = tmp_path / "Planets Console.app" / "Contents" / "MacOS" / "Planets Console"
-    freeze_process_host(monkeypatch, tmp_path, os_platform=os_platform, program=app_program)
+    version = SemVer(0, 1, 9)
+    freeze_process_host(
+        monkeypatch, tmp_path, os_platform=os_platform, program=app_program, version=version
+    )
 
     _run_as_primary(MagicMock(), tmp_path / "process-host.log")
 
     [updater] = updaters_when_serving
-    assert updater.version == SemVer(0, 1, 9)
+    assert updater.version == version
     assert updater.platform == console_platform
     assert isinstance(updater._installer, MacosConsoleInstaller) == (os_platform == "darwin")
 

@@ -61,6 +61,8 @@ If a new version does not start after an update, install by hand in the same way
 
 Uninstalling removes the app (drag **Planets Console** out of Applications on a Mac, or remove it from **Settings → Apps** on Windows). It does **not** delete your data folder.
 
+On a Mac, if an update was downloaded but not installed, quit Planets Console, open it once more and wait for the console to appear before you remove it, so that it deletes the update's files.
+
 The data folder is:
 
 - **Mac:** `~/Library/Application Support/Planets Console/`

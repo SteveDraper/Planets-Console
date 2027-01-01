@@ -34,6 +34,7 @@ from server.process_host.support import HostFailure
 from tests.process_host_helpers import freeze_process_host, stub_primary_server, swap_folders
 
 _APP_NAME = "Planets Console.app"
+_INSTALLED_VERSION = SemVer(0, 1, 11)
 _NEW_VERSION = SemVer(0, 1, 12)
 _APP_CONTENT_SIZE = 1000
 
@@ -87,8 +88,38 @@ class _FakeMacCommands:
 @pytest.fixture
 def installed_app(tmp_path):
     app = tmp_path / "Applications" / _APP_NAME
-    _write_app(app, "0.1.11")
+    _write_app(app, str(_INSTALLED_VERSION))
     return app
+
+
+def _replace_app(app: Path, version: str, identifier: str = CFBUNDLE_IDENTIFIER) -> None:
+    shutil.rmtree(app)
+    _write_app(app, version, identifier)
+
+
+@pytest.fixture(
+    params=[
+        pytest.param(shutil.rmtree, id="missing"),
+        pytest.param(lambda app: app.rename(app.with_name("Renamed.app")), id="renamed"),
+        pytest.param(lambda app: _replace_app(app, "0.1.13"), id="another version"),
+        pytest.param(
+            lambda app: _replace_app(app, str(_INSTALLED_VERSION), "com.example.other"),
+            id="another identifier",
+        ),
+        pytest.param(lambda app: (app / "Contents/Info.plist").unlink(), id="no Info.plist"),
+        pytest.param(
+            lambda app: (app / "Contents/Info.plist").write_bytes(b"<plist><dict>"),
+            id="malformed Info.plist",
+        ),
+        pytest.param(
+            lambda app: (app / "Contents/Info.plist").write_bytes(plistlib.dumps([])),
+            id="Info.plist without keys",
+        ),
+    ]
+)
+def change_installed_app(request) -> Callable[[Path], object]:
+    """A change after which the installed path no longer holds the app that is running."""
+    return request.param
 
 
 @pytest.fixture
@@ -113,6 +144,7 @@ def after_stop_actions():
 def installer(installed_app, commands, after_stop_actions, support_log):
     return MacosConsoleInstaller(
         installed_app=installed_app,
+        installed_version=_INSTALLED_VERSION,
         stop_then=after_stop_actions.append,
         exchange_folders=swap_folders,
         support_log=support_log,
@@ -157,9 +189,18 @@ class TestOpenWorkspace:
         )
         assert self._refusal(installer) is ConsoleUpdateFailureReason.NOT_IN_APPLICATIONS
 
-    def test_refuses_a_program_that_is_not_in_an_app(self, commands, tmp_path, support_log):
+    def test_refuses_an_installed_path_that_does_not_hold_this_app(
+        self, installer, installed_app, change_installed_app
+    ):
+        change_installed_app(installed_app)
+        assert self._refusal(installer) is ConsoleUpdateFailureReason.NOT_IN_APPLICATIONS
+
+    def test_refuses_a_folder_that_is_not_named_as_an_app(self, commands, tmp_path, support_log):
+        folder = tmp_path / "Planets Console"
+        _write_app(folder, str(_INSTALLED_VERSION))
         installer = MacosConsoleInstaller(
-            installed_app=tmp_path,
+            installed_app=folder,
+            installed_version=_INSTALLED_VERSION,
             stop_then=lambda action: None,
             exchange_folders=swap_folders,
             support_log=support_log,
@@ -185,6 +226,7 @@ class TestOpenWorkspace:
 
         installer = MacosConsoleInstaller(
             installed_app=installed_app,
+            installed_version=_INSTALLED_VERSION,
             stop_then=lambda action: None,
             exchange_folders=refuse,
             support_log=support_log,
@@ -238,7 +280,7 @@ class TestPrepare:
             ["/usr/bin/hdiutil", "detach", "-force", mount],
             ["/usr/bin/codesign", "--verify", "--deep", "--strict", staged_app],
         ]
-        assert _app_version(installed_app) == "0.1.11"
+        assert _app_version(installed_app) == str(_INSTALLED_VERSION)
 
     def test_a_failed_copy_still_unmounts(self, prepare, commands):
         commands.failing = "ditto"
@@ -362,11 +404,11 @@ class TestRestart:
 
         [waiting] = waiting_processes
         [exchange] = after_stop_actions
-        assert _app_version(installed_app) == "0.1.11"
+        assert _app_version(installed_app) == str(_INSTALLED_VERSION)
         exchange()
         assert _app_version(installed_app) == str(_NEW_VERSION)
         [workspace] = installer.leftover_workspaces()
-        assert _app_version(workspace / _APP_NAME) == "0.1.11"
+        assert _app_version(workspace / _APP_NAME) == str(_INSTALLED_VERSION)
         assert waiting.poll() is None
         assert not opened.exists()
 
@@ -374,6 +416,27 @@ class TestRestart:
         waiting.stdin.close()
         assert waiting.wait(timeout=10) == 0
         assert opened.read_text() == f"-n|{installed_app}|1||"
+
+    def test_does_not_begin_when_the_installed_path_no_longer_holds_this_app(
+        self,
+        prepare,
+        installed_app,
+        change_installed_app,
+        after_stop_actions,
+        waiting_processes,
+    ):
+        prepared = prepare()
+        change_installed_app(installed_app)
+        folder = installed_app.parent
+        files_before = {path: path.stat().st_ino for path in folder.rglob("*")}
+
+        with pytest.raises(ConsoleInstallError) as caught:
+            prepared.restart()
+
+        assert caught.value.reason is ConsoleUpdateFailureReason.RESTART_FAILED
+        assert waiting_processes == []
+        assert after_stop_actions == []
+        assert {path: path.stat().st_ino for path in folder.rglob("*")} == files_before
 
     def test_a_refused_stop_opens_nothing(
         self, installed_app, commands, waiting_processes, opened, support_log
@@ -383,6 +446,7 @@ class TestRestart:
 
         installer = MacosConsoleInstaller(
             installed_app=installed_app,
+            installed_version=_INSTALLED_VERSION,
             stop_then=refuse,
             exchange_folders=swap_folders,
             support_log=support_log,
@@ -398,7 +462,7 @@ class TestRestart:
         assert waiting.returncode is not None
         assert waiting.stdin.closed
         assert not opened.exists()
-        assert _app_version(installed_app) == "0.1.11"
+        assert _app_version(installed_app) == str(_INSTALLED_VERSION)
 
     def test_a_failure_to_open_the_app_reaches_the_support_log(
         self, prepare, waiting_processes, support_log, tmp_path
@@ -458,6 +522,7 @@ class TestRestart:
             tmp_path,
             os_platform="darwin",
             program=installed_app / "Contents" / "MacOS" / "Planets Console",
+            version=_INSTALLED_VERSION,
         )
         monkeypatch.setattr(
             macos_installer,
@@ -473,7 +538,7 @@ class TestRestart:
             assert workspace.parent == installed_app.parent
             installer.prepare(workspace / "new.dmg", _NEW_VERSION, workspace).restart()
             assert session.after_stop is not None
-            assert _app_version(installed_app) == "0.1.11"
+            assert _app_version(installed_app) == str(_INSTALLED_VERSION)
 
         monkeypatch.setattr(runtime, "_run_native_loop", update_then_quit)
 

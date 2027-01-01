@@ -17,6 +17,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
+from xml.parsers.expat import ExpatError
 
 from api.console_installer import ConsoleInstallError
 from api.console_release import SemVer
@@ -93,12 +94,14 @@ class MacosConsoleInstaller:
     def __init__(
         self,
         installed_app: Path,
+        installed_version: SemVer,
         stop_then: StopThen,
         exchange_folders: FolderExchange,
         support_log: Path,
         run_command: CommandRunner = run_command,
     ) -> None:
         self._installed_app = installed_app
+        self._installed_version = installed_version
         self._stop_then = stop_then
         self._exchange_folders = exchange_folders
         self._support_log = support_log
@@ -106,6 +109,7 @@ class MacosConsoleInstaller:
 
     def open_workspace(self) -> Path:
         app = self._installed_app
+        _require_app(app, self._installed_version, ConsoleUpdateFailureReason.NOT_IN_APPLICATIONS)
         if app.suffix != ".app" or os.statvfs(app).f_flag & os.ST_RDONLY:
             raise ConsoleInstallError(
                 ConsoleUpdateFailureReason.NOT_IN_APPLICATIONS, f"{app} is not an installed app"
@@ -146,10 +150,12 @@ class MacosConsoleInstaller:
                 )
             _require_free_space(workspace, _folder_size(published_app))
             self._run_command([_DITTO, str(published_app), str(staged_app)])
-        self._require_expected_app(staged_app, version)
+        self._run_check([_CODESIGN, "--verify", "--deep", "--strict", str(staged_app)])
+        _require_app(staged_app, version, ConsoleUpdateFailureReason.INSTALLER_INVALID)
         return PreparedMacosUpdate(
             version=version,
             installed_app=self._installed_app,
+            installed_version=self._installed_version,
             staged_app=staged_app,
             stop_then=self._stop_then,
             exchange_folders=self._exchange_folders,
@@ -202,16 +208,6 @@ class MacosConsoleInstaller:
         # Forced, as a scanner may still have a file open. A read-only image has nothing to lose.
         self._run_command([_HDIUTIL, "detach", "-force", str(mount)])
 
-    def _require_expected_app(self, app: Path, version: SemVer) -> None:
-        self._run_check([_CODESIGN, "--verify", "--deep", "--strict", str(app)])
-        info = plistlib.loads((app / "Contents" / "Info.plist").read_bytes())
-        found = (info.get("CFBundleIdentifier"), info.get("CFBundleShortVersionString"))
-        if found != (CFBUNDLE_IDENTIFIER, str(version)):
-            raise ConsoleInstallError(
-                ConsoleUpdateFailureReason.INSTALLER_INVALID,
-                f"expected {CFBUNDLE_IDENTIFIER} {version}, found {found}",
-            )
-
     def _run_check(self, command: list[str]) -> None:
         """Run a command that fails when the published file is not a sound one."""
         try:
@@ -228,6 +224,7 @@ class PreparedMacosUpdate:
 
     version: SemVer
     installed_app: Path
+    installed_version: SemVer
     staged_app: Path
     stop_then: StopThen
     exchange_folders: FolderExchange
@@ -236,6 +233,10 @@ class PreparedMacosUpdate:
     """Kept because its pipe must stay open until this process exits."""
 
     def restart(self) -> None:
+        # The user can move or replace the app while the update waits for this.
+        _require_app(
+            self.installed_app, self.installed_version, ConsoleUpdateFailureReason.RESTART_FAILED
+        )
         relauncher = _start_relauncher(self.installed_app, self.support_log)
         try:
             self.stop_then(self._exchange)
@@ -257,6 +258,21 @@ class PreparedMacosUpdate:
                 "Settings > Privacy & Security > App Management, then update again. You can "
                 f"also download the new version from {release_page_url(self.version)}"
             ) from exc
+
+
+def _require_app(app: Path, version: SemVer, reason: ConsoleUpdateFailureReason) -> None:
+    """Raise ``ConsoleInstallError`` for ``reason`` unless ``app`` is ``version`` of this app."""
+    try:
+        info = plistlib.loads((app / "Contents" / "Info.plist").read_bytes())
+    except (OSError, ValueError, ExpatError) as exc:
+        raise ConsoleInstallError(reason, f"{app} has no readable Info.plist: {exc}") from exc
+    if not isinstance(info, dict):
+        raise ConsoleInstallError(reason, f"The Info.plist of {app} holds no keys")
+    found = (info.get("CFBundleIdentifier"), info.get("CFBundleShortVersionString"))
+    if found != (CFBUNDLE_IDENTIFIER, str(version)):
+        raise ConsoleInstallError(
+            reason, f"expected {CFBUNDLE_IDENTIFIER} {version} at {app}, found {found}"
+        )
 
 
 def _start_relauncher(app: Path, support_log: Path) -> subprocess.Popen[bytes]:

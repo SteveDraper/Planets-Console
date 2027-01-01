@@ -16,7 +16,7 @@ from typing import TextIO
 import uvicorn
 from api import config as api_config
 from api.console_installer import ConsoleInstaller
-from api.console_release import ConsolePlatform, parse_semver
+from api.console_release import ConsolePlatform, SemVer, parse_semver
 from api.services.console_update_service import install_console_updater
 from api.services.console_updater import ConsoleUpdater
 from bff import config as bff_config
@@ -210,8 +210,9 @@ def _run_as_primary(lock: SingleInstanceLock, log_path: Path) -> int:
     _configure_packaged_server(port)
     server = _build_uvicorn_server(port)
     session = ProcessHostSession(port=port, server=server)
-    installer = _console_installer(session, log_path)
-    _install_console_updater_when_frozen(installer)
+    version = parse_semver(console_package_version())
+    installer = _console_installer(session, version, log_path)
+    _install_console_updater_when_frozen(version, installer)
     # Listed before the server can start an update, whose workspace must not be deleted.
     leftover_workspaces = _leftover_workspaces(installer)
     thread = threading.Thread(target=server.run, name="uvicorn-process-host", daemon=True)
@@ -280,7 +281,9 @@ def _configure_packaged_server(port: int) -> None:
     bff_config.set_config(root.bff)
 
 
-def _console_installer(session: ProcessHostSession, log_path: Path) -> ConsoleInstaller | None:
+def _console_installer(
+    session: ProcessHostSession, version: SemVer, log_path: Path
+) -> ConsoleInstaller | None:
     """The installer for this platform's package, or None when updates cannot be installed."""
     if not is_frozen() or sys.platform != "darwin":
         return None
@@ -288,6 +291,7 @@ def _console_installer(session: ProcessHostSession, log_path: Path) -> ConsoleIn
 
     return MacosConsoleInstaller(
         installed_app=running_macos_app(),
+        installed_version=version,
         stop_then=session.stop_then,
         exchange_folders=load_folder_exchange(),
         support_log=log_path,
@@ -313,12 +317,14 @@ def _discard_workspaces(installer: ConsoleInstaller, workspaces: list[Path]) -> 
             _LOGGER.exception("Files of an earlier update could not be removed: %s", workspace)
 
 
-def _install_console_updater_when_frozen(installer: ConsoleInstaller | None) -> None:
+def _install_console_updater_when_frozen(
+    version: SemVer, installer: ConsoleInstaller | None
+) -> None:
     if not is_frozen():
         return
     install_console_updater(
         ConsoleUpdater(
-            version=parse_semver(console_package_version()),
+            version=version,
             platform=_CONSOLE_PLATFORMS[sys.platform],
             installer=installer,
         )
