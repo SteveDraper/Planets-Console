@@ -1,5 +1,6 @@
 import {
   bffRequest,
+  fetchAnalyticWire,
   type AnalyticShellScope,
 } from '../../api/bff'
 import { throwBffHttpErrorFromResponse } from '../../api/bffHttpError'
@@ -26,27 +27,25 @@ function homeworldScopeQuery(scope: AnalyticShellScope): string {
   return `?${params.toString()}`
 }
 
+function requireHomeworldLocatorPayload(
+  raw: unknown,
+  sourceLabel: string
+): HomeworldLocatorPayload {
+  const payload = parseHomeworldLocatorPayload(raw)
+  if (payload == null) {
+    throw new Error(`${sourceLabel}: invalid homeworld locator payload`)
+  }
+  return payload
+}
+
 async function fetchHomeworldLocator(
   view: 'table' | 'map',
   scope: AnalyticShellScope
 ): Promise<HomeworldLocatorPayload> {
-  const path = `/bff/analytics/${encodeURIComponent(HOMEWORLD_LOCATOR_ANALYTIC_ID)}/${view}`
-  const qs = homeworldScopeQuery(scope)
-  const endpointLabel = `GET ${path}`
-  const response = await bffRequest(
-    { path: `${path}${qs}`, gameId: scope.gameId },
-    { cache: 'no-store' },
-    endpointLabel
+  return requireHomeworldLocatorPayload(
+    await fetchAnalyticWire(HOMEWORLD_LOCATOR_ANALYTIC_ID, view, scope),
+    `GET /bff/analytics/${HOMEWORLD_LOCATOR_ANALYTIC_ID}/${view}`
   )
-  if (!response.ok) {
-    await throwBffHttpErrorFromResponse(response, endpointLabel)
-  }
-  const raw: unknown = await response.json()
-  const parsed = parseHomeworldLocatorPayload(raw)
-  if (parsed == null) {
-    throw new Error(`${endpointLabel}: invalid homeworld locator payload`)
-  }
-  return parsed
 }
 
 export function fetchHomeworldLocatorTable(
@@ -68,12 +67,7 @@ async function parseHomeworldMutationResponse(
   if (!response.ok) {
     await throwBffHttpErrorFromResponse(response, endpointLabel)
   }
-  const raw: unknown = await response.json()
-  const parsed = parseHomeworldLocatorPayload(raw)
-  if (parsed == null) {
-    throw new Error(`${endpointLabel}: invalid homeworld locator payload`)
-  }
-  return parsed
+  return requireHomeworldLocatorPayload(await response.json(), endpointLabel)
 }
 
 /** Upsert or revoke a location/ownership homeworld assertion. */

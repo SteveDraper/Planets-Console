@@ -575,12 +575,6 @@ function analyticScopeParams(scope: AnalyticShellScope): URLSearchParams {
   return params
 }
 
-function analyticMapQueryString(scope: AnalyticShellScope, analyticId: string): string {
-  const params = analyticScopeParams(scope)
-  appendRegisteredMapQueryParams(analyticId, params)
-  return `?${params.toString()}`
-}
-
 export async function fetchAnalyticTable(
   analyticId: string,
   scope: AnalyticShellScope
@@ -858,17 +852,23 @@ export async function fetchFleetComponentCatalog(
   return catalog
 }
 
-/** Map GET without normalizing, for analytics whose response has fields of its own. */
-export async function fetchAnalyticMapWire(
+/** Map or table GET without normalizing, for analytics whose response has fields of its own. */
+export async function fetchAnalyticWire(
   analyticId: string,
+  view: 'map' | 'table',
   scope: AnalyticShellScope,
   signal?: AbortSignal
 ): Promise<unknown> {
-  const path = `/bff/analytics/${encodeURIComponent(analyticId)}/map`
-  const qs = analyticMapQueryString(scope, analyticId)
+  const path = `/bff/analytics/${encodeURIComponent(analyticId)}/${view}`
+  const params = analyticScopeParams(scope)
+  if (view === 'map') {
+    appendRegisteredMapQueryParams(analyticId, params)
+  } else {
+    appendRegisteredTableQueryParams(analyticId, params)
+  }
   const endpointLabel = `GET ${path}`
   const r = await bffRequest(
-    { path: `${path}${qs}`, gameId: scope.gameId },
+    { path: `${path}?${params.toString()}`, gameId: scope.gameId },
     { cache: 'no-store', signal },
     endpointLabel
   )
@@ -882,7 +882,7 @@ export async function fetchAnalyticMap(
   analyticId: string,
   scope: AnalyticShellScope
 ): Promise<MapDataResponse> {
-  return normalizeMapDataResponse(await fetchAnalyticMapWire(analyticId, scope))
+  return normalizeMapDataResponse(await fetchAnalyticWire(analyticId, 'map', scope))
 }
 
 export async function fetchStellarCartographySample(

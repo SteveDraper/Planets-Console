@@ -1,4 +1,4 @@
-import { fetchAnalyticMapWire, type AnalyticShellScope, type MapDataResponse } from '../../api/bff'
+import { fetchAnalyticWire, type AnalyticShellScope, type MapDataResponse } from '../../api/bff'
 import { normalizeMapDataResponse } from '../../api/normalizeMapDataResponse'
 import { VISIBILITY_ANALYTIC_ID, VISIBILITY_HISTORY_ANALYTIC_ID } from '../mapAnalyticIds'
 import { visibilityMapWireSchema, type VisibilityMapWire } from './wireSchema'
@@ -9,7 +9,7 @@ export type VisibilityMapDataResponse = MapDataResponse & VisibilityMapWire
 export async function fetchVisibilityMap(
   scope: AnalyticShellScope
 ): Promise<VisibilityMapDataResponse> {
-  const raw = await fetchAnalyticMapWire(VISIBILITY_ANALYTIC_ID, scope)
+  const raw = await fetchAnalyticWire(VISIBILITY_ANALYTIC_ID, 'map', scope)
   const parsed = visibilityMapWireSchema.safeParse(raw)
   if (!parsed.success) {
     throw new Error('Visibility map response has no valid availableRegionKinds')
@@ -19,14 +19,16 @@ export async function fetchVisibilityMap(
 
 /**
  * Everywhere each cumulative kind covered on any turn through ``scope.turn``. A first
- * request can take minutes, so ``signal`` must end it once nothing shows its result:
- * the browser allows few requests at a time, and the other map layers need them.
+ * request can take minutes, so ``signal`` ends it when the turn or viewpoint changes or
+ * the map closes: the browser allows few requests at a time, and the other map layers
+ * need them. Turning every cumulative layer off lets it finish, so turning one back on
+ * uses the same request.
  */
 export async function fetchVisibilityHistoryMap(
   scope: AnalyticShellScope,
   signal: AbortSignal
 ): Promise<MapDataResponse> {
   return normalizeMapDataResponse(
-    await fetchAnalyticMapWire(VISIBILITY_HISTORY_ANALYTIC_ID, scope, signal)
+    await fetchAnalyticWire(VISIBILITY_HISTORY_ANALYTIC_ID, 'map', scope, signal)
   )
 }
