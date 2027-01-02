@@ -43,6 +43,8 @@ SHORTCUT = ROAMING_APP_DATA / "Microsoft/Windows/Start Menu/Programs" / f"{TEST_
 
 SETUP_TIME_LIMIT_SECONDS = 180
 SLOW_EXIT_SECONDS = 20
+# UpdateWaitSeconds in console_package.iss.
+UPDATE_WAIT_SECONDS = 60
 SLOWEST_WINDOW_ANSWER_SECONDS = 0.25
 # ExitCodeExeNotReplaced in console_package.iss.
 EXIT_CODE_EXE_NOT_REPLACED = 100
@@ -376,9 +378,13 @@ def test_exe_held_past_the_limit_leaves_and_reopens_the_old_version(
 ):
     log = tmp_path / "held exe.log"
     command = setup_command(setup_programs[NEW_VERSION], log=log, relaunch=INSTALLED_EXE)
+    started = time.monotonic()
     running = start_installed_app(command)
     report = reopened_report(OLD_VERSION, running.pid, seconds=SETUP_TIME_LIMIT_SECONDS)
 
+    setup_seconds = time.monotonic() - started
+    print("setup gave up after", round(setup_seconds, 1), "s, including the copy")
+    assert UPDATE_WAIT_SECONDS <= setup_seconds < UPDATE_WAIT_SECONDS + 15
     assert running.poll() is None
     assert report["arguments"] == []
     assert digest(INSTALLED_EXE) == digest(packaged_apps[OLD_VERSION] / EXE_NAME)

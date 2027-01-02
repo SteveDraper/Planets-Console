@@ -118,6 +118,8 @@ var
 
 function MoveFileEx(ExistingName, NewName: String; Flags: DWORD): BOOL;
   external 'MoveFileExW@kernel32.dll stdcall setuponly';
+function GetTickCount: DWORD;
+  external 'GetTickCount@kernel32.dll stdcall setuponly';
 function PeekMessage(var WindowMessage: TWindowMessage; Window: HWND; First, Last, Remove: UINT): BOOL;
   external 'PeekMessageW@user32.dll stdcall setuponly';
 function TranslateMessage(var WindowMessage: TWindowMessage): BOOL;
@@ -155,20 +157,23 @@ end;
 function TryToReplaceExe(WaitSeconds: Integer): Boolean;
 var
   Attempt: Integer;
+  Started: DWORD;
 begin
-  for Attempt := 0 to (WaitSeconds * 1000) div ReplaceAttemptMilliseconds do
-  begin
+  Attempt := 0;
+  Started := GetTickCount;
+  repeat
+    Attempt := Attempt + 1;
     Result := MoveFileEx(ExpandConstant('{app}\{#NewExeName}'),
       ExpandConstant('{app}\{#MyAppExeName}'), MOVEFILE_REPLACE_EXISTING);
     if Result then
     begin
-      Log(Format('Replaced the exe at attempt %d', [Attempt + 1]));
+      Log(Format('Replaced the exe at attempt %d', [Attempt]));
       Exit;
     end;
-    if Attempt = 0 then
+    if Attempt = 1 then
       Log('The exe cannot be replaced yet: ' + SysErrorMessage(DLLGetLastError));
     SleepWithResponsiveWindow(ReplaceAttemptMilliseconds);
-  end;
+  until GetTickCount - Started >= WaitSeconds * 1000;
   Log('The exe could not be replaced: ' + SysErrorMessage(DLLGetLastError));
 end;
 
