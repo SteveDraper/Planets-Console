@@ -57,11 +57,16 @@ let queryClient: QueryClient
 
 function renderDialog({
   onClose = () => {},
+  onTryAgain = () => {},
   returnFocusRef = createRef<HTMLElement>(),
 }: Partial<ComponentProps<typeof CheckForUpdatesModal>> = {}) {
   return render(
     <QueryClientProvider client={queryClient}>
-      <CheckForUpdatesModal onClose={onClose} returnFocusRef={returnFocusRef} />
+      <CheckForUpdatesModal
+        onClose={onClose}
+        onTryAgain={onTryAgain}
+        returnFocusRef={returnFocusRef}
+      />
     </QueryClientProvider>
   )
 }
@@ -339,12 +344,14 @@ describe('CheckForUpdatesModal', () => {
 
   const FAILURE_TEXTS: Record<ConsoleUpdateFailureReason, RegExp> = {
     not_in_applications: /Move it to your Applications folder/,
+    not_installed: /not installed by its setup program/,
     folder_not_writable: /account cannot replace the installed app/,
     download_failed: /download did not finish/,
     download_corrupt: /does not match the published one/,
     disk_full: /not enough free disk space/,
     installer_invalid: /did not pass its checks/,
     restart_failed: /could not begin the restart/,
+    install_failed: /setup program did not finish/,
     unexpected: /Something unexpected went wrong/,
   }
 

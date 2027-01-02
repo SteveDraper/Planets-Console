@@ -19,6 +19,8 @@ import { useConsoleUpdateCommand } from './useConsoleUpdateState'
 const FAILURE_TEXTS: Record<ConsoleUpdateFailureReason, string> = {
   not_in_applications:
     'Planets Console cannot replace itself where it is now, for example on a disk image. Move it to your Applications folder, open it from there, then try again.',
+  not_installed:
+    'This copy of Planets Console was not installed by its setup program, so it cannot replace itself. Download the new version and install it.',
   folder_not_writable:
     'Your user account cannot replace the installed app. Download the new version and install it with an account that can.',
   download_failed:
@@ -30,6 +32,8 @@ const FAILURE_TEXTS: Record<ConsoleUpdateFailureReason, string> = {
     'The downloaded installer did not pass its checks, so it was not used. Try again later.',
   restart_failed:
     'Planets Console could not begin the restart. Try again, or download the new version and install it yourself.',
+  install_failed:
+    'The setup program did not finish, or could not replace the app. Close every copy of Planets Console and try again, or download the new version and install it yourself.',
   unexpected:
     'Something unexpected went wrong. Try again, or download the new version and install it yourself.',
 }
@@ -37,14 +41,24 @@ const FAILURE_TEXTS: Record<ConsoleUpdateFailureReason, string> = {
 type ConsoleUpdateProgressProps = {
   state: Exclude<ConsoleUpdateState, { status: 'idle' }>
   onLater: () => void
+  onTryAgain: () => void
 }
 
 /** An update from its download to the restart, or its failure, with the commands for each. */
-export function ConsoleUpdateProgress({ state, onLater }: ConsoleUpdateProgressProps) {
+export function ConsoleUpdateProgress({
+  state,
+  onLater,
+  onTryAgain,
+}: ConsoleUpdateProgressProps) {
   const command = useConsoleUpdateCommand()
   return (
     <>
-      <ProgressView state={state} onLater={onLater} onCommand={command.mutate} />
+      <ProgressView
+        state={state}
+        onLater={onLater}
+        onTryAgain={onTryAgain}
+        onCommand={command.mutate}
+      />
       {command.isError && (
         <p>
           <RequestFailedText />
@@ -57,6 +71,7 @@ export function ConsoleUpdateProgress({ state, onLater }: ConsoleUpdateProgressP
 function ProgressView({
   state,
   onLater,
+  onTryAgain,
   onCommand,
 }: ConsoleUpdateProgressProps & {
   onCommand: (sendCommand: () => Promise<ConsoleUpdateState>) => void
@@ -111,7 +126,12 @@ function ProgressView({
             Planets Console could not update to version {state.version}. The installed version has
             not changed.
           </p>
-          <FailedCheck onTryAgain={() => onCommand(dismissConsoleUpdateFailure)}>
+          <FailedCheck
+            onTryAgain={() => {
+              onTryAgain()
+              onCommand(dismissConsoleUpdateFailure)
+            }}
+          >
             {FAILURE_TEXTS[state.reason]}
           </FailedCheck>
           <ReleasePageLink url={state.releasePageUrl}>Download page</ReleasePageLink>

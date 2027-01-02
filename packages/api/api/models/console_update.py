@@ -63,6 +63,8 @@ class ConsoleUpdateFailureReason(StrEnum):
 
     NOT_IN_APPLICATIONS = "not_in_applications"
     """The console runs from a place where it cannot be replaced, such as a disk image."""
+    NOT_INSTALLED = "not_installed"
+    """This copy of the console is not the one that the setup program installed."""
     FOLDER_NOT_WRITABLE = "folder_not_writable"
     """This user may not replace the installed app."""
     DOWNLOAD_FAILED = "download_failed"
@@ -72,6 +74,8 @@ class ConsoleUpdateFailureReason(StrEnum):
     INSTALLER_INVALID = "installer_invalid"
     """The published file does not hold the expected app."""
     RESTART_FAILED = "restart_failed"
+    INSTALL_FAILED = "install_failed"
+    """An earlier process handed the update to a setup program, which did not install it."""
     UNEXPECTED = "unexpected"
 
 
@@ -91,7 +95,7 @@ class ConsoleUpdateDownloading:
 
 @dataclass(frozen=True)
 class ConsoleUpdatePreparing:
-    """The downloaded installer is being unpacked and checked."""
+    """The downloaded installer is being checked, and unpacked where that needs no restart."""
 
     version: SemVer
 

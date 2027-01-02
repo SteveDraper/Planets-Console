@@ -48,12 +48,20 @@ If Planets Console is already running, clicking it again in the Dock, Start Menu
 
 To see whether a newer release is out, open the three-dot menu in the header and choose **Check for updates...**. The console contacts GitHub only when you choose to check for or download an update.
 
-**Mac:** choose **Download and install**. You can close the dialog, or cancel, while it downloads. When the new version is ready, choose **Restart now**, or **Later** to keep working; the menu item then reads **Restart to update...** until you quit. Quitting without choosing **Restart now** does not install it. After the restart the console opens in a new browser tab, and you can close the old one. Your games and saved logins are kept.
+Choose **Download and install**. You can close the dialog, or cancel, while it downloads. When the new version is ready, choose **Restart now**, or **Later** to keep working; the menu item then reads **Restart to update...** until you quit. Quitting without choosing **Restart now** does not install it. After the restart the console opens in a new browser tab, and you can close the old one. Your games and saved logins are kept.
+
+**Mac:**
 
 - The app must be in a folder that you can change, such as **Applications**, and not run from the disk image.
 - If macOS does not allow the change, a dialog says so and the version you had opens again. Turn on **Planets Console** under **System Settings** > **Privacy & Security** > **App Management**, then update again.
 
-**Windows, or to update by hand:** quit Planets Console, download the newer release and install it again in the same place. Do **not** uninstall first. Your data folder is left alone.
+**Windows:**
+
+- After the restart, a small setup window shows the progress and waits for the old version to close. Then the console opens again.
+- If the install did not work, the version you had opens again and the update dialog says so. Close every copy of Planets Console, then choose **Try again**.
+- Only a copy that the setup program installed can update itself. Versions up to 0.1.12 cannot; install the newer release by hand once.
+
+**To update by hand:** quit Planets Console, download the newer release and install it again in the same place. Do **not** uninstall first. Your data folder is left alone.
 
 If a new version does not start after an update, install by hand in the same way, from the [GitHub Releases](https://github.com/SteveDraper/Planets-Console/releases) page.
 

@@ -19,6 +19,7 @@ from bundle_console_package import (
     validate_inputs,
 )
 from console_icon import require_console_icon
+from server.package_identity import version_from_pyproject, windows_contents_directory
 
 policy = collect_policy(repo_root)
 validate_inputs(repo_root, policy)
@@ -48,6 +49,13 @@ a = Analysis(
 )
 pyz = PYZ(a.pure)
 
+# PyInstaller takes no "use the default" value here, so the argument is left out elsewhere.
+contents_directory_option = (
+    {"contents_directory": windows_contents_directory(version_from_pyproject(repo_root))}
+    if sys.platform == "win32"
+    else {}
+)
+
 exe = EXE(
     pyz,
     a.scripts,
@@ -65,6 +73,7 @@ exe = EXE(
     codesign_identity=None,
     entitlements_file=None,
     icon=icon,
+    **contents_directory_option,
 )
 coll = COLLECT(
     exe,

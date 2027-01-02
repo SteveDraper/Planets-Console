@@ -317,4 +317,9 @@ def _request_native_quit() -> None:
 
         request_native_quit()
         return
+    if sys.platform == "win32":
+        from server.process_host.native_windows import request_native_quit
+
+        request_native_quit()
+        return
     raise RuntimeError(f"The process host cannot ask for a quit on {sys.platform!r}")

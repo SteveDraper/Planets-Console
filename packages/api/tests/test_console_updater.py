@@ -233,7 +233,7 @@ def test_a_started_update_gives_the_installer_the_checked_file(bench):
     assert bench.installer.prepared_files == [
         ("Planets-Console-0.1.12-macos-arm64.dmg", _CONTENT, _NEWER)
     ]
-    assert len(bench.installer.leftover_workspaces()) == 1
+    assert len(bench.installer.earlier_updates().workspaces) == 1
 
 
 def test_two_simultaneous_starts_make_one_download(bench):
@@ -322,19 +322,19 @@ def test_cancel_before_the_workspace_is_open_downloads_nothing(bench):
     bench.finish()
 
     assert bench.updater.state == ConsoleUpdateIdle()
-    assert bench.installer.leftover_workspaces() == []
+    assert bench.installer.earlier_updates().workspaces == ()
     assert bench.download_count() == 0
 
 
 @pytest.mark.parametrize("reach", [_reach_downloading, _reach_preparing])
 def test_a_cancelled_attempt_removes_its_workspace_and_publishes_nothing(bench, reach):
     reach(bench)
-    assert len(bench.installer.leftover_workspaces()) == 1
+    assert len(bench.installer.earlier_updates().workspaces) == 1
     bench.updater.cancel()
     bench.finish()
 
     assert bench.updater.state == ConsoleUpdateIdle()
-    assert bench.installer.leftover_workspaces() == []
+    assert bench.installer.earlier_updates().workspaces == ()
 
 
 def test_a_cancelled_attempt_that_then_fails_publishes_nothing(bench):
@@ -346,14 +346,14 @@ def test_a_cancelled_attempt_that_then_fails_publishes_nothing(bench):
     bench.finish()
 
     assert bench.updater.state == ConsoleUpdateIdle()
-    assert bench.installer.leftover_workspaces() == []
+    assert bench.installer.earlier_updates().workspaces == ()
 
 
 @pytest.mark.parametrize("reach", [_reach_downloading, _reach_preparing])
 def test_a_cancelled_attempt_leaves_a_newer_one_alone(bench, reach):
     reach(bench)
     cancelled_threads = attempt_threads()
-    [cancelled_workspace] = bench.installer.leftover_workspaces()
+    [cancelled_workspace] = bench.installer.earlier_updates().workspaces
     cancelled_gates = list(bench.gates)
     bench.updater.cancel()
 
@@ -364,11 +364,11 @@ def test_a_cancelled_attempt_leaves_a_newer_one_alone(bench, reach):
     join_attempts(cancelled_threads)
 
     assert bench.updater.state == _DOWNLOADING
-    [workspace] = bench.installer.leftover_workspaces()
+    [workspace] = bench.installer.earlier_updates().workspaces
     assert workspace != cancelled_workspace
     bench.finish()
     assert bench.updater.state == ConsoleUpdateReady(version=_NEWER)
-    assert bench.installer.leftover_workspaces() == [workspace]
+    assert bench.installer.earlier_updates().workspaces == (workspace,)
 
 
 def _dropped_body() -> Iterator[bytes]:
@@ -422,7 +422,7 @@ def test_a_failed_attempt_says_why_and_removes_its_workspace(bench, break_update
     bench.check_and_start()
     bench.finish()
     assert bench.updater.state == _failed(reason)
-    assert bench.installer.leftover_workspaces() == []
+    assert bench.installer.earlier_updates().workspaces == ()
 
 
 def test_a_disk_that_fills_during_the_download_is_reported(bench, monkeypatch):
@@ -433,7 +433,7 @@ def test_a_disk_that_fills_during_the_download_is_reported(bench, monkeypatch):
     bench.check_and_start()
     bench.finish()
     assert bench.updater.state == _failed(ConsoleUpdateFailureReason.DISK_FULL)
-    assert bench.installer.leftover_workspaces() == []
+    assert bench.installer.earlier_updates().workspaces == ()
 
 
 def test_an_unexpected_failure_is_logged_with_its_traceback(bench, caplog):
@@ -477,7 +477,7 @@ def test_restarting_is_shown_only_once_the_restart_has_begun(bench):
         gate.release.set()
     assert restart.result() == ConsoleUpdateRestarting(version=_NEWER)
     assert bench.installer.restart_step.call_count == 1
-    assert len(bench.installer.leftover_workspaces()) == 1
+    assert len(bench.installer.earlier_updates().workspaces) == 1
 
 
 def test_a_restart_that_cannot_begin_fails_and_removes_the_workspace(bench):
@@ -486,7 +486,7 @@ def test_a_restart_that_cannot_begin_fails_and_removes_the_workspace(bench):
     failed = _failed(ConsoleUpdateFailureReason.RESTART_FAILED)
     assert bench.updater.restart() == failed
     assert bench.updater.state == failed
-    assert bench.installer.leftover_workspaces() == []
+    assert bench.installer.earlier_updates().workspaces == ()
 
     bench.installer.restart_step.error = None
     bench.updater.dismiss()
@@ -509,3 +509,10 @@ def test_the_prepared_update_is_kept_while_restarting(bench, monkeypatch):
     gc.collect()
     [kept] = prepared
     assert kept() is not None
+
+
+def test_an_install_that_failed_earlier_is_shown_until_it_is_dismissed():
+    updater = ConsoleUpdater(_INSTALLED, _PLATFORM, failed_version=_NEWER)
+
+    assert updater.state == _failed(ConsoleUpdateFailureReason.INSTALL_FAILED)
+    assert updater.dismiss() == ConsoleUpdateIdle()

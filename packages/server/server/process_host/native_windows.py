@@ -10,6 +10,8 @@ from server.package_identity import APP_USER_MODEL_ID, CONSOLE_PACKAGE_DISPLAY_N
 
 _LOGGER = logging.getLogger("server.process_host.native_windows")
 _KEEP_WNDPROC: list[object] = []
+# The process has one host window. Set while its message loop runs.
+_host_window: int | None = None
 
 WS_OVERLAPPED = 0x00000000
 WS_CAPTION = 0x00C00000
@@ -149,6 +151,14 @@ def declare_win32_prototypes(
     ]
     user32.SendMessageW.restype = lresult
 
+    user32.PostMessageW.argtypes = [
+        wintypes.HWND,
+        wintypes.UINT,
+        wintypes.WPARAM,
+        wintypes.LPARAM,
+    ]
+    user32.PostMessageW.restype = wintypes.BOOL
+
 
 def set_window_icons(user32: object, hwnd: int, instance: int) -> None:
     """Show the executable's icon on the taskbar and in Alt-Tab."""
@@ -167,10 +177,19 @@ def set_window_icons(user32: object, hwnd: int, instance: int) -> None:
         user32.SendMessageW(hwnd, WM_SETICON, kind, icon)
 
 
+def request_native_quit() -> None:
+    """Close the host window as the user does. Callable from any thread; returns without waiting."""
+    if _host_window is None:
+        raise RuntimeError("The process host has no window to close")
+    if not ctypes.windll.user32.PostMessageW(_host_window, WM_CLOSE, 0, 0):
+        raise ctypes.WinError()
+
+
 def run_win32_loop(callbacks: WindowsHostCallbacks) -> None:
     """Block on a hidden/minimized unowned HWND until Close / Alt-F4."""
     from ctypes import wintypes
 
+    global _host_window
     apply_app_user_model_id()
     user32 = ctypes.windll.user32
     kernel32 = ctypes.windll.kernel32
@@ -237,14 +256,18 @@ def run_win32_loop(callbacks: WindowsHostCallbacks) -> None:
     _KEEP_WNDPROC.append(wndproc)
     _LOGGER.info("Starting Win32 message loop")
     msg = MSG()
-    while True:
-        result = user32.GetMessageW(ctypes.byref(msg), None, 0, 0)
-        if result == 0:
-            break
-        if result == -1:
-            raise ctypes.WinError()
-        user32.TranslateMessage(ctypes.byref(msg))
-        user32.DispatchMessageW(ctypes.byref(msg))
+    _host_window = hwnd
+    try:
+        while True:
+            result = user32.GetMessageW(ctypes.byref(msg), None, 0, 0)
+            if result == 0:
+                break
+            if result == -1:
+                raise ctypes.WinError()
+            user32.TranslateMessage(ctypes.byref(msg))
+            user32.DispatchMessageW(ctypes.byref(msg))
+    finally:
+        _host_window = None
 
 
 def _make_wnd_proc(callbacks: WindowsHostCallbacks, user32: object):

@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import subprocess
 import sys
+import threading
 from collections.abc import Callable
 from pathlib import Path
 
@@ -12,6 +13,8 @@ from server.package_identity import CONSOLE_PACKAGE_DISPLAY_NAME
 
 LOG_DIR_NAME = "logs"
 LOG_FILE_NAME = "process-host.log"
+# A dialog that nobody closes must not keep the process, and its single-instance lock, for good.
+FAILURE_DIALOG_LIMIT_SECONDS = 120.0
 
 _LOGGER = logging.getLogger("server.process_host")
 
@@ -67,7 +70,7 @@ def _show_macos_dialog(message: str) -> None:
             ["osascript", "-e", script],
             check=False,
             capture_output=True,
-            timeout=120,
+            timeout=FAILURE_DIALOG_LIMIT_SECONDS,
         )
     except subprocess.TimeoutExpired:
         _LOGGER.warning("Nobody closed the macOS failure dialog")
@@ -76,6 +79,21 @@ def _show_macos_dialog(message: str) -> None:
 
 
 def _show_windows_dialog(message: str) -> None:
+    """Show the message until it is closed or the limit is over.
+
+    A message box has no time limit of its own. One that is still open goes away with the
+    process, which ends after its failure dialog.
+    """
+    dialog = threading.Thread(
+        target=_show_message_box, args=(message,), name="failure-dialog", daemon=True
+    )
+    dialog.start()
+    dialog.join(FAILURE_DIALOG_LIMIT_SECONDS)
+    if dialog.is_alive():
+        _LOGGER.warning("Nobody closed the Windows failure dialog")
+
+
+def _show_message_box(message: str) -> None:
     try:
         import ctypes
 

@@ -241,7 +241,7 @@ export interface components {
          * @description Why an update could not be installed.
          * @enum {string}
          */
-        ConsoleUpdateFailureReason: "not_in_applications" | "folder_not_writable" | "download_failed" | "download_corrupt" | "disk_full" | "installer_invalid" | "restart_failed" | "unexpected";
+        ConsoleUpdateFailureReason: "not_in_applications" | "not_installed" | "folder_not_writable" | "download_failed" | "download_corrupt" | "disk_full" | "installer_invalid" | "restart_failed" | "install_failed" | "unexpected";
         /**
          * ConsoleUpdateIdleResponse
          * @description No update is under way.

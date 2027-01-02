@@ -20,7 +20,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 # Inno wrapper source next to console_package.spec (ADR 0028).
 _ISS_PATH = REPO_ROOT / "scripts" / "console_package.iss"
 
-_CHECKED_SECTIONS = ("Files", "Dirs", "InstallDelete", "UninstallDelete")
+_CHECKED_SECTIONS = ("Files", "Dirs", "InstallDelete", "UninstallDelete", "Code")
 
 _WRAPPER_MISSING_REASON = (
     "Inno installer wrapper source is required at scripts/console_package.iss. "

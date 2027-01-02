@@ -22,7 +22,7 @@ from api.models.console_update import ConsoleUpdateFailureReason
 from api.services.console_update_service import get_console_updater
 from api_test_support.console_installer_contract import ConsoleInstallerContract
 from server.package_identity import CFBUNDLE_IDENTIFIER
-from server.process_host import macos_installer, runtime
+from server.process_host import disk_space, macos_installer, runtime
 from server.process_host.macos_installer import (
     CommandError,
     MacosConsoleInstaller,
@@ -173,7 +173,7 @@ class TestOpenWorkspace:
     def _refusal(self, installer: MacosConsoleInstaller) -> ConsoleUpdateFailureReason:
         with pytest.raises(ConsoleInstallError) as caught:
             installer.open_workspace()
-        assert installer.leftover_workspaces() == []
+        assert installer.earlier_updates().workspaces == ()
         return caught.value.reason
 
     def test_is_a_hidden_empty_folder_beside_the_installed_app(self, installer, installed_app):
@@ -239,7 +239,7 @@ class TestOpenWorkspace:
     ):
         app_size = sum(path.stat().st_size for path in installed_app.rglob("*") if path.is_file())
         free = SimpleNamespace(free=2 * app_size)
-        monkeypatch.setattr(macos_installer.shutil, "disk_usage", lambda path: free)
+        monkeypatch.setattr(disk_space.shutil, "disk_usage", lambda path: free)
         installer.discard_workspace(installer.open_workspace())
 
         free.free -= 1
@@ -312,7 +312,7 @@ class TestPrepare:
 
     def test_needs_free_space_for_the_app_in_the_image(self, prepare, commands, monkeypatch):
         monkeypatch.setattr(
-            macos_installer.shutil,
+            disk_space.shutil,
             "disk_usage",
             lambda path: SimpleNamespace(free=_APP_CONTENT_SIZE),
         )
@@ -324,10 +324,10 @@ class TestPrepare:
 class TestLeftovers:
     def test_only_those_of_this_user_count(self, installer, monkeypatch):
         workspace = installer.open_workspace()
-        assert installer.leftover_workspaces() == [workspace]
+        assert installer.earlier_updates().workspaces == (workspace,)
 
         monkeypatch.setattr(macos_installer.os, "getuid", lambda: workspace.stat().st_uid + 1)
-        assert installer.leftover_workspaces() == []
+        assert installer.earlier_updates().workspaces == ()
 
     def test_a_mounted_image_is_detached_before_the_folder_is_deleted(
         self, installer, commands, monkeypatch
@@ -407,7 +407,7 @@ class TestRestart:
         assert _app_version(installed_app) == str(_INSTALLED_VERSION)
         exchange()
         assert _app_version(installed_app) == str(_NEW_VERSION)
-        [workspace] = installer.leftover_workspaces()
+        [workspace] = installer.earlier_updates().workspaces
         assert _app_version(workspace / _APP_NAME) == str(_INSTALLED_VERSION)
         assert waiting.poll() is None
         assert not opened.exists()

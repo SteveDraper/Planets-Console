@@ -83,6 +83,11 @@ jobs:
         if: runner.os == 'macOS'
         run: make test_macos_host
 
+      - name: Run tests that need Windows
+        if: runner.os == 'Windows'
+        shell: bash
+        run: make test_windows
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:

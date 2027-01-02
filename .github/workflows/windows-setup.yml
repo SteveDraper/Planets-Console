@@ -1,0 +1,63 @@
+# Run the real setup program against a tiny packaged app, and the host code that only Windows has.
+#
+# Not a release build: it makes no artifact but its own logs. Its tests also run in the Windows
+# release build (console-package-release.yml).
+
+name: windows-setup
+
+on:
+  pull_request:
+    branches: [main, master]
+    paths:
+      - ".github/workflows/windows-setup.yml"
+      - "Makefile"
+      - "packages/server/server/package_identity.py"
+      - "packages/server/server/process_host/disk_space.py"
+      - "packages/server/server/process_host/native_windows.py"
+      - "packages/server/server/process_host/support.py"
+      - "packages/server/server/process_host/windows_installer.py"
+      - "packages/server/tests/test_process_host_native_windows.py"
+      - "packages/server/tests/test_windows_installer.py"
+      - "scripts/bundle_console_package.py"
+      - "scripts/console_package.iss"
+      - "scripts/console_package.spec"
+      - "scripts/wrap_console_package.py"
+      - "scripts/tests/setup_program_app/**"
+      - "scripts/tests/test_console_setup_program.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-setup-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-setup:
+    name: windows setup
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "latest"
+
+      - name: Set up Python
+        run: uv python install 3.14
+
+      - name: Run tests that need Windows
+        shell: bash
+        run: make test_windows
+
+      - name: Upload setup logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-setup-logs
+          path: windows-setup-tests/**/*.log
+          if-no-files-found: ignore

@@ -90,7 +90,8 @@ class ConsoleUpdater:
 
     Holds the one update state of the process. Commands return the state that they leave, and
     one that does not apply to the current state changes nothing. Without an ``installer``,
-    updates are found but cannot be installed.
+    updates are found but cannot be installed. ``failed_version`` is an update that an earlier
+    process could not install: the updater starts with that failure.
 
     ``_lock`` guards the state and the fields beside it. No I/O and no installer call happens
     under it.
@@ -101,13 +102,18 @@ class ConsoleUpdater:
         version: SemVer,
         platform: ConsolePlatform,
         installer: ConsoleInstaller | None = None,
+        failed_version: SemVer | None = None,
     ) -> None:
         self.version = version
         self.platform = platform
         self._installer = installer
         self._lock = threading.Lock()
         self._offer: _Offer | None = None
-        self._state: ConsoleUpdateState = ConsoleUpdateIdle()
+        self._state: ConsoleUpdateState = (
+            ConsoleUpdateIdle()
+            if failed_version is None
+            else _failed(failed_version, ConsoleUpdateFailureReason.INSTALL_FAILED)
+        )
         self._attempt: _Attempt | None = None
         """The attempt under way: set exactly while downloading or preparing."""
         self._staged: _StagedUpdate | None = None

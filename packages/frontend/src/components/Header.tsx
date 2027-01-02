@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { AnalyticShellScope } from '../api/bff'
+import { dismissConsoleUpdateFailure } from '../api/consoleUpdateClient'
 import { ChevronDown, ChevronUp, MoreVertical, RefreshCw } from 'lucide-react'
 import { restoreFocusToElementOrFallback } from '../lib/restoreFocus'
 import { cn } from '../lib/utils'
@@ -15,7 +16,7 @@ import { CheckForUpdatesModal } from './CheckForUpdatesModal'
 import { DiagnosticsModal } from './DiagnosticsModal'
 import { HeaderMenuItem } from './HeaderMenuItem'
 import { SettingsModal } from './SettingsModal'
-import { useConsoleUpdateState } from './useConsoleUpdateState'
+import { useConsoleUpdateCommand, useConsoleUpdateState } from './useConsoleUpdateState'
 type ViewMode = 'tabular' | 'map'
 
 type HeaderProps = {
@@ -89,8 +90,14 @@ export function Header({
   const [loginModalKey, setLoginModalKey] = useState(0)
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
   const [isAboutOpen, setIsAboutOpen] = useState(false)
-  const [isCheckForUpdatesOpen, setIsCheckForUpdatesOpen] = useState(false)
   const consoleUpdate = useConsoleUpdateState({ isEnabled: canCheckForUpdates })
+  const consoleUpdateCommand = useConsoleUpdateCommand()
+  // Until the user opens or closes the dialog, it is open if an earlier install failed.
+  const [updateDialogChoice, setUpdateDialogChoice] = useState<boolean | null>(null)
+  const isInstallFailed =
+    consoleUpdate.data?.status === 'failed' && consoleUpdate.data.reason === 'install_failed'
+  // Both dialogs can open at launch, and one Escape would close both.
+  const isCheckForUpdatesOpen = (updateDialogChoice ?? isInstallFailed) && !isLoginModalOpen
   const [isDiagnosticsOpen, setIsDiagnosticsOpen] = useState(false)
   const [isHeaderMenuOpen, setIsHeaderMenuOpen] = useState(false)
   const headerMenuIdRoot = useId()
@@ -116,6 +123,13 @@ export function Header({
   }
 
   const displayTurnInput = turnInputDraft ?? committedTurnStr
+
+  const closeCheckForUpdates = () => {
+    setUpdateDialogChoice(false)
+    if (consoleUpdate.data?.status === 'failed') {
+      consoleUpdateCommand.mutate(dismissConsoleUpdateFailure)
+    }
+  }
 
   const openLoginModal = () => {
     setLoginModalKey((k) => k + 1)
@@ -408,7 +422,7 @@ export function Header({
                 <HeaderMenuItem
                   onSelect={() => {
                     closeHeaderMenu()
-                    setIsCheckForUpdatesOpen(true)
+                    setUpdateDialogChoice(true)
                   }}
                 >
                   {consoleUpdate.data?.status === 'ready'
@@ -477,7 +491,8 @@ export function Header({
       )}
       {isCheckForUpdatesOpen && (
         <CheckForUpdatesModal
-          onClose={() => setIsCheckForUpdatesOpen(false)}
+          onClose={closeCheckForUpdates}
+          onTryAgain={() => setUpdateDialogChoice(true)}
           returnFocusRef={headerMenuTriggerRef}
         />
       )}

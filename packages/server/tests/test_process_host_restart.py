@@ -2,15 +2,24 @@
 
 from __future__ import annotations
 
+import ctypes
 import sys
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
+from api.console_installer import EarlierUpdates
 from api.console_release import SemVer
-from server.process_host import console_update_setup, runtime
+from api.models.console_update import (
+    ConsoleUpdateFailed,
+    ConsoleUpdateFailureReason,
+    ConsoleUpdateIdle,
+)
+from api.services.console_update_service import get_console_updater
+from server.process_host import console_update_setup, native_windows, runtime
 from server.process_host.runtime import ProcessHostSession, _run_as_primary
 from server.process_host.single_instance import LOCK_FILE_NAME, SingleInstanceLock
 from server.process_host.support import HostFailure
@@ -82,10 +91,27 @@ class TestStopThen:
 
         assert session.after_stop is _no_action
 
-    def test_is_refused_where_the_host_cannot_ask_for_a_quit(self, session, monkeypatch):
+    def test_closes_the_host_window_on_windows(self, session, monkeypatch):
+        messages: list[tuple[int, ...]] = []
+
+        def post_message(*message: int) -> int:
+            messages.append(message)
+            return 1
+
+        user32 = SimpleNamespace(PostMessageW=post_message)
+        monkeypatch.setattr(ctypes, "windll", SimpleNamespace(user32=user32), raising=False)
+        monkeypatch.setattr(native_windows, "_host_window", 42)
         monkeypatch.setattr(sys, "platform", "win32")
 
-        with pytest.raises(RuntimeError, match="win32"):
+        session.stop_then(_no_action)
+
+        assert messages == [(42, native_windows.WM_CLOSE, 0, 0)]
+        assert session.after_stop is _no_action
+
+    def test_is_refused_where_the_host_cannot_ask_for_a_quit(self, session, monkeypatch):
+        monkeypatch.setattr(sys, "platform", "linux")
+
+        with pytest.raises(RuntimeError, match="linux"):
             session.stop_then(_no_action)
 
         assert session.after_stop is None
@@ -211,13 +237,14 @@ class _InstallerWithLeftovers:
     leftovers: list[Path]
     undeletable: Path | None = None
     list_error: Exception | None = None
+    failed_version: SemVer | None = None
     finished: threading.Event = field(default_factory=threading.Event)
 
-    def leftover_workspaces(self) -> list[Path]:
+    def earlier_updates(self) -> EarlierUpdates:
         self.events.append("listed")
         if self.list_error is not None:
             raise self.list_error
-        return self.leftovers
+        return EarlierUpdates(tuple(self.leftovers), self.failed_version)
 
     def discard_workspace(self, workspace: Path) -> None:
         self.events.append(f"discarded {workspace.name}")
@@ -305,3 +332,12 @@ class TestLeftoversOfEarlierUpdates:
 
         assert installer.events == ["listed", "serving", "healthy"]
         assert stub_hard_exit == [0]
+        assert get_console_updater().state == ConsoleUpdateIdle()
+
+    def test_an_update_that_was_not_installed_is_the_first_state(self, run_host_with):
+        run_host_with(_InstallerWithLeftovers([], [], failed_version=SemVer(0, 1, 12)))
+
+        state = get_console_updater().state
+        assert isinstance(state, ConsoleUpdateFailed)
+        assert state.version == SemVer(0, 1, 12)
+        assert state.reason is ConsoleUpdateFailureReason.INSTALL_FAILED

@@ -14,7 +14,9 @@ from bundle_console_package import BUNDLE_NAME, DIST_DIR_RELATIVE
 from server.package_identity import (
     CONSOLE_PACKAGE_DISPLAY_NAME,
     INNO_APP_ID,
+    WINDOWS_CONTENTS_DIRECTORY_PREFIX,
     version_from_pyproject,
+    windows_contents_directory,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -151,13 +153,48 @@ def test_inno_script_is_per_user_start_menu_no_desktop():
     assert CONSOLE_PACKAGE_DISPLAY_NAME not in text
     assert INNO_APP_ID not in text
     assert INNO_APP_ID.removeprefix("{").removesuffix("}") not in text
-    assert r'Name: "{autoprograms}\{#MyAppName}"' in text
+    assert r'#define ShortcutPath "{autoprograms}\" + MyAppName' in text
     assert "autodesktop" not in text.lower()
     assert "desktopicon" not in text.lower()
-    assert "[UninstallDelete]" not in text
     assert "[Dirs]" not in text
     assert "[Files]" in text
     assert "{app}" in text
+
+
+def _inno_section_entries(text: str, name: str) -> list[str]:
+    body = text.split(f"[{name}]\n", 1)[1].split("\n[", 1)[0]
+    return [line for line in body.splitlines() if line and not line.startswith(";")]
+
+
+def test_inno_script_deletes_only_inside_the_app_folder():
+    text = _ISS_PATH.read_text(encoding="utf-8")
+    assert _inno_section_entries(text, "UninstallDelete") == [
+        r'Type: files; Name: "{app}\{#MyAppExeName}"',
+        r'Type: files; Name: "{app}\{#NewExeName}"',
+        r'Type: files; Name: "{#ShortcutPath}.lnk"',
+        r'Type: filesandordirs; Name: "{app}\{#MyContentsPrefix}*"',
+        r'Type: dirifempty; Name: "{app}"',
+    ]
+    assert "[InstallDelete]" not in text
+    code = text.split("[Code]", 1)[1]
+    assert code.count("DelTree(") == 1
+    assert r"DelTree(ExpandConstant('{app}\') + Found.Name" in code
+    assert r"FindFirst(ExpandConstant('{app}\{#MyContentsPrefix}*')" in code
+    assert "DeleteFile(" not in code
+
+
+def test_windows_contents_directory_starts_with_the_prefix_that_setup_deletes():
+    assert windows_contents_directory("0.1.14") == f"{WINDOWS_CONTENTS_DIRECTORY_PREFIX}-0.1.14"
+
+
+def test_windows_onedir_layout_is_one_exe_and_its_program_folder(tmp_path):
+    version = SemVer(0, 1, 14)
+    (tmp_path / f"{BUNDLE_NAME}.exe").touch()
+    (tmp_path / "_internal-0.1.14").mkdir()
+    wrap.require_windows_onedir_layout(tmp_path, version)
+    (tmp_path / "extra.dll").touch()
+    with pytest.raises(ValueError, match="extra.dll"):
+        wrap.require_windows_onedir_layout(tmp_path, version)
 
 
 def test_iscc_compile_args_pass_defines(tmp_path):
@@ -181,6 +218,8 @@ def test_iscc_compile_args_pass_defines(tmp_path):
     assert f"/DMyAppExeName={BUNDLE_NAME}.exe" in args
     assert f"/DMyAppId={{{INNO_APP_ID}" in args
     assert f"/DMyAppIcon={icon}" in args
+    assert "/DMyContentsDirectory=_internal-0.1.0" in args
+    assert "/DMyContentsPrefix=_internal" in args
     assert f"/DSourceDir={source}" in args
     assert f"/DOutputDir={output}" in args
     assert "/DOutputBaseFilename=Planets-Console-0.1.0-windows-x64-setup" in args
@@ -199,7 +238,8 @@ def test_release_workflow_pinned_runners_tag_and_dispatch():
     assert "os: macos-15" in text
     assert "os: windows-2025" in text
     assert "runs-on: ${{ matrix.os }}" in text
-    assert text.index("run: make test_macos_host") < text.index("scripts/bundle_console_package.py")
+    for host_tests in ("run: make test_macos_host", "run: make test_windows"):
+        assert text.index(host_tests) < text.index("scripts/bundle_console_package.py")
     on_start = text.find("\non:\n")
     assert on_start >= 0
     on_rest = text[on_start + 1 :]
