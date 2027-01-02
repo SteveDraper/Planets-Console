@@ -38,12 +38,19 @@ jobs:
         env:
           PYTHONPATH: scripts;packages/server;packages/bff;packages/api
 
+      # The app writes its reports on another drive, and one upload cannot span two drives.
+      - name: Collect app reports
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p trial-logs
+          cp -r "$TEMP/planets-console-setup-program-app" trial-logs/ || true
+          cp trial/*/*.log trial-logs/ || true
+
       - name: Upload reports and logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: setup-program-logs
-          path: |
-            trial/**/*.log
-            ~/AppData/Local/Temp/planets-console-setup-program-app/*
+          path: trial-logs/**
           if-no-files-found: ignore

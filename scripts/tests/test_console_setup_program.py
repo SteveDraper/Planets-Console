@@ -2,21 +2,28 @@
 
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+from api.console_release import parse_semver
 from bundle_console_package import BUNDLE_NAME
+from console_icon import require_console_icon
 from server.package_identity import windows_contents_directory
+from wrap_console_package import find_iscc, iscc_compile_args, iss_path
 
-from tests.setup_program_app.app import EXCHANGE_DIRECTORY, STOP_FILE
-from tests.setup_program_app.build import build_app
+from tests.setup_program_app.app import EXCHANGE_DIRECTORY, EXIT_CODE_FILE, STOP_FILE
+from tests.setup_program_app.build import REPO_ROOT, build_app
+from tests.setup_program_app.setup_launch import setup_command
 
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="runs Windows programs")
 
@@ -24,6 +31,23 @@ OLD_VERSION = "0.0.1"
 NEW_VERSION = "0.0.2"
 EXE_NAME = f"{BUNDLE_NAME}.exe"
 REPLACE_REPETITIONS = 10
+
+# The test app's own identity, so that it never touches an installed console.
+TEST_APP_ID = "{5B0C7C52-0E0B-4C57-9D0C-6B7B0E2C9A11}"
+TEST_DISPLAY_NAME = "Setup Program Test App"
+LOCAL_APP_DATA = Path(os.environ.get("LOCALAPPDATA", ""))
+ROAMING_APP_DATA = Path(os.environ.get("APPDATA", ""))
+INSTALL_DIRECTORY = LOCAL_APP_DATA / "Programs" / TEST_DISPLAY_NAME
+INSTALLED_EXE = INSTALL_DIRECTORY / EXE_NAME
+SHORTCUT = ROAMING_APP_DATA / "Microsoft/Windows/Start Menu/Programs" / f"{TEST_DISPLAY_NAME}.lnk"
+
+SETUP_TIME_LIMIT_SECONDS = 180
+SLOW_EXIT_SECONDS = 20
+# ExitCodeExeNotReplaced in console_package.iss.
+EXIT_CODE_EXE_NOT_REPLACED = 100
+WM_NULL = 0x0000
+WM_GETTEXT = 0x000D
+SMTO_ABORTIFHUNG = 0x0002
 
 
 def wait_for[T](read: Callable[[], T | None], *, seconds: float, what: str) -> T:
@@ -125,3 +149,257 @@ def test_running_exe_cannot_be_replaced_until_it_exits(packaged_apps, exchange_d
         STOP_FILE.touch()
         updated.wait(timeout=30)
     print("seconds from exit to replacement:", [round(each, 3) for each in release_times])
+
+
+@pytest.fixture(scope="session")
+def setup_programs(packaged_apps, tmp_path_factory) -> dict[str, Path]:
+    output = tmp_path_factory.mktemp("setup programs")
+    programs = {}
+    for version, onedir in packaged_apps.items():
+        subprocess.run(
+            iscc_compile_args(
+                find_iscc(),
+                iss_path(REPO_ROOT),
+                version=parse_semver(version),
+                icon=require_console_icon(REPO_ROOT, "win32"),
+                source_dir=onedir,
+                output_dir=output,
+                output_base_filename=f"setup-{version}",
+                app_id=TEST_APP_ID,
+                display_name=TEST_DISPLAY_NAME,
+            ),
+            check=True,
+        )
+        programs[version] = output / f"setup-{version}.exe"
+    return programs
+
+
+def remove_installed_app() -> None:
+    STOP_FILE.touch()
+    time.sleep(1)
+    uninstaller = INSTALL_DIRECTORY / "unins000.exe"
+    if uninstaller.exists():
+        subprocess.run([uninstaller, "/VERYSILENT", "/SUPPRESSMSGBOXES"], check=True, timeout=120)
+        wait_for(
+            lambda: True if not uninstaller.exists() else None, seconds=60, what="the uninstall"
+        )
+    left = list(INSTALL_DIRECTORY.rglob("*")) if INSTALL_DIRECTORY.exists() else []
+    print("left after uninstall:", [str(path) for path in left], "shortcut:", SHORTCUT.exists())
+    shutil.rmtree(INSTALL_DIRECTORY, ignore_errors=True)
+    SHORTCUT.unlink(missing_ok=True)
+    STOP_FILE.unlink()
+
+
+@pytest.fixture
+def installed_old_version(setup_programs, exchange_directory, tmp_path) -> Iterator[Path]:
+    """A first install by hand, of the old version."""
+    remove_installed_app()
+    run_hand_install(setup_programs[OLD_VERSION], log=tmp_path / "first-install.log")
+    yield INSTALLED_EXE
+    remove_installed_app()
+
+
+def run_hand_install(setup: Path, *, log: Path) -> None:
+    subprocess.run(
+        [setup, "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", f"/LOG={log}"],
+        check=True,
+        timeout=SETUP_TIME_LIMIT_SECONDS,
+    )
+
+
+def start_installed_app(command: list[str], *extra: str) -> subprocess.Popen:
+    return subprocess.Popen([INSTALLED_EXE, "--start", json.dumps(command), *extra])
+
+
+def reopened_report(version: str, first_pid: int, *, seconds: float) -> dict:
+    return wait_for(
+        lambda: next(
+            (
+                each
+                for each in read_reports()
+                if each["version"] == version and each["pid"] != first_pid
+            ),
+            None,
+        ),
+        seconds=seconds,
+        what=f"reopening of version {version}",
+    )
+
+
+def program_folders() -> set[str]:
+    return {path.name for path in INSTALL_DIRECTORY.glob("_internal*")}
+
+
+def read_shortcut() -> tuple[str, str]:
+    script = (
+        f"$s = (New-Object -ComObject WScript.Shell).CreateShortcut('{SHORTCUT}');"
+        "$s.TargetPath; $s.IconLocation"
+    )
+    done = subprocess.run(
+        ["powershell", "-NoProfile", "-Command", script], check=True, capture_output=True, text=True
+    )
+    target, icon = done.stdout.strip().splitlines()
+    return target, icon
+
+
+@dataclass(frozen=True)
+class SetupWindow:
+    answers: bool
+    texts: tuple[str, ...]
+
+
+def read_setup_window() -> SetupWindow | None:
+    """Ask setup's window for an answer and read the texts in it."""
+    from ctypes import wintypes
+
+    user32 = ctypes.WinDLL("user32")
+    enum_callback = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    user32.EnumWindows.argtypes = [enum_callback, wintypes.LPARAM]
+    user32.EnumChildWindows.argtypes = [wintypes.HWND, enum_callback, wintypes.LPARAM]
+    user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    user32.IsWindowVisible.argtypes = [wintypes.HWND]
+    user32.SendMessageTimeoutW.argtypes = [
+        wintypes.HWND,
+        wintypes.UINT,
+        wintypes.WPARAM,
+        wintypes.LPARAM,
+        wintypes.UINT,
+        wintypes.UINT,
+        ctypes.c_void_p,
+    ]
+    user32.SendMessageTimeoutW.restype = ctypes.c_ssize_t
+
+    def send(window: int, message: int, wparam: int = 0, lparam: int = 0) -> bool:
+        answer = user32.SendMessageTimeoutW(
+            window, message, wparam, lparam, SMTO_ABORTIFHUNG, 1000, None
+        )
+        return answer != 0
+
+    found: list[int] = []
+
+    @enum_callback
+    def on_window(window, _):
+        name = ctypes.create_unicode_buffer(256)
+        user32.GetClassNameW(window, name, 256)
+        if name.value == "TWizardForm" and user32.IsWindowVisible(window):
+            found.append(window)
+        return True
+
+    user32.EnumWindows(on_window, 0)
+    if not found:
+        return None
+    texts: list[str] = []
+
+    @enum_callback
+    def on_child(window, _):
+        text = ctypes.create_unicode_buffer(512)
+        if send(window, WM_GETTEXT, 512, ctypes.addressof(text)) and text.value:
+            texts.append(text.value)
+        return True
+
+    answers = send(found[0], WM_NULL)
+    user32.EnumChildWindows(found[0], on_child, 0)
+    return SetupWindow(answers=answers, texts=tuple(texts))
+
+
+def test_first_install_has_exe_shortcut_and_icon(installed_old_version, tmp_path):
+    assert " " in str(INSTALLED_EXE)
+    assert program_folders() == {windows_contents_directory(OLD_VERSION)}
+    assert not (INSTALL_DIRECTORY / f"{EXE_NAME}.new").exists()
+    target, icon = read_shortcut()
+    assert Path(target) == INSTALLED_EXE
+    assert icon in {",0", f"{INSTALLED_EXE},0"}
+    os.startfile(SHORTCUT)
+    report = wait_for_report(OLD_VERSION)
+    assert Path(report["executable"]) == INSTALLED_EXE
+
+
+def test_update_waits_for_a_slow_exit_and_reopens_the_new_version(
+    installed_old_version, setup_programs, packaged_apps, tmp_path
+):
+    log = tmp_path / "slow exit.log"
+    command = setup_command(setup_programs[NEW_VERSION], log=log, relaunch=INSTALLED_EXE)
+    running = start_installed_app(command, "--exit-after", str(SLOW_EXIT_SECONDS))
+    windows: list[SetupWindow] = []
+    while running.poll() is None:
+        window = read_setup_window()
+        if window is not None:
+            windows.append(window)
+        time.sleep(1)
+    report = reopened_report(NEW_VERSION, running.pid, seconds=60)
+
+    new_contents = windows_contents_directory(NEW_VERSION)
+    assert Path(report["executable"]) == INSTALLED_EXE
+    assert report["arguments"] == []
+    assert Path(report["contents_directory"]).name == new_contents
+    assert report["pyinstaller_variables"] == {} or all(
+        windows_contents_directory(OLD_VERSION) not in value
+        for value in report["pyinstaller_variables"].values()
+    )
+    path_entries = report["path"].split(os.pathsep)
+    old_folder = str(INSTALL_DIRECTORY / windows_contents_directory(OLD_VERSION))
+    assert old_folder not in path_entries
+    assert digest(INSTALLED_EXE) == digest(packaged_apps[NEW_VERSION] / EXE_NAME)
+    assert program_folders() == {new_contents}
+    assert SHORTCUT.exists()
+
+    print("variables of the reopened app:", report["pyinstaller_variables"])
+    print("window samples:", len(windows), "last texts:", windows[-1].texts if windows else None)
+    assert len(windows) >= SLOW_EXIT_SECONDS // 2
+    assert all(window.answers for window in windows)
+    waiting = [each for each in windows if any("Waiting for" in text for text in each.texts)]
+    assert len(waiting) >= SLOW_EXIT_SECONDS // 2
+
+
+def test_exe_held_past_the_limit_leaves_and_reopens_the_old_version(
+    installed_old_version, setup_programs, packaged_apps, tmp_path
+):
+    log = tmp_path / "held exe.log"
+    command = setup_command(setup_programs[NEW_VERSION], log=log, relaunch=INSTALLED_EXE)
+    running = start_installed_app(command)
+    report = reopened_report(OLD_VERSION, running.pid, seconds=SETUP_TIME_LIMIT_SECONDS)
+
+    assert running.poll() is None
+    assert report["arguments"] == []
+    assert digest(INSTALLED_EXE) == digest(packaged_apps[OLD_VERSION] / EXE_NAME)
+    assert windows_contents_directory(OLD_VERSION) in program_folders()
+    assert SHORTCUT.exists()
+    exit_code = wait_for(
+        lambda: EXIT_CODE_FILE.read_text("utf-8") or None if EXIT_CODE_FILE.exists() else None,
+        seconds=30,
+        what="the end of setup",
+    )
+    assert int(exit_code) == EXIT_CODE_EXE_NOT_REPLACED
+
+    STOP_FILE.touch()
+    running.wait(timeout=30)
+    time.sleep(1)
+    STOP_FILE.unlink()
+    for path in EXCHANGE_DIRECTORY.glob("report-*.json"):
+        path.unlink()
+    subprocess.Popen([INSTALLED_EXE])
+    wait_for_report(OLD_VERSION)
+
+
+@pytest.mark.parametrize("inherit", [False, True])
+def test_started_program_gets_nothing_from_the_app(inherit, installed_old_version, tmp_path):
+    """The inheriting run shows that the probe can see what the clean-up removes."""
+    output = tmp_path / "child.json"
+    probe = REPO_ROOT / "scripts" / "tests" / "setup_program_app" / "child_probe.py"
+    extra = ["--inherit"] if inherit else []
+    start_installed_app([sys._base_executable, str(probe), str(output)], *extra)
+    child = wait_for(
+        lambda: json.loads(output.read_text("utf-8")) if output.exists() else None,
+        seconds=60,
+        what="the started program",
+    )
+    print("inherit:", inherit, child["pyinstaller_names"], repr(child["dll_directory"]))
+    app_entries = [
+        each for each in child["path"].split(os.pathsep) if str(INSTALL_DIRECTORY) in each
+    ]
+    if inherit:
+        assert child["pyinstaller_names"] and child["dll_directory"]
+    else:
+        assert child["pyinstaller_names"] == []
+        assert child["dll_directory"] == ""
+        assert app_entries == []

@@ -36,7 +36,9 @@ from console_icon import require_console_icon  # noqa: E402
 from server.package_identity import (  # noqa: E402
     CONSOLE_PACKAGE_DISPLAY_NAME,
     INNO_APP_ID,
+    WINDOWS_CONTENTS_DIRECTORY_PREFIX,
     version_from_pyproject,
+    windows_contents_directory,
 )
 
 ISS_RELATIVE = Path("scripts") / "console_package.iss"
@@ -205,19 +207,31 @@ def iscc_compile_args(
     source_dir: Path,
     output_dir: Path,
     output_base_filename: str,
+    app_id: str = INNO_APP_ID,
+    display_name: str = CONSOLE_PACKAGE_DISPLAY_NAME,
 ) -> list[str]:
     return [
         str(iscc),
         f"/DMyAppVersion={version}",
-        f"/DMyAppName={CONSOLE_PACKAGE_DISPLAY_NAME}",
+        f"/DMyAppName={display_name}",
         f"/DMyAppExeName={_windows_exe_name()}",
-        f"/DMyAppId={_inno_app_id_compiler_value(INNO_APP_ID)}",
+        f"/DMyAppId={_inno_app_id_compiler_value(app_id)}",
         f"/DMyAppIcon={icon}",
+        f"/DMyContentsDirectory={windows_contents_directory(str(version))}",
+        f"/DMyContentsPrefix={WINDOWS_CONTENTS_DIRECTORY_PREFIX}",
         f"/DSourceDir={source_dir}",
         f"/DOutputDir={output_dir}",
         f"/DOutputBaseFilename={output_base_filename}",
         str(iss),
     ]
+
+
+def require_windows_onedir_layout(onedir: Path, version: SemVer) -> None:
+    """Refuse anything beside the exe and the program folder, which setup would not replace."""
+    expected = {_windows_exe_name(), windows_contents_directory(str(version))}
+    found = {path.name for path in onedir.iterdir()}
+    if found != expected:
+        raise ValueError(f"{onedir} must hold exactly {sorted(expected)}, found {sorted(found)}")
 
 
 def wrap_windows_setup(repo_root: Path, version: SemVer) -> Path:
@@ -227,6 +241,7 @@ def wrap_windows_setup(repo_root: Path, version: SemVer) -> Path:
         raise FileNotFoundError(
             f"bundler onedir exe is missing at {exe}; run: make bundle_console_package"
         )
+    require_windows_onedir_layout(onedir, version)
     iss = iss_path(repo_root)
     if not iss.is_file():
         raise FileNotFoundError(f"Inno script is missing: {iss}")
@@ -299,7 +314,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     try:
         wrapped = wrap_console_package(repo_root, version)
-    except (FileNotFoundError, RuntimeError, subprocess.CalledProcessError) as exc:
+    except (FileNotFoundError, RuntimeError, ValueError, subprocess.CalledProcessError) as exc:
         print(exc, file=sys.stderr)
         return 1
     print(wrapped)
