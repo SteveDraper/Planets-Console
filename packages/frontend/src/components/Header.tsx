@@ -90,10 +90,7 @@ export function Header({
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
   const [isAboutOpen, setIsAboutOpen] = useState(false)
   const [isCheckForUpdatesOpen, setIsCheckForUpdatesOpen] = useState(false)
-  const consoleUpdate = useConsoleUpdateState({
-    isEnabled: canCheckForUpdates,
-    isDialogOpen: isCheckForUpdatesOpen,
-  })
+  const consoleUpdate = useConsoleUpdateState({ isEnabled: canCheckForUpdates })
   const [isDiagnosticsOpen, setIsDiagnosticsOpen] = useState(false)
   const [isHeaderMenuOpen, setIsHeaderMenuOpen] = useState(false)
   const headerMenuIdRoot = useId()

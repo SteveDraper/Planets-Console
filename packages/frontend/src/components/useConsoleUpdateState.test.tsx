@@ -45,7 +45,7 @@ describe('useConsoleUpdateState', () => {
   })
 
   it('requests nothing when it is not enabled', async () => {
-    renderWithClient(useConsoleUpdateState, { isEnabled: false, isDialogOpen: false })
+    renderWithClient(useConsoleUpdateState, { isEnabled: false })
     await settle(5000)
     await returnToTab()
     expect(stateMock).not.toHaveBeenCalled()
@@ -56,7 +56,7 @@ describe('useConsoleUpdateState', () => {
     { status: 'preparing', version: '0.1.12' },
   ])('polls each second while $status, with the dialog closed', async (state) => {
     stateMock.mockResolvedValue(state)
-    renderWithClient(useConsoleUpdateState, { isEnabled: true, isDialogOpen: false })
+    renderWithClient(useConsoleUpdateState, { isEnabled: true })
     await settle(100)
     expect(stateMock).toHaveBeenCalledTimes(1)
     await settle(3000)
@@ -67,7 +67,7 @@ describe('useConsoleUpdateState', () => {
     'asks again only on focus while $status, with the dialog closed',
     async (state) => {
       stateMock.mockResolvedValue(state)
-      renderWithClient(useConsoleUpdateState, { isEnabled: true, isDialogOpen: false })
+      renderWithClient(useConsoleUpdateState, { isEnabled: true })
       await settle(5000)
       expect(stateMock).toHaveBeenCalledTimes(1)
       await returnToTab()
@@ -78,7 +78,7 @@ describe('useConsoleUpdateState', () => {
   it('polls once a second for the header and the open dialog together', async () => {
     stateMock.mockResolvedValue({ status: 'preparing', version: '0.1.12' })
     renderWithClient(() => {
-      useConsoleUpdateState({ isEnabled: true, isDialogOpen: false })
+      useConsoleUpdateState({ isEnabled: true })
       useConsoleUpdateState({ isEnabled: true, isDialogOpen: true })
     }, undefined)
     await settle(100)

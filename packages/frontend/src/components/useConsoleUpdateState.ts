@@ -12,10 +12,10 @@ const POLL_INTERVAL_MS = 1000
  */
 export function useConsoleUpdateState({
   isEnabled,
-  isDialogOpen,
+  isDialogOpen = false,
 }: {
   isEnabled: boolean
-  isDialogOpen: boolean
+  isDialogOpen?: boolean
 }) {
   return useQuery({
     queryKey: CONSOLE_UPDATE_STATE_KEY,
