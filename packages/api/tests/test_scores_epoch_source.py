@@ -7,7 +7,7 @@ including a query context that carries no fleet services.
 
 The fleet term reads the scope's prior chain turn, so at an accelerated game's
 first reliable scoreboard turn N, fleet@(N-1) reaches neither the epoch nor,
-through the fleet ledger callback, the stored row.
+through the fleet ledger save, the stored row.
 """
 
 from __future__ import annotations
@@ -16,9 +16,8 @@ from dataclasses import replace
 
 import pytest
 from api.analytics.fleet import held_solutions
-from api.analytics.fleet.constants import FLEET_MATERIALIZATION_VERSION
 from api.analytics.fleet.injected_services import resolve_fleet_services
-from api.analytics.fleet.ledger_persisted_event import FleetLedgerPersistedEvent
+from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.analytics.military_score_inference.inference_row_runner import TierJobContinue
 from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 from api.analytics.military_score_inference.row_run import RowRun
@@ -44,12 +43,14 @@ from api.compute import ComputeRequest
 from api.compute.scope import compute_scope_to_export_scope
 from api.exceptions import DiscardedWorkRefused, NotFoundError
 from api.services.inference_invalidation_service import InferenceInvalidationService
+from api.storage.memory_asset import MemoryAssetBackend
 from api_test_support.export_chain_test_fixtures import (
     NO_STORED_TURNS,
     SettingsOnlyTurnFacts,
     fixed_turn_settings,
 )
 
+from tests.fleet_fixtures import final_fleet_ledger
 from tests.scores_exports_helpers import GAME_ID, cached_inference_row, inference_solution
 from tests.scores_ladder_helpers import ShellLadder
 
@@ -203,22 +204,15 @@ def test_a_fleet_ledger_persist_reaches_the_next_scores_row_only_past_the_accele
         "api.services.inference_invalidation_service.reschedule_inference_row",
         lambda _scope, rescheduled_player_id: rescheduled_players.append(rescheduled_player_id),
     )
-    invalidation = InferenceInvalidationService(
+    fleet = FleetSnapshotPersistenceService(MemoryAssetBackend(initial={}))
+    InferenceInvalidationService(
         persistence,
         scheduler=InferenceRowScheduler(worker_count=0),
+        fleet_persistence=fleet,
         stored_turn_facts=SettingsOnlyTurnFacts(fixed_turn_settings(sample_turn.settings)),
-    )
+    ).wire_scores_invalidation_to_fleet_persistence()
 
-    invalidation.on_fleet_ledger_persisted(
-        FleetLedgerPersistedEvent(
-            game_id=GAME_ID,
-            perspective=perspective,
-            fleet_turn=fleet_turn,
-            player_id=player_id,
-            materialization_version=FLEET_MATERIALIZATION_VERSION,
-            evidence_generation=0,
-        )
-    )
+    fleet.put_ledger(GAME_ID, perspective, fleet_turn, player_id, final_fleet_ledger(player_id))
 
     row = persistence.get_row(GAME_ID, perspective, host_turn, player_id)
     assert (row is None) is reaches_the_row

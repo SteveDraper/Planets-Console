@@ -24,8 +24,6 @@ from functools import partial
 import pytest
 from api.analytics.export_context import AnalyticQueryContext, TurnFetchOutcome
 from api.analytics.fleet.constants import ANALYTIC_ID as FLEET_ANALYTIC_ID
-from api.analytics.fleet.constants import FLEET_MATERIALIZATION_VERSION
-from api.analytics.fleet.ledger_persisted_event import FleetLedgerPersistedEvent
 from api.analytics.military_score_inference.solver import STATUS_EXACT
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.compute.orchestrator import ComputeOrchestrator, ComputeRequest
@@ -51,6 +49,7 @@ from api_test_support.export_chain_test_fixtures import (
 
 from tests.compute_orchestrator_fixtures import BACKGROUND_LANE_WAIT_SECONDS
 from tests.fleet_exports_helpers import host_turn_at
+from tests.fleet_fixtures import final_fleet_ledger
 from tests.on_walk_helpers import fleet_persistence, shell_scope
 from tests.on_walk_live_helpers import LiveStream
 from tests.scores_exports_helpers import inference_target_player_id
@@ -304,10 +303,10 @@ def test_a_held_admission_wake_whose_stream_ended_submits_the_fleet_scope_on_the
     ]
 
 
-# --- T5: a fleet ledger persist deletes the scores row on its thread and re-admits on the lane ---
+# --- T5: a fleet ledger save deletes the scores row on its thread and re-admits on the lane ---
 
 
-def test_a_fleet_ledger_persist_on_a_worker_deletes_the_row_there_and_re_admits_on_the_lane(
+def test_a_fleet_ledger_save_on_a_worker_deletes_the_row_in_it_and_re_admits_on_the_lane(
     sample_turn, orchestrator, monkeypatch
 ):
     bumped = _bumped_shell(sample_turn, backfill_enabled=True)
@@ -334,27 +333,31 @@ def test_a_fleet_ledger_persist_on_a_worker_deletes_the_row_there_and_re_admits_
             calls.append(("re-admit", threading.current_thread().name)) or True
         ),
     )
-    event = FleetLedgerPersistedEvent(
-        game_id=bumped.ctx.game_id,
-        perspective=bumped.ctx.perspective,
-        fleet_turn=host_turn - 1,
-        player_id=bumped.player_id,
-        materialization_version=FLEET_MATERIALIZATION_VERSION,
-        evidence_generation=0,
-    )
+    bumped.invalidation.wire_scores_invalidation_to_fleet_persistence()
 
-    def persist_drained_on_a_worker() -> None:
+    def save_then_drain() -> None:
+        saved = fleet_persistence(bumped.ctx).put_ledger(
+            bumped.ctx.game_id,
+            bumped.ctx.perspective,
+            host_turn - 1,
+            bumped.player_id,
+            final_fleet_ledger(bumped.player_id),
+            defer_ledger_persisted_notification=True,
+        )
+        calls.append(("saved", threading.current_thread().name))
         with orchestrator.observers.condition:
-            orchestrator.observers.schedule_post_lock(
-                partial(bumped.invalidation.on_fleet_ledger_persisted, event)
-            )
+            orchestrator.observers.schedule_post_lock(saved.deferred_notification)
         orchestrator.observers.drain_post_lock_callbacks()
 
-    worker = threading.Thread(target=persist_drained_on_a_worker, name="compute-worker-test")
+    worker = threading.Thread(target=save_then_drain, name="compute-worker-test")
     worker.start()
     worker.join(timeout=BACKGROUND_LANE_WAIT_SECONDS)
     _drain_lane(orchestrator)
 
-    assert calls == [("delete", "compute-worker-test"), ("re-admit", LANE)]
+    assert calls == [
+        ("delete", "compute-worker-test"),
+        ("saved", "compute-worker-test"),
+        ("re-admit", LANE),
+    ]
     assert rows.get_row(*keys) is None
     end_shell(bumped.shell)

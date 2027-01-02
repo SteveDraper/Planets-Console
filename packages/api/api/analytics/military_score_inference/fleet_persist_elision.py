@@ -24,7 +24,7 @@ def is_fleet_persist_elided(
 ) -> bool:
     """Return whether this fleet ledger persist skips scores@N's row reschedule.
 
-    The row is deleted either way. An elided dependent dispatches anyway and,
+    The save has deleted the row either way. An elided dependent dispatches anyway and,
     with no stored row, computes from the fleet node's ledger.
 
     Elision holds only when both are true:
@@ -32,8 +32,8 @@ def is_fleet_persist_elided(
     - scores@N is a dependent of ``fleet_scope`` on the same orchestrator DAG
       that has not dispatched (``waiting_deps`` or ``ready``). Its first run
       reads the fleet node's ledger, so it holds nothing built from an earlier
-      one. A ``running`` or ``parked`` dependent has already read its prior,
-      so it must be rescheduled to read the new ledger.
+      one. A ``running`` or ``parked`` dependent may have read its prior before
+      the write, so it must be rescheduled to read the new ledger.
     - the write is the fleet node's own: the node is ``complete`` and the ledger
       it published carries the event's evidence generation and materialization
       version (a wire with no version stamp matches any version). A write at
