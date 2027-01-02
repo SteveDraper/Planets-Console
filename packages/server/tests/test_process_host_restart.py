@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import ctypes
 import sys
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -17,7 +19,7 @@ from api.models.console_update import (
     ConsoleUpdateIdle,
 )
 from api.services.console_update_service import get_console_updater
-from server.process_host import console_update_setup, runtime
+from server.process_host import console_update_setup, native_windows, runtime
 from server.process_host.runtime import ProcessHostSession, _run_as_primary
 from server.process_host.single_instance import LOCK_FILE_NAME, SingleInstanceLock
 from server.process_host.support import HostFailure
@@ -87,6 +89,23 @@ class TestStopThen:
 
         session.stop_then(_no_action)
 
+        assert session.after_stop is _no_action
+
+    def test_closes_the_host_window_on_windows(self, session, monkeypatch):
+        messages: list[tuple[int, ...]] = []
+
+        def post_message(*message: int) -> int:
+            messages.append(message)
+            return 1
+
+        user32 = SimpleNamespace(PostMessageW=post_message)
+        monkeypatch.setattr(ctypes, "windll", SimpleNamespace(user32=user32), raising=False)
+        monkeypatch.setattr(native_windows, "_host_window", 42)
+        monkeypatch.setattr(sys, "platform", "win32")
+
+        session.stop_then(_no_action)
+
+        assert messages == [(42, native_windows.WM_CLOSE, 0, 0)]
         assert session.after_stop is _no_action
 
     def test_is_refused_where_the_host_cannot_ask_for_a_quit(self, session, monkeypatch):

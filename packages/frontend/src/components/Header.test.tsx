@@ -293,6 +293,18 @@ describe('Header', () => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     })
 
+    it('dismisses any failure when the dialog is closed', async () => {
+      const user = userEvent.setup()
+      answerWithFailure('download_failed')
+      renderHeader({ canCheckForUpdates: true })
+      await openHeaderMenu(user)
+      await user.click(screen.getByRole('button', { name: 'Check for updates...' }))
+      await screen.findByText(/download did not finish/)
+      await user.keyboard('{Escape}')
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(dismissConsoleUpdateFailure).toHaveBeenCalledTimes(1)
+    })
+
     it('waits until the login dialog is closed', async () => {
       const user = userEvent.setup()
       answerWithFailure('install_failed')
