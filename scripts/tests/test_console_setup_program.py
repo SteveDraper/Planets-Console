@@ -226,9 +226,11 @@ class TestInstallByHand:
     def test_killed_during_the_copy_leaves_a_version_that_starts(
         self, old_version, setup_programs, assert_installed, tmp_path
     ):
-        setup = subprocess.Popen(
-            hand_install_command(setup_programs[NEW_VERSION], log=tmp_path / "killed.log")
-        )
+        # The running app keeps setup from replacing the exe before the kill.
+        start_installed_app()
+        wait_for_report(OLD_VERSION)
+        command = hand_install_command(setup_programs[NEW_VERSION], log=tmp_path / "killed.log")
+        setup = subprocess.Popen([*command, "/NOCLOSEAPPLICATIONS"])
         wait_until(
             lambda: NEW_CONTENTS in program_folders(), seconds=60, what="the start of the copy"
         )
