@@ -57,11 +57,16 @@ let queryClient: QueryClient
 
 function renderDialog({
   onClose = () => {},
+  onTryAgain = () => {},
   returnFocusRef = createRef<HTMLElement>(),
 }: Partial<ComponentProps<typeof CheckForUpdatesModal>> = {}) {
   return render(
     <QueryClientProvider client={queryClient}>
-      <CheckForUpdatesModal onClose={onClose} returnFocusRef={returnFocusRef} />
+      <CheckForUpdatesModal
+        onClose={onClose}
+        onTryAgain={onTryAgain}
+        returnFocusRef={returnFocusRef}
+      />
     </QueryClientProvider>
   )
 }

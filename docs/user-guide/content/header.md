@@ -36,16 +36,18 @@ Names you cannot choose are greyed out.
 
 ## Updating
 
-On a Mac, the console can install a newer version itself:
+The console can install a newer version itself:
 
 1. Choose **Check for updates...** in the menu, then **Download and install**. You can close the window while it downloads, or press **Cancel** to stop.
 2. When the new version is ready, choose **Restart now**. To go on working first, choose **Later**; the menu item then reads **Restart to update...**. If you quit without restarting from there, the update is not installed.
 3. The new version opens in a new browser tab. You can close the old one. Your games and saved logins are kept.
 
-On Windows, the window links to the release notes and download instead. [Install the new version over the one you have](https://github.com/SteveDraper/Planets-Console#update).
+On Windows, a small setup window shows the progress after the restart.
 
 If an update does not work, the version you had stays installed:
 
+- **On Windows, the setup program did not finish**: the update window opens by itself and says so. Close every copy of Planets Console, then choose **Try again**.
+- **On Windows, this copy was not installed by its setup program**: [download the new version and install it](https://github.com/SteveDraper/Planets-Console#update).
 - **The app is on a disk image**: move Planets Console to your Applications folder and open it from there.
 - **macOS does not allow the change**: turn on Planets Console under **System Settings > Privacy & Security > App Management**, then update again.
 

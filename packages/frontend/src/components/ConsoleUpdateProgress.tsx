@@ -41,14 +41,24 @@ const FAILURE_TEXTS: Record<ConsoleUpdateFailureReason, string> = {
 type ConsoleUpdateProgressProps = {
   state: Exclude<ConsoleUpdateState, { status: 'idle' }>
   onLater: () => void
+  onTryAgain: () => void
 }
 
 /** An update from its download to the restart, or its failure, with the commands for each. */
-export function ConsoleUpdateProgress({ state, onLater }: ConsoleUpdateProgressProps) {
+export function ConsoleUpdateProgress({
+  state,
+  onLater,
+  onTryAgain,
+}: ConsoleUpdateProgressProps) {
   const command = useConsoleUpdateCommand()
   return (
     <>
-      <ProgressView state={state} onLater={onLater} onCommand={command.mutate} />
+      <ProgressView
+        state={state}
+        onLater={onLater}
+        onTryAgain={onTryAgain}
+        onCommand={command.mutate}
+      />
       {command.isError && (
         <p>
           <RequestFailedText />
@@ -61,6 +71,7 @@ export function ConsoleUpdateProgress({ state, onLater }: ConsoleUpdateProgressP
 function ProgressView({
   state,
   onLater,
+  onTryAgain,
   onCommand,
 }: ConsoleUpdateProgressProps & {
   onCommand: (sendCommand: () => Promise<ConsoleUpdateState>) => void
@@ -115,7 +126,12 @@ function ProgressView({
             Planets Console could not update to version {state.version}. The installed version has
             not changed.
           </p>
-          <FailedCheck onTryAgain={() => onCommand(dismissConsoleUpdateFailure)}>
+          <FailedCheck
+            onTryAgain={() => {
+              onTryAgain()
+              onCommand(dismissConsoleUpdateFailure)
+            }}
+          >
             {FAILURE_TEXTS[state.reason]}
           </FailedCheck>
           <ReleasePageLink url={state.releasePageUrl}>Download page</ReleasePageLink>

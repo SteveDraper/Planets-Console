@@ -5,8 +5,10 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   checkForConsoleUpdate,
+  dismissConsoleUpdateFailure,
   fetchConsoleUpdateState,
   startConsoleUpdate,
+  type ConsoleUpdateFailureReason,
 } from '../api/consoleUpdateClient'
 import { Header } from './Header'
 import { getAppVersionDisplayString } from '../lib/appVersion'
@@ -33,7 +35,10 @@ const defaultHeaderProps = {
   canCheckForUpdates: false,
 } as const
 
-function renderHeader({ canCheckForUpdates = false }: { canCheckForUpdates?: boolean } = {}) {
+function renderHeader({
+  canCheckForUpdates = false,
+  forceLoginModalOpen = false,
+}: { canCheckForUpdates?: boolean; forceLoginModalOpen?: boolean } = {}) {
   return render(
     <QueryClientProvider client={headerQueryClient}>
       <Header
@@ -55,6 +60,7 @@ function renderHeader({ canCheckForUpdates = false }: { canCheckForUpdates?: boo
         onShellViewpointChange={() => {}}
         {...defaultHeaderProps}
         canCheckForUpdates={canCheckForUpdates}
+        forceLoginModalOpen={forceLoginModalOpen}
       />
     </QueryClientProvider>
   )
@@ -67,6 +73,7 @@ describe('Header', () => {
     sessionStorage.clear()
     headerQueryClient.clear()
     vi.mocked(checkForConsoleUpdate).mockReset()
+    vi.mocked(dismissConsoleUpdateFailure).mockReset().mockResolvedValue({ status: 'idle' })
     vi.mocked(fetchConsoleUpdateState).mockReset().mockResolvedValue({ status: 'idle' })
     useDisplayPreferencesStore.setState({
       playerListLabelMode: 'player_names_only',
@@ -258,6 +265,76 @@ describe('Header', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  describe('after an update that failed', () => {
+    const answerWithFailure = (reason: ConsoleUpdateFailureReason) =>
+      vi.mocked(fetchConsoleUpdateState).mockResolvedValue({
+        status: 'failed',
+        version: '0.1.12',
+        reason,
+        releasePageUrl: 'https://example.test/release',
+      })
+    const findUpdateDialog = () => screen.findByRole('dialog', { name: 'Check for updates' })
+
+    it('shows at launch that the setup program did not install it', async () => {
+      answerWithFailure('install_failed')
+      renderHeader({ canCheckForUpdates: true })
+      expect(await screen.findByText(/setup program did not finish/)).toBeInTheDocument()
+      expect(await findUpdateDialog()).toBeInTheDocument()
+      expect(checkForConsoleUpdate).not.toHaveBeenCalled()
+    })
+
+    it('leaves any other failure to the menu', async () => {
+      answerWithFailure('download_failed')
+      renderHeader({ canCheckForUpdates: true })
+      await waitFor(() => expect(headerQueryClient.isFetching()).toBe(0))
+      expect(fetchConsoleUpdateState).toHaveBeenCalled()
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+
+    it('waits until the login dialog is closed', async () => {
+      const user = userEvent.setup()
+      answerWithFailure('install_failed')
+      renderHeader({ canCheckForUpdates: true, forceLoginModalOpen: true })
+      await waitFor(() => expect(headerQueryClient.isFetching()).toBe(0))
+      expect(fetchConsoleUpdateState).toHaveBeenCalled()
+      expect(screen.queryByRole('dialog', { name: 'Check for updates' })).not.toBeInTheDocument()
+
+      await user.keyboard('{Escape}')
+      expect(await findUpdateDialog()).toBeInTheDocument()
+      expect(dismissConsoleUpdateFailure).not.toHaveBeenCalled()
+    })
+
+    it('checks for updates in the same dialog on another try', async () => {
+      const user = userEvent.setup()
+      answerWithFailure('install_failed')
+      vi.mocked(dismissConsoleUpdateFailure).mockImplementation(async () => {
+        vi.mocked(fetchConsoleUpdateState).mockResolvedValue({ status: 'idle' })
+        return { status: 'idle' }
+      })
+      vi.mocked(checkForConsoleUpdate).mockReturnValue(new Promise(() => {}))
+      renderHeader({ canCheckForUpdates: true })
+      await user.click(await screen.findByRole('button', { name: 'Try again' }))
+      await waitFor(() => expect(checkForConsoleUpdate).toHaveBeenCalledTimes(1))
+      expect(await findUpdateDialog()).toHaveTextContent('Checking for updates…')
+    })
+
+    it.each(['works', 'fails'])('stays closed once closed, when dismissing it %s', async (how) => {
+      const user = userEvent.setup()
+      answerWithFailure('install_failed')
+      if (how === 'fails') {
+        vi.mocked(dismissConsoleUpdateFailure).mockRejectedValue(new Error('no answer'))
+      }
+      renderHeader({ canCheckForUpdates: true })
+      await findUpdateDialog()
+      await user.keyboard('{Escape}')
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(dismissConsoleUpdateFailure).toHaveBeenCalledTimes(1)
+
+      await act(() => headerQueryClient.refetchQueries({ queryKey: ['console-update-state'] }))
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
   })
 
   it('renders viewpoint as a dropdown and reports changes', async () => {

@@ -27,14 +27,20 @@ import { useConsoleUpdateCommand, useConsoleUpdateState } from './useConsoleUpda
 
 type CheckForUpdatesModalProps = {
   onClose: () => void
+  /** The user chose to check again after a failed update. */
+  onTryAgain: () => void
   returnFocusRef: RefObject<HTMLElement | null>
 }
 
 /**
- * Shows the update under way, or checks for one when there is none. Mounted only while the
- * dialog is open, so the check runs when the user asks for it.
+ * Shows the update under way or its failure, or checks for one when there is none. Mounted only
+ * while the dialog is open, so the check runs when the user asks for it.
  */
-export function CheckForUpdatesModal({ onClose, returnFocusRef }: CheckForUpdatesModalProps) {
+export function CheckForUpdatesModal({
+  onClose,
+  onTryAgain,
+  returnFocusRef,
+}: CheckForUpdatesModalProps) {
   const contentRef = useRef<HTMLDivElement>(null)
   const [openedAt] = useState(() => Date.now())
   const update = useConsoleUpdateState({ isEnabled: true, isDialogOpen: true })
@@ -84,6 +90,7 @@ export function CheckForUpdatesModal({ onClose, returnFocusRef }: CheckForUpdate
         key={update.data.status}
         state={update.data}
         onLater={closeForLater}
+        onTryAgain={onTryAgain}
       />
     )
   }
