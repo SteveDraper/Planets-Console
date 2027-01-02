@@ -24,6 +24,16 @@ SC_CLOSE = 0xF060
 SC_RESTORE = 0xF120
 SC_MAXIMIZE = 0xF030
 CW_USEDEFAULT = 0x80000000
+WM_SETICON = 0x0080
+IMAGE_ICON = 1
+LR_SHARED = 0x8000
+# PyInstaller stores the app icon under this resource ID.
+APP_ICON_RESOURCE_ID = 1
+# WM_SETICON kind with the system metrics for its width and height.
+_WINDOW_ICONS = (
+    (0, 49, 50),  # ICON_SMALL, SM_CXSMICON, SM_CYSMICON
+    (1, 11, 12),  # ICON_BIG, SM_CXICON, SM_CYICON
+)
 
 
 class WindowsHostCallbacks(Protocol):
@@ -114,6 +124,48 @@ def declare_win32_prototypes(
     user32.DispatchMessageW.argtypes = [ctypes.POINTER(msg_type)]
     user32.DispatchMessageW.restype = lresult
 
+    user32.SetProcessDPIAware.argtypes = []
+    user32.SetProcessDPIAware.restype = wintypes.BOOL
+
+    user32.GetSystemMetrics.argtypes = [ctypes.c_int]
+    user32.GetSystemMetrics.restype = ctypes.c_int
+
+    # The name slot takes a resource ID here, not a string pointer.
+    user32.LoadImageW.argtypes = [
+        wintypes.HINSTANCE,
+        ctypes.c_void_p,
+        wintypes.UINT,
+        ctypes.c_int,
+        ctypes.c_int,
+        wintypes.UINT,
+    ]
+    user32.LoadImageW.restype = wintypes.HANDLE
+
+    user32.SendMessageW.argtypes = [
+        wintypes.HWND,
+        wintypes.UINT,
+        wintypes.WPARAM,
+        wintypes.LPARAM,
+    ]
+    user32.SendMessageW.restype = lresult
+
+
+def set_window_icons(user32: object, hwnd: int, instance: int) -> None:
+    """Show the executable's icon on the taskbar and in Alt-Tab."""
+    for kind, width_metric, height_metric in _WINDOW_ICONS:
+        icon = user32.LoadImageW(
+            instance,
+            APP_ICON_RESOURCE_ID,
+            IMAGE_ICON,
+            user32.GetSystemMetrics(width_metric),
+            user32.GetSystemMetrics(height_metric),
+            LR_SHARED,
+        )
+        if not icon:
+            _LOGGER.warning("The executable has no icon resource for the taskbar window")
+            return
+        user32.SendMessageW(hwnd, WM_SETICON, kind, icon)
+
 
 def run_win32_loop(callbacks: WindowsHostCallbacks) -> None:
     """Block on a hidden/minimized unowned HWND until Close / Alt-F4."""
@@ -153,6 +205,8 @@ def run_win32_loop(callbacks: WindowsHostCallbacks) -> None:
 
     class_name = "PlanetsConsoleProcessHost"
     declare_win32_prototypes(user32, kernel32, wndclass_type=WNDCLASSW, msg_type=MSG)
+    # Without this, Windows reports icon sizes for 100% scaling and stretches the icon.
+    user32.SetProcessDPIAware()
     wndproc = wndproc_type(_make_wnd_proc(callbacks, user32))
     wc = WNDCLASSW()
     wc.lpfnWndProc = wndproc
@@ -177,6 +231,7 @@ def run_win32_loop(callbacks: WindowsHostCallbacks) -> None:
     )
     if not hwnd:
         raise ctypes.WinError()
+    set_window_icons(user32, hwnd, wc.hInstance)
     user32.ShowWindow(hwnd, SW_SHOWMINNOACTIVE)
     # WNDPROC must remain referenced for the lifetime of the window.
     _KEEP_WNDPROC.append(wndproc)

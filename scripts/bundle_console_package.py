@@ -9,13 +9,12 @@ from __future__ import annotations
 
 import argparse
 import os
-import struct
-import subprocess
 import sys
-import zlib
 from collections.abc import MutableMapping
 from dataclasses import dataclass
 from pathlib import Path
+
+from console_icon import require_console_icon
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 _SERVER_SRC = REPO_ROOT / "packages" / "server"
@@ -160,78 +159,6 @@ def analysis_binaries() -> list:
     return binaries
 
 
-def write_placeholder_png(path: Path, size: int = 256) -> None:
-    """Write a flat fog-gray square PNG (icon art stays map fog)."""
-    # Fog gray close to the SPA chrome.
-    pixel = bytes((64, 69, 74, 255))
-    rgba = pixel * (size * size)
-    raw = b""
-    stride = size * 4
-    for row in range(size):
-        raw += b"\x00" + rgba[row * stride : (row + 1) * stride]
-    ihdr = struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)
-
-    def chunk(tag: bytes, data: bytes) -> bytes:
-        crc = zlib.crc32(tag + data) & 0xFFFFFFFF
-        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", crc)
-
-    png = (
-        b"\x89PNG\r\n\x1a\n"
-        + chunk(b"IHDR", ihdr)
-        + chunk(b"IDAT", zlib.compress(raw, 9))
-        + chunk(b"IEND", b"")
-    )
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(png)
-
-
-def write_placeholder_ico(path: Path, size: int = 32) -> None:
-    png_path = path.with_suffix(".png")
-    write_placeholder_png(png_path, size=size)
-    png = png_path.read_bytes()
-    header = struct.pack("<HHH", 0, 1, 1)
-    width = size if size < 256 else 0
-    entry = struct.pack("<BBBBHHII", width, width, 0, 0, 1, 32, len(png), 6 + 16)
-    path.write_bytes(header + entry + png)
-
-
-def write_placeholder_icns(path: Path, work_dir: Path) -> Path | None:
-    """Build a macOS .icns via iconutil. Returns None when iconutil is unavailable."""
-    iconset = work_dir / "Planets Console.iconset"
-    iconset.mkdir(parents=True, exist_ok=True)
-    for pixel_size, name in (
-        (16, "icon_16x16.png"),
-        (32, "icon_16x16@2x.png"),
-        (32, "icon_32x32.png"),
-        (64, "icon_32x32@2x.png"),
-        (128, "icon_128x128.png"),
-        (256, "icon_128x128@2x.png"),
-        (256, "icon_256x256.png"),
-        (512, "icon_256x256@2x.png"),
-        (512, "icon_512x512.png"),
-        (1024, "icon_512x512@2x.png"),
-    ):
-        write_placeholder_png(iconset / name, size=pixel_size)
-    try:
-        subprocess.run(
-            ["iconutil", "-c", "icns", "-o", str(path), str(iconset)],
-            check=True,
-            capture_output=True,
-        )
-    except OSError, subprocess.CalledProcessError:
-        return None
-    return path if path.is_file() else None
-
-
-def prepare_placeholder_icon(work_dir: Path) -> Path | None:
-    if sys.platform == "darwin":
-        icns = work_dir / "planets-console.icns"
-        return write_placeholder_icns(icns, work_dir)
-    ico = work_dir / "planets-console.ico"
-    write_placeholder_ico(ico)
-    return ico
-
-
 def pyinstaller_args(repo_root: Path) -> list[str]:
     """CLI args for ``PyInstaller.__main__.run`` using the committed spec."""
     spec = Path(__file__).resolve().parent / "console_package.spec"
@@ -265,6 +192,7 @@ def validate_inputs(repo_root: Path, policy: CollectPolicy) -> None:
     assets = repo_root / ANALYTICS_ASSETS_RELATIVE
     if not assets.is_dir():
         raise FileNotFoundError(f"analytics assets are missing: {assets}")
+    require_console_icon(repo_root, sys.platform)
 
 
 def main(argv: list[str] | None = None) -> int:

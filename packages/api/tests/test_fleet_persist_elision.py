@@ -19,6 +19,7 @@ from api.services.inference_row_persistence_service import InferenceRowPersisten
 from api.services.stored_turn_info_reader import StoredTurnInfoReader
 from api_test_support.fleet_compute_services_helpers import fleet_turn_reads_over
 
+from tests.fleet_fixtures import final_fleet_ledger
 from tests.fleet_scores_sample_turns import (
     SAMPLE_GAME_ID,
     SAMPLE_PERSPECTIVE,
@@ -151,7 +152,7 @@ def _seed_complete_row(
 
 
 def _persist_fleet_ledger_over_stored_row(monkeypatch, scheduler, event) -> tuple[bool, list[int]]:
-    """Run ``on_fleet_ledger_persisted`` over a stored scores@N row.
+    """Save the final ledger ``event`` reports over a stored scores@N row.
 
     Returns whether the row is still stored afterwards and the rescheduled players.
     """
@@ -164,12 +165,21 @@ def _persist_fleet_ledger_over_stored_row(monkeypatch, scheduler, event) -> tupl
         "api.services.inference_invalidation_service.reschedule_inference_row",
         lambda _scope, player_id: rescheduled_players.append(player_id),
     )
+    fleet_persistence = FleetSnapshotPersistenceService(backend)
     InferenceInvalidationService(
         inference_persistence,
         scheduler=scheduler,
-        fleet_persistence=FleetSnapshotPersistenceService(backend),
+        fleet_persistence=fleet_persistence,
         stored_turn_facts=StoredTurnInfoReader(backend),
-    ).on_fleet_ledger_persisted(event)
+    ).wire_scores_invalidation_to_fleet_persistence()
+    fleet_persistence.put_ledger(
+        event.game_id,
+        event.perspective,
+        event.fleet_turn,
+        event.player_id,
+        final_fleet_ledger(event.player_id),
+        evidence_generation=event.evidence_generation,
+    )
     row = inference_persistence.get_row(
         event.game_id, event.perspective, host_turn, event.player_id
     )
@@ -361,8 +371,8 @@ def test_fleet_ledger_persist_own_dag_elision(
 
     A ``waiting_deps`` or ``ready`` scores@N dispatches anyway and reads the
     completed fleet@(N-1) node's ledger. A ``running`` or ``parked`` scores@N
-    has already read its prior, and scores with no edge to this fleet node is
-    external: both are rescheduled.
+    may have read its prior before the write, and scores with no edge to this
+    fleet node is external: both are rescheduled.
     """
     from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 
@@ -574,8 +584,8 @@ def test_later_refresh_write_drops_the_row_of_a_running_own_dag_dependent(monkey
 
     scores@112 runs as a dependent of the complete fleet@111 node and holds a row
     built from the earlier ledger. The later-file refresh from fleet@110 then
-    writes a final fleet@111 at the same generation. Once its callback has run,
-    the row is gone and is rescheduled.
+    writes a final fleet@111 at the same generation. That save deletes the row,
+    and its callback reschedules it.
     """
     import api.analytics.fleet.approximate_fleet as approximate_fleet
     from api.analytics.fleet.approximate_fleet import refresh_following_approximate_fleets

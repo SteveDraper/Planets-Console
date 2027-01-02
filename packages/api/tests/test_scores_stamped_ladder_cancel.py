@@ -26,7 +26,7 @@ from api.analytics.military_score_inference.policy_ladder_state import PolicyLad
 from api.analytics.military_score_inference.row_run import RowRun
 from api.analytics.scores import tier_row_run_registry
 from api.analytics.scores.compute_orchestration import SCORES_PERSISTENCE_POLICY
-from api.analytics.scores.row_lifecycle import apply_scores_row_lifecycle
+from api.analytics.scores.row_lifecycle import CancelledRowRun, apply_scores_row_lifecycle
 from api.analytics.scores.tier_row_run_registry import (
     ClaimPrecedence,
     StampedLadderRun,
@@ -90,7 +90,7 @@ def test_a_stamped_cancel_cancels_the_run_its_stamp_names(registry_run):
         RowLifecycleOp.CANCEL, StampedLadderRun(scope=scope, execution_generation=GENERATION)
     )
 
-    assert cancelled == run.run_id
+    assert cancelled == CancelledRowRun(run.run_id, claimed_generation=GENERATION)
     assert run.session.cancel_token.is_cancelled()
     assert get_row_run(run.run_id) is None
     assert not is_current_ladder_claim(scope, claim.stamp)

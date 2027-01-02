@@ -6,6 +6,7 @@ import threading
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
+from functools import partial
 
 from api.analytics.evidence_gap import EvidenceGapKind
 from api.analytics.fleet.constants import (
@@ -20,7 +21,11 @@ from api.analytics.fleet.identity_change import (
     notify_fleet_age_identity_removed,
 )
 from api.analytics.fleet.ledger_invariants import validate_fleet_ledger
-from api.analytics.fleet.ledger_persisted_event import FleetLedgerPersistedEvent
+from api.analytics.fleet.ledger_persisted_event import (
+    DependentRowDrop,
+    FleetLedgerPersistedEvent,
+    PlanDependentRowDrop,
+)
 from api.analytics.fleet.ledger_write_notice import fleet_ledger_write
 from api.analytics.fleet.serialization import (
     PERSISTED_LEDGER_METADATA_FIELDS,
@@ -174,6 +179,7 @@ class FleetSnapshotPersistenceService:
     ) -> None:
         self._storage = storage
         self._on_ledger_persisted = on_ledger_persisted
+        self._plan_dependent_row_drop: PlanDependentRowDrop | None = None
         self._on_fleet_age_identity_changed = on_fleet_age_identity_changed
         # Player-scoped: fleet compute / gap-fill coherence across turns.
         self._invalidation_generation: dict[tuple[int, int, int], int] = {}
@@ -331,9 +337,16 @@ class FleetSnapshotPersistenceService:
         before this one, and a scores write claimed earlier is refused after it.
         Only a superseding write notifies ``on_ledger_persisted``.
 
+        A superseding write also drops the row that read the prior ledger
+        (``plan_dependent_row_drop``), in the same hold and just before the file
+        is written, so work that waits for this ledger never finds that row. A
+        failed drop raises and the ledger is not written; a failed write leaves
+        the row dropped, to be solved again when next needed.
+
         A ledger whose player is not the key's raises ``ValidationError``, and one
         that violates a semantic invariant raises ``FleetLedgerInvariantError``;
-        both are refused before the write notice.
+        both are refused before the write notice. So is a final ledger whose drop
+        cannot be planned.
         """
         if persisted.ledger.player_id != player_id:
             raise ValidationError(
@@ -342,6 +355,11 @@ class FleetSnapshotPersistenceService:
                 client_detail=FLEET_FAILURE_CLIENT_DETAIL,
             )
         validate_fleet_ledger(persisted.ledger)
+        drop_dependent_row: DependentRowDrop | None = None
+        if persisted.provenance.is_final and self._plan_dependent_row_drop is not None:
+            drop_dependent_row = self._plan_dependent_row_drop(
+                game_id, perspective, turn_number, player_id
+            )
         with fleet_ledger_write(game_id, perspective, turn_number, player_id):
             with self._generation_lock:
                 prior = self.get_ledger(game_id, perspective, turn_number, player_id)
@@ -381,6 +399,13 @@ class FleetSnapshotPersistenceService:
                     materialization_version=FLEET_MATERIALIZATION_VERSION,
                     evidence_generation=stored_generation,
                 )
+                supersedes_final_ledger = _supersedes_final_ledger(
+                    prior,
+                    prior_was_ensure_final=prior_was_ensure_final,
+                    persisted=to_store,
+                )
+                if supersedes_final_ledger and drop_dependent_row is not None:
+                    drop_dependent_row()
                 self._write_player_ledger(game_id, perspective, turn_number, player_id, to_store)
                 self._remember_ledger_turn(game_id, perspective, player_id, turn_number)
                 if to_store.provenance.is_final:
@@ -391,11 +416,6 @@ class FleetSnapshotPersistenceService:
                         turn_number,
                         to_store.evidence_generation,
                     )
-                supersedes_final_ledger = _supersedes_final_ledger(
-                    prior,
-                    prior_was_ensure_final=prior_was_ensure_final,
-                    persisted=to_store,
-                )
                 if supersedes_final_ledger:
                     self._bump_turn_invalidations(game_id, perspective, player_id, (turn_number,))
                 evidence_gaps = fleet_ledger_evidence_gaps(
@@ -797,27 +817,8 @@ class FleetSnapshotPersistenceService:
         """The ensure-final notification for a superseding write; None with no listener."""
         if self._on_ledger_persisted is None:
             return None
-        return lambda: self._dispatch_ledger_persisted(
-            game_id,
-            perspective,
-            turn_number,
-            player_id,
-            persisted=persisted,
-        )
-
-    def _dispatch_ledger_persisted(
-        self,
-        game_id: int,
-        perspective: int,
-        turn_number: int,
-        player_id: int,
-        *,
-        persisted: PersistedFleetLedger,
-    ) -> None:
-        callback = self._on_ledger_persisted
-        if callback is None:
-            return
-        callback(
+        return partial(
+            self._on_ledger_persisted,
             FleetLedgerPersistedEvent(
                 game_id=game_id,
                 perspective=perspective,
@@ -825,7 +826,7 @@ class FleetSnapshotPersistenceService:
                 player_id=player_id,
                 materialization_version=persisted.materialization_version,
                 evidence_generation=persisted.evidence_generation,
-            )
+            ),
         )
 
     @property
@@ -835,6 +836,14 @@ class FleetSnapshotPersistenceService:
     @on_ledger_persisted.setter
     def on_ledger_persisted(self, callback: OnLedgerPersistedCallback | None) -> None:
         self._on_ledger_persisted = callback
+
+    @property
+    def plan_dependent_row_drop(self) -> PlanDependentRowDrop | None:
+        return self._plan_dependent_row_drop
+
+    @plan_dependent_row_drop.setter
+    def plan_dependent_row_drop(self, plan: PlanDependentRowDrop | None) -> None:
+        self._plan_dependent_row_drop = plan
 
     @property
     def on_fleet_age_identity_changed(self) -> OnFleetAgeIdentityChangedCallback | None:

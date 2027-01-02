@@ -2,7 +2,8 @@
 
 In an accelerated game with first reliable scoreboard turn N, a fleet ledger at
 a backfill turn (2..N-1) can close from the stored row N. Every dispatcher of a
-row mutation's report runs :meth:`InferenceInvalidationService.cascade_superseded`:
+row mutation's report runs :meth:`InferenceInvalidationService.cascade_superseded`
+(a fleet save that drops a row dispatches none, since that row is never row N):
 it deletes those ledgers with their player-epoch and turn-generation bumps,
 notifies the fleet-age removal after the hold, leaves the evidence mark alone,
 and wakes the player's live rows at the deleted turns.
@@ -18,10 +19,8 @@ import api.analytics.fleet.compute_orchestration as fleet_persist
 import pytest
 from api.analytics.fleet import REGISTRATION as FLEET_REGISTRATION
 from api.analytics.fleet.constants import ANALYTIC_ID as FLEET_ANALYTIC_ID
-from api.analytics.fleet.constants import FLEET_MATERIALIZATION_VERSION
 from api.analytics.fleet.fleet_table_stream_registry import get_fleet_table_stream_registry
 from api.analytics.fleet.fleet_table_stream_scope import FleetTableStreamScope
-from api.analytics.fleet.ledger_persisted_event import FleetLedgerPersistedEvent
 from api.analytics.fleet.persistence import FleetSnapshotPersistenceService
 from api.callback_containment import FailureCollector
 from api.compute.orchestration_bundle import OrchestrationBundle
@@ -332,29 +331,19 @@ def test_a_mask_change_cascades_only_the_perspectives_whose_row_n_it_swept(casca
     assert backfill_row.rescheduled_player_ids == [PLAYER_ID]
 
 
-def test_a_fleet_ledger_persist_dispatches_its_row_delete(cascade, monkeypatch):
-    cascade.put_rows((PERSPECTIVE, 7, PLAYER_ID))
-    reports: list[RowsSuperseded] = []
-    cascade_superseded = cascade.invalidation.cascade_superseded
-
-    def record(report, failures):
-        reports.append(report)
-        return cascade_superseded(report, failures)
-
-    monkeypatch.setattr(cascade.invalidation, "cascade_superseded", record)
-
-    cascade.invalidation.on_fleet_ledger_persisted(
-        FleetLedgerPersistedEvent(
-            game_id=GAME_ID,
-            perspective=PERSPECTIVE,
-            fleet_turn=6,
-            player_id=PLAYER_ID,
-            materialization_version=FLEET_MATERIALIZATION_VERSION,
-            evidence_generation=0,
-        )
+def test_the_row_a_fleet_ledger_save_drops_deletes_no_fleet_ledger(cascade):
+    cascade.invalidation.wire_scores_invalidation_to_fleet_persistence()
+    cascade.put_rows(
+        (PERSPECTIVE, FIRST_RELIABLE_TURN, PLAYER_ID),
+        (PERSPECTIVE, FIRST_RELIABLE_TURN + 1, PLAYER_ID),
     )
+    saved_turns = BACKFILL_TURNS | {FIRST_RELIABLE_TURN}
 
-    assert reports == [_report((PERSPECTIVE, 7, PLAYER_ID))]
+    cascade.put_final_ledgers(PERSPECTIVE, PLAYER_ID, sorted(saved_turns))
+
+    assert cascade.rows.get_row(GAME_ID, PERSPECTIVE, FIRST_RELIABLE_TURN, PLAYER_ID) is not None
+    assert cascade.rows.get_row(GAME_ID, PERSPECTIVE, FIRST_RELIABLE_TURN + 1, PLAYER_ID) is None
+    assert cascade.ledger_turns(PERSPECTIVE, PLAYER_ID) == saved_turns
 
 
 def test_a_recompute_of_host_turn_n_cascades_then_wakes_after_its_re_admit(cascade, monkeypatch):

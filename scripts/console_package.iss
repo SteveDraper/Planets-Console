@@ -13,6 +13,9 @@
 #ifndef MyAppId
   #error MyAppId must be defined (ISCC /DMyAppId=...)
 #endif
+#ifndef MyAppIcon
+  #error MyAppIcon must be defined (ISCC /DMyAppIcon=...)
+#endif
 #ifndef SourceDir
   #error SourceDir must be defined (ISCC /DSourceDir=...)
 #endif
@@ -39,6 +42,7 @@ OutputBaseFilename={#OutputBaseFilename}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile={#MyAppIcon}
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName}
 CloseApplications=yes

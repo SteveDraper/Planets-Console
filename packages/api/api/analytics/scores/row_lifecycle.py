@@ -24,6 +24,8 @@ is a no-op.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from api.analytics.scores.tier_row_run_registry import (
     StampedLadderRun,
     _detach_row_run,
@@ -34,10 +36,22 @@ from api.streaming.table_stream import stream_drain
 from api.streaming.table_stream.row_run_lifecycle import RowLifecycleOp
 
 
+@dataclass(frozen=True, slots=True)
+class CancelledRowRun:
+    """A run whose shell ``CANCEL`` dropped.
+
+    ``claimed_generation`` is the scores node execution that had claimed the
+    run's ladder, or None when none had.
+    """
+
+    run_id: str
+    claimed_generation: int | None
+
+
 def apply_scores_row_lifecycle(
     op: RowLifecycleOp,
     target: str | StampedLadderRun,
-) -> str | None:
+) -> CancelledRowRun | None:
     """Apply one scores row-run lifecycle op per the ownership matrix.
 
     Sole production mutation entry for shell + cancel seal + token. Do not call
@@ -55,8 +69,8 @@ def apply_scores_row_lifecycle(
     Dropping a shell releases a ladder stamp that names it, which refuses any
     save the run has not yet been admitted to write.
 
-    Returns the id of the run whose shell ``CANCEL`` dropped, so the
-    scheduler can forget it; otherwise None.
+    Returns the run whose shell ``CANCEL`` dropped, so the scheduler can forget
+    it and abort the execution that had claimed it; otherwise None.
 
     Detach must never be routed as cancel: detached workers may still finish
     and persist. Abort of orchestrator scope remains the scheduler's
@@ -74,18 +88,18 @@ def apply_scores_row_lifecycle(
     return None
 
 
-def _cancel(target: str | StampedLadderRun) -> str | None:
+def _cancel(target: str | StampedLadderRun) -> CancelledRowRun | None:
     match target:
         case StampedLadderRun():
             dropped = _drop_stamped_row_run(target)
             if dropped is None:
                 return None
-            run_id = dropped.run_id
+            run_id = dropped.run.run_id
         case str():
             dropped = _drop_row_run(target)
             run_id = target
     stream_drain.seal_canceled(run_id)
     if dropped is None:
         return None
-    dropped.session.cancel_token.cancel()
-    return run_id
+    dropped.run.session.cancel_token.cancel()
+    return CancelledRowRun(run_id, dropped.claimed_generation)

@@ -210,19 +210,7 @@ def test_fleet_ledger_persisted_invalidates_scores_row_for_player_only(
     )
     invalidation.wire_scores_invalidation_to_fleet_persistence()
 
-    from api.analytics.fleet.constants import FLEET_MATERIALIZATION_VERSION
-    from api.analytics.fleet.ledger_persisted_event import FleetLedgerPersistedEvent
-
-    invalidation.on_fleet_ledger_persisted(
-        FleetLedgerPersistedEvent(
-            game_id=628580,
-            perspective=1,
-            fleet_turn=111,
-            player_id=player_p,
-            materialization_version=FLEET_MATERIALIZATION_VERSION,
-            evidence_generation=0,
-        )
-    )
+    persistence.put_ledger(628580, 1, 111, player_p, final_fleet_ledger(player_p))
 
     assert inference_persistence.get_row(628580, 1, 112, player_p) is None
     assert inference_persistence.get_row(628580, 1, 112, player_q) is not None
@@ -602,7 +590,8 @@ def test_rewriting_the_final_prior_deletes_the_row_that_read_it(
             defer_ledger_persisted_notification=True,
         ).deferred_notification
         assert deferred is not None, turn
-        assert inference_persistence.get_row(game_id, 1, 112, player_p) is not None
+        is_row_stored = inference_persistence.get_row(game_id, 1, 112, player_p) is not None
+        assert is_row_stored is (turn < prior_turn)
         deferred()
 
     applies_from_turn = persistence.evidence_mark(game_id, 1, player_p).applies_from_turn

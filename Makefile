@@ -1,4 +1,4 @@
-.PHONY: test lint lint_frontend ci ci_full ci_checks ci_python_tests store_api_test_durations typecheck_frontend check_frontend_api_slices check_frontend_api_no_monolithic_schema test_bff test_api test_api_full test_server test_macos_host test_mcp_adapter test_scripts test_frontend generate generate_frontend_api inference_corpus inference_corpus_discover inference_corpus_probe bundle_console_package wrap_console_package console_package_probe release install_git_hooks user_guide user_guide_serve user_guide_images check_user_guide publish_user_guide
+.PHONY: test lint lint_frontend ci ci_full ci_checks ci_python_tests store_api_test_durations typecheck_frontend check_frontend_api_slices check_frontend_api_no_monolithic_schema test_bff test_api test_api_full test_server test_macos_host test_mcp_adapter test_scripts test_frontend generate generate_frontend_api inference_corpus inference_corpus_discover inference_corpus_probe bundle_console_package wrap_console_package console_icon console_package_probe release install_git_hooks user_guide user_guide_serve user_guide_images check_user_guide publish_user_guide
 
 # Use workspace venv (Python 3.14) and ensure dev deps (pytest, ruff) are installed.
 # `test` runs lint and unit tests (API fast suite, spread over one pytest-xdist worker per CPU;
@@ -135,6 +135,11 @@ wrap_console_package:
 	uv sync --extra package --extra dev
 	PYTHONPATH=scripts:packages/server \
 		uv run python scripts/wrap_console_package.py
+
+# Redraw the app icon files from the SVG artwork in assets/app-icon. Needs macOS and Google
+# Chrome. Commit the results: release builds only read them.
+console_icon:
+	uv run --extra docs python scripts/render_console_icon.py
 
 # Occupancy probe: GIL overlap, file+JSON, observation persist, AppKit-on (frozen Mac).
 # Optional ``SCORES_SOLVE_TREE`` points at an existing game tree (e.g. ./.data) so

@@ -153,6 +153,13 @@ def create_app() -> FastAPI:
             def _serve_index():
                 return FileResponse(str(index))
 
+            favicon = frontend / "favicon.svg"
+            if favicon.is_file():
+
+                @root.get("/favicon.svg", include_in_schema=False)
+                def _serve_favicon():
+                    return FileResponse(str(favicon), media_type="image/svg+xml")
+
             @root.get("/{full_path:path}")
             def _spa_fallback(full_path: str):
                 if _spa_path_is_reserved(full_path):
