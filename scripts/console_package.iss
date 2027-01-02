@@ -158,6 +158,7 @@ end;
 function TryToReplaceExe(WaitSeconds: Integer): Boolean;
 var
   Attempt: Integer;
+  MoveError: Integer;
   Started: DWORD;
 begin
   Attempt := 0;
@@ -171,11 +172,13 @@ begin
       Log(Format('Replaced the exe at attempt %d', [Attempt]));
       Exit;
     end;
+    { Every later DLL call overwrites this. }
+    MoveError := DLLGetLastError;
     if Attempt = 1 then
-      Log('The exe cannot be replaced yet: ' + SysErrorMessage(DLLGetLastError));
+      Log('The exe cannot be replaced yet: ' + SysErrorMessage(MoveError));
     SleepWithResponsiveWindow(ReplaceAttemptMilliseconds);
   until GetTickCount - Started >= WaitSeconds * 1000;
-  Log('The exe could not be replaced: ' + SysErrorMessage(DLLGetLastError));
+  Log('The exe could not be replaced: ' + SysErrorMessage(MoveError));
 end;
 
 procedure ReplaceExe;
@@ -238,6 +241,7 @@ begin
   else
     Text := CustomMessage('NotInstalled');
   WizardForm.FinishedLabel.Caption := Text;
+  WizardForm.AdjustLabelHeight(WizardForm.FinishedLabel);
 end;
 
 function GetCustomSetupExitCode: Integer;
