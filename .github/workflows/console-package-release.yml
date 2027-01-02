@@ -86,7 +86,7 @@ jobs:
       - name: Run tests that need Windows
         if: runner.os == 'Windows'
         shell: bash
-        run: make test_windows_setup
+        run: make test_windows
 
       - name: Set up Node.js
         uses: actions/setup-node@v4

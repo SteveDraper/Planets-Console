@@ -6,7 +6,7 @@ v1 **console package** GitHub Release assets are built on pinned GitHub-hosted r
 
 **One step that installs (Windows):** each version's program folder carries its version (`_internal-0.1.14`, PyInstaller's contents directory). Setup copies the new folder beside the installed one, registers the version, then replaces the one `.exe` with a single `MoveFileExW`. Windows refuses that while the app runs, so setup tries again until the app has exited. Until that step the old version is complete, and after it the new one is, even if setup is killed. Setup then deletes the other program folders. The wrapper refuses a package with anything beside the `.exe` and that folder.
 
-**Windows job:** [`windows-setup.yml`](../../.github/workflows/windows-setup.yml) runs the real setup program against a tiny packaged app with its own `AppId`. It runs on pull requests that change the files it covers, and by hand. The Windows release build runs the same tests before the bundler (`make test_windows_setup`), as the Mac build does with its own suite: an app that cannot be replaced cannot update itself.
+**Windows job:** [`windows-setup.yml`](../../.github/workflows/windows-setup.yml) runs the real setup program against a tiny packaged app with its own `AppId`. It runs on pull requests that change the files it covers, and by hand. The Windows release build runs the same tests before the bundler (`make test_windows`), as the Mac build does with its own suite: an app that cannot be replaced cannot update itself.
 
 User OS is not the runner OS: Apple Silicon macOS 11 through 15 and 26, Windows 10 and 11 x64. Freeze sets `MACOSX_DEPLOYMENT_TARGET` to 11 so the Mac floor matches the `macosx_11_0` wheels.
 

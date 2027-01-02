@@ -83,9 +83,9 @@ class TestStopThen:
         assert session.after_stop is _no_action
 
     def test_is_refused_where_the_host_cannot_ask_for_a_quit(self, session, monkeypatch):
-        monkeypatch.setattr(sys, "platform", "win32")
+        monkeypatch.setattr(sys, "platform", "linux")
 
-        with pytest.raises(RuntimeError, match="win32"):
+        with pytest.raises(RuntimeError, match="linux"):
             session.stop_then(_no_action)
 
         assert session.after_stop is None

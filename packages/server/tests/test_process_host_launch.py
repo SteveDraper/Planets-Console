@@ -387,6 +387,23 @@ def test_start_failure_windows_dialog_contract(monkeypatch):
     )
 
 
+def test_an_unanswered_windows_dialog_returns_after_the_limit(monkeypatch, caplog):
+    answered = threading.Event()
+    monkeypatch.setattr("server.process_host.support.sys.platform", "win32")
+    monkeypatch.setattr("server.process_host.support.FAILURE_DIALOG_LIMIT_SECONDS", 0.05)
+    monkeypatch.setattr(
+        ctypes,
+        "windll",
+        SimpleNamespace(user32=SimpleNamespace(MessageBoxW=lambda *_: answered.wait(10))),
+        raising=False,
+    )
+
+    show_failure_dialog("Could not bind 127.0.0.1")
+
+    assert "Nobody closed" in caplog.text
+    answered.set()
+
+
 def test_macos_launch_runs_the_application_that_app_nap_leaves_alone(monkeypatch):
     class FakeNSObject:
         @classmethod

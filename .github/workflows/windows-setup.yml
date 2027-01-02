@@ -15,6 +15,7 @@ on:
       - "packages/server/server/process_host/native_windows.py"
       - "packages/server/server/process_host/support.py"
       - "packages/server/server/process_host/windows_installer.py"
+      - "packages/server/tests/test_process_host_native_windows.py"
       - "scripts/console_package.iss"
       - "scripts/console_package.spec"
       - "scripts/wrap_console_package.py"
@@ -48,7 +49,7 @@ jobs:
 
       - name: Run tests that need Windows
         shell: bash
-        run: make test_windows_setup
+        run: make test_windows
 
       - name: Upload setup logs
         if: failure()

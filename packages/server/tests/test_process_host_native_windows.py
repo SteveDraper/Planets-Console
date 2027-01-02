@@ -3,16 +3,24 @@
 from __future__ import annotations
 
 import ctypes
+import sys
+import threading
+import time
 from ctypes import wintypes
 from types import SimpleNamespace
 
 import pytest
+from server.process_host import native_windows
 from server.process_host.native_windows import (
     CW_USEDEFAULT,
+    WM_CLOSE,
     WM_SETICON,
     declare_win32_prototypes,
+    request_native_quit,
+    run_win32_loop,
     set_window_icons,
 )
+from server.process_host.support import show_failure_dialog
 
 POINTER_SIZE = ctypes.sizeof(ctypes.c_void_p)
 
@@ -59,6 +67,7 @@ def test_every_call_declares_argtypes_and_restype(declared):
         "GetSystemMetrics",
         "LoadImageW",
         "SendMessageW",
+        "PostMessageW",
     }
     assert set(user32._functions) == expected_user32
     assert set(kernel32._functions) == {"GetModuleHandleW"}
@@ -138,3 +147,60 @@ def test_missing_icon_resource_is_logged_and_does_not_stop_the_host(caplog):
     set_window_icons(user32, hwnd=1, instance=2)
     assert user32.window_icons == {}
     assert "no icon resource" in caplog.text
+
+
+class TestRequestedQuit:
+    @pytest.fixture
+    def posted(self, monkeypatch) -> list[tuple[int, int, int, int]]:
+        messages: list[tuple[int, int, int, int]] = []
+
+        def post_message(*message: int) -> int:
+            messages.append(message)
+            return 1
+
+        monkeypatch.setattr(
+            ctypes,
+            "windll",
+            SimpleNamespace(user32=SimpleNamespace(PostMessageW=post_message)),
+            raising=False,
+        )
+        return messages
+
+    def test_closes_the_host_window(self, posted, monkeypatch):
+        monkeypatch.setattr(native_windows, "_host_window", 42)
+        request_native_quit()
+        assert posted == [(42, WM_CLOSE, 0, 0)]
+
+    def test_is_refused_without_a_window(self, posted):
+        with pytest.raises(RuntimeError, match="no window"):
+            request_native_quit()
+        assert posted == []
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="needs a Windows message loop")
+def test_requested_quit_ends_the_real_loop():
+    stops: list[str] = []
+
+    def quit_once_the_window_is_up() -> None:
+        deadline = time.monotonic() + 10
+        while native_windows._host_window is None and time.monotonic() < deadline:
+            time.sleep(0.01)
+        request_native_quit()
+
+    requester = threading.Thread(target=quit_once_the_window_is_up)
+    requester.start()
+    run_win32_loop(
+        SimpleNamespace(request_stop=lambda: stops.append("stop"), reopen_browser=lambda: None)
+    )
+    requester.join()
+    assert stops == ["stop"]
+    assert native_windows._host_window is None
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="needs a real Windows message box")
+def test_a_real_windows_dialog_that_nobody_closes_returns_after_the_limit(monkeypatch, caplog):
+    monkeypatch.setattr("server.process_host.support.FAILURE_DIALOG_LIMIT_SECONDS", 2.0)
+    started = time.monotonic()
+    show_failure_dialog("Shown by a test. It closes when the test run ends.")
+    assert time.monotonic() - started >= 2.0
+    assert "Nobody closed" in caplog.text

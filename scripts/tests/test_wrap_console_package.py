@@ -237,7 +237,7 @@ def test_release_workflow_pinned_runners_tag_and_dispatch():
     assert "os: macos-15" in text
     assert "os: windows-2025" in text
     assert "runs-on: ${{ matrix.os }}" in text
-    for host_tests in ("run: make test_macos_host", "run: make test_windows_setup"):
+    for host_tests in ("run: make test_macos_host", "run: make test_windows"):
         assert text.index(host_tests) < text.index("scripts/bundle_console_package.py")
     on_start = text.find("\non:\n")
     assert on_start >= 0
