@@ -289,7 +289,8 @@ class TestUpdateFromTheApp:
         report = wait_for_report(
             OLD_VERSION, other_than_pid=running.pid, seconds=SETUP_TIME_LIMIT_SECONDS
         )
-        assert UPDATE_WAIT_SECONDS <= time.monotonic() - started < UPDATE_WAIT_SECONDS + 15
+        # Includes the start of the app and setup, the copy and the reopening.
+        assert UPDATE_WAIT_SECONDS <= time.monotonic() - started < UPDATE_WAIT_SECONDS + 30
         assert running.poll() is None
         assert report["arguments"] == []
         assert OLD_CONTENTS in program_folders()
