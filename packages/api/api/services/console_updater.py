@@ -5,7 +5,7 @@ from __future__ import annotations
 import errno
 import logging
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 from api.console_installer import ConsoleInstaller, ConsoleInstallError, PreparedConsoleUpdate
@@ -62,11 +62,13 @@ class _Offer:
 
 @dataclass(frozen=True)
 class _Attempt:
-    """One run of downloading and preparing an offer, on its own thread."""
+    """One run of downloading and preparing an offer, on its own thread.
+
+    It may change the updater's state only while it is the updater's current attempt. Compare
+    attempts with ``is``: two attempts at the same offer are equal.
+    """
 
     offer: _Offer
-    cancelled: threading.Event = field(default_factory=threading.Event)
-    """Set under the updater's lock. From then on the attempt may not change the state."""
 
 
 class _AttemptCancelled(Exception):
@@ -161,7 +163,6 @@ class ConsoleUpdater:
         """Abandon a download or preparation. Its thread removes its files when it notices."""
         with self._lock:
             if self._attempt is not None:
-                self._attempt.cancelled.set()
                 self._attempt = None
                 self._state = ConsoleUpdateIdle()
             return self._state
@@ -268,7 +269,7 @@ class ConsoleUpdater:
         self._publish(attempt, ConsoleUpdatePreparing(version=offer.version))
         prepared = offer.installer.prepare(installer_file, offer.version, workspace)
         with self._lock:
-            if attempt.cancelled.is_set():
+            if self._attempt is not attempt:
                 raise _AttemptCancelled
             self._attempt = None
             self._staged = _StagedUpdate(offer, workspace, prepared)
@@ -277,7 +278,7 @@ class ConsoleUpdater:
     def _publish(self, attempt: _Attempt, state: ConsoleUpdateState) -> None:
         """Show the attempt's progress. Raises ``_AttemptCancelled`` once it is cancelled."""
         with self._lock:
-            if attempt.cancelled.is_set():
+            if self._attempt is not attempt:
                 raise _AttemptCancelled
             self._state = state
 
@@ -289,7 +290,7 @@ class ConsoleUpdater:
         else:
             logger.warning("Console update to %s failed (%s): %s", version, reason, error)
         with self._lock:
-            if attempt.cancelled.is_set():
+            if self._attempt is not attempt:
                 return
             self._attempt = None
             self._state = _failed(version, reason)
