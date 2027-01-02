@@ -28,6 +28,9 @@ INNO_APP_ID = "{933C1FA0-3D30-4611-AE34-2F7C14C5253B}"
 # Filename under the frozen resource root (``sys._MEIPASS``).
 VERSION_SIDECAR_NAME = "console_package_version.txt"
 
+# Every Windows program folder starts with this, including the unversioned one of old releases.
+WINDOWS_CONTENTS_DIRECTORY_PREFIX = "_internal"
+
 _ROOT_PROJECT_NAME = "planets-console"
 
 
@@ -38,6 +41,14 @@ def version_from_pyproject(repo_root: Path) -> str:
     if not isinstance(version, str) or not version:
         raise ValueError("root pyproject.toml is missing [project].version")
     return version
+
+
+def windows_contents_directory(version: str) -> str:
+    """Name the program folder of one version on Windows.
+
+    Setup copies a new version's folder beside the installed one, so the names must differ.
+    """
+    return f"{WINDOWS_CONTENTS_DIRECTORY_PREFIX}-{version}"
 
 
 def write_version_sidecar(path: Path, version: str) -> None:

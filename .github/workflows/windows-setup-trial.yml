@@ -1,0 +1,49 @@
+# Trial of the Windows setup design. Runs on pushes to its scratch branch only and publishes nothing.
+
+name: windows-setup-trial
+
+on:
+  push:
+    branches: [scratch/936-windows-trial]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-setup-trial
+  cancel-in-progress: true
+
+jobs:
+  setup-program:
+    name: setup program
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "latest"
+
+      - name: Set up Python
+        run: uv python install 3.14
+
+      - name: Sync workspace with bundler extra
+        run: uv sync --extra package --extra dev
+
+      - name: Run setup program tests
+        run: uv run python -m pytest scripts/tests/test_console_setup_program.py -v -s --basetemp=trial
+        env:
+          PYTHONPATH: scripts;packages/server;packages/bff;packages/api
+
+      - name: Upload reports and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: setup-program-logs
+          path: |
+            trial/**/*.log
+            ~/AppData/Local/Temp/planets-console-setup-program-app/*
+          if-no-files-found: ignore
