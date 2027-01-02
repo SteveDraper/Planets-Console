@@ -164,7 +164,17 @@ def test_a_running_exe_cannot_be_replaced(old_version, packaged_apps):
     assert digest(INSTALLED_EXE) == digest(packaged_apps[OLD_VERSION] / EXE_NAME)
 
     stop_running_apps()
-    new_exe.replace(INSTALLED_EXE)
+
+    def is_replaced() -> bool:
+        # Windows can refuse for a moment after the exit, which is why setup tries again too.
+        try:
+            new_exe.replace(INSTALLED_EXE)
+        except PermissionError:
+            return False
+        return True
+
+    wait_until(is_replaced, seconds=10, what="the replacement")
+    assert digest(INSTALLED_EXE) == digest(packaged_apps[NEW_VERSION] / EXE_NAME)
 
 
 class TestInstallByHand:
