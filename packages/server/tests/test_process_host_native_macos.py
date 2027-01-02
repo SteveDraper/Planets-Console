@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import subprocess
 import sys
 from types import SimpleNamespace
 
+import pytest
 from server.package_identity import CONSOLE_PACKAGE_DISPLAY_NAME
 from server.process_host.native_macos import (
     TERMINATE_CANCEL,
@@ -19,6 +21,34 @@ from server.process_host.native_macos import (
 # NSApplicationTerminateNow -- terminate: calls exit() if shouldTerminate returns this.
 _TERMINATE_NOW = 1
 
+# Quit is requested only once the delegate exists, so this thread's own AppKit import cannot
+# change how the delegate class was defined.
+_QUIT_THE_REAL_LOOP = """
+import threading
+import time
+
+from server.process_host import native_macos
+
+
+class Callbacks:
+    def request_stop(self):
+        print("stop requested", flush=True)
+
+    def reopen_browser(self):
+        pass
+
+
+def quit_once_delegate_exists():
+    while not native_macos._KEEP_DELEGATE:
+        time.sleep(0.01)
+    native_macos.request_native_quit()
+
+
+threading.Thread(target=quit_once_delegate_exists, daemon=True).start()
+native_macos.run_appkit_loop(Callbacks())
+print("loop returned", flush=True)
+"""
+
 
 def test_macos_quit_cancels_cocoa_terminate_and_stops_run_loop():
     stops: list[str] = []
@@ -31,6 +61,21 @@ def test_macos_quit_cancels_cocoa_terminate_and_stops_run_loop():
     assert stops == ["uvicorn", "run_loop"]
     assert reply == TERMINATE_CANCEL
     assert reply != _TERMINATE_NOW
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="needs AppKit")
+def test_quit_returns_from_the_real_appkit_loop():
+    # A quit that AppKit completes itself ends the process with status 0, so only the
+    # output after the loop shows that the host got control back.
+    completed = subprocess.run(
+        [sys.executable, "-c", _QUIT_THE_REAL_LOOP],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    assert completed.stdout.splitlines() == ["stop requested", "loop returned"], completed.stderr
+    assert completed.returncode == 0
 
 
 def test_macos_reopen_opens_browser_without_native_window():

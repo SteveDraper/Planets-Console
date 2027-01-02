@@ -400,7 +400,7 @@ def test_macos_launch_runs_the_application_that_app_nap_leaves_alone(monkeypatch
     session = ProcessHostSession(port=8000, server=MagicMock())
     monkeypatch.setattr("server.process_host.runtime.sys.platform", "darwin")
     monkeypatch.setitem(sys.modules, "objc", SimpleNamespace(super=super))
-    monkeypatch.setitem(sys.modules, "Foundation", SimpleNamespace(NSObject=FakeNSObject))
+    monkeypatch.setitem(sys.modules, "AppKit", SimpleNamespace(NSObject=FakeNSObject))
     monkeypatch.setattr(
         "server.process_host.native_macos.shared_dock_application", lambda: application
     )

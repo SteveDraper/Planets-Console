@@ -70,7 +70,11 @@ def request_native_quit() -> None:
 def run_appkit_loop(callbacks: MacosHostCallbacks) -> None:
     """Block on NSApplication.run until Quit / Cmd-Q. Reopen must not create a window."""
     import objc  # type: ignore[import-untyped]
-    from Foundation import NSObject  # type: ignore[import-untyped]
+
+    # NSObject comes from AppKit, not Foundation, so that AppKit is loaded before the class
+    # is defined. PyObjC takes the delegate methods' return types from AppKit's metadata at
+    # that point. Without them AppKit reads the TERMINATE_CANCEL reply as "terminate now".
+    from AppKit import NSObject  # type: ignore[import-untyped]
 
     class ProcessHostDelegate(NSObject):
         def initWithStop_reopen_(
