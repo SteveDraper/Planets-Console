@@ -97,6 +97,7 @@ const
   MOVEFILE_REPLACE_EXISTING = 1;
   PM_REMOVE = 1;
   ReplaceAttemptMilliseconds = 100;
+  MessagePumpMilliseconds = 10;
   UpdateWaitSeconds = 60;
   HandInstallWaitSeconds = 5;
   ExitCodeExeNotReplaced = 100;
@@ -135,14 +136,19 @@ begin
 end;
 
 { Inno's Sleep does not handle window messages. }
-procedure KeepWindowResponsive;
+procedure SleepWithResponsiveWindow(Milliseconds: Integer);
 var
+  Step: Integer;
   WindowMessage: TWindowMessage;
 begin
-  while PeekMessage(WindowMessage, 0, 0, 0, PM_REMOVE) do
+  for Step := 1 to Milliseconds div MessagePumpMilliseconds do
   begin
-    TranslateMessage(WindowMessage);
-    DispatchMessage(WindowMessage);
+    while PeekMessage(WindowMessage, 0, 0, 0, PM_REMOVE) do
+    begin
+      TranslateMessage(WindowMessage);
+      DispatchMessage(WindowMessage);
+    end;
+    Sleep(MessagePumpMilliseconds);
   end;
 end;
 
@@ -161,8 +167,7 @@ begin
     end;
     if Attempt = 0 then
       Log('The exe cannot be replaced yet: ' + SysErrorMessage(DLLGetLastError));
-    KeepWindowResponsive;
-    Sleep(ReplaceAttemptMilliseconds);
+    SleepWithResponsiveWindow(ReplaceAttemptMilliseconds);
   end;
   Log('The exe could not be replaced: ' + SysErrorMessage(DLLGetLastError));
 end;

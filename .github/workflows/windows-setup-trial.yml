@@ -54,3 +54,36 @@ jobs:
           name: setup-program-logs
           path: trial-logs/**
           if-no-files-found: ignore
+
+  released-setups:
+    name: released setups
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "latest"
+
+      - name: Download the released setups
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for version in 0.1.11 0.1.12; do
+            gh release download "v$version" --dir downloads --pattern '*-windows-x64-setup.exe'
+          done
+
+      - name: Record the baseline
+        run: uv run --python 3.14 --no-project python scripts/windows_setup_baseline.py downloads trial-logs
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: released-setup-logs
+          path: trial-logs/**
+          if-no-files-found: ignore

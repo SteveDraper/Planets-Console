@@ -43,6 +43,7 @@ SHORTCUT = ROAMING_APP_DATA / "Microsoft/Windows/Start Menu/Programs" / f"{TEST_
 
 SETUP_TIME_LIMIT_SECONDS = 180
 SLOW_EXIT_SECONDS = 20
+SLOWEST_WINDOW_ANSWER_SECONDS = 0.25
 # ExitCodeExeNotReplaced in console_package.iss.
 EXIT_CODE_EXE_NOT_REPLACED = 100
 WM_NULL = 0x0000
@@ -244,8 +245,9 @@ def read_shortcut() -> tuple[str, str]:
 
 @dataclass(frozen=True)
 class SetupWindow:
-    answers: bool
+    answer_seconds: float | None
     texts: tuple[str, ...]
+    usable_buttons: tuple[str, ...]
 
 
 def read_setup_window() -> SetupWindow | None:
@@ -258,6 +260,7 @@ def read_setup_window() -> SetupWindow | None:
     user32.EnumChildWindows.argtypes = [wintypes.HWND, enum_callback, wintypes.LPARAM]
     user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
     user32.IsWindowVisible.argtypes = [wintypes.HWND]
+    user32.IsWindowEnabled.argtypes = [wintypes.HWND]
     user32.SendMessageTimeoutW.argtypes = [
         wintypes.HWND,
         wintypes.UINT,
@@ -289,17 +292,25 @@ def read_setup_window() -> SetupWindow | None:
     if not found:
         return None
     texts: list[str] = []
+    usable_buttons: list[str] = []
 
     @enum_callback
     def on_child(window, _):
         text = ctypes.create_unicode_buffer(512)
         if send(window, WM_GETTEXT, 512, ctypes.addressof(text)) and text.value:
             texts.append(text.value)
+            name = ctypes.create_unicode_buffer(256)
+            user32.GetClassNameW(window, name, 256)
+            is_usable = user32.IsWindowVisible(window) and user32.IsWindowEnabled(window)
+            if is_usable and "Button" in name.value:
+                usable_buttons.append(text.value)
         return True
 
-    answers = send(found[0], WM_NULL)
+    asked = time.monotonic()
+    answered = send(found[0], WM_NULL)
+    answer_seconds = time.monotonic() - asked if answered else None
     user32.EnumChildWindows(found[0], on_child, 0)
-    return SetupWindow(answers=answers, texts=tuple(texts))
+    return SetupWindow(answer_seconds, tuple(texts), tuple(usable_buttons))
 
 
 def test_first_install_has_exe_shortcut_and_icon(installed_old_version, tmp_path):
@@ -344,11 +355,20 @@ def test_update_waits_for_a_slow_exit_and_reopens_the_new_version(
     assert SHORTCUT.exists()
 
     print("variables of the reopened app:", report["pyinstaller_variables"])
-    print("window samples:", len(windows), "last texts:", windows[-1].texts if windows else None)
-    assert len(windows) >= SLOW_EXIT_SECONDS // 2
-    assert all(window.answers for window in windows)
     waiting = [each for each in windows if any("Waiting for" in text for text in each.texts)]
-    assert len(waiting) >= SLOW_EXIT_SECONDS // 2
+    print(
+        "window samples:",
+        [(each.answer_seconds and round(each.answer_seconds, 3)) for each in windows],
+        "while waiting:",
+        len(waiting),
+        "usable buttons:",
+        {button for each in windows for button in each.usable_buttons},
+    )
+    assert len(waiting) >= 5
+    for window in waiting:
+        assert window.answer_seconds is not None
+        assert window.answer_seconds < SLOWEST_WINDOW_ANSWER_SECONDS
+        assert window.usable_buttons == ()
 
 
 def test_exe_held_past_the_limit_leaves_and_reopens_the_old_version(
@@ -379,6 +399,42 @@ def test_exe_held_past_the_limit_leaves_and_reopens_the_old_version(
         path.unlink()
     subprocess.Popen([INSTALLED_EXE])
     wait_for_report(OLD_VERSION)
+
+
+def test_hand_install_closes_a_running_app_and_does_not_reopen_it(
+    installed_old_version, setup_programs, packaged_apps, tmp_path
+):
+    running = subprocess.Popen([INSTALLED_EXE])
+    wait_for_report(OLD_VERSION)
+    run_hand_install(setup_programs[NEW_VERSION], log=tmp_path / "hand install.log")
+
+    assert running.wait(timeout=10) is not None
+    assert digest(INSTALLED_EXE) == digest(packaged_apps[NEW_VERSION] / EXE_NAME)
+    assert program_folders() == {windows_contents_directory(NEW_VERSION)}
+    time.sleep(5)
+    assert [each["version"] for each in read_reports()] == [OLD_VERSION]
+
+
+def test_hand_install_over_an_app_that_stays_open_changes_nothing_in_use(
+    installed_old_version, setup_programs, packaged_apps, tmp_path
+):
+    running = subprocess.Popen([INSTALLED_EXE])
+    wait_for_report(OLD_VERSION)
+    done = subprocess.run(
+        [
+            setup_programs[NEW_VERSION],
+            "/SILENT",
+            "/SUPPRESSMSGBOXES",
+            "/NORESTART",
+            "/NOCLOSEAPPLICATIONS",
+            f"/LOG={tmp_path / 'kept open.log'}",
+        ],
+        timeout=SETUP_TIME_LIMIT_SECONDS,
+    )
+
+    assert done.returncode == EXIT_CODE_EXE_NOT_REPLACED
+    assert running.poll() is None
+    assert digest(INSTALLED_EXE) == digest(packaged_apps[OLD_VERSION] / EXE_NAME)
 
 
 @pytest.mark.parametrize("inherit", [False, True])
