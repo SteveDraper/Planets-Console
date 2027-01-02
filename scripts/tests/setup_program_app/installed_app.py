@@ -125,8 +125,20 @@ def remove_every_trace() -> None:
     SHORTCUT.unlink(missing_ok=True)
 
 
-def is_anything_left() -> bool:
-    return INSTALL_DIRECTORY.exists() or SHORTCUT.exists()
+def _what_is_left() -> list[str]:
+    return [
+        str(path)
+        for path in (INSTALL_DIRECTORY, *INSTALL_DIRECTORY.rglob("*"), SHORTCUT)
+        if path.exists()
+    ]
+
+
+def assert_uninstall_leaves_nothing() -> None:
+    uninstall()
+    deadline = time.monotonic() + 30
+    while _what_is_left() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert _what_is_left() == []
 
 
 def program_folders() -> set[str]:

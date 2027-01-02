@@ -86,11 +86,12 @@ Source: "{#SourceDir}\{#MyAppExeName}"; DestDir: "{app}"; DestName: "{#NewExeNam
 Name: "{#ShortcutPath}"; Filename: "{app}\{#MyAppExeName}"; Check: IsShortcutMissing
 
 [UninstallDelete]
-; Setup does not log an exe or shortcut that it skipped.
+; Setup does not log an exe or shortcut that it skipped, or an app folder that it found.
 Type: files; Name: "{app}\{#MyAppExeName}"
 Type: files; Name: "{app}\{#NewExeName}"
 Type: files; Name: "{#ShortcutPath}.lnk"
 Type: filesandordirs; Name: "{app}\{#MyContentsPrefix}*"
+Type: dirifempty; Name: "{app}"
 
 [Code]
 const

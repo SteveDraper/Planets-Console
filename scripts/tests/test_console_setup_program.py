@@ -31,11 +31,11 @@ from tests.setup_program_app.installed_app import (
     INSTALLED_EXE,
     SETUP_TIME_LIMIT_SECONDS,
     SHORTCUT,
+    assert_uninstall_leaves_nothing,
     digest,
     forget_registration,
     hand_install_command,
     install_by_hand,
-    is_anything_left,
     program_folders,
     read_reports,
     read_shortcut,
@@ -43,7 +43,6 @@ from tests.setup_program_app.installed_app import (
     remove_every_trace,
     start_installed_app,
     stop_running_apps,
-    uninstall,
     wait_for,
     wait_for_report,
     wait_until,
@@ -333,8 +332,7 @@ class TestUpdateFromTheApp:
 class TestUninstall:
     def test_after_an_update(self, old_version, setup_programs, tmp_path):
         assert install_by_hand(setup_programs[NEW_VERSION], log=tmp_path / "new.log") == 0
-        uninstall()
-        wait_until(lambda: not is_anything_left(), seconds=30, what="a full uninstall")
+        assert_uninstall_leaves_nothing()
 
     def test_after_a_failed_update(self, old_version, setup_programs, tmp_path):
         start_installed_app()
@@ -344,8 +342,7 @@ class TestUninstall:
         )
         stop_running_apps()
         assert program_folders() == {OLD_CONTENTS, NEW_CONTENTS}
-        uninstall()
-        wait_until(lambda: not is_anything_left(), seconds=30, what="a full uninstall")
+        assert_uninstall_leaves_nothing()
 
     def test_after_a_first_install_that_was_killed_and_run_again(
         self, old_version, setup_programs, assert_installed, tmp_path
@@ -354,5 +351,4 @@ class TestUninstall:
         assert install_by_hand(setup_programs[OLD_VERSION], log=tmp_path / "again.log") == 0
         assert_installed(OLD_VERSION)
         stop_running_apps()
-        uninstall()
-        wait_until(lambda: not is_anything_left(), seconds=30, what="a full uninstall")
+        assert_uninstall_leaves_nothing()

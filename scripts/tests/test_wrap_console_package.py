@@ -173,6 +173,7 @@ def test_inno_script_deletes_only_inside_the_app_folder():
         r'Type: files; Name: "{app}\{#NewExeName}"',
         r'Type: files; Name: "{#ShortcutPath}.lnk"',
         r'Type: filesandordirs; Name: "{app}\{#MyContentsPrefix}*"',
+        r'Type: dirifempty; Name: "{app}"',
     ]
     assert "[InstallDelete]" not in text
     code = text.split("[Code]", 1)[1]
