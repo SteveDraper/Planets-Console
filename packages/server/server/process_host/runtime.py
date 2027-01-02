@@ -15,10 +15,6 @@ from typing import TextIO
 
 import uvicorn
 from api import config as api_config
-from api.console_installer import ConsoleInstaller
-from api.console_release import ConsolePlatform, SemVer, parse_semver
-from api.services.console_update_service import install_console_updater
-from api.services.console_updater import ConsoleUpdater
 from bff import config as bff_config
 
 from server.app import create_app
@@ -26,11 +22,8 @@ from server.cli import GRACEFUL_SHUTDOWN_TIMEOUT_SECONDS
 from server.config import load_packaged_config
 from server.console_data_directory import console_data_directory
 from server.package_identity import CONSOLE_PACKAGE_DISPLAY_NAME, console_package_version
-from server.process_host.bundled_paths import (
-    apply_frontend_dist_env,
-    is_frozen,
-    running_macos_app,
-)
+from server.process_host.bundled_paths import apply_frontend_dist_env
+from server.process_host.console_update_setup import set_up_console_update
 from server.process_host.loopback import (
     LOOPBACK_HOST,
     PREFERRED_PORT,
@@ -54,11 +47,6 @@ _LOGGER = logging.getLogger("server.process_host")
 NO_BROWSER_FLAG = "--no-browser"
 # When set to a file path, SIGUSR1 appends an all-thread Python traceback there.
 TRACE_DUMP_ENV = "PLANETS_CONSOLE_TRACE_DUMP"
-# ``sys.platform`` to the package built for it.
-_CONSOLE_PLATFORMS = {
-    "darwin": ConsolePlatform.MACOS_ARM64,
-    "win32": ConsolePlatform.WINDOWS_X64,
-}
 # faulthandler writes this fd from the signal handler, so it stays open for the process.
 _trace_dump_file: TextIO | None = None
 
@@ -210,11 +198,7 @@ def _run_as_primary(lock: SingleInstanceLock, log_path: Path) -> int:
     _configure_packaged_server(port)
     server = _build_uvicorn_server(port)
     session = ProcessHostSession(port=port, server=server)
-    version = parse_semver(console_package_version())
-    installer = _console_installer(session, version, log_path)
-    _install_console_updater_when_frozen(version, installer)
-    # Listed before the server can start an update, whose workspace must not be deleted.
-    leftover_workspaces = _leftover_workspaces(installer)
+    start_update_cleanup = set_up_console_update(session.stop_then, log_path)
     thread = threading.Thread(target=server.run, name="uvicorn-process-host", daemon=True)
     thread.start()
     try:
@@ -225,13 +209,7 @@ def _run_as_primary(lock: SingleInstanceLock, log_path: Path) -> int:
         raise HostFailure(
             f"{CONSOLE_PACKAGE_DISPLAY_NAME} did not become ready.\n\n{exc}\n\nLog file: {log_path}"
         ) from exc
-    if leftover_workspaces:
-        threading.Thread(
-            target=_discard_workspaces,
-            args=(installer, leftover_workspaces),
-            name="console-update-cleanup",
-            daemon=True,
-        ).start()
+    start_update_cleanup()
     if browser_open_requested():
         open_spa(port)
     else:
@@ -279,56 +257,6 @@ def _configure_packaged_server(port: int) -> None:
     )
     api_config.set_config(root.api)
     bff_config.set_config(root.bff)
-
-
-def _console_installer(
-    session: ProcessHostSession, version: SemVer, log_path: Path
-) -> ConsoleInstaller | None:
-    """The installer for this platform's package, or None when updates cannot be installed."""
-    if not is_frozen() or sys.platform != "darwin":
-        return None
-    from server.process_host.macos_installer import MacosConsoleInstaller, load_folder_exchange
-
-    return MacosConsoleInstaller(
-        installed_app=running_macos_app(),
-        installed_version=version,
-        stop_then=session.stop_then,
-        exchange_folders=load_folder_exchange(),
-        support_log=log_path,
-    )
-
-
-def _leftover_workspaces(installer: ConsoleInstaller | None) -> list[Path]:
-    """What earlier updates left on disk. A failure only puts the cleanup off."""
-    if installer is None:
-        return []
-    try:
-        return installer.leftover_workspaces()
-    except Exception:
-        _LOGGER.exception("Files of earlier updates could not be listed")
-        return []
-
-
-def _discard_workspaces(installer: ConsoleInstaller, workspaces: list[Path]) -> None:
-    for workspace in workspaces:
-        try:
-            installer.discard_workspace(workspace)
-        except Exception:
-            _LOGGER.exception("Files of an earlier update could not be removed: %s", workspace)
-
-
-def _install_console_updater_when_frozen(
-    version: SemVer, installer: ConsoleInstaller | None
-) -> None:
-    if not is_frozen():
-        return
-    install_console_updater(
-        ConsoleUpdater(
-            version=version,
-            platform=_CONSOLE_PLATFORMS[sys.platform],
-            installer=installer,
-        )
-    )
 
 
 def _build_uvicorn_server(port: int) -> uvicorn.Server:

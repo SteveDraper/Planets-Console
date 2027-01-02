@@ -25,7 +25,7 @@ from api.github_releases import release_page_url
 from api.models.console_update import ConsoleUpdateFailureReason
 
 from server.package_identity import CFBUNDLE_IDENTIFIER, CONSOLE_PACKAGE_DISPLAY_NAME
-from server.process_host.support import HostFailure
+from server.process_host.support import HostFailure, StopThen
 
 _WORKSPACE_PREFIX = ".planets-console-update-"
 _MOUNT_NAME = "mount"
@@ -43,7 +43,6 @@ _RELAUNCH_ENVIRONMENT_NAMES = ("HOME", "USER", "LOGNAME", "TMPDIR")
 
 type FolderExchange = Callable[[Path, Path], None]
 type CommandRunner = Callable[[list[str]], None]
-type StopThen = Callable[[Callable[[], None]], None]
 
 
 class CommandError(RuntimeError):

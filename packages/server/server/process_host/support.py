@@ -15,6 +15,9 @@ LOG_FILE_NAME = "process-host.log"
 
 _LOGGER = logging.getLogger("server.process_host")
 
+# ``ProcessHostSession.stop_then``: quit, and run the given action after the server has stopped.
+type StopThen = Callable[[Callable[[], None]], None]
+
 
 class HostFailure(RuntimeError):
     """The process host cannot go on. Its message is for the user, in the failure dialog."""

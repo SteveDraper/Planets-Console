@@ -9,12 +9,13 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
-from server.process_host import runtime
+from api.console_release import SemVer
+from server.process_host import console_update_setup, runtime
 from server.process_host.runtime import ProcessHostSession, _run_as_primary
 from server.process_host.single_instance import LOCK_FILE_NAME, SingleInstanceLock
 from server.process_host.support import HostFailure
 
-from tests.process_host_helpers import FakeUvicornServer, stub_primary_server
+from tests.process_host_helpers import FakeUvicornServer, freeze_process_host, stub_primary_server
 
 _WAIT_SECONDS = 10.0
 
@@ -239,7 +240,7 @@ class _ServerThatRecordsServing(FakeUvicornServer):
 
 class TestLeftoversOfEarlierUpdates:
     @pytest.fixture
-    def run_host_with(self, tmp_path, monkeypatch, stub_hard_exit):
+    def run_host_with(self, tmp_path, monkeypatch, stub_hard_exit, empty_updater_slot):
         def run(installer: _InstallerWithLeftovers) -> None:
             stub_primary_server(
                 monkeypatch,
@@ -258,7 +259,14 @@ class TestLeftoversOfEarlierUpdates:
 
             monkeypatch.setattr(runtime.threading, "Thread", ThreadStartedOnceServing)
             monkeypatch.setattr(runtime, "_build_uvicorn_server", lambda port: server)
-            monkeypatch.setattr(runtime, "_console_installer", lambda *args: installer)
+            freeze_process_host(
+                monkeypatch,
+                tmp_path,
+                os_platform="darwin",
+                program=tmp_path / "Planets Console",
+                version=SemVer(0, 1, 9),
+            )
+            monkeypatch.setattr(console_update_setup, "_console_installer", lambda *args: installer)
             if installer.leftovers:
                 monkeypatch.setattr(
                     runtime,
