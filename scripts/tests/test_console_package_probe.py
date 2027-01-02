@@ -35,13 +35,14 @@ def test_makefile_documents_uv_and_frozen_probe_commands():
     assert "open -n -W" in text
 
 
-def test_pr_ci_stays_ubuntu_make_ci_without_freeze():
+def test_pr_ci_does_not_freeze_and_uses_macos_only_for_host_tests():
     text = _PR_WORKFLOW.read_text(encoding="utf-8")
     assert "runs-on: ubuntu-latest" in text
     assert "run: make ci" in text
     assert "bundle_console_package" not in text
     assert "console-package-probe" not in text
-    assert "macos-15" not in text
+    _, macos_job = text.split("runs-on: macos-15")
+    assert "run: make test_macos_host" in macos_job.split("\n\n")[0]
 
 
 def test_probe_workflow_is_macos_15_and_runs_both_baselines():

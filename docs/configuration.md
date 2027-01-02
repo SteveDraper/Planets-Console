@@ -221,7 +221,7 @@ make console_package_probe SCORES_SOLVE_TREE=./.data
 make console_package_probe FROZEN=1 SCORES_SOLVE_TREE=./.data
 ```
 
-Both paths skip listen-then-open and the console data directory. Frozen macOS launches the `.app` via LaunchServices (`open -n -W`) so `NSApplication.run` owns the main event queue (exec of `Contents/MacOS` is a Background process and AppKit asserts). It enters `NSApplication.run` only long enough for `appKitOn` measurements; `uv` does not start AppKit. GitHub Actions workflow [`.github/workflows/console-package-probe.yml`](../.github/workflows/console-package-probe.yml) is `workflow_dispatch` only on `macos-15`: it bundles, runs both baselines, and uploads `uv-probe.json` / `frozen-probe.json`. It is not part of `make ci` or the ubuntu PR workflow.
+Both paths skip listen-then-open and the console data directory. Frozen macOS launches the `.app` via LaunchServices (`open -n -W`) so `NSApplication.run` owns the main event queue (exec of `Contents/MacOS` is a Background process and AppKit asserts). It enters `NSApplication.run` only long enough for `appKitOn` measurements; `uv` does not start AppKit. GitHub Actions workflow [`.github/workflows/console-package-probe.yml`](../.github/workflows/console-package-probe.yml) is `workflow_dispatch` only on `macos-15`: it bundles, runs both baselines, and uploads `uv-probe.json` / `frozen-probe.json`. It is not part of `make ci` or the PR workflow.
 
 Default-path scores YAML (`tier_policy.yaml`, `prior_weights_*.yaml`) is loaded once per process so concurrent `tier_solve` workers do not re-parse it under the GIL. To re-check packaged SAT-only occupancy after a bundle: stop any running Planets Console first, then LaunchServices `open -n` of the `.app` with `--args --no-browser` (unpackaged: `python -m server.process_host --no-browser`). Stream fleet+scores from the measurement client only, for game **683364** / viewpoint **1** / turn **27**, and `sample` the process-host pid while `globalInFlight` is near 8 and the reconstructed mix is SAT-only (same method as `/tmp/issue478/live`). The flag keeps the SPA from opening a second fleet or scores stream on that process. CPU-while-full should sit materially above one core; worker stacks should not convoy in `yaml.safe_load` / prior-weights parse.
 
@@ -237,7 +237,7 @@ make wrap_console_package
 
 That runs `scripts/wrap_console_package.py`. On macOS it builds a UDZO `.dmg` (volume name **Planets Console**, Applications symlink). On Windows it compiles `scripts/console_package.iss` with Inno Setup (`PrivilegesRequired=lowest`, `{app}` `%LocalAppData%\Programs\Planets Console`, Start Menu, no Desktop shortcut, `AppId` `{933C1FA0-3D30-4611-AE34-2F7C14C5253B}`). Assets are `Planets-Console-<version>-macos-arm64.dmg` and `Planets-Console-<version>-windows-x64-setup.exe`. `packages/api/api/console_release.py` defines those names and the `v<version>` tag rule.
 
-CI workflow [`.github/workflows/console-package-release.yml`](../.github/workflows/console-package-release.yml) runs on tag glob `v*.*.*` and on `workflow_dispatch`; both fail unless the git ref name equals `v` plus root pyproject version. It does **not** use `on: release: published`. Freeze jobs use pinned runners `macos-15` and `windows-2025` (not `*-latest`): SPA build, bundler, wrapper, then `gh release create` (or reattach with `--clobber`) in the same run. Release title is **Planets Console `<version>`**. Uploaded files are unsigned.
+CI workflow [`.github/workflows/console-package-release.yml`](../.github/workflows/console-package-release.yml) runs on tag glob `v*.*.*` and on `workflow_dispatch`; both fail unless the git ref name equals `v` plus root pyproject version. It does **not** use `on: release: published`. Freeze jobs use pinned runners `macos-15` and `windows-2025` (not `*-latest`): on macOS `make test_macos_host`, then SPA build, bundler, wrapper, then `gh release create` (or reattach with `--clobber`) in the same run. Release title is **Planets Console `<version>`**. Uploaded files are unsigned.
 
 Cut a release from a clean tree (do not create the GitHub Release in the UI):
 
@@ -263,7 +263,7 @@ Useful symbols in the client include `getBlackHoleBand`, `blackholeScan`, `drawB
 
 ## Unit tests
 
-The config override system and CLI usage are covered by unit tests under `packages/server/tests/`. Run them with `make test_server` or as part of `make test`.
+The config override system and CLI usage are covered by unit tests under `packages/server/tests/`. Run them with `make test_server` or as part of `make test`. Some process host tests need macOS and are skipped elsewhere; `make test_macos_host` runs the suites that hold them, in a `macos-15` job on pull requests and before the release build.
 
 ### Config loading and override parsing (`test_config.py`)
 

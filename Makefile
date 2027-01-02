@@ -1,4 +1,4 @@
-.PHONY: test lint lint_frontend ci ci_full ci_checks ci_python_tests store_api_test_durations typecheck_frontend check_frontend_api_slices check_frontend_api_no_monolithic_schema test_bff test_api test_api_full test_server test_mcp_adapter test_scripts test_frontend generate generate_frontend_api inference_corpus inference_corpus_discover inference_corpus_probe bundle_console_package wrap_console_package console_package_probe release install_git_hooks user_guide user_guide_serve user_guide_images check_user_guide publish_user_guide
+.PHONY: test lint lint_frontend ci ci_full ci_checks ci_python_tests store_api_test_durations typecheck_frontend check_frontend_api_slices check_frontend_api_no_monolithic_schema test_bff test_api test_api_full test_server test_macos_host test_mcp_adapter test_scripts test_frontend generate generate_frontend_api inference_corpus inference_corpus_discover inference_corpus_probe bundle_console_package wrap_console_package console_package_probe release install_git_hooks user_guide user_guide_serve user_guide_images check_user_guide publish_user_guide
 
 # Use workspace venv (Python 3.14) and ensure dev deps (pytest, ruff) are installed.
 # `test` runs lint and unit tests (API fast suite, spread over one pytest-xdist worker per CPU;
@@ -74,6 +74,14 @@ test_api_full:
 test_server:
 	uv sync --extra dev
 	PYTHONPATH=packages/server:packages/api:packages/bff:packages/mcp_adapter uv run python -m pytest packages/server/tests
+
+# The suites with tests that need AppKit or macOS file calls, which ubuntu CI skips. Keeps the
+# package extra, so the release build can run it before the bundler.
+test_macos_host:
+	uv sync --extra package --extra dev
+	PYTHONPATH=packages/server:packages/api:packages/bff:packages/mcp_adapter uv run python -m pytest \
+		packages/server/tests/test_process_host_native_macos.py \
+		packages/server/tests/test_macos_installer.py
 
 test_mcp_adapter:
 	uv sync --extra dev

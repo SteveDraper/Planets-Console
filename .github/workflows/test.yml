@@ -52,6 +52,16 @@ jobs:
       - name: Run Python package tests
         run: make ci_python_tests
 
+  macos-host-tests:
+    name: macos host tests
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-python-workspace
+      - name: Run tests that need macOS
+        run: make test_macos_host
+
   frontend-tests:
     name: frontend tests
     runs-on: ubuntu-latest
@@ -65,7 +75,7 @@ jobs:
   test:
     name: test
     if: always()
-    needs: [checks, api-tests, python-tests, frontend-tests]
+    needs: [checks, api-tests, python-tests, macos-host-tests, frontend-tests]
     runs-on: ubuntu-latest
     steps:
       - name: Require every CI job to pass
