@@ -73,8 +73,8 @@ class ConsoleInstaller(Protocol):
 
         ``installer_file`` is in ``workspace``, and is the published file for ``version``. Every
         check that can be made while the app runs is made here. The installed copy is not
-        changed. Raises ``ConsoleInstallError`` on failure; the
-        caller then discards the workspace, so nothing in it may still be in use.
+        changed. Raises ``ConsoleInstallError`` on failure; the caller then discards the
+        workspace, so nothing in it may still be in use.
         """
         ...
 
