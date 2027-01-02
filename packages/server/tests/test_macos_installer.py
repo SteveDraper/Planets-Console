@@ -22,7 +22,7 @@ from api.models.console_update import ConsoleUpdateFailureReason
 from api.services.console_update_service import get_console_updater
 from api_test_support.console_installer_contract import ConsoleInstallerContract
 from server.package_identity import CFBUNDLE_IDENTIFIER
-from server.process_host import macos_installer, runtime
+from server.process_host import disk_space, macos_installer, runtime
 from server.process_host.macos_installer import (
     CommandError,
     MacosConsoleInstaller,
@@ -239,7 +239,7 @@ class TestOpenWorkspace:
     ):
         app_size = sum(path.stat().st_size for path in installed_app.rglob("*") if path.is_file())
         free = SimpleNamespace(free=2 * app_size)
-        monkeypatch.setattr(macos_installer.shutil, "disk_usage", lambda path: free)
+        monkeypatch.setattr(disk_space.shutil, "disk_usage", lambda path: free)
         installer.discard_workspace(installer.open_workspace())
 
         free.free -= 1
@@ -312,7 +312,7 @@ class TestPrepare:
 
     def test_needs_free_space_for_the_app_in_the_image(self, prepare, commands, monkeypatch):
         monkeypatch.setattr(
-            macos_installer.shutil,
+            disk_space.shutil,
             "disk_usage",
             lambda path: SimpleNamespace(free=_APP_CONTENT_SIZE),
         )

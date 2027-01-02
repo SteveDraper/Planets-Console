@@ -19,6 +19,7 @@ if sys.platform != "win32":
 from api.console_release import parse_semver
 from console_icon import require_console_icon
 from server.package_identity import WINDOWS_CONTENTS_DIRECTORY_PREFIX, windows_contents_directory
+from server.process_host.windows_installer import read_installed_folder, setup_command
 from wrap_console_package import find_iscc, iscc_compile_args, iss_path
 
 from tests.setup_program_app.app import EXCHANGE_DIRECTORY, EXIT_CODE_FILE
@@ -43,11 +44,11 @@ from tests.setup_program_app.installed_app import (
     remove_every_trace,
     start_installed_app,
     stop_running_apps,
+    uninstall,
     wait_for,
     wait_for_report,
     wait_until,
 )
-from tests.setup_program_app.setup_launch import setup_command
 from tests.setup_program_app.setup_window import SetupWindow, read_setup_window
 
 OLD_VERSION = "0.0.1"
@@ -118,11 +119,14 @@ def old_version(nothing_installed, setup_programs, tmp_path) -> None:
 
 
 @pytest.fixture
-def update_command(setup_programs, tmp_path) -> list[str]:
+def update_log(tmp_path) -> Path:
+    return tmp_path / "update.log"
+
+
+@pytest.fixture
+def update_command(setup_programs, update_log) -> list[str]:
     """What the app starts to replace itself with the new version."""
-    return setup_command(
-        setup_programs[NEW_VERSION], log=tmp_path / "update.log", relaunch=INSTALLED_EXE
-    )
+    return setup_command(setup_programs[NEW_VERSION], log=update_log, relaunch=INSTALLED_EXE)
 
 
 @pytest.fixture
@@ -171,6 +175,11 @@ class TestInstallByHand:
         assert Path(target) == INSTALLED_EXE
         assert icon in {",0", f"{INSTALLED_EXE},0"}
         assert_installed(OLD_VERSION)
+
+    def test_the_app_can_tell_which_folder_setup_installed_to(self, old_version):
+        assert INSTALL_DIRECTORY.samefile(read_installed_folder(APP_ID))
+        uninstall()
+        assert read_installed_folder(APP_ID) is None
 
     def test_closes_a_running_app_and_does_not_reopen_it(
         self, old_version, setup_programs, assert_installed, tmp_path
@@ -296,12 +305,15 @@ class TestUpdateFromTheApp:
         assert_installed(OLD_VERSION)
 
     def test_a_second_setup_changes_nothing_and_the_first_goes_on(
-        self, old_version, update_command, setup_programs, assert_installed, tmp_path
+        self, old_version, update_command, update_log, setup_programs, assert_installed, tmp_path
     ):
         running = start_installed_app(update_command)
         wait_until(
             lambda: (INSTALL_DIRECTORY / f"{EXE_NAME}.new").exists(), seconds=60, what="the copy"
         )
+        # The app starts no second setup while it cannot delete the log of the first.
+        with pytest.raises(PermissionError):
+            update_log.unlink()
         second = install_by_hand(setup_programs[OLD_VERSION], log=tmp_path / "second.log")
         assert second not in {0, EXIT_CODE_EXE_NOT_REPLACED}
         running.kill()

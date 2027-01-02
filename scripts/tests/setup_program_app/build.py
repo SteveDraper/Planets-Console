@@ -33,6 +33,7 @@ def build_app(work_directory: Path, *, version: str, contents_directory: str) ->
             f"--icon={require_console_icon(REPO_ROOT, 'win32')}",
             f"--add-data={version_file}:.",
             f"--paths={REPO_ROOT / 'packages' / 'server'}",
+            f"--paths={REPO_ROOT / 'packages' / 'api'}",
             f"--paths={REPO_ROOT / 'scripts'}",
             f"--distpath={work_directory / 'dist'}",
             f"--workpath={work_directory / 'build'}",

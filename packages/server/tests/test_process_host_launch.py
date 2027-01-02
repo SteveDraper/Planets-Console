@@ -19,6 +19,7 @@ from api.services.console_update_service import get_console_updater
 from api.services.console_updater import ConsoleUpdater
 from bff import config as bff_config
 from server.package_identity import CONSOLE_PACKAGE_DISPLAY_NAME
+from server.process_host import console_update_setup
 from server.process_host.loopback import HealthWaitError
 from server.process_host.macos_installer import MacosConsoleInstaller
 from server.process_host.runtime import (
@@ -33,6 +34,7 @@ from server.process_host.runtime import (
     main,
 )
 from server.process_host.support import HostFailure, show_failure_dialog
+from server.process_host.windows_installer import WindowsConsoleInstaller
 
 from tests.process_host_helpers import FakeUvicornServer, freeze_process_host, stub_primary_server
 
@@ -235,11 +237,20 @@ def test_configure_packaged_server_storage_root_is_console_data_directory(
 
 
 @pytest.mark.parametrize(
-    ("os_platform", "console_platform"),
-    [("darwin", ConsolePlatform.MACOS_ARM64), ("win32", ConsolePlatform.WINDOWS_X64)],
+    ("os_platform", "console_platform", "installer_type"),
+    [
+        ("darwin", ConsolePlatform.MACOS_ARM64, MacosConsoleInstaller),
+        ("win32", ConsolePlatform.WINDOWS_X64, WindowsConsoleInstaller),
+    ],
 )
 def test_run_as_primary_installs_the_updater_before_serving_when_frozen(
-    tmp_path, monkeypatch, stub_hard_exit, empty_updater_slot, os_platform, console_platform
+    tmp_path,
+    monkeypatch,
+    stub_hard_exit,
+    empty_updater_slot,
+    os_platform,
+    console_platform,
+    installer_type,
 ):
     updaters_when_serving: list[ConsoleUpdater] = []
     stub_primary_server(
@@ -250,6 +261,7 @@ def test_run_as_primary_installs_the_updater_before_serving_when_frozen(
         "run",
         lambda _server: updaters_when_serving.append(get_console_updater()),
     )
+    monkeypatch.setattr(console_update_setup, "console_data_directory", lambda: tmp_path)
     app_program = tmp_path / "Planets Console.app" / "Contents" / "MacOS" / "Planets Console"
     version = SemVer(0, 1, 9)
     freeze_process_host(
@@ -261,7 +273,7 @@ def test_run_as_primary_installs_the_updater_before_serving_when_frozen(
     [updater] = updaters_when_serving
     assert updater.version == version
     assert updater.platform == console_platform
-    assert isinstance(updater._installer, MacosConsoleInstaller) == (os_platform == "darwin")
+    assert isinstance(updater._installer, installer_type)
 
 
 def test_run_as_primary_installs_no_updater_when_run_from_source(

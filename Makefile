@@ -89,7 +89,8 @@ test_macos_host:
 test_windows:
 	uv sync --extra package --extra dev
 	PYTHONPATH="packages/server;packages/api;packages/bff;packages/mcp_adapter" uv run python -m pytest \
-		packages/server/tests/test_process_host_native_windows.py
+		packages/server/tests/test_process_host_native_windows.py \
+		packages/server/tests/test_windows_installer.py
 	PYTHONPATH="scripts;packages/server;packages/bff;packages/api" uv run python -m pytest \
 		scripts/tests/test_console_setup_program.py -v --basetemp=windows-setup-tests
 

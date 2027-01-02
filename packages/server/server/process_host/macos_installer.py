@@ -25,6 +25,7 @@ from api.github_releases import release_page_url
 from api.models.console_update import ConsoleUpdateFailureReason
 
 from server.package_identity import CFBUNDLE_IDENTIFIER, CONSOLE_PACKAGE_DISPLAY_NAME
+from server.process_host.disk_space import folder_size, require_free_space
 from server.process_host.support import HostFailure, StopThen
 
 _WORKSPACE_PREFIX = ".planets-console-update-"
@@ -119,7 +120,7 @@ class MacosConsoleInstaller:
                 ConsoleUpdateFailureReason.FOLDER_NOT_WRITABLE, f"{app} is not writable"
             )
         # Room for the disk image and for the staged app.
-        _require_free_space(app.parent, 2 * _folder_size(app))
+        require_free_space(app.parent, 2 * folder_size(app))
         try:
             workspace = Path(tempfile.mkdtemp(prefix=_WORKSPACE_PREFIX, dir=app.parent))
         except PermissionError as exc:
@@ -147,7 +148,7 @@ class MacosConsoleInstaller:
                     ConsoleUpdateFailureReason.INSTALLER_INVALID,
                     f"{installer_file.name} does not hold {_APP_NAME}",
                 )
-            _require_free_space(workspace, _folder_size(published_app))
+            require_free_space(workspace, folder_size(published_app))
             self._run_command([_DITTO, str(published_app), str(staged_app)])
         self._run_check([_CODESIGN, "--verify", "--deep", "--strict", str(staged_app)])
         _require_app(staged_app, version, ConsoleUpdateFailureReason.INSTALLER_INVALID)
@@ -304,18 +305,3 @@ def _cancel_relauncher(relauncher: subprocess.Popen[bytes]) -> None:
     relauncher.kill()
     relauncher.wait()
     relauncher.stdin.close()
-
-
-def _folder_size(folder: Path) -> int:
-    return sum(
-        (parent / name).lstat().st_size for parent, _, names in folder.walk() for name in names
-    )
-
-
-def _require_free_space(folder: Path, size: int) -> None:
-    free = shutil.disk_usage(folder).free
-    if free < size:
-        raise ConsoleInstallError(
-            ConsoleUpdateFailureReason.DISK_FULL,
-            f"{folder} has {free} bytes free, and the update needs {size}",
-        )

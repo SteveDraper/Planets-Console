@@ -16,13 +16,14 @@ from pathlib import Path
 import pytest
 from bundle_console_package import BUNDLE_NAME
 from server.package_identity import WINDOWS_CONTENTS_DIRECTORY_PREFIX
+from server.process_host.windows_installer import uninstall_key
 
 from tests.setup_program_app.app import EXCHANGE_DIRECTORY, STOP_FILE
 
 # The test app's own identity, so that it never touches an installed console.
 APP_ID = "{5B0C7C52-0E0B-4C57-9D0C-6B7B0E2C9A11}"
 DISPLAY_NAME = "Setup Program Test App"
-UNINSTALL_KEY = rf"Software\Microsoft\Windows\CurrentVersion\Uninstall\{APP_ID}_is1"
+UNINSTALL_KEY = uninstall_key(APP_ID)
 EXE_NAME = f"{BUNDLE_NAME}.exe"
 INSTALL_DIRECTORY = Path(os.environ["LOCALAPPDATA"]) / "Programs" / DISPLAY_NAME
 INSTALLED_EXE = INSTALL_DIRECTORY / EXE_NAME

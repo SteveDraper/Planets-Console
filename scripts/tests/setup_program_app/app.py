@@ -18,8 +18,11 @@ import time
 from pathlib import Path
 
 from server.process_host.native_windows import run_win32_loop
-
-from tests.setup_program_app.setup_launch import start_clean, start_inheriting
+from server.process_host.windows_installer import (
+    clear_dll_directory,
+    environment_without_app,
+    start_process,
+)
 
 EXCHANGE_DIRECTORY = Path(tempfile.gettempdir()) / "planets-console-setup-program-app"
 STOP_FILE = EXCHANGE_DIRECTORY / "stop"
@@ -85,14 +88,11 @@ def parse_arguments() -> argparse.Namespace:
 
 
 def start_program(command: list[str], *, inherit: bool) -> None:
-    if inherit:
-        program = start_inheriting(command, working_directory=EXCHANGE_DIRECTORY)
-    else:
-        program = start_clean(
-            command,
-            app_directory=Path(sys.executable).parent,
-            working_directory=EXCHANGE_DIRECTORY,
-        )
+    environment = dict(os.environ)
+    if not inherit:
+        clear_dll_directory()
+        environment = environment_without_app(environment, Path(sys.executable).parent)
+    program = start_process(command, environment, EXCHANGE_DIRECTORY)
     threading.Thread(
         target=lambda: EXIT_CODE_FILE.write_text(str(program.wait()), encoding="utf-8"),
         daemon=True,

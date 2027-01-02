@@ -19,6 +19,17 @@ The exchange is atomic: there is never a moment without an installed app, and a 
 
 A throwaway, ad-hoc signed app proved this sequence on 2027-01-01 (macOS 27.3.1, admin account, downloaded with Chrome, installed in `/Applications`). No step of the update waited for a permission prompt, the new copy had no quarantine mark, and the Dock and LaunchServices followed the installed path. It did not show a refused **App Management** permission, a translocated copy or a non-admin account. A refusal can therefore not be detected early, so the failure dialog names that permission.
 
+## In-app update (Windows)
+
+The same updater, with a different installer. Setup, not the host, puts the new version in place, because Windows does not let a running program's `.exe` be replaced.
+
+1. **Workspace:** `updates\update-*` in the console data directory. It is refused before the download when the app does not run from the folder that setup registered for this user, or when less than twice the app's size is free.
+2. **Ready:** the checked download is the setup program itself. It is unpacked only after the restart has begun, when it cannot change the installed version until all files are copied ([ADR 0028](0028-console-package-ci-and-installer-wrappers.md)).
+3. **Restart:** the normal Quit. After the server stops, the host writes a marker with the new version into the workspace, starts setup and exits. Setup gets no PyInstaller variables, `PATH` entries or DLL folder of the old app. It shows its progress without questions, waits up to 60 seconds for the `.exe` to be free, replaces it, and opens the app whether or not that worked.
+4. **Report and cleanup:** the next launch compares the marker with its own version. A newer marker means that the install did not take effect, which also covers a setup that was blocked or killed. The console shows that failure first. The workspace is deleted once `/health` passes, the marker before the rest.
+
+The host itself reports a setup that cannot be started, in its native failure dialog. Starting setup before the Quit was rejected: if the Quit then failed, setup would have to be stopped again.
+
 ## Considered options
 
 - **Reverse-DNS of a domain we own** -- this repo has no product homepage domain; GitHub Releases is the v1 download site. Rejected `com.github.stevedraper.planets-console` only if a real domain appears later (do not change after first ship).
@@ -26,7 +37,7 @@ A throwaway, ad-hoc signed app proved this sequence on 2027-01-01 (macOS 27.3.1,
 - **Uninstall then install** -- unnecessary with a stable Inno `AppId` / Finder replace; scares people about data. Rejected.
 - **Tell users to disable Smart App Control** -- worse than calling that PC unsupported for unsigned v1. Rejected.
 - **Rename the installed app aside, rename the new one in, and restore on failure** -- leaves a moment with no app installed, and needs roll-back code. Rejected.
-- **Swap in a helper script after the app exits** -- a failure would be invisible. Rejected.
+- **Swap in a helper script after the app exits (macOS)** -- a failure would be invisible. Rejected. On Windows setup works after the exit, and the marker makes a failure visible.
 - **Run from the DMG / Desktop shortcut** -- ejecting the image "loses" the app; 429 specified Start Menu, not Desktop. Rejected.
 
 ## Consequences

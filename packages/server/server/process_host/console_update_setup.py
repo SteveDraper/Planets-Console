@@ -13,6 +13,7 @@ from api.console_release import ConsolePlatform, SemVer, parse_semver
 from api.services.console_update_service import install_console_updater
 from api.services.console_updater import ConsoleUpdater
 
+from server.console_data_directory import console_data_directory
 from server.package_identity import console_package_version
 from server.process_host.bundled_paths import is_frozen, running_macos_app
 from server.process_host.support import StopThen
@@ -68,6 +69,16 @@ def _console_installer(
     stop_then: StopThen, version: SemVer, support_log: Path
 ) -> ConsoleInstaller | None:
     """The installer for this platform's package, or None when updates cannot be installed."""
+    if sys.platform == "win32":
+        from server.process_host.windows_installer import SETUP_LOG_NAME, WindowsConsoleInstaller
+
+        return WindowsConsoleInstaller(
+            installed_exe=Path(sys.executable),
+            installed_version=version,
+            data_directory=console_data_directory(),
+            setup_log=support_log.with_name(SETUP_LOG_NAME),
+            stop_then=stop_then,
+        )
     if sys.platform != "darwin":
         return None
     from server.process_host.macos_installer import MacosConsoleInstaller, load_folder_exchange
