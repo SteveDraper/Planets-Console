@@ -1,9 +1,14 @@
 """BFF shell bootstrap routes."""
 
 import pytest
-from api.config import ApiConfig, InstalledConsolePackage
+from api.config import ApiConfig
 from api.config import set_config as set_api_config
 from api.console_release import ConsolePlatform, SemVer
+from api.services.console_update_service import (
+    install_console_updater,
+    reset_console_updater_for_tests,
+)
+from api.services.console_updater import ConsoleUpdater
 from api.storage_factory import clear_backend_cache
 from bff.app import app
 from bff.config import BffConfig
@@ -27,6 +32,7 @@ def _reset():
         )
     )
     yield
+    reset_console_updater_for_tests()
     clear_backend_cache()
 
 
@@ -41,8 +47,7 @@ def test_shell_bootstrap_null_when_unconfigured():
 
 
 def test_shell_bootstrap_can_check_for_updates_when_a_package_is_installed():
-    package = InstalledConsolePackage(SemVer(0, 1, 9), ConsolePlatform.MACOS_ARM64)
-    set_api_config(ApiConfig(installed_console_package=package))
+    install_console_updater(ConsoleUpdater(SemVer(0, 1, 9), ConsolePlatform.MACOS_ARM64))
     response = client.get("/shell/bootstrap")
     assert response.status_code == 200
     assert response.json()["canCheckForUpdates"] is True

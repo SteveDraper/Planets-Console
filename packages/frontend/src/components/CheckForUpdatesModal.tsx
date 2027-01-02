@@ -1,22 +1,50 @@
-import { useRef, type ReactElement, type ReactNode, type RefObject } from 'react'
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+  type RefObject,
+} from 'react'
 import { useQuery, type UseQueryResult } from '@tanstack/react-query'
-import { checkForConsoleUpdate, type ConsoleUpdateCheck } from '../api/consoleUpdateClient'
+import { BffHttpError } from '../api/bffHttpError'
+import {
+  checkForConsoleUpdate,
+  startConsoleUpdate,
+  type ConsoleUpdateCheck,
+} from '../api/consoleUpdateClient'
+import { formatMegabytes } from '../lib/displayFormatters'
+import { restoreFocusToElementOrFallback } from '../lib/restoreFocus'
+import {
+  ActionButton,
+  FailedCheck,
+  ReleasePageLink,
+  RequestFailedText,
+} from './ConsoleUpdateDialogParts'
+import { ConsoleUpdateProgress } from './ConsoleUpdateProgress'
 import { ModalFrame } from './ModalFrame'
-
-const actionClassName =
-  'rounded border border-[#52575d] bg-[#52575d] px-3 py-1.5 font-medium text-slate-200 hover:bg-[#5e6369]'
+import { useConsoleUpdateCommand, useConsoleUpdateState } from './useConsoleUpdateState'
 
 type CheckForUpdatesModalProps = {
   onClose: () => void
   returnFocusRef: RefObject<HTMLElement | null>
 }
 
-/** Mounted only while the dialog is open, so the check runs when the user asks for it. */
+/**
+ * Shows the update under way, or checks for one when there is none. Mounted only while the
+ * dialog is open, so the check runs when the user asks for it.
+ */
 export function CheckForUpdatesModal({ onClose, returnFocusRef }: CheckForUpdatesModalProps) {
-  const resultRef = useRef<HTMLDivElement>(null)
+  const contentRef = useRef<HTMLDivElement>(null)
+  const [openedAt] = useState(() => Date.now())
+  const update = useConsoleUpdateState({ isEnabled: true, isDialogOpen: true })
+  // An idle state from before the dialog opened may hide an update that another tab started.
+  const isStateCurrent =
+    update.dataUpdatedAt >= openedAt || update.data?.status === 'restarting'
   const check = useQuery({
     queryKey: ['console-update-check'],
     queryFn: checkForConsoleUpdate,
+    enabled: isStateCurrent && update.data?.status === 'idle',
     gcTime: 0,
     retry: false,
     refetchOnWindowFocus: false,
@@ -24,52 +52,81 @@ export function CheckForUpdatesModal({ onClose, returnFocusRef }: CheckForUpdate
     networkMode: 'always',
   })
 
-  function tryAgain() {
-    // The button goes away while checking, which would drop keyboard focus out of the dialog.
-    resultRef.current?.focus()
-    void check.refetch()
+  useLayoutEffect(() => {
+    // A button that goes away with its view drops keyboard focus out of the dialog.
+    if (document.activeElement === document.body) {
+      contentRef.current?.focus()
+    }
+  })
+
+  function closeForLater() {
+    onClose()
+    restoreFocusToElementOrFallback(() => returnFocusRef.current)
+  }
+
+  function renderUpdate(): ReactElement {
+    if (update.isError) {
+      return (
+        <FailedCheck onTryAgain={() => void update.refetch()}>
+          <RequestFailedText />
+        </FailedCheck>
+      )
+    }
+    if (update.data === undefined || !isStateCurrent) {
+      return <CheckingForUpdates />
+    }
+    if (update.data.status === 'idle') {
+      return <UpdateCheck check={check} />
+    }
+    // The key drops the message of a failed command when the update moves on.
+    return (
+      <ConsoleUpdateProgress
+        key={update.data.status}
+        state={update.data}
+        onLater={closeForLater}
+      />
+    )
   }
 
   return (
     <ModalFrame title="Check for updates" onClose={onClose} returnFocusRef={returnFocusRef}>
       <div
-        ref={resultRef}
+        ref={contentRef}
         tabIndex={-1}
         aria-live="polite"
         className="flex flex-col items-start gap-3 text-xs text-slate-300 focus:outline-none"
       >
-        <UpdateCheck check={check} onTryAgain={tryAgain} />
+        {renderUpdate()}
       </div>
     </ModalFrame>
   )
 }
 
-function UpdateCheck({
-  check,
-  onTryAgain,
-}: {
-  check: UseQueryResult<ConsoleUpdateCheck>
-  onTryAgain: () => void
-}) {
+function CheckingForUpdates() {
+  return <p>Checking for updates…</p>
+}
+
+function UpdateCheck({ check }: { check: UseQueryResult<ConsoleUpdateCheck> }) {
+  const checkAgain = () => void check.refetch()
   if (check.isPending || check.isFetching) {
-    return <p>Checking for updates…</p>
+    return <CheckingForUpdates />
   }
   if (check.isError) {
     return (
-      <FailedCheck onTryAgain={onTryAgain}>
-        Planets Console did not complete the check. If the app is no longer running, open it again.
+      <FailedCheck onTryAgain={checkAgain}>
+        <RequestFailedText />
       </FailedCheck>
     )
   }
-  return <UpdateCheckOutcome outcome={check.data} onTryAgain={onTryAgain} />
+  return <UpdateCheckOutcome outcome={check.data} onCheckAgain={checkAgain} />
 }
 
 function UpdateCheckOutcome({
   outcome,
-  onTryAgain,
+  onCheckAgain,
 }: {
   outcome: ConsoleUpdateCheck
-  onTryAgain: () => void
+  onCheckAgain: () => void
 }): ReactElement {
   switch (outcome.status) {
     case 'up_to_date':
@@ -83,7 +140,16 @@ function UpdateCheckOutcome({
               {formatMegabytes(outcome.downloadSizeBytes)}
             </ReleaseDetail>
           </ReleaseDetails>
-          <ReleasePageLink url={outcome.releasePageUrl}>Release notes and download</ReleasePageLink>
+          {outcome.canInstall ? (
+            <>
+              <InstallButton version={outcome.latestVersion} onOfferReplaced={onCheckAgain} />
+              <ReleasePageLink url={outcome.releasePageUrl}>Release notes</ReleasePageLink>
+            </>
+          ) : (
+            <ReleasePageLink url={outcome.releasePageUrl}>
+              Release notes and download
+            </ReleasePageLink>
+          )}
         </>
       )
     case 'no_installer':
@@ -108,7 +174,7 @@ function UpdateCheckOutcome({
       )
     case 'unavailable':
       return (
-        <FailedCheck onTryAgain={onTryAgain}>
+        <FailedCheck onTryAgain={onCheckAgain}>
           Could not get the latest release from GitHub. Check your internet connection. If it is
           working, GitHub may be unavailable.
         </FailedCheck>
@@ -120,13 +186,38 @@ function UpdateCheckOutcome({
   }
 }
 
-function FailedCheck({ onTryAgain, children }: { onTryAgain: () => void; children: ReactNode }) {
+/** Whether a start was refused because the last check, from any tab, offers another version. */
+function isOfferReplaced(error: Error): boolean {
+  return error instanceof BffHttpError && error.status === 409
+}
+
+function InstallButton({
+  version,
+  onOfferReplaced,
+}: {
+  version: string
+  onOfferReplaced: () => void
+}) {
+  const command = useConsoleUpdateCommand()
+
+  function install() {
+    command.mutate(() => startConsoleUpdate(version), {
+      onError: (error) => {
+        if (isOfferReplaced(error)) {
+          onOfferReplaced()
+        }
+      },
+    })
+  }
+
   return (
     <>
-      <p>{children}</p>
-      <button type="button" onClick={onTryAgain} className={actionClassName}>
-        Try again
-      </button>
+      <ActionButton onClick={install}>Download and install</ActionButton>
+      {command.isError && !isOfferReplaced(command.error) && (
+        <p>
+          <RequestFailedText />
+        </p>
+      )}
     </>
   )
 }
@@ -157,26 +248,10 @@ function ReleaseDetail({ label, children }: { label: string; children: ReactNode
   )
 }
 
-function ReleasePageLink({ url, children }: { url: string; children: ReactNode }) {
-  return (
-    <a href={url} target="_blank" rel="noopener noreferrer" className={actionClassName}>
-      {children}
-    </a>
-  )
-}
-
 function formatDate(isoDateTime: string): string {
   return new Date(isoDateTime).toLocaleDateString(undefined, { dateStyle: 'medium' })
 }
 
 function formatDateTime(isoDateTime: string): string {
   return new Date(isoDateTime).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-}
-
-function formatMegabytes(bytes: number): string {
-  return (bytes / 1_000_000).toLocaleString(undefined, {
-    style: 'unit',
-    unit: 'megabyte',
-    maximumFractionDigits: 0,
-  })
 }

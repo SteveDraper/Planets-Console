@@ -6,7 +6,7 @@ from fastapi.openapi.utils import get_openapi
 from pydantic import BaseModel
 
 from bff.config import get_config
-from bff.errors import BFFError, BFFNotFoundError, BFFValidationError, make_http_exception_handler
+from bff.errors import BFFError, make_http_exception_handler
 from bff.routers import (
     analytics,
     console_update,
@@ -112,9 +112,8 @@ app.add_middleware(
 # already strips the mount prefix, so this no-ops.
 app.add_middleware(StripBffPrefixWhenRootApp)
 app.add_exception_handler(Exception, make_http_exception_handler(BFFError))
-# Explicit handlers so Starlette invokes them for route endpoints (see api/app.py).
-app.add_exception_handler(BFFValidationError, make_http_exception_handler(BFFValidationError))
-app.add_exception_handler(BFFNotFoundError, make_http_exception_handler(BFFNotFoundError))
+# Starlette re-raises what its handler for Exception answers, so expected errors need their own.
+app.add_exception_handler(BFFError, make_http_exception_handler(BFFError))
 app.include_router(analytics.router, prefix="/analytics", tags=["analytics"])
 app.include_router(diagnostics.router, prefix="/diagnostics", tags=["diagnostics"])
 app.include_router(diagnostics_compute.router, prefix="/diagnostics", tags=["diagnostics"])

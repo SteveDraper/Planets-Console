@@ -23,6 +23,14 @@ def test_release_keeps_its_fields_and_ignores_others():
     )
 
 
+def test_an_asset_keeps_its_digest():
+    asset = {**_PAYLOAD["assets"][0], "digest": "sha256:0a"}
+    release = github_release_from_json({**_PAYLOAD, "assets": [asset]})
+    assert release.assets == [
+        GitHubReleaseAsset(name="installer.dmg", size=80370018, digest="sha256:0a")
+    ]
+
+
 @pytest.mark.parametrize(
     "payload",
     [

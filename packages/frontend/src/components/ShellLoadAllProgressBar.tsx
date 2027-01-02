@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { LoadAllProgressUpdate } from '../api/bff'
 import { cn } from '../lib/utils'
+import { ProgressTrack } from './ProgressTrack'
 
 type ShellLoadAllProgressBarProps = {
   progress: LoadAllProgressUpdate
@@ -8,31 +9,6 @@ type ShellLoadAllProgressBarProps = {
 
 const ELLIPSIS_FRAMES = ['.', '..', '...'] as const
 const ELLIPSIS_INTERVAL_MS = 400
-
-function progressPercent(current: number, total: number): number {
-  if (total <= 0) {
-    return 0
-  }
-  return Math.min(100, Math.round((current / total) * 100))
-}
-
-function LoadTrack({ value, label }: { value: number; label: string }) {
-  return (
-    <div
-      role="progressbar"
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={value}
-      aria-label={label}
-      className="h-2 w-full overflow-hidden rounded-full bg-slate-800/90"
-    >
-      <div
-        className={cn('h-full rounded-full bg-sky-500/90 transition-[width] duration-150')}
-        style={{ width: `${value}%` }}
-      />
-    </div>
-  )
-}
 
 function AnimatedPhaseMessage({ message }: { message: string }) {
   const [frameIndex, setFrameIndex] = useState(0)
@@ -56,8 +32,6 @@ function AnimatedPhaseMessage({ message }: { message: string }) {
 
 export function ShellLoadAllProgressBar({ progress }: ShellLoadAllProgressBarProps) {
   const showTurnProgress = progress.phase !== 'final_turn'
-  const perspectivePercent = progressPercent(progress.perspective, progress.perspective_total)
-  const turnPercent = progressPercent(progress.turn, progress.turn_total)
   const perspectiveLabel =
     progress.perspective_total > 0
       ? `${progress.perspective} / ${progress.perspective_total}`
@@ -84,7 +58,11 @@ export function ShellLoadAllProgressBar({ progress }: ShellLoadAllProgressBarPro
             <span>Perspectives</span>
             <span className="tabular-nums">{perspectiveLabel}</span>
           </div>
-          <LoadTrack value={perspectivePercent} label="Perspective progress" />
+          <ProgressTrack
+            current={progress.perspective}
+            total={progress.perspective_total}
+            label="Perspective progress"
+          />
         </div>
         {showTurnProgress ? (
           <div className="min-w-0 flex-1">
@@ -92,7 +70,11 @@ export function ShellLoadAllProgressBar({ progress }: ShellLoadAllProgressBarPro
               <span>Turns</span>
               <span className="tabular-nums">{turnLabel}</span>
             </div>
-            <LoadTrack value={turnPercent} label="Turn progress within perspective" />
+            <ProgressTrack
+              current={progress.turn}
+              total={progress.turn_total}
+              label="Turn progress within perspective"
+            />
           </div>
         ) : null}
       </div>

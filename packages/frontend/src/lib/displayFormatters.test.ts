@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest'
-import { formatStoredGameRowLabel, formatViewpointRowLabel } from './displayFormatters'
+import {
+  formatMegabytes,
+  formatStoredGameRowLabel,
+  formatViewpointRowLabel,
+} from './displayFormatters'
 import { perspectiveRow } from './perspectiveRowTestFixtures'
 
 describe('formatViewpointRowLabel', () => {
@@ -38,5 +42,12 @@ describe('formatStoredGameRowLabel', () => {
       'Serada (628580)'
     )
     expect(formatStoredGameRowLabel('both_ids_and_names', '628580', null)).toBe('628580')
+  })
+})
+
+describe('formatMegabytes', () => {
+  it('rounds to whole megabytes of a million bytes', () => {
+    expect(formatMegabytes(85_300_000)).toMatch(/^85\D+$/)
+    expect(formatMegabytes(0)).toMatch(/^0\D+$/)
   })
 })

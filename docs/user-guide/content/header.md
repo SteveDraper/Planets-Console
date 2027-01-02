@@ -29,7 +29,24 @@ Names you cannot choose are greyed out.
 ![The three-dot menu, open](images/menu.webp)
 
 - **About**: the version you are running, and credits.
-- **Check for updates...**: asks GitHub whether a newer version is out. If there is one, it shows the version, release date and download size, with a link to the release notes and download. To update, [install it over the version you have](https://github.com/SteveDraper/Planets-Console#update). Only the installed app has this item, so it is not in the picture.
+- **Check for updates...**: asks GitHub whether a newer version is out, and shows its version, release date and download size. See [Updating](#updating). Only the installed app has this item, so it is not in the picture.
 - **Diagnostics**: technical detail for reporting a problem.
 - **Load all turns**: downloads every turn of the current game.
 - **Settings...**: see [Settings](settings.md).
+
+## Updating
+
+On a Mac, the console can install a newer version itself:
+
+1. Choose **Check for updates...** in the menu, then **Download and install**. You can close the window while it downloads, or press **Cancel** to stop.
+2. When the new version is ready, choose **Restart now**. To go on working first, choose **Later**; the menu item then reads **Restart to update...**. If you quit without restarting from there, the update is not installed.
+3. The new version opens in a new browser tab. You can close the old one. Your games and saved logins are kept.
+
+On Windows, the window links to the release notes and download instead. [Install the new version over the one you have](https://github.com/SteveDraper/Planets-Console#update).
+
+If an update does not work, the version you had stays installed:
+
+- **The app is on a disk image**: move Planets Console to your Applications folder and open it from there.
+- **macOS does not allow the change**: turn on Planets Console under **System Settings > Privacy & Security > App Management**, then update again.
+
+If a new version is installed but does not start, [download it and install it by hand](https://github.com/SteveDraper/Planets-Console#update).

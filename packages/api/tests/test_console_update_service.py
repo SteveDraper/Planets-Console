@@ -3,13 +3,10 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
-from api import config as api_config
-from api.config import ApiConfig, InstalledConsolePackage
 from api.console_release import ConsolePlatform, SemVer, installer_asset_name
 from api.exceptions import NotFoundError
 from api.models.console_update import (
@@ -21,8 +18,14 @@ from api.models.console_update import (
 )
 from api.services.console_update_service import (
     can_check_for_console_update,
-    check_for_console_update,
+    get_console_updater,
+    install_console_updater,
+    reset_console_updater_for_tests,
 )
+from api.services.console_updater import ConsoleUpdater
+
+from tests.console_installer_fakes import FakeConsoleInstaller
+from tests.github_transport_fixtures import GitHubReply
 
 _INSTALLED = SemVer(0, 1, 9)
 _NEWER = SemVer(0, 1, 12)
@@ -34,46 +37,32 @@ _INSTALLER_SIZES = {
     ConsolePlatform.WINDOWS_X64: 91_000_000,
 }
 
-GitHubReply = Callable[[httpx.Request], httpx.Response]
-
 
 @pytest.fixture(autouse=True)
-def _restore_config(monkeypatch):
-    monkeypatch.setattr(api_config, "_config", None)
-
-
-@pytest.fixture
-def github(monkeypatch) -> Callable[[GitHubReply], list[httpx.Request]]:
-    """Answer every httpx request with ``reply``; returns the list of requests made."""
-
-    def answer_with(reply: GitHubReply) -> list[httpx.Request]:
-        requests: list[httpx.Request] = []
-
-        def handle_request(_transport, request: httpx.Request) -> httpx.Response:
-            requests.append(request)
-            return reply(request)
-
-        monkeypatch.setattr(httpx.HTTPTransport, "handle_request", handle_request)
-        return requests
-
-    return answer_with
+def _empty_updater_slot():
+    yield
+    reset_console_updater_for_tests()
 
 
 def _install(platform: ConsolePlatform = ConsolePlatform.MACOS_ARM64) -> None:
-    api_config.set_config(
-        ApiConfig(installed_console_package=InstalledConsolePackage(_INSTALLED, platform))
-    )
+    install_console_updater(ConsoleUpdater(_INSTALLED, platform))
 
 
 def _release(
-    version: SemVer, platforms: tuple[ConsolePlatform, ...] = tuple(ConsolePlatform)
+    version: SemVer,
+    platforms: tuple[ConsolePlatform, ...] = tuple(ConsolePlatform),
+    asset_fields: dict[str, object] | None = None,
 ) -> GitHubReply:
     payload = {
         "tag_name": f"v{version}",
         "published_at": "2026-12-30T00:40:23Z",
         "html_url": "https://example.com/not-the-release-page",
         "assets": [
-            {"name": installer_asset_name(version, platform), "size": _INSTALLER_SIZES[platform]}
+            {
+                "name": installer_asset_name(version, platform),
+                "size": _INSTALLER_SIZES[platform],
+                **(asset_fields or {}),
+            }
             for platform in platforms
         ],
     }
@@ -84,7 +73,7 @@ def test_nothing_installed_refuses_without_asking_github(github):
     requests = github(_release(_NEWER))
     assert not can_check_for_console_update()
     with pytest.raises(NotFoundError):
-        check_for_console_update()
+        get_console_updater()
     assert requests == []
 
 
@@ -94,18 +83,54 @@ def test_newer_release_offers_the_installer_for_this_platform(github, platform):
     requests = github(_release(_NEWER))
 
     assert can_check_for_console_update()
-    assert check_for_console_update() == ConsoleUpdateAvailable(
+    assert get_console_updater().check() == ConsoleUpdateAvailable(
         installed_version=_INSTALLED,
         latest_version=_NEWER,
         published_at=_PUBLISHED_AT,
         release_page_url=_RELEASE_PAGE_URL,
         download_size_bytes=_INSTALLER_SIZES[platform],
+        can_install=False,
     )
     [request] = requests
     assert request.method == "GET"
     assert str(request.url) == _LATEST_RELEASE_URL
     assert request.headers["User-Agent"] == "Planets-Console"
     assert set(request.extensions["timeout"].values()) == {10.0}
+
+
+@pytest.mark.parametrize(
+    ("asset_fields", "can_install"),
+    [
+        ({"digest": f"sha256:{'0a' * 32}"}, True),
+        ({"digest": f"sha256:{'0A' * 32}"}, True),
+        ({}, False),
+        ({"digest": None}, False),
+        ({"digest": ""}, False),
+        ({"digest": "0a" * 32}, False),
+        ({"digest": f"sha512:{'0a' * 32}"}, False),
+        ({"digest": f"sha256:{'0a' * 31}"}, False),
+        ({"digest": f"sha256:{'0g' * 32}"}, False),
+        ({"digest": f"sha256:{'0a' * 32}\n"}, False),
+    ],
+)
+def test_only_a_release_with_a_sha256_digest_can_be_installed(
+    github, tmp_path, asset_fields, can_install
+):
+    updater = ConsoleUpdater(
+        _INSTALLED, ConsolePlatform.MACOS_ARM64, FakeConsoleInstaller(tmp_path)
+    )
+    github(_release(_NEWER, asset_fields=asset_fields))
+    check = updater.check()
+    assert isinstance(check, ConsoleUpdateAvailable)
+    assert check.can_install is can_install
+
+
+def test_nothing_can_be_installed_without_an_installer_for_the_platform(github):
+    _install()
+    github(_release(_NEWER, asset_fields={"digest": f"sha256:{'0a' * 32}"}))
+    check = get_console_updater().check()
+    assert isinstance(check, ConsoleUpdateAvailable)
+    assert not check.can_install
 
 
 def test_a_moved_repository_is_followed_to_its_latest_release(github):
@@ -119,15 +144,15 @@ def test_a_moved_repository_is_followed_to_its_latest_release(github):
         return httpx.Response(301, headers={"Location": moved_url})
 
     requests = github(reply)
-    assert isinstance(check_for_console_update(), ConsoleUpdateAvailable)
+    assert isinstance(get_console_updater().check(), ConsoleUpdateAvailable)
     assert [str(request.url) for request in requests] == [_LATEST_RELEASE_URL, moved_url]
 
 
 def test_a_redirect_loop_is_unavailable(github, caplog):
     _install()
     github(lambda request: httpx.Response(301, headers={"Location": str(request.url)}))
-    with caplog.at_level(logging.WARNING, logger="api.services.console_update_service"):
-        assert check_for_console_update() == ConsoleUpdateUnavailable()
+    with caplog.at_level(logging.WARNING, logger="api.services.console_updater"):
+        assert get_console_updater().check() == ConsoleUpdateUnavailable()
     assert "TooManyRedirects" in caplog.text
 
 
@@ -135,7 +160,7 @@ def test_a_redirect_loop_is_unavailable(github, caplog):
 def test_newer_release_without_this_platforms_installer(github, platforms):
     _install(ConsolePlatform.MACOS_ARM64)
     github(_release(_NEWER, platforms))
-    assert check_for_console_update() == ConsoleInstallerMissing(
+    assert get_console_updater().check() == ConsoleInstallerMissing(
         installed_version=_INSTALLED,
         latest_version=_NEWER,
         published_at=_PUBLISHED_AT,
@@ -150,7 +175,7 @@ def test_equal_or_older_release_is_up_to_date_with_or_without_an_installer(
 ):
     _install()
     github(_release(latest, platforms))
-    assert check_for_console_update() == ConsoleUpToDate(installed_version=_INSTALLED)
+    assert get_console_updater().check() == ConsoleUpToDate(installed_version=_INSTALLED)
 
 
 @pytest.mark.parametrize(
@@ -171,7 +196,7 @@ def test_equal_or_older_release_is_up_to_date_with_or_without_an_installer(
 def test_rate_limited_reports_when_to_retry_if_github_says(github, status, headers, retry_at):
     _install()
     requests = github(lambda _request: httpx.Response(status, headers=headers))
-    assert check_for_console_update() == ConsoleUpdateRateLimited(retry_at=retry_at)
+    assert get_console_updater().check() == ConsoleUpdateRateLimited(retry_at=retry_at)
     assert len(requests) == 1
 
 
@@ -180,7 +205,7 @@ def test_rate_limited_counts_retry_after_from_now(github, status):
     _install()
     github(lambda _request: httpx.Response(status, headers={"Retry-After": "60"}))
     earliest = datetime.now(UTC) + timedelta(seconds=60)
-    check = check_for_console_update()
+    check = get_console_updater().check()
     latest = datetime.now(UTC) + timedelta(seconds=60)
     assert isinstance(check, ConsoleUpdateRateLimited)
     assert check.retry_at is not None
@@ -217,8 +242,8 @@ def _raise_connect_error(request: httpx.Request) -> httpx.Response:
 def test_other_failures_are_unavailable_logged_and_not_retried(github, caplog, reply, logged):
     _install()
     requests = github(reply)
-    with caplog.at_level(logging.WARNING, logger="api.services.console_update_service"):
-        assert check_for_console_update() == ConsoleUpdateUnavailable()
+    with caplog.at_level(logging.WARNING, logger="api.services.console_updater"):
+        assert get_console_updater().check() == ConsoleUpdateUnavailable()
     [record] = caplog.records
     assert logged in record.getMessage()
     assert len(requests) == 1

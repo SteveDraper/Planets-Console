@@ -54,10 +54,27 @@ def macos_quit_menu_item(
     return (f"Quit {display_name}", "terminate:", "q")
 
 
+def request_native_quit() -> None:
+    """Quit as the menu item does. Callable from any thread; returns without waiting.
+
+    The main run loop performs the request, so it waits there if the loop has not started yet.
+    """
+    from AppKit import NSApplication  # type: ignore[import-untyped]
+
+    _, menu_action, _ = macos_quit_menu_item()
+    NSApplication.sharedApplication().performSelectorOnMainThread_withObject_waitUntilDone_(
+        menu_action, None, False
+    )
+
+
 def run_appkit_loop(callbacks: MacosHostCallbacks) -> None:
     """Block on NSApplication.run until Quit / Cmd-Q. Reopen must not create a window."""
     import objc  # type: ignore[import-untyped]
-    from Foundation import NSObject  # type: ignore[import-untyped]
+
+    # NSObject comes from AppKit, not Foundation, so that AppKit is loaded before the class
+    # is defined. PyObjC takes the delegate methods' return types from AppKit's metadata at
+    # that point. Without them AppKit reads the TERMINATE_CANCEL reply as "terminate now".
+    from AppKit import NSObject  # type: ignore[import-untyped]
 
     class ProcessHostDelegate(NSObject):
         def initWithStop_reopen_(

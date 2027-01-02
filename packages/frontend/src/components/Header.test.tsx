@@ -1,9 +1,13 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { useState } from 'react'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { checkForConsoleUpdate } from '../api/consoleUpdateClient'
+import {
+  checkForConsoleUpdate,
+  fetchConsoleUpdateState,
+  startConsoleUpdate,
+} from '../api/consoleUpdateClient'
 import { Header } from './Header'
 import { getAppVersionDisplayString } from '../lib/appVersion'
 import { LAST_LOGIN_USERNAME_STORAGE_KEY } from '../lib/rememberedLoginUsername'
@@ -62,6 +66,8 @@ describe('Header', () => {
     localStorage.clear()
     sessionStorage.clear()
     headerQueryClient.clear()
+    vi.mocked(checkForConsoleUpdate).mockReset()
+    vi.mocked(fetchConsoleUpdateState).mockReset().mockResolvedValue({ status: 'idle' })
     useDisplayPreferencesStore.setState({
       playerListLabelMode: 'player_names_only',
       sectorListLabelMode: 'sector_ids_only',
@@ -186,6 +192,8 @@ describe('Header', () => {
     renderHeader({ canCheckForUpdates: false })
     await openHeaderMenu(user)
     expect(screen.queryByRole('button', { name: /check for updates/i })).not.toBeInTheDocument()
+    expect(fetchConsoleUpdateState).not.toHaveBeenCalled()
+    expect(checkForConsoleUpdate).not.toHaveBeenCalled()
   })
 
   it('checks for updates only when the menu item is chosen, and can close while checking', async () => {
@@ -199,11 +207,57 @@ describe('Header', () => {
     expect(screen.getByRole('dialog', { name: 'Check for updates' })).toHaveTextContent(
       'Checking for updates…'
     )
-    expect(checkMock).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(checkMock).toHaveBeenCalledTimes(1))
 
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('button', { name: /open menu/i })).toHaveFocus())
+  })
+
+  it('offers the restart in the menu once an update started from a closed dialog is ready', async () => {
+    vi.useFakeTimers()
+    const settle = (milliseconds: number) =>
+      act(() => vi.advanceTimersByTimeAsync(milliseconds))
+    const clickButton = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+    try {
+      vi.mocked(checkForConsoleUpdate).mockResolvedValue({
+        status: 'update_available',
+        installedVersion: '0.1.9',
+        latestVersion: '0.1.12',
+        publishedAt: '2026-12-15T12:00:00Z',
+        releasePageUrl: 'https://example.test/release',
+        downloadSizeBytes: 85_300_000,
+        canInstall: true,
+      })
+      const downloading = {
+        status: 'downloading',
+        version: '0.1.12',
+        receivedBytes: 0,
+        totalBytes: 85_300_000,
+      } as const
+      vi.mocked(startConsoleUpdate).mockImplementation(async () => {
+        vi.mocked(fetchConsoleUpdateState).mockResolvedValue(downloading)
+        return downloading
+      })
+      renderHeader({ canCheckForUpdates: true })
+      clickButton('Open menu')
+      clickButton('Check for updates...')
+      await settle(100)
+      clickButton('Download and install')
+      await settle(100)
+      clickButton('Close')
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+      vi.mocked(fetchConsoleUpdateState).mockResolvedValue({ status: 'ready', version: '0.1.12' })
+      await settle(1000)
+      clickButton('Open menu')
+      expect(screen.queryByRole('button', { name: 'Check for updates...' })).not.toBeInTheDocument()
+      clickButton('Restart to update...')
+      await settle(100)
+      expect(screen.getByRole('button', { name: 'Restart now' })).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('renders viewpoint as a dropdown and reports changes', async () => {

@@ -9,6 +9,8 @@ class GitHubReleaseAsset:
     name: str
     size: int
     """Size in bytes."""
+    digest: str | None = None
+    """Hash algorithm and value, such as ``sha256:9a5e...``, when GitHub gives one."""
 
 
 @dataclass(frozen=True)

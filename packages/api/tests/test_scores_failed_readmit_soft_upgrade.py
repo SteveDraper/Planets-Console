@@ -39,7 +39,6 @@ from api.streaming.table_stream.row_stream_resolution_registry import get_stream
 
 from tests.scores_exports_helpers import minimal_stream_query_context
 from tests.scores_held_worker_helpers import (
-    WorkerGate,
     hold_first_ladder_claim,
     patch_tier_step_that_completes_the_ladder,
 )
@@ -50,6 +49,7 @@ from tests.scores_row_lifecycle_test_helpers import (
 )
 from tests.scores_tier_cross_binding_test_helpers import _outcome_snapshot
 from tests.table_stream_test_helpers import end_stream_inline
+from tests.worker_gate import WorkerGate
 
 pytestmark = [
     pytest.mark.allows_contained_callback_errors,

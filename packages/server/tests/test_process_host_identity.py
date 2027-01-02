@@ -6,7 +6,6 @@ import json
 import logging
 import os
 import sys
-import threading
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -25,11 +24,12 @@ from server.process_host.bundled_paths import (
     FRONTEND_DIST_ENV,
     apply_frontend_dist_env,
     resource_root,
+    running_macos_app,
     spa_dist_dir,
 )
 from server.process_host.native_windows import SC_RESTORE, _sys_command
 from server.process_host.runtime import ProcessHostSession
-from server.process_host.support import configure_support_logging, show_start_failure
+from server.process_host.support import configure_support_logging, show_failure_dialog
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -94,6 +94,13 @@ def test_version_from_pyproject_raises_when_version_missing(tmp_path):
         version_from_pyproject(tmp_path)
 
 
+def test_running_macos_app_is_the_app_folder_that_holds_the_program(tmp_path, monkeypatch):
+    app = tmp_path / "Applications" / "Planets Console.app"
+    monkeypatch.setattr(sys, "executable", str(app / "Contents" / "MacOS" / "Planets Console"))
+
+    assert running_macos_app() == app
+
+
 def test_apply_frontend_dist_env_uses_meipass_when_frozen(tmp_path, monkeypatch):
     meipass = tmp_path / "_internal"
     dist = meipass / "packages" / "frontend" / "dist"
@@ -113,15 +120,14 @@ def test_spa_dist_dir_under_source_repo_contains_packages_frontend_dist():
 
 def test_request_stop_sets_uvicorn_should_exit():
     server = MagicMock()
-    session = ProcessHostSession(port=8000, server=server, stop_event=threading.Event())
+    session = ProcessHostSession(port=8000, server=server)
     session.request_stop()
-    assert session.stop_event.is_set()
     assert server.should_exit is True
 
 
 def test_start_failure_dialog_uses_injected_display():
     seen: list[str] = []
-    show_start_failure("bind failed", display=seen.append)
+    show_failure_dialog("bind failed", display=seen.append)
     assert seen == ["bind failed"]
 
 
@@ -145,14 +151,14 @@ def test_windows_restore_syscommand_is_not_close():
 
 
 def test_reopen_browser_opens_bound_port():
-    session = ProcessHostSession(port=8122, server=None, stop_event=threading.Event())
+    session = ProcessHostSession(port=8122, server=MagicMock())
     with patch("server.process_host.runtime.open_spa") as mock_open:
         session.reopen_browser()
     mock_open.assert_called_once_with(8122)
 
 
 def test_reopen_browser_no_browser_does_not_open_spa(monkeypatch):
-    session = ProcessHostSession(port=8122, server=None, stop_event=threading.Event())
+    session = ProcessHostSession(port=8122, server=MagicMock())
     monkeypatch.setattr("server.process_host.runtime.sys.argv", ["process_host", "--no-browser"])
     with patch("server.process_host.runtime.open_spa") as mock_open:
         session.reopen_browser()

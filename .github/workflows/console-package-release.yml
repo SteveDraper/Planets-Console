@@ -78,6 +78,11 @@ jobs:
         run: uv sync --extra package
         working-directory: .
 
+      # An app whose Quit or app exchange is broken cannot update itself.
+      - name: Run tests that need macOS
+        if: runner.os == 'macOS'
+        run: make test_macos_host
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:

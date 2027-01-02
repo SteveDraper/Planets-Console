@@ -66,7 +66,6 @@ from tests.scores_exports_helpers import (
     schedule_connect_row,
 )
 from tests.scores_held_worker_helpers import (
-    WorkerGate,
     hold_first_ladder_claim,
     patch_tier_step_that_completes_the_ladder,
 )
@@ -79,6 +78,7 @@ from tests.scores_row_lifecycle_test_helpers import (
     wait_for_row_complete,
 )
 from tests.table_stream_test_helpers import end_stream_inline, install_scheduled_row
+from tests.worker_gate import WorkerGate
 
 GAME_ID = 628580
 PERSPECTIVE = 1
