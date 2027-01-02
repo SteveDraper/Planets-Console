@@ -6,7 +6,10 @@ from pathlib import Path
 
 import pytest
 from api.concepts.stellar_cartography.debris_disks import debris_disk_seed_radius
-from api.concepts.stellar_cartography.wormholes import wormhole_has_known_target
+from api.concepts.stellar_cartography.wormholes import (
+    wormhole_has_known_entrance,
+    wormhole_has_known_target,
+)
 from api.models.space import Wormhole
 from api.serialization.turn import turn_info_from_json
 
@@ -20,18 +23,24 @@ def sample_planet():
     return turn.planets[0]
 
 
-@pytest.mark.parametrize(
-    ("targetx", "targety", "expected"),
-    [
-        (0, 0, False),
-        (0, 1, True),
-        (1, 0, True),
-        (3125, 2288, True),
-    ],
-)
+END_KNOWLEDGE_CASES = [
+    (0, 0, False),
+    (0, 1, True),
+    (1, 0, True),
+    (3125, 2288, True),
+]
+
+
+@pytest.mark.parametrize(("targetx", "targety", "expected"), END_KNOWLEDGE_CASES)
 def test_wormhole_has_known_target(targetx: int, targety: int, expected: bool):
     wormhole = Wormhole(id=1, x=100, y=200, targetx=targetx, targety=targety)
     assert wormhole_has_known_target(wormhole) is expected
+
+
+@pytest.mark.parametrize(("x", "y", "expected"), END_KNOWLEDGE_CASES)
+def test_wormhole_has_known_entrance(x: int, y: int, expected: bool):
+    wormhole = Wormhole(id=1, x=x, y=y, targetx=100, targety=200)
+    assert wormhole_has_known_entrance(wormhole) is expected
 
 
 @pytest.mark.parametrize(

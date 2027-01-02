@@ -25,6 +25,7 @@ from api.concepts.disk_proximity import (
 )
 from api.concepts.stellar_cartography.black_holes import ergosphere_outer_radius
 from api.concepts.stellar_cartography.star_clusters import halo_radius_ly
+from api.models.space import Wormhole
 from api.serialization.turn import turn_info_from_json
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
@@ -156,7 +157,7 @@ def test_cartography_kinds_cover_storms_clusters_holes_and_wormholes(stellar_car
         replace(
             stellar_cartography_turn.wormholes[2],
             id=4,
-            x=0,
+            x=3,
             y=0,
             targetx=80,
             targety=0,
@@ -178,7 +179,19 @@ def test_cartography_kinds_cover_storms_clusters_holes_and_wormholes(stellar_car
         ergosphere_outer_radius(hole.coreradius, hole.bandradius)
     )
     assert by_kind[KIND_WORMHOLE].radius is None
-    assert (by_kind[KIND_WORMHOLE].x, by_kind[KIND_WORMHOLE].y) == (0, 0)
+    assert (by_kind[KIND_WORMHOLE].x, by_kind[KIND_WORMHOLE].y) == (3, 0)
 
     exit_hits = disk_proximity(turn, 80, 0, 1, include=[INCLUDE_CARTOGRAPHY])
     assert [(hit.kind, hit.id, hit.x, hit.y) for hit in exit_hits] == [(KIND_WORMHOLE, 4, 80, 0)]
+
+
+def test_wormhole_with_one_known_end_hits_only_at_that_end(stellar_cartography_turn):
+    turn = _empty_scene(stellar_cartography_turn)
+    turn.wormholes = [
+        Wormhole(id=3, x=0, y=0, targetx=2564, targety=1979),
+        Wormhole(id=4, x=2564, y=1979, targetx=0, targety=0),
+    ]
+
+    assert disk_proximity(turn, 0, 0, 5, include=[INCLUDE_CARTOGRAPHY]) == []
+    known_end_hits = disk_proximity(turn, 2564, 1979, 5, include=[INCLUDE_CARTOGRAPHY])
+    assert [(hit.kind, hit.id) for hit in known_end_hits] == [(KIND_WORMHOLE, 4)]

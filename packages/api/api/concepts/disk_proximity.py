@@ -29,7 +29,10 @@ from api.concepts.stellar_cartography.black_holes import ergosphere_outer_radius
 from api.concepts.stellar_cartography.debris_disks import debris_disk_seed_radius
 from api.concepts.stellar_cartography.nebula_visibility import distance_ly
 from api.concepts.stellar_cartography.star_clusters import halo_radius_ly
-from api.concepts.stellar_cartography.wormholes import wormhole_has_known_target
+from api.concepts.stellar_cartography.wormholes import (
+    wormhole_has_known_entrance,
+    wormhole_has_known_target,
+)
 from api.models.game import TurnInfo
 from api.models.space import Star, Wormhole
 
@@ -196,7 +199,9 @@ def _wormhole_hits(
     hits: list[DiskProximityHit] = []
     seen: set[tuple[int, int, int]] = set()
     for wormhole in wormholes:
-        points = [(wormhole.x, wormhole.y)]
+        points: list[tuple[int, int]] = []
+        if wormhole_has_known_entrance(wormhole):
+            points.append((wormhole.x, wormhole.y))
         target = (wormhole.targetx, wormhole.targety)
         if wormhole_has_known_target(wormhole) and target not in entrance_cells:
             points.append(target)

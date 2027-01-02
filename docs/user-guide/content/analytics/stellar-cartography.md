@@ -17,7 +17,7 @@ Only the layers your game uses are listed.
 | **Neutron clusters** | Same choices as star clusters. |
 | **Nebulae** | Brighter areas are denser. |
 | **Ion storms** | Each storm with an arrow. The arrow points where the storm is heading, and its length is one turn of movement. |
-| **Wormholes** | **Off**, **On hover**, or **Always**. Select a wormhole to move the map to its other end. |
+| **Wormholes** | **Off**, **On hover**, or **Always**. Select a wormhole to move the map to its other end. If you know only one end, it has no line, and pointing at it says the destination is unknown. |
 | **Black holes** | The lethal core and the bands around it. |
 
 **Ion storms** is greyed out on a turn with no storms. The example game has no wormholes, black holes or neutron clusters, so they are not pictured.

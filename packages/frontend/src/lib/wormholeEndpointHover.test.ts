@@ -64,9 +64,9 @@ describe('wormholeEndpointHover', () => {
     expect(index.size).toBe(0)
   })
 
-  it('indexes unknown-target entrances as unexplored', () => {
+  it('indexes unknown-target entrances as destination unknown', () => {
     const index = buildWormholeEndpointHoverIndex([], [{ x: 99, y: 88 }])
-    expect(formatWormholeEndpointHoverLines(index.get('99,88')!)).toEqual(['unexplored'])
+    expect(formatWormholeEndpointHoverLines(index.get('99,88')!)).toEqual(['destination unknown'])
     expect(wormholeEndpointRecenterGameCoords(index.get('99,88')!)).toBeNull()
   })
 
