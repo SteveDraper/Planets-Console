@@ -203,6 +203,8 @@ SPA: debounce ~100ms; only when stellar-cartography (or relevant layers) enabled
 | **Known target** | Straight edge entrance `(x,y)` -> `(targetx, targety)` |
 | **Unknown target** | 6px sky dot at entrance only; no edge |
 
+The host reports an end that has not been seen as `(0, 0)`. A wormhole with one known end is two records: the known end with target `(0, 0)`, and a partner with entrance `(0, 0)` that targets the known end. Core draws nothing at `(0, 0)` and no edge for the pair.
+
 Classify in Core or BFF:
 
 - **Bidirectional:** another record inverts endpoints. Emit **one** edge per unordered pair (dedupe; turn 49 has 112 records -> 56 lines).
@@ -221,6 +223,7 @@ Requires `pointer-events` on wormhole hit targets (cartography SVG stays `pointe
 | **Click** end with known other end | `setViewport` to center other end; **keep zoom** |
 | **Hover** (bi or mono entrance) | `goes to (targetx, targety)` |
 | **Hover** (mono exit only) | `exit - entrance at (x, y)` for entrance coords |
+| **Hover** (unknown target) | `destination unknown`; click does nothing |
 
 Include wormhole block in stacked tooltip when the pointer hits the wormhole edge/node.
 

@@ -10,7 +10,7 @@ export type WormholeEndpointHoverInfo =
       otherEndY: number
       direction?: WormholeEndpointDirection
     }
-  | { kind: 'unexplored' }
+  | { kind: 'unknown-destination' }
 
 export function wormholeMapCellKey(x: number, y: number): string {
   return `${x},${y}`
@@ -76,7 +76,7 @@ export function buildWormholeEndpointHoverIndex(
   }
 
   for (const entrance of unknownEntrances) {
-    index.set(wormholeMapCellKey(entrance.x, entrance.y), { kind: 'unexplored' })
+    index.set(wormholeMapCellKey(entrance.x, entrance.y), { kind: 'unknown-destination' })
   }
 
   return index
@@ -85,8 +85,8 @@ export function buildWormholeEndpointHoverIndex(
 export function formatWormholeEndpointHoverLines(
   info: WormholeEndpointHoverInfo
 ): string[] {
-  if (info.kind === 'unexplored') {
-    return ['unexplored']
+  if (info.kind === 'unknown-destination') {
+    return ['destination unknown']
   }
   const lines: string[] = []
   if (info.stability != null) {

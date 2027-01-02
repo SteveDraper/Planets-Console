@@ -16,7 +16,7 @@ from api.concepts.stellar_cartography.star_clusters import (
     neutron_cluster_names,
     stars_grouped_by_name,
 )
-from api.models.space import Star
+from api.models.space import Star, Wormhole
 from api.serialization.turn import turn_info_from_json
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "api" / "storage" / "assets"
@@ -199,6 +199,29 @@ def test_wormhole_mono_directional_adds_exit_node(stellar_cartography_turn):
     exit_node = next(n for n in data["nodes"] if n["id"] == "wh-exit-3")
     assert exit_node["x"] == 40
     assert exit_node["y"] == 40
+
+
+@pytest.mark.parametrize("is_known_end_first", [True, False])
+def test_wormhole_with_one_known_end_is_a_lone_node(empty_spatial_turn, is_known_end_first: bool):
+    known_end = Wormhole(id=4, x=2564, y=1979, targetx=0, targety=0)
+    unseen_end = Wormhole(id=3, x=0, y=0, targetx=2564, targety=1979)
+    empty_spatial_turn.wormholes = (
+        [known_end, unseen_end] if is_known_end_first else [unseen_end, known_end]
+    )
+
+    data = get_stellar_cartography_map(empty_spatial_turn, TurnAnalyticsOptions())
+
+    assert data["edges"] == []
+    assert data["nodes"] == [{"id": "wh-4", "x": 2564, "y": 1979, "layer": "wormholes"}]
+
+
+def test_wormhole_known_only_as_a_target_keeps_its_node(empty_spatial_turn):
+    empty_spatial_turn.wormholes = [Wormhole(id=3, x=0, y=0, targetx=2564, targety=1979)]
+
+    data = get_stellar_cartography_map(empty_spatial_turn, TurnAnalyticsOptions())
+
+    assert data["edges"] == []
+    assert data["nodes"] == [{"id": "wh-exit-3", "x": 2564, "y": 1979, "layer": "wormholes"}]
 
 
 def test_registry_dispatches_stellar_cartography(stellar_cartography_turn):

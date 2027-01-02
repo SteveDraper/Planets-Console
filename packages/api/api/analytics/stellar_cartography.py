@@ -19,7 +19,10 @@ from api.concepts.stellar_cartography.star_clusters import (
     star_cluster_layer,
     stars_grouped_by_name,
 )
-from api.concepts.stellar_cartography.wormholes import wormhole_has_known_target
+from api.concepts.stellar_cartography.wormholes import (
+    wormhole_has_known_entrance,
+    wormhole_has_known_target,
+)
 from api.models.game import TurnInfo
 from api.models.planet import Planet
 from api.models.space import IonStorm, Wormhole
@@ -62,14 +65,31 @@ def _find_reverse_wormhole(
     return by_entrance.get((wormhole.targetx, wormhole.targety, wormhole.x, wormhole.y))
 
 
+def _wormhole_exit_node(wormhole: Wormhole) -> dict:
+    return {
+        "id": f"wh-exit-{wormhole.id}",
+        "x": wormhole.targetx,
+        "y": wormhole.targety,
+        "layer": LAYER_WORMHOLES,
+    }
+
+
 def _wormhole_nodes_and_edges(wormholes: list[Wormhole]) -> tuple[list[dict], list[dict]]:
     nodes: list[dict] = []
     edges: list[dict] = []
     seen_pairs: set[tuple[int, int]] = set()
 
     by_entrance = {(wh.x, wh.y, wh.targetx, wh.targety): wh for wh in wormholes}
+    entrance_cells = {(wh.x, wh.y) for wh in wormholes}
 
     for wormhole in wormholes:
+        if not wormhole_has_known_entrance(wormhole):
+            # The known end is normally the partner record's entrance, which adds its own node.
+            target = (wormhole.targetx, wormhole.targety)
+            if wormhole_has_known_target(wormhole) and target not in entrance_cells:
+                nodes.append(_wormhole_exit_node(wormhole))
+            continue
+
         nodes.append(
             {
                 "id": f"wh-{wormhole.id}",
@@ -101,19 +121,12 @@ def _wormhole_nodes_and_edges(wormholes: list[Wormhole]) -> tuple[list[dict], li
             )
             continue
 
-        exit_node_id = f"wh-exit-{wormhole.id}"
-        nodes.append(
-            {
-                "id": exit_node_id,
-                "x": wormhole.targetx,
-                "y": wormhole.targety,
-                "layer": LAYER_WORMHOLES,
-            }
-        )
+        exit_node = _wormhole_exit_node(wormhole)
+        nodes.append(exit_node)
         edges.append(
             {
                 "source": f"wh-{wormhole.id}",
-                "target": exit_node_id,
+                "target": exit_node["id"],
                 "layer": LAYER_WORMHOLES,
                 "isBidirectional": False,
                 "stability": wormhole.stability,
