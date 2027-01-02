@@ -222,10 +222,12 @@ def _run_as_primary(lock: SingleInstanceLock, log_path: Path) -> int:
         # Under the lock, so that no other process host starts from a half-finished change.
         # It may replace this app's files, so nothing after it may import a module.
         failure = _run_after_stop(session.after_stop) if session.after_stop else None
-        # ``os._exit`` skips ``_run``'s ``finally``, so drop the lock first.
-        lock.release()
+        # Shown under the lock too: compute threads outlive the server and may still write to
+        # the data directory while the dialog is open.
         if failure is not None:
             show_failure_dialog(failure)
+        # ``os._exit`` skips ``_run``'s ``finally``, so drop the lock first.
+        lock.release()
         _LOGGER.info("Stopped server; exiting without interpreter teardown")
     finally:
         exit_without_interpreter_teardown(0)

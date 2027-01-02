@@ -169,7 +169,7 @@ class TestAfterTheNativeLoop:
         before, after = modules
         assert after == before
 
-    def test_a_failed_action_is_shown_after_the_lock_is_released(self, run_host, events):
+    def test_a_failed_action_is_shown_before_the_lock_is_released(self, run_host, events):
         def fail() -> None:
             raise HostFailure("The update was not installed.")
 
@@ -177,8 +177,8 @@ class TestAfterTheNativeLoop:
 
         assert events == [
             "server stopped",
-            "lock released",
             "dialog: The update was not installed.",
+            "lock released",
             "exit",
         ]
 
@@ -188,9 +188,8 @@ class TestAfterTheNativeLoop:
 
         run_host(lambda session: session.stop_then(fail))
 
-        assert events[1] == "lock released"
-        assert "boom" in events[2]
-        assert events[3] == "exit"
+        assert "boom" in events[1]
+        assert events[2:] == ["lock released", "exit"]
 
     def test_a_quit_after_a_failed_restart_runs_no_action(self, run_host, events, monkeypatch):
         def fail_to_restart_then_quit(session: ProcessHostSession) -> None:
