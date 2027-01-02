@@ -371,8 +371,8 @@ def test_fleet_ledger_persist_own_dag_elision(
 
     A ``waiting_deps`` or ``ready`` scores@N dispatches anyway and reads the
     completed fleet@(N-1) node's ledger. A ``running`` or ``parked`` scores@N
-    has already read its prior, and scores with no edge to this fleet node is
-    external: both are rescheduled.
+    may have read its prior before the write, and scores with no edge to this
+    fleet node is external: both are rescheduled.
     """
     from api.analytics.military_score_inference.inference_scheduler import InferenceRowScheduler
 
@@ -584,8 +584,8 @@ def test_later_refresh_write_drops_the_row_of_a_running_own_dag_dependent(monkey
 
     scores@112 runs as a dependent of the complete fleet@111 node and holds a row
     built from the earlier ledger. The later-file refresh from fleet@110 then
-    writes a final fleet@111 at the same generation. Once its callback has run,
-    the row is gone and is rescheduled.
+    writes a final fleet@111 at the same generation. That save deletes the row,
+    and its callback reschedules it.
     """
     import api.analytics.fleet.approximate_fleet as approximate_fleet
     from api.analytics.fleet.approximate_fleet import refresh_following_approximate_fleets

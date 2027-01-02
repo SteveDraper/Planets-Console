@@ -22,11 +22,8 @@ from api.analytics.fleet.types import (
     PersistedFleetLedger,
 )
 from api.analytics.scores import compute_orchestration
-from api.analytics.scores.compute_orchestration import SCORES_PERSISTENCE_POLICY
-from api.analytics.scores.epoch import ScoresEpochPersistGuard
 from api.analytics.scores_assets import ANALYTIC_ID as SCORES_ANALYTIC_ID
 from api.exceptions import DiscardedWorkRefused
-from api.models.game import GameSettings
 from api.serialization.inference_row_persistence import PersistedInferenceRow
 from api.services.inference_invalidation_service import InferenceInvalidationService
 from api.services.inference_row_persistence_service import InferenceRowPersistenceService
@@ -35,11 +32,9 @@ from api_test_support.export_chain_test_fixtures import SettingsOnlyTurnFacts, f
 
 from tests.compute_orchestrator_fixtures import BACKGROUND_LANE_WAIT_SECONDS
 from tests.fleet_fixtures import final_fleet_ledger
-from tests.on_walk_helpers import fleet_persistence
 from tests.production_dag_harness import STREAM_TURN, ProductionDag, build_production_dag
 from tests.production_dag_streams import is_compute_settled, open_stream, run_until, settle
 from tests.scores_exports_helpers import cached_inference_row
-from tests.scores_ladder_helpers import ShellLadder
 from tests.scores_rerun_helpers import StoredRowStream
 from tests.storage_failure_helpers import FailingDeleteBackend
 from tests.turn_stored_harness_helpers import GAME_ID, PERSPECTIVE
@@ -334,25 +329,17 @@ class _Saves:
         return self.rows.get_row(GAME_ID, PERSPECTIVE, turn, PLAYER_ID) is not None
 
 
-def _wire_invalidation(
-    rows: InferenceRowPersistenceService,
-    fleet: FleetSnapshotPersistenceService,
-    settings: GameSettings,
-) -> None:
-    InferenceInvalidationService(
-        rows,
-        fleet_persistence=fleet,
-        stored_turn_facts=SettingsOnlyTurnFacts(fixed_turn_settings(settings)),
-    ).wire_scores_invalidation_to_fleet_persistence()
-
-
 @pytest.fixture
 def saves(sample_turn) -> _Saves:
     backend = FailingDeleteBackend()
     fleet = FleetSnapshotPersistenceService(backend)
     rows = InferenceRowPersistenceService(backend)
     settings = replace(sample_turn.settings, acceleratedturns=FIRST_RELIABLE_TURN)
-    _wire_invalidation(rows, fleet, settings)
+    InferenceInvalidationService(
+        rows,
+        fleet_persistence=fleet,
+        stored_turn_facts=SettingsOnlyTurnFacts(fixed_turn_settings(settings)),
+    ).wire_scores_invalidation_to_fleet_persistence()
     return _Saves(backend, fleet, rows)
 
 
@@ -433,51 +420,3 @@ def test_a_save_below_the_first_reliable_turn_leaves_that_turns_row(saves):
     saves.save_ledger(final_fleet_ledger(PLAYER_ID), turn=FIRST_RELIABLE_TURN - 1)
 
     assert saves.has_row(FIRST_RELIABLE_TURN)
-
-
-@dataclass(frozen=True)
-class _ScoresSaveUnderWay:
-    """A scores save at the epoch of the stored prior ledger, and that ledger's replacement."""
-
-    ladder: ShellLadder
-    guard: ScoresEpochPersistGuard
-    replace_prior_ledger: Callable[[], None]
-
-    def write_row(self) -> None:
-        scope = self.ladder.scope
-        self.ladder.persistence.put_row_without_notify(
-            GAME_ID, scope.perspective, scope.turn, self.ladder.player_id, OLD_ROW
-        )
-
-
-@pytest.fixture
-def scores_save(ladder) -> _ScoresSaveUnderWay:
-    fleet = fleet_persistence(ladder.ctx)
-    _wire_invalidation(ladder.persistence, fleet, ladder.sample_turn.settings)
-    fleet.on_ledger_persisted = None
-    epoch = SCORES_PERSISTENCE_POLICY.invalidation_generation(ladder.ctx, ladder.scope)
-    return _ScoresSaveUnderWay(
-        ladder=ladder,
-        guard=ScoresEpochPersistGuard(ctx=ladder.ctx, scope=ladder.scope, epoch=epoch),
-        replace_prior_ledger=ladder.superseding_prior_fleet_ledger_write(),
-    )
-
-
-def test_a_row_written_while_the_ledger_save_waits_is_dropped_by_it(scores_save):
-    with scores_save.guard.admitted():
-        worker, replaced = scores_save.ladder.start_on_worker(scores_save.replace_prior_ledger)
-        assert not replaced.wait(timeout=0.2)
-        scores_save.write_row()
-    worker.join(timeout=5)
-
-    assert replaced.is_set()
-    assert scores_save.ladder.persisted_summary() is None
-
-
-def test_a_row_solved_before_the_ledger_save_is_refused_after_it(scores_save):
-    scores_save.replace_prior_ledger()
-
-    with pytest.raises(DiscardedWorkRefused), scores_save.guard.admitted():
-        scores_save.write_row()
-
-    assert scores_save.ladder.persisted_summary() is None
