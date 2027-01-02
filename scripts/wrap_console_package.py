@@ -32,6 +32,7 @@ from api.console_release import (  # noqa: E402
     parse_semver,
     release_tag,
 )
+from console_icon import require_console_icon  # noqa: E402
 from server.package_identity import (  # noqa: E402
     CONSOLE_PACKAGE_DISPLAY_NAME,
     INNO_APP_ID,
@@ -200,6 +201,7 @@ def iscc_compile_args(
     iss: Path,
     *,
     version: SemVer,
+    icon: Path,
     source_dir: Path,
     output_dir: Path,
     output_base_filename: str,
@@ -210,6 +212,7 @@ def iscc_compile_args(
         f"/DMyAppName={CONSOLE_PACKAGE_DISPLAY_NAME}",
         f"/DMyAppExeName={_windows_exe_name()}",
         f"/DMyAppId={_inno_app_id_compiler_value(INNO_APP_ID)}",
+        f"/DMyAppIcon={icon}",
         f"/DSourceDir={source_dir}",
         f"/DOutputDir={output_dir}",
         f"/DOutputBaseFilename={output_base_filename}",
@@ -235,6 +238,7 @@ def wrap_windows_setup(repo_root: Path, version: SemVer) -> Path:
             find_iscc(),
             iss,
             version=version,
+            icon=require_console_icon(repo_root, "win32"),
             source_dir=onedir,
             output_dir=output_dir,
             output_base_filename=output_exe.stem,

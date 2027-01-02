@@ -16,8 +16,6 @@ from bundle_console_package import (
     collect_policy,
     ensure_macos_deployment_target,
     macos_info_plist,
-    write_placeholder_ico,
-    write_placeholder_png,
 )
 from server.package_identity import VERSION_SIDECAR_NAME, version_from_pyproject
 
@@ -161,13 +159,34 @@ def test_assert_collect_policy_rejects_tests_datas(tmp_path):
         assert_collect_policy_runtime_only(tainted)
 
 
-def test_placeholder_png_and_ico_round_trip(tmp_path):
-    png = tmp_path / "icon.png"
-    write_placeholder_png(png, size=16)
-    assert png.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
-    ico = tmp_path / "icon.ico"
-    write_placeholder_ico(ico, size=16)
-    assert ico.read_bytes()[:4] == b"\x00\x00\x01\x00"
+def _buildable_repo(root: Path) -> Path:
+    """A repo root with every bundler input except the app icon."""
+    for relative in (bundler.ENTRY_RELATIVE, bundler.SPA_DIST_RELATIVE / "index.html"):
+        (root / relative).parent.mkdir(parents=True, exist_ok=True)
+        (root / relative).touch()
+    (root / bundler.ANALYTICS_ASSETS_RELATIVE).mkdir(parents=True)
+    return root
+
+
+@pytest.mark.parametrize("platform", ["darwin", "win32"])
+def test_validate_inputs_requires_the_app_icon(tmp_path, monkeypatch, platform):
+    monkeypatch.setattr(bundler.sys, "platform", platform)
+    repo_root = _buildable_repo(tmp_path)
+    policy = replace(collect_policy(REPO_ROOT), entry=repo_root / bundler.ENTRY_RELATIVE, datas=())
+    with pytest.raises(FileNotFoundError, match="app icon is missing"):
+        bundler.validate_inputs(repo_root, policy)
+
+
+def test_spec_uses_the_app_icon_for_the_executable_and_the_mac_app():
+    tree = ast.parse(_SPEC_PATH.read_text(encoding="utf-8"))
+    icon_values = [
+        ast.unparse(node.value)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "icon"
+    ]
+    assert icon_values == ["str(require_console_icon(repo_root, sys.platform))"]
+    assert _spec_call_keyword(tree, "EXE", "icon") == "icon"
+    assert _spec_call_keyword(tree, "BUNDLE", "icon") == "icon"
 
 
 def test_ensure_macos_deployment_target_forces_11_on_darwin(monkeypatch):

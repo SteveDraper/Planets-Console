@@ -18,6 +18,6 @@ v1 **console package** identity is display name **Planets Console**, `CFBundleId
 
 - Glossary: **console package** is the installed app, not the download; **install-over** and **listen-then-open** in [CONTEXT.md](../../CONTEXT.md). Do not rename bundle id, `AppUserModelID`, or Inno `AppId` after v1 ships.
 - About dialog **Planets Analytic Console** and version `0.1` become **Planets Console** / pyproject (`0.1.0`).
-- Icon remains map fog; a placeholder Dock glyph is enough for the **bundler** ticket.
+- The app icon is the ringed planet in `assets/app-icon`. Mac, Windows and the browser tab all use it. The icon files are committed, so a release build needs no drawing tools.
 
 See also: [ADR 0027](0027-console-package-bundler-and-process-host.md), [ADR 0028](0028-console-package-ci-and-installer-wrappers.md), map [v1 Mac and Windows console package](https://github.com/SteveDraper/Planets-Console/issues/423).

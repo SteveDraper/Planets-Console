@@ -7,7 +7,12 @@ from ctypes import wintypes
 from types import SimpleNamespace
 
 import pytest
-from server.process_host.native_windows import CW_USEDEFAULT, declare_win32_prototypes
+from server.process_host.native_windows import (
+    CW_USEDEFAULT,
+    WM_SETICON,
+    declare_win32_prototypes,
+    set_window_icons,
+)
 
 POINTER_SIZE = ctypes.sizeof(ctypes.c_void_p)
 
@@ -50,6 +55,10 @@ def test_every_call_declares_argtypes_and_restype(declared):
         "GetMessageW",
         "TranslateMessage",
         "DispatchMessageW",
+        "SetProcessDPIAware",
+        "GetSystemMetrics",
+        "LoadImageW",
+        "SendMessageW",
     }
     assert set(user32._functions) == expected_user32
     assert set(kernel32._functions) == {"GetModuleHandleW"}
@@ -69,6 +78,9 @@ def test_handles_are_declared_pointer_sized(declared):
         assert ctypes.sizeof(create_window.argtypes[slot]) == POINTER_SIZE
     assert ctypes.sizeof(create_window.restype) == POINTER_SIZE
     assert ctypes.sizeof(kernel32.GetModuleHandleW.restype) == POINTER_SIZE
+    assert ctypes.sizeof(user32.LoadImageW.restype) == POINTER_SIZE
+    icon_handle_slot = 3  # lParam
+    assert ctypes.sizeof(user32.SendMessageW.argtypes[icon_handle_slot]) == POINTER_SIZE
 
 
 def test_default_window_proc_accepts_pointer_sized_wparam_and_lparam(declared):
@@ -90,3 +102,39 @@ def test_create_window_accepts_use_default_coordinates(declared):
     for slot in (position_slot_x, position_slot_y):
         argtype = user32.CreateWindowExW.argtypes[slot]
         assert argtype(CW_USEDEFAULT).value == -(2**31)
+
+
+class _IconUser32:
+    """Serves one icon handle per requested size and records the icons a window is given."""
+
+    SYSTEM_METRICS = {49: 32, 50: 32, 11: 64, 12: 64}
+
+    def __init__(self, *, has_icon: bool) -> None:
+        self._has_icon = has_icon
+        self.window_icons: dict[int, int] = {}
+
+    def GetSystemMetrics(self, metric: int) -> int:
+        return self.SYSTEM_METRICS[metric]
+
+    def LoadImageW(self, _instance, _name, _kind, width, height, _flags) -> int | None:
+        assert width == height
+        return 1000 + width if self._has_icon else None
+
+    def SendMessageW(self, _hwnd, message, icon_kind, icon) -> int:
+        assert message == WM_SETICON
+        self.window_icons[icon_kind] = icon
+        return 0
+
+
+def test_window_gets_a_small_and_a_big_icon_at_the_system_sizes():
+    user32 = _IconUser32(has_icon=True)
+    set_window_icons(user32, hwnd=1, instance=2)
+    icon_small, icon_big = 0, 1
+    assert user32.window_icons == {icon_small: 1032, icon_big: 1064}
+
+
+def test_missing_icon_resource_is_logged_and_does_not_stop_the_host(caplog):
+    user32 = _IconUser32(has_icon=False)
+    set_window_icons(user32, hwnd=1, instance=2)
+    assert user32.window_icons == {}
+    assert "no icon resource" in caplog.text
