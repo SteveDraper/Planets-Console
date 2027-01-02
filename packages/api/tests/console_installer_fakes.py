@@ -7,6 +7,7 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from api.console_installer import EarlierUpdates
 from api.console_release import SemVer
 
 from tests.worker_gate import WorkerGate
@@ -64,8 +65,8 @@ class FakeConsoleInstaller:
         (workspace / "staged-app").mkdir()
         return FakePreparedConsoleUpdate(self.restart_step)
 
-    def leftover_workspaces(self) -> list[Path]:
-        return sorted(self.app_folder.glob(f"{_WORKSPACE_PREFIX}*"))
+    def earlier_updates(self) -> EarlierUpdates:
+        return EarlierUpdates(tuple(sorted(self.app_folder.glob(f"{_WORKSPACE_PREFIX}*"))))
 
     def discard_workspace(self, workspace: Path) -> None:
         self.discard_step.run()

@@ -7,6 +7,7 @@ workspace folders, making the new version ready, and putting it in place after a
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
@@ -21,6 +22,16 @@ class ConsoleInstallError(CoreAPIError):
     def __init__(self, reason: ConsoleUpdateFailureReason, message: str) -> None:
         super().__init__(message)
         self.reason = reason
+
+
+@dataclass(frozen=True)
+class EarlierUpdates:
+    """What updates of earlier processes left behind."""
+
+    workspaces: tuple[Path, ...] = ()
+    """Every workspace on disk that this user owns, whichever process opened it."""
+    failed_version: SemVer | None = None
+    """A version that was handed to a setup program but is not what now runs."""
 
 
 class PreparedConsoleUpdate(Protocol):
@@ -60,15 +71,15 @@ class ConsoleInstaller(Protocol):
     ) -> PreparedConsoleUpdate:
         """Make ``version`` ready to put in place, using ``workspace``.
 
-        ``installer_file`` is in ``workspace``, and is the published file for ``version``. All
-        slow or fallible work is done here, including the check that the new app is the right
-        one. The installed copy is not changed. Raises ``ConsoleInstallError`` on failure; the
+        ``installer_file`` is in ``workspace``, and is the published file for ``version``. Every
+        check that can be made while the app runs is made here. The installed copy is not
+        changed. Raises ``ConsoleInstallError`` on failure; the
         caller then discards the workspace, so nothing in it may still be in use.
         """
         ...
 
-    def leftover_workspaces(self) -> list[Path]:
-        """Every workspace on disk that this user owns, whichever process opened it.
+    def earlier_updates(self) -> EarlierUpdates:
+        """What earlier updates left on disk, and whether one did not take effect.
 
         Meant for the start of the process, before an update can open a workspace that is in use.
         """

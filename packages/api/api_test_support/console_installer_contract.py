@@ -25,12 +25,12 @@ class ConsoleInstallerContract:
         second = installer.open_workspace()
         assert first.is_dir()
         assert second.is_dir()
-        assert sorted(installer.leftover_workspaces()) == sorted([first, second])
+        assert sorted(installer.earlier_updates().workspaces) == sorted([first, second])
 
         (first / "installer").write_bytes(b"installer")
         installer.discard_workspace(first)
         assert not first.exists()
-        assert installer.leftover_workspaces() == [second]
+        assert installer.earlier_updates().workspaces == (second,)
 
     def test_preparing_keeps_the_workspace_and_can_be_discarded(self, installer):
         workspace = installer.open_workspace()
@@ -38,12 +38,12 @@ class ConsoleInstallerContract:
         installer_file.write_bytes(b"installer")
 
         installer.prepare(installer_file, SemVer(0, 1, 12), workspace)
-        assert installer.leftover_workspaces() == [workspace]
+        assert installer.earlier_updates().workspaces == (workspace,)
 
         installer.discard_workspace(workspace)
-        assert installer.leftover_workspaces() == []
+        assert installer.earlier_updates().workspaces == ()
 
     def test_a_refusal_leaves_no_workspace(self, refusing_installer):
         with pytest.raises(ConsoleInstallError):
             refusing_installer.open_workspace()
-        assert refusing_installer.leftover_workspaces() == []
+        assert refusing_installer.earlier_updates().workspaces == ()

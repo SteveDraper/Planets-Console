@@ -9,7 +9,14 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
+from api.console_installer import EarlierUpdates
 from api.console_release import SemVer
+from api.models.console_update import (
+    ConsoleUpdateFailed,
+    ConsoleUpdateFailureReason,
+    ConsoleUpdateIdle,
+)
+from api.services.console_update_service import get_console_updater
 from server.process_host import console_update_setup, runtime
 from server.process_host.runtime import ProcessHostSession, _run_as_primary
 from server.process_host.single_instance import LOCK_FILE_NAME, SingleInstanceLock
@@ -211,13 +218,14 @@ class _InstallerWithLeftovers:
     leftovers: list[Path]
     undeletable: Path | None = None
     list_error: Exception | None = None
+    failed_version: SemVer | None = None
     finished: threading.Event = field(default_factory=threading.Event)
 
-    def leftover_workspaces(self) -> list[Path]:
+    def earlier_updates(self) -> EarlierUpdates:
         self.events.append("listed")
         if self.list_error is not None:
             raise self.list_error
-        return self.leftovers
+        return EarlierUpdates(tuple(self.leftovers), self.failed_version)
 
     def discard_workspace(self, workspace: Path) -> None:
         self.events.append(f"discarded {workspace.name}")
@@ -305,3 +313,12 @@ class TestLeftoversOfEarlierUpdates:
 
         assert installer.events == ["listed", "serving", "healthy"]
         assert stub_hard_exit == [0]
+        assert get_console_updater().state == ConsoleUpdateIdle()
+
+    def test_an_update_that_was_not_installed_is_the_first_state(self, run_host_with):
+        run_host_with(_InstallerWithLeftovers([], [], failed_version=SemVer(0, 1, 12)))
+
+        state = get_console_updater().state
+        assert isinstance(state, ConsoleUpdateFailed)
+        assert state.version == SemVer(0, 1, 12)
+        assert state.reason is ConsoleUpdateFailureReason.INSTALL_FAILED

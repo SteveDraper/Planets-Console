@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from xml.parsers.expat import ExpatError
 
-from api.console_installer import ConsoleInstallError
+from api.console_installer import ConsoleInstallError, EarlierUpdates
 from api.console_release import SemVer
 from api.github_releases import release_page_url
 from api.models.console_update import ConsoleUpdateFailureReason
@@ -161,13 +161,16 @@ class MacosConsoleInstaller:
             support_log=self._support_log,
         )
 
-    def leftover_workspaces(self) -> list[Path]:
+    def earlier_updates(self) -> EarlierUpdates:
         # Every account on this Mac may have workspaces in the shared Applications folder.
-        return [
-            workspace
-            for workspace in self._installed_app.parent.glob(f"{_WORKSPACE_PREFIX}*")
-            if workspace.lstat().st_uid == os.getuid()
-        ]
+        # No failed version: here the host itself puts the app in place, and reports a failure.
+        return EarlierUpdates(
+            tuple(
+                workspace
+                for workspace in self._installed_app.parent.glob(f"{_WORKSPACE_PREFIX}*")
+                if workspace.lstat().st_uid == os.getuid()
+            )
+        )
 
     def discard_workspace(self, workspace: Path) -> None:
         mount = workspace / _MOUNT_NAME

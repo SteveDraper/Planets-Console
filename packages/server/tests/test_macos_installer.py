@@ -173,7 +173,7 @@ class TestOpenWorkspace:
     def _refusal(self, installer: MacosConsoleInstaller) -> ConsoleUpdateFailureReason:
         with pytest.raises(ConsoleInstallError) as caught:
             installer.open_workspace()
-        assert installer.leftover_workspaces() == []
+        assert installer.earlier_updates().workspaces == ()
         return caught.value.reason
 
     def test_is_a_hidden_empty_folder_beside_the_installed_app(self, installer, installed_app):
@@ -324,10 +324,10 @@ class TestPrepare:
 class TestLeftovers:
     def test_only_those_of_this_user_count(self, installer, monkeypatch):
         workspace = installer.open_workspace()
-        assert installer.leftover_workspaces() == [workspace]
+        assert installer.earlier_updates().workspaces == (workspace,)
 
         monkeypatch.setattr(macos_installer.os, "getuid", lambda: workspace.stat().st_uid + 1)
-        assert installer.leftover_workspaces() == []
+        assert installer.earlier_updates().workspaces == ()
 
     def test_a_mounted_image_is_detached_before_the_folder_is_deleted(
         self, installer, commands, monkeypatch
@@ -407,7 +407,7 @@ class TestRestart:
         assert _app_version(installed_app) == str(_INSTALLED_VERSION)
         exchange()
         assert _app_version(installed_app) == str(_NEW_VERSION)
-        [workspace] = installer.leftover_workspaces()
+        [workspace] = installer.earlier_updates().workspaces
         assert _app_version(workspace / _APP_NAME) == str(_INSTALLED_VERSION)
         assert waiting.poll() is None
         assert not opened.exists()
